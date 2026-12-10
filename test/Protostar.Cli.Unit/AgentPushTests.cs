@@ -501,6 +501,171 @@ public sealed class AgentPushTests : IDisposable
         Assert.Equal("This registry is too old for agent backups. Update the registry.", outcome.Message);
     }
 
+    // ----- A copy with no sync record that equals a version of a removed agent (cli#141) -----
+
+    private static RegistryMeta WithRemovedHashes => new()
+    {
+        ApiMajors = [1],
+        Capabilities = [.. MetaOnlyRegistry.Current.Capabilities!, RegistryCapability.AgentTombstoneHashes],
+    };
+
+    // Pushes `file` from another machine, then forgets this machine's record of it: a byte-identical copy with no ledger.
+    private async Task UnsyncedCopyOf(string file)
+    {
+        await Sut().PushAsync(Request(), CancellationToken.None);
+        _ledger.Forget(Registry, file);
+        _api.Pushed.Clear();
+        _api.Bases.Clear();
+    }
+
+    [Fact]
+    public async Task An_unsynced_copy_identical_to_a_renamed_agents_version_is_reported_not_uploaded()
+    {
+        _meta.Meta = WithRemovedHashes;
+        var file = Personal("reviewer.md", "reviewer");
+        await UnsyncedCopyOf(file);
+        _api.Rename(null, "reviewer", "critic");
+
+        var outcome = Assert.Single((await Sut().PushAsync(Request(), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal((AgentPushStatus.Removed, "critic", 1), (outcome.Status, outcome.RenamedTo, outcome.Version));
+        Assert.StartsWith("This copy has no sync record here, but it is identical to v1 of 'reviewer', which was renamed to 'critic'", outcome.Message);
+        Assert.Contains("`protostar agents pull` renames this copy to 'critic'", outcome.Message);
+        Assert.Empty(_api.Pushed);
+        Assert.Equal(new AgentLedgerEntry(AgentPushService.Hash(File.ReadAllBytes(file)), 1, "reviewer", null), _ledger.Get(Registry, file));
+    }
+
+    [Fact]
+    public async Task An_unsynced_copy_identical_to_a_deleted_agents_version_is_reported_with_the_ways_out()
+    {
+        _meta.Meta = WithRemovedHashes;
+        var file = Personal("oldie.md", "oldie");
+        await UnsyncedCopyOf(file);
+        _api.Delete(null, "oldie");
+
+        var outcome = Assert.Single((await Sut().PushAsync(Request(), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal(AgentPushStatus.Removed, outcome.Status);
+        Assert.Contains("which was deleted from the registry (at v1)", outcome.Message);
+        Assert.Contains("protostar agents push oldie --force", outcome.Message);
+        Assert.Contains("protostar agents dismiss oldie", outcome.Message);
+        Assert.Empty(_api.Pushed);
+    }
+
+    [Fact]
+    public async Task An_unsynced_project_copy_is_matched_against_its_folders_projects_removed_agent()
+    {
+        _meta.Meta = WithRemovedHashes;
+        var file = Project("linter.md", "linter");
+        var projectId = Assert.Single((await Sut().PushAsync(Request(), CancellationToken.None)).Entries).Outcome.ProjectId;
+        _ledger.Forget(Registry, file);
+        _api.Pushed.Clear();
+        _api.Delete(projectId, "linter");
+
+        var outcome = Assert.Single((await Sut().PushAsync(Request(), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal((AgentPushStatus.Removed, projectId), (outcome.Status, outcome.ProjectId));
+        Assert.Empty(_api.Pushed);
+    }
+
+    [Fact]
+    public async Task An_unsynced_copy_with_other_content_reusing_a_removed_name_is_still_a_new_agent()
+    {
+        _meta.Meta = WithRemovedHashes;
+        var file = Personal("reviewer.md", "reviewer");
+        await UnsyncedCopyOf(file);
+        _api.Delete(null, "reviewer");
+        Write(file, "reviewer", "a different reviewer, written later");
+
+        var outcome = Assert.Single((await Sut().PushAsync(Request(), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal((AgentPushStatus.Created, 2), (outcome.Status, outcome.Version));
+        Assert.Equal([0], _api.Bases);
+    }
+
+    [Fact]
+    public async Task Force_restores_an_unsynced_copy_of_a_deleted_agent_as_a_new_agent()
+    {
+        _meta.Meta = WithRemovedHashes;
+        var file = Personal("oldie.md", "oldie");
+        await UnsyncedCopyOf(file);
+        _api.Delete(null, "oldie");
+
+        var outcome = Assert.Single((await Sut().PushAsync(Request(force: true), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal((AgentPushStatus.Created, 2), (outcome.Status, outcome.Version));
+        Assert.StartsWith("Restored:", outcome.Message);
+        Assert.Equal([0], _api.Bases);
+    }
+
+    [Fact]
+    public async Task The_hook_reports_an_unsynced_copy_of_a_deleted_agent_once_with_one_list_and_then_costs_nothing()
+    {
+        _meta.Meta = WithRemovedHashes;
+        var file = Personal("oldie.md", "oldie");
+        await UnsyncedCopyOf(file);
+        _api.Delete(null, "oldie");
+        var lists = _api.ListCalls;
+
+        var first = await Sut().PushAsync(Request(fromHook: true), CancellationToken.None);
+        var changedAfter = Sut().Changed(Home, Repo, RegistryUrl);
+        var second = await Sut().PushAsync(Request(fromHook: true), CancellationToken.None);
+
+        Assert.Equal(AgentPushStatus.Removed, Assert.Single(first.Entries).Outcome.Status);
+        Assert.Empty(changedAfter);
+        Assert.Equal(AgentPushStatus.Unchanged, Assert.Single(second.Entries).Outcome.Status);
+        Assert.Equal(lists + 1, _api.ListCalls);
+        Assert.Empty(_api.Pushed);
+    }
+
+    [Fact]
+    public async Task Against_a_registry_without_the_hashes_an_unsynced_copy_is_pushed_as_before_and_the_hook_does_not_list()
+    {
+        var file = Personal("oldie.md", "oldie");
+        await UnsyncedCopyOf(file);
+        _api.Delete(null, "oldie");
+        var lists = _api.ListCalls;
+
+        var outcome = Assert.Single((await Sut().PushAsync(Request(fromHook: true), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal((AgentPushStatus.Created, 2), (outcome.Status, outcome.Version));
+        Assert.Equal(lists, _api.ListCalls);
+    }
+
+    [Fact]
+    public async Task A_dismissed_copy_is_skipped_by_push_and_the_hook_before_any_request()
+    {
+        var file = Personal("oldie.md", "oldie");
+        var hash = AgentPushService.Hash(File.ReadAllBytes(file));
+        _ledger.Record(Registry, file, new AgentLedgerEntry(hash, 1, "oldie", null, DismissedHash: hash));
+        _session = SessionLookups.Of(null);
+
+        var command = Assert.Single((await Sut().PushAsync(Request(), CancellationToken.None)).Entries).Outcome;
+        var hook = Assert.Single((await Sut().PushAsync(Request(fromHook: true), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal(AgentPushStatus.Skipped, command.Status);
+        Assert.StartsWith("Dismissed:", command.Message);
+        Assert.Equal(AgentPushStatus.Skipped, hook.Status);
+        Assert.Empty(Sut().Changed(Home, Repo, RegistryUrl));
+        Assert.Empty(_api.Pushed);
+    }
+
+    [Fact]
+    public async Task The_agent_list_reads_each_removed_names_version_hashes()
+    {
+        const string json = """
+            {"agents":[],"removed":[{"name":"oldie","projectId":null,"lastVersion":2,"renamedTo":null,"removedAt":"2026-12-10T00:00:00Z",
+              "versions":[{"version":1,"contentHash":"AA"},{"version":2,"contentHash":"BB"}]}]}
+            """;
+        using var api = new RegistryApi(new Stub(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) })));
+
+        var list = await api.ListAgentsAsync(Registry, "tok", CancellationToken.None);
+
+        Assert.Equal([new RegistryRemovedAgentVersion(1, "AA"), new RegistryRemovedAgentVersion(2, "BB")], Assert.Single(list.Removed).Versions);
+        Assert.Equal(2, list.CopyOf("oldie", null, "bb")?.Version);
+        Assert.Null(list.CopyOf("oldie", Guid.NewGuid(), "bb"));
+    }
+
     private sealed class Stub(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => respond(request);

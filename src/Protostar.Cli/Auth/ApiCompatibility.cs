@@ -76,6 +76,7 @@ internal static class RegistryCapability
     public const string AgentContent = "agent-content";
     public const string SessionAgents = "session-agents";
     public const string AgentSearch = "agent-search";
+    public const string AgentTombstoneHashes = "agent-tombstone-hashes";
 
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch

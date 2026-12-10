@@ -115,6 +115,17 @@ internal static class AgentPullPresenter
         return result.Succeeded ? 0 : 1;
     }
 
+    /// <summary>Renders an <c>agents dismiss</c> run: one line per copy now kept here unsynced, and returns the exit code.</summary>
+    public static int RenderDismiss(AgentPullRunResult result, IHarnessCatalog catalog)
+    {
+        if (Failure(result.Failure, result.Detail, result.Registry, catalog) is { } code)
+            return code;
+
+        foreach (var entry in result.Entries)
+            AnsiConsole.MarkupLine($"Dismissed [bold]{Markup.Escape(entry.Name)}[/] at [grey]{Markup.Escape(entry.Path)}[/]: {Markup.Escape(entry.Message ?? string.Empty)}");
+        return 0;
+    }
+
     /// <summary>The counts of a pull as one clause ("1 installed, 0 updated, ..."), shared with <c>setup</c>.</summary>
     internal static string Summary(AgentPullRunResult result)
     {
@@ -126,7 +137,9 @@ internal static class AgentPullPresenter
             (Of(AgentPullStatus.Failed) is > 0 and var failed ? $", [red]{failed} failed[/]" : "") +
             (Of(AgentPullStatus.OtherProject) is > 0 and var elsewhere ? $", [grey]{elsewhere} left for other projects' checkouts[/]" : "") +
             (Of(AgentPullStatus.FollowedRename) is > 0 and var followed ? $", {followed} renamed here to follow the registry" : "") +
-            (Of(AgentPullStatus.RemovedInRegistry) is > 0 and var gone ? $", [yellow]{gone} kept although deleted or renamed in the registry[/]" : "");
+            (result.Entries.Count(e => e is { Status: AgentPullStatus.RemovedInRegistry, Dismissed: false }) is > 0 and var gone
+                ? $", [yellow]{gone} kept although deleted or renamed in the registry[/]" : "") +
+            (result.Entries.Count(e => e.Dismissed) is > 0 and var dismissed ? $", [grey]{dismissed} dismissed (kept here unsynced)[/]" : "");
     }
 
     // The states whose text does not already carry the note get it after, when there is one.
@@ -168,6 +181,7 @@ internal static class AgentPullPresenter
             AgentPullStatus.Conflict => "[red]conflict:[/]",
             AgentPullStatus.OtherProject => "[grey]not here:[/]",
             AgentPullStatus.FollowedRename => "[green]followed the rename:[/]",
+            AgentPullStatus.RemovedInRegistry when entry.Dismissed => "[grey]kept, removed from the registry:[/]",
             AgentPullStatus.RemovedInRegistry => "[yellow]kept, removed from the registry:[/]",
             _ => "[red]failed[/]",
         };
@@ -190,6 +204,8 @@ internal static class AgentPullPresenter
             AgentPullRunFailure.ListFailed => $"Could not list agents in {authority}: {detail}",
             AgentPullRunFailure.AgentNotFound => $"There is no agent named '{detail}' in {authority}. Run `protostar agents remote` to see what is there.",
             AgentPullRunFailure.VersionNotFound => $"Could not fetch that version from {authority}: {detail}",
+            AgentPullRunFailure.NothingToDismiss =>
+                $"Nothing to dismiss: no copy of '{detail}' here is a copy of an agent deleted or renamed in {authority}. Run `protostar agents remote` to see what is there.",
             _ => detail,
         };
     }

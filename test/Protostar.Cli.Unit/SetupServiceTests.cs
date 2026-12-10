@@ -593,6 +593,8 @@ public sealed class SetupServiceTests
 
         public Task<AgentRemoteResult> CompareAsync(AgentRemoteRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<AgentPullRunResult> DismissAsync(AgentPullRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<AgentPullRunResult> PullAsync(AgentPullRequest request, CancellationToken cancellationToken)
         {
             Calls.Add("agents pull");

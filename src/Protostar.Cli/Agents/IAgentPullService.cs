@@ -29,6 +29,21 @@ internal interface IAgentPullService
     /// deleted.
     /// </remarks>
     Task<AgentPullRunResult> PullAsync(AgentPullRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Keeps this machine's copies named <see cref="AgentPullRequest.Names"/> of an agent deleted or renamed in the registry
+    /// here as they are, unsynced: <c>protostar agents dismiss</c>.
+    /// </summary>
+    /// <remarks>
+    /// The agents' copy of <see cref="Skills.ISkillPullService.DismissAsync"/>. Settles the decision such a copy leaves
+    /// without touching any file: the ledger remembers the copy's content as dismissed
+    /// (<see cref="AgentLedgerEntry.DismissedHash"/>), so push and the hook skip it, pull never renames it, and setup no longer
+    /// counts it as a decision. A later edit brings the question back. Only a copy the registry's list shows to be of a
+    /// removed agent (by its sync record, or by its content for a copy with none) can be dismissed; otherwise the run fails
+    /// with <see cref="AgentPullRunFailure.NothingToDismiss"/>. Returns one <see cref="AgentPullStatus.RemovedInRegistry"/>
+    /// entry per dismissed copy, marked <see cref="AgentPullEntry.Dismissed"/>.
+    /// </remarks>
+    Task<AgentPullRunResult> DismissAsync(AgentPullRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>Which registry and harnesses to compare.</summary>
@@ -99,6 +114,12 @@ internal enum AgentPullRunFailure
 
     /// <summary>The requested version of the named agent could not be fetched; see the detail.</summary>
     VersionNotFound,
+
+    /// <summary>
+    /// <c>agents dismiss</c> found no copy of that name here that is a copy of an agent deleted or renamed in the registry;
+    /// the detail is the name.
+    /// </summary>
+    NothingToDismiss,
 }
 
 /// <summary>How an agent on this machine compares with the registry.</summary>
@@ -199,7 +220,12 @@ internal enum AgentPullStatus
 /// <param name="Path">The agent file.</param>
 /// <param name="Message">Why it failed, or a note; <c>null</c> otherwise.</param>
 /// <param name="Project">The project's display name for a project agent; <c>null</c> for a personal agent.</param>
-internal sealed record AgentPullEntry(IHarness Harness, string Name, AgentPullStatus Status, int Version, string Path, string? Message, string? Project = null);
+/// <param name="Dismissed">
+/// For <see cref="AgentPullStatus.RemovedInRegistry"/>, the user chose to keep this copy here unsynced
+/// (<c>protostar agents dismiss</c>), so it is no longer a decision.
+/// </param>
+internal sealed record AgentPullEntry(
+    IHarness Harness, string Name, AgentPullStatus Status, int Version, string Path, string? Message, string? Project = null, bool Dismissed = false);
 
 /// <summary>The result of a pull run.</summary>
 /// <param name="Version">The version asked for with <c>--version</c>; <c>null</c> for current versions.</param>

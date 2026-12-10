@@ -529,7 +529,11 @@ which version the registry has, with the ways out: `protostar agents push NAME -
 keeps your copy, `protostar agents pull NAME --force` takes the registry's, and
 `protostar agents push NAME --as NEW-NAME` followed by `protostar agents pull NAME`
 keeps both. A copy of an
-agent deleted or renamed in the registry is reported, not uploaded. A registry from before agents is
+agent deleted or renamed in the registry is reported, not uploaded. So is a copy with no
+sync record here (restored dotfiles, a lost `~/.protostar`) whose content equals a version
+of such an agent, when the registry keeps those versions' hashes (`agent-tombstone-hashes`):
+it is recorded as that version and reported as kept, never uploaded under the old name. A
+registry from before agents is
 named as too old instead of failing. Exit code 1 when anything was not backed up.
 
 You rarely need to run it: at the end of each session the capture hook backs up the
@@ -574,6 +578,10 @@ keeps the path the agent was pushed from, so every machine has it in the same
 place). The same applies when a fresh machine pulls a renamed agent, whose stored
 file still says its old name. An edited copy of a renamed agent, and any copy of a
 deleted agent, is kept and reported; local files are never deleted.
+A copy with no sync record whose content equals a version of the renamed agent follows
+the rename the same way. Until you settle a kept copy, `protostar setup` ends with "needs
+a decision"; [`protostar agents dismiss`](#protostar-agents-dismiss-name) is the way to
+say "keep it here, stop asking".
 
 Project agents follow the folder's project exactly as project skills do,
 including after `protostar project link`. That includes agents pulled while the folder
@@ -654,6 +662,31 @@ ambiguous, the registry refused, or confirmation was needed and not possible.
 | `--personal-only` | Only the personal agent of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
+
+### `protostar agents dismiss <NAME>`
+
+Keep this machine's copy of an agent deleted or renamed in the registry exactly as it
+is, unsynced, and stop being asked about it. No file and nothing in the registry
+changes: the ledger remembers the copy's content as dismissed, so `agents push` and
+the capture hook skip it, `agents pull` never renames it, and `protostar setup` no
+longer counts it as a decision. If you edit the copy again, the question comes back.
+
+```console
+$ protostar agents dismiss oldie
+Dismissed oldie at ~/.claude/agents/oldie.md: Deleted in the registry (at v1). Dismissed: kept here as it is, unsynced, and never uploaded. Delete the file when you no longer want it, or run `protostar agents push oldie --force` to back it up as a separate agent named 'oldie'.
+```
+
+Only a copy that `protostar agents remote` lists as **gone from the registry** can be
+dismissed; any other name exits `1` with "Nothing to dismiss". `push NAME --force`
+still backs a dismissed copy up as a separate agent.
+
+| Option | Description |
+|---|---|
+| `-H, --harness <ID>` | Only this harness's copies. |
+| `--harness-home <DIR>` | Override the harness config root (testing or a non-default location). |
+| `--project <DIR>` | The folder whose project agents count too. Defaults to the current directory. |
+| `--personal-only` | Only personal agents. |
+| `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
 ## `protostar sessions`
 

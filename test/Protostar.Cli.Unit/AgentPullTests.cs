@@ -379,6 +379,118 @@ public sealed class AgentPullTests : IDisposable
         Assert.Equal("---\r\nname: code-reviewer\r\ndescription: d\r\n---\r\nbody\r\n", Encoding.UTF8.GetString(AgentInstaller.Named(same, "code-reviewer")));
     }
 
+    // ----- A copy with no sync record, and dismissing a removed copy (cli#141) -----
+
+    private static RegistryMeta WithRemovedHashes => new()
+    {
+        ApiMajors = [1],
+        Capabilities = [.. MetaOnlyRegistry.Current.Capabilities!, RegistryCapability.AgentTombstoneHashes],
+    };
+
+    private Task<AgentPullRunResult> Dismiss(params string[] names) =>
+        Sut().DismissAsync(new AgentPullRequest(names, null, Home, RegistryUrl), CancellationToken.None);
+
+    [Fact]
+    public async Task An_unsynced_copy_of_a_renamed_agent_follows_the_rename_and_is_never_installed_twice()
+    {
+        _meta.Meta = WithRemovedHashes;
+        _api.Publish(null, "reviewer.md", "reviewer", "v1");
+        var file = Write(Path.Combine(Agents, "reviewer.md"), FakeAgentApi.File("reviewer", "v1"));
+        _api.Rename(null, "reviewer", "code-reviewer");
+
+        var remote = await Remote();
+        var result = await Pull();
+        var again = await Pull();
+
+        var before = Assert.Single(remote.Agents, a => a.Name == "reviewer");
+        Assert.Equal(AgentSyncState.RemovedInRegistry, before.State);
+        Assert.Contains("This copy has no sync record here, but it is identical to v1", before.Note);
+        Assert.Equal(AgentSyncState.UpdateAvailable, Assert.Single(remote.Agents, a => a.Name == "code-reviewer").State);
+        Assert.Equal(AgentPullStatus.FollowedRename, Assert.Single(result.Entries, e => e.Name == "reviewer").Status);
+        Assert.Equal(AgentPullStatus.UpToDate, Assert.Single(result.Entries, e => e.Name == "code-reviewer").Status);
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(file));
+        Assert.Equal(["reviewer.md"], Directory.GetFiles(Agents).Select(Path.GetFileName));
+        Assert.Equal(AgentPullStatus.UpToDate, Assert.Single(again.Entries).Status);
+        Assert.Empty(_api.Downloads);
+    }
+
+    [Fact]
+    public async Task An_unsynced_copy_of_a_deleted_agent_is_kept_and_offers_dismiss()
+    {
+        _meta.Meta = WithRemovedHashes;
+        _api.Publish(null, "oldie.md", "oldie", "v1");
+        Write(Path.Combine(Agents, "oldie.md"), FakeAgentApi.File("oldie", "v1"));
+        _api.Delete(null, "oldie");
+
+        var entry = Assert.Single((await Pull()).Entries);
+
+        Assert.Equal((AgentPullStatus.RemovedInRegistry, false), (entry.Status, entry.Dismissed));
+        Assert.Contains("This copy has no sync record here, but it is identical to v1", entry.Message);
+        Assert.Contains("`protostar agents dismiss oldie`", entry.Message);
+    }
+
+    [Fact]
+    public async Task Without_the_hashes_an_unsynced_copy_of_a_removed_agent_is_only_here_as_before()
+    {
+        _api.Publish(null, "oldie.md", "oldie", "v1");
+        Write(Path.Combine(Agents, "oldie.md"), FakeAgentApi.File("oldie", "v1"));
+        _api.Delete(null, "oldie");
+
+        var remote = await Remote();
+
+        Assert.Equal(AgentSyncState.LocalOnly, Assert.Single(remote.Agents).State);
+    }
+
+    [Fact]
+    public async Task Dismiss_settles_a_kept_copy_until_it_is_edited()
+    {
+        _meta.Meta = WithRemovedHashes;
+        _api.Publish(null, "oldie.md", "oldie", "v1");
+        var file = Write(Path.Combine(Agents, "oldie.md"), FakeAgentApi.File("oldie", "v1"));
+        _api.Delete(null, "oldie");
+
+        var dismissed = await Dismiss("oldie");
+        var pulled = await Pull();
+        Write(file, FakeAgentApi.File("oldie", "edited after the dismiss"));
+        var afterEdit = await Pull();
+
+        var entry = Assert.Single(dismissed.Entries);
+        Assert.True(entry.Dismissed);
+        Assert.Contains("Dismissed: kept here as it is, unsynced", entry.Message);
+        Assert.Equal(AgentPushService.Hash(Encoding.UTF8.GetBytes(FakeAgentApi.File("oldie", "v1"))), _ledger.Get(Registry, file)!.DismissedHash);
+        Assert.True(Assert.Single(pulled.Entries).Dismissed);
+        Assert.Empty(new Protostar.Cli.Setup.SetupStepResult(Protostar.Cli.Setup.SetupStep.Agents, Protostar.Cli.Setup.SetupOutcome.AlreadyDone) { AgentPull = pulled }.AgentDecisions);
+        Assert.False(Assert.Single(afterEdit.Entries).Dismissed);
+        Assert.Equal(FakeAgentApi.File("oldie", "edited after the dismiss"), File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task A_dismissed_copy_of_a_renamed_agent_is_never_renamed()
+    {
+        _api.Publish(null, "reviewer.md", "reviewer", "v1");
+        await Pull();
+        _api.Rename(null, "reviewer", "code-reviewer");
+        var file = Path.Combine(Agents, "reviewer.md");
+
+        await Dismiss("reviewer");
+        var result = await Pull();
+
+        Assert.True(Assert.Single(result.Entries, e => e.Name == "reviewer").Dismissed);
+        Assert.Equal(FakeAgentApi.File("reviewer", "v1"), File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task Dismissing_a_copy_of_an_agent_still_in_the_registry_changes_nothing()
+    {
+        _api.Publish(null, "reviewer.md", "reviewer", "v1");
+        await Pull();
+
+        var result = await Dismiss("reviewer");
+
+        Assert.Equal((AgentPullRunFailure.NothingToDismiss, "reviewer"), (result.Failure, result.Detail));
+        Assert.Null(_ledger.Get(Registry, Path.Combine(Agents, "reviewer.md"))!.DismissedHash);
+    }
+
     private sealed class Tokens : IAccessTokenProvider
     {
         public Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken) => Task.FromResult(SessionLookups.Of(Token));

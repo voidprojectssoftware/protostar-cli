@@ -139,6 +139,8 @@ app.Configure(config =>
             .WithDescription("Rename an agent in the registry, keeping its history; this machine's copies get the new `name:` line and stay where they are.");
         agents.AddCommand<AgentsDeleteCommand>("delete")
             .WithDescription("Delete an agent and all its versions from the registry. Local files are never deleted.");
+        agents.AddCommand<AgentsDismissCommand>("dismiss")
+            .WithDescription("Keep a local copy of an agent deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
     });
 
     config.AddBranch(Named("sessions"), sessions =>

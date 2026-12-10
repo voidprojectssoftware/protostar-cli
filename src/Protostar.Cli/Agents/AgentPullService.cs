@@ -191,6 +191,40 @@ internal sealed class AgentPullService : IAgentPullService
         return new AgentPullRunResult(AgentPullRunFailure.None, null, registry, entries, request.Version);
     }
 
+    /// <inheritdoc />
+    public async Task<AgentPullRunResult> DismissAsync(AgentPullRequest request, CancellationToken cancellationToken)
+    {
+        var context = await OpenAsync(request.HarnessId, request.HarnessHome, request.Registry, request.ProjectStart, cancellationToken);
+        if (context.Failure != AgentPullRunFailure.None)
+            return AgentPullRunResult.Fail(context.Failure, context.Detail, context.Registry);
+
+        var registry = context.Registry!;
+        var entries = new List<AgentPullEntry>();
+        foreach (var name in request.Names)
+        {
+            var found = false;
+            foreach (var target in context.Targets)
+            {
+                MatchAll(target, InScope(target, context.Agents), out var leftovers);
+                foreach (var leftover in leftovers.Where(l => string.Equals(l.Name, name, StringComparison.Ordinal)))
+                {
+                    if (RemovedCopyOf(context, target, leftover) is not { Hash: { } hash } removed)
+                        continue;
+                    found = true;
+                    var dismissed = removed with { Recorded = removed.Recorded with { DismissedHash = hash } };
+                    _ledger.Record(registry, leftover.Path, dismissed.Recorded);
+                    entries.Add(new AgentPullEntry(target.Harness, leftover.Name!, AgentPullStatus.RemovedInRegistry, dismissed.Recorded.Version,
+                        leftover.Path, RemovalNote(dismissed, pulling: true), target.ProjectName, Dismissed: true));
+                }
+            }
+
+            if (!found)
+                return AgentPullRunResult.Fail(AgentPullRunFailure.NothingToDismiss, name, registry);
+        }
+
+        return new AgentPullRunResult(AgentPullRunFailure.None, null, registry, entries);
+    }
+
     /// <summary>Decides how a local copy whose bytes hash to <paramref name="hash"/> compares with <paramref name="remote"/>, given the last recorded sync.</summary>
     /// <remarks>
     /// <paramref name="recorded"/> is only passed when it was synced as this agent (same name and project). The rules are
@@ -336,7 +370,7 @@ internal sealed class AgentPullService : IAgentPullService
             var renamed = target.Local
                 .Where(l => SamePath(l.Path, path))
                 .Select(l => RemovedCopyOf(context, target, l))
-                .FirstOrDefault(r => r is { Edited: false } && r.Removal.RenamedTo == current.Name);
+                .FirstOrDefault(r => r is { Edited: false, Dismissed: false } && r.Removal.RenamedTo == current.Name);
             return renamed is null
                 ? new AgentComparison(harness, remote.Name, AgentSyncState.Conflict, remote, path, null, OccupiedNote(path), project)
                 : new AgentComparison(harness, remote.Name, AgentSyncState.UpdateAvailable, remote, path, renamed.Recorded.Version,
@@ -376,16 +410,37 @@ internal sealed class AgentPullService : IAgentPullService
 
     // The removal behind a local copy no registry agent claims: the ledger says it synced as a registry agent of this
     // target's scope, and the registry says that agent was deleted or renamed after the version the copy synced.
+    // A copy the ledger has no record of is matched by content instead (UnsyncedAgentCopy).
     private RemovedCopy? RemovedCopyOf(Context context, Target target, DiscoveredAgent local)
     {
-        if (context.Listing is not { } listing || _ledger.Get(context.Registry!, local.Path) is not { } recorded)
+        if (context.Listing is not { } listing)
             return null;
+        if (_ledger.Get(context.Registry!, local.Path) is not { } recorded)
+            return context.MatchByContent ? UnsyncedCopyOf(listing, target, local) : null;
         if (recorded.ProjectId is null != (target.Scope == AgentScope.Personal))
             return null;
         if (listing.RemovalOf(recorded.Name, recorded.ProjectId, recorded.Version) is not { } removal)
             return null;
 
-        return new RemovedCopy(local, recorded, removal, HashOrNull(local.Path) != recorded.ContentHash);
+        var hash = HashOrNull(local.Path);
+        return new RemovedCopy(local, recorded, removal, hash != recorded.ContentHash) { Hash = hash };
+    }
+
+    // A copy the ledger has no record of (a restored backup, dotfiles, a lost sync history) whose content is a version of an
+    // agent deleted or renamed in this target's scope: a copy of that agent, unedited since that version (cli#141). The
+    // record it would have had is returned, not written; following a rename, or a dismiss, records it.
+    private static RemovedCopy? UnsyncedCopyOf(RegistryAgentList listing, Target target, DiscoveredAgent local)
+    {
+        var inProject = target.Scope == AgentScope.Project;
+        if (inProject && target.ProjectId is null || !UnsyncedAgentCopy.Possible(listing, local.Name!, inProject))
+            return null;
+        if (HashOrNull(local.Path) is not { } hash ||
+            UnsyncedAgentCopy.Recognise(listing, local.Name!, inProject ? target.ProjectId : null, hash) is not { Removal: var removal, Recorded: var recorded })
+        {
+            return null;
+        }
+
+        return new RemovedCopy(local, recorded, removal, Edited: false, Unsynced: true) { Hash = hash };
     }
 
     // Follows a rename for an unedited copy by setting its name line, and returns the copy under its new name; reports anything
@@ -393,11 +448,11 @@ internal sealed class AgentPullService : IAgentPullService
     // elsewhere agree on where the agent lives. Never deletes a local file.
     private (AgentPullEntry Entry, DiscoveredAgent? Renamed) SettleRemoved(Target target, RemovedCopy removed, Uri registry)
     {
-        var (local, recorded, removal, edited) = removed;
+        var (local, recorded, removal, edited, _) = removed;
         AgentPullEntry Kept(string note) =>
-            new(target.Harness, local.Name!, AgentPullStatus.RemovedInRegistry, recorded.Version, local.Path, note, target.ProjectName);
+            new(target.Harness, local.Name!, AgentPullStatus.RemovedInRegistry, recorded.Version, local.Path, note, target.ProjectName, removed.Dismissed);
 
-        if (removal.RenamedTo is not { } newName || edited)
+        if (removal.RenamedTo is not { } newName || edited || removed.Dismissed)
             return (Kept(RemovalNote(removed, pulling: true)), null);
 
         if (target.Local.Any(l => string.Equals(l.Name, newName, StringComparison.Ordinal)))
@@ -428,20 +483,34 @@ internal sealed class AgentPullService : IAgentPullService
     /// <summary>What happened to a removed agent this copy came from, and the ways out, as remote and pull say it.</summary>
     private static string RemovalNote(RemovedCopy removed, bool pulling)
     {
-        var (local, _, removal, edited) = removed;
+        var (local, recorded, removal, edited, unsynced) = removed;
         var quoted = Quote(local.Name!);
+        var how = removal.RenamedTo is { } renamed ? $"renamed to '{renamed}'" : "deleted";
+        if (removed.Dismissed)
+        {
+            return $"{char.ToUpperInvariant(how[0])}{how[1..]} in the registry (at v{removal.LastVersion}). Dismissed: kept here as it is, unsynced, " +
+                $"and never uploaded{(removal.RenamedTo is null ? "" : " or renamed")}. Delete the file when you no longer want it, or run " +
+                $"`protostar agents push {quoted} --force` to back it up as a separate agent named '{local.Name}'.";
+        }
+
+        var since = unsynced ? $". This copy has no sync record here, but it is identical to v{recorded.Version}" : " after this copy last synced";
+        var dismiss = $"`protostar agents dismiss {quoted}` keeps it here unsynced and stops asking";
         if (removal.RenamedTo is not { } newName)
         {
             var why = edited ? "This copy has changes made here and is kept" : "This copy is kept";
-            return $"Deleted from the registry (at v{removal.LastVersion}) after this copy last synced. {why}: remove it if you no longer want it, " +
-                $"or run `protostar agents push {quoted} --force` to restore it.";
+            return $"Deleted from the registry (at v{removal.LastVersion}){since}. {why}: remove it if you no longer want it, " +
+                $"run `protostar agents push {quoted} --force` to restore it, or {dismiss}.";
         }
 
         if (!edited)
-            return $"Renamed to '{newName}' in the registry (at v{removal.LastVersion}). `protostar agents pull` renames this copy to match.";
+        {
+            return $"Renamed to '{newName}' in the registry (at v{removal.LastVersion}){(unsynced ? since : "")}. " +
+                "`protostar agents pull` renames this copy to match.";
+        }
+
         return $"Renamed to '{newName}' in the registry (at v{removal.LastVersion}), but this copy has changes made here, so it " +
             (pulling ? "was not renamed" : "will not be renamed") +
-            $". Move them into '{newName}', or run `protostar agents push {quoted} --force` to keep this as a separate agent named '{local.Name}'.";
+            $". Move them into '{newName}', run `protostar agents push {quoted} --force` to keep this as a separate agent named '{local.Name}', or {dismiss}.";
     }
 
     private static string? HashOrNull(string path)
@@ -625,7 +694,11 @@ internal sealed class AgentPullService : IAgentPullService
             }
         }
 
-        return new Context(AgentPullRunFailure.None, null, registry, targets, agents, session.AccessToken, here, list);
+        // A copy with no sync record is matched by content only when the registry says its tombstones carry the hashes.
+        return new Context(AgentPullRunFailure.None, null, registry, targets, agents, session.AccessToken, here, list)
+        {
+            MatchByContent = check.Supports(RegistryCapability.AgentTombstoneHashes) == CapabilitySupport.Listed,
+        };
     }
 
     // Which project the folder is in, and the checkout root its project agents live under: the repo top level of this
@@ -715,9 +788,20 @@ internal sealed class AgentPullService : IAgentPullService
         AgentPullRunFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<Target> Targets, IReadOnlyList<RegistryAgent> Agents, string? AccessToken,
         Here? Here = null, RegistryAgentList? Listing = null)
     {
+        /// <summary>The registry lists <c>agent-tombstone-hashes</c>, so a copy with no sync record can be recognised (<see cref="UnsyncedAgentCopy"/>).</summary>
+        public bool MatchByContent { get; init; }
+
         public static Context Fail(AgentPullRunFailure failure, string? detail, Uri? registry) => new(failure, detail, registry, [], [], null);
     }
 
     // A local copy of an agent the registry deleted or renamed since the copy synced, and whether it was edited here since.
-    private sealed record RemovedCopy(DiscoveredAgent Local, AgentLedgerEntry Recorded, RegistryRemovedAgent Removal, bool Edited);
+    // Unsynced: the ledger had no record of the copy; it was recognised by content as Recorded's version. Hash: the copy's
+    // content now, null when unreadable.
+    private sealed record RemovedCopy(DiscoveredAgent Local, AgentLedgerEntry Recorded, RegistryRemovedAgent Removal, bool Edited, bool Unsynced = false)
+    {
+        public string? Hash { get; init; }
+
+        /// <summary>The user chose to keep this copy, as it is now, here unsynced (<c>protostar agents dismiss</c>).</summary>
+        public bool Dismissed => Hash is not null && Recorded.DismissedHash == Hash;
+    }
 }

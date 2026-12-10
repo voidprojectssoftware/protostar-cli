@@ -81,7 +81,7 @@ internal sealed class AgentPushService : IAgentPushService
             if (agent.Name is null || agent.Description is null || Hash(agent) is not { } hash)
                 continue;
             var recorded = _ledger.Get(uri, agent.Path);
-            if (recorded is not null && (Vouches(recorded, agent) && recorded.ContentHash == hash || recorded.RefusedHash == hash))
+            if (recorded is not null && (Vouches(recorded, agent) && recorded.ContentHash == hash || recorded.RefusedHash == hash || recorded.DismissedHash == hash))
                 continue;
             changed.Add(agent);
         }
@@ -167,6 +167,16 @@ internal sealed class AgentPushService : IAgentPushService
             seen[key] = (agent, hash);
 
             var recorded = _ledger.Get(registry, agent.Path);
+
+            // The user chose to keep this copy of a removed agent here unsynced (`agents dismiss`): nothing to send or ask.
+            if (!request.Force && request.As is null && recorded?.DismissedHash is { } dismissed && dismissed == hash)
+            {
+                entries[i] = new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Skipped, recorded.Version,
+                    $"Dismissed: '{recorded.Name}' was deleted or renamed in the registry, and this copy is kept here unsynced. " +
+                    $"`protostar agents push {Quote(agent.Name!)} --force` backs it up as a separate agent.", recorded.ProjectId));
+                continue;
+            }
+
             if (!request.Force && request.As is null && recorded is not null && Vouches(recorded, agent) && recorded.ContentHash == hash)
             {
                 if (verify)
@@ -193,6 +203,12 @@ internal sealed class AgentPushService : IAgentPushService
         }
 
         var mustList = verify && (unconfirmed.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null));
+
+        // A copy no sync record vouches for may still be a byte-identical copy of an agent since deleted or renamed
+        // (cli#141). The command and the hook both check, but only for such a copy, which was about to be uploaded anyway,
+        // and only from a registry that sends the hashes: an unchanged or ledgered agent still costs the hook nothing, and an
+        // older registry is pushed to exactly as before.
+        var unsynced = request.As is null && pending.Any(p => Synced(registry, selected[p.Index]) is null);
         if (pending.Count == 0 && !mustList)
             return new AgentPushRunResult(AgentPushRunFailure.None, null, registry, entries.Select(e => e!).ToList());
 
@@ -244,11 +260,22 @@ internal sealed class AgentPushService : IAgentPushService
             return here;
         }
 
+        var match = unsynced && check.Supports(RegistryCapability.AgentTombstoneHashes) == CapabilitySupport.Listed;
+        RegistryAgentList? listed = null;
+        if (mustList || match)
+        {
+            listed = await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
+            if (listed.Agents is null)
+                return AgentPushRunResult.Fail(AgentPushRunFailure.ListFailed, listed.Error, registry);
+        }
+
+        if (match)
+            await MatchUnsyncedAsync(registry, selected, pending, entries, gone, listed!, HereAsync, request.Force, cancellationToken);
+
         if (mustList)
         {
-            var list = await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
-            if (list.Agents is not { } agents)
-                return AgentPushRunResult.Fail(AgentPushRunFailure.ListFailed, list.Error, registry);
+            var list = listed!;
+            var agents = list.Agents!;
 
             // An unedited project agent copy recorded under a project other than its folder's (pulled while the folder was
             // linked elsewhere) is still that project's agent, or this folder's project's and never synced there
@@ -574,6 +601,48 @@ internal sealed class AgentPushService : IAgentPushService
         return false;
     }
 
+    // Recognises each pending copy that no sync record vouches for but whose content is a version of an agent deleted or
+    // renamed in its scope (UnsyncedAgentCopy). It is recorded as having synced that version, which is what it is, so every
+    // later run treats it like any other copy of a removed agent; then it is reported rather than uploaded, or, with
+    // --force, restored on purpose as a new agent. A project agent's folder is resolved only when a removed project agent of
+    // its name carries hashes, so a never-synced copy of a new agent costs no extra request.
+    private async Task MatchUnsyncedAsync(
+        Uri registry, IReadOnlyList<DiscoveredAgent> selected, List<(int Index, byte[] Content, string Hash)> pending, AgentPushEntry?[] entries,
+        HashSet<int> gone, RegistryAgentList list, Func<DiscoveredAgent, Task<ApiResult<RemoteProject>>> here, bool force, CancellationToken cancellationToken)
+    {
+        foreach (var (index, _, hash) in pending.ToList())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var agent = selected[index];
+            var inProject = agent.Scope == AgentScope.Project;
+            if (Synced(registry, agent) is not null || !UnsyncedAgentCopy.Possible(list, agent.Name!, inProject))
+                continue;
+
+            Guid? scope = null;
+            if (inProject)
+            {
+                var folder = await here(agent);
+                if (!folder.Ok || folder.Value!.ProjectId is not { } id)
+                    continue;
+                scope = id;
+            }
+
+            if (UnsyncedAgentCopy.Recognise(list, agent.Name!, scope, hash) is not { Removal: var removal, Recorded: var recorded })
+                continue;
+
+            _ledger.Record(registry, agent.Path, recorded);
+            if (force)
+            {
+                gone.Add(index);
+                continue;
+            }
+
+            pending.RemoveAll(p => p.Index == index);
+            entries[index] = new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Removed, removal.LastVersion,
+                UnsyncedAgentCopy.PushMessage(agent.Name!, removal, recorded.Version), removal.ProjectId, RenamedTo: removal.RenamedTo));
+        }
+    }
+
     private RegistryRemovedAgent? Removal(Uri registry, DiscoveredAgent agent, RegistryAgentList list) =>
         Synced(registry, agent) is { } recorded ? list.RemovalOf(recorded.Name, recorded.ProjectId, recorded.Version) : null;
 
@@ -675,13 +744,14 @@ internal sealed class AgentPushService : IAgentPushService
                 $"has been created since. This copy is of the old one. {kept} Run `protostar agents push {quoted} --force` to replace the new one with it.";
         }
 
+        var dismiss = $"`protostar agents dismiss {quoted}` to keep it here unsynced and stop being asked";
         if (removal.RenamedTo is not { } renamedTo)
         {
             return $"{changed}'{name}' was deleted from the registry (at v{removal.LastVersion}) after this copy last synced. {kept} " +
-                $"Run `protostar agents push {quoted} --force` to restore it{(edited ? " with your changes" : "")}, or remove this copy.";
+                $"Run `protostar agents push {quoted} --force` to restore it{(edited ? " with your changes" : "")}, remove this copy, or run {dismiss}.";
         }
 
         return $"{changed}'{name}' was renamed to '{renamedTo}' in the registry (at v{removal.LastVersion}) after this copy last synced. {kept} " +
-            $"Run `protostar agents push {quoted} --force` to keep it as a separate agent named '{name}', or remove this copy.";
+            $"Run `protostar agents push {quoted} --force` to keep it as a separate agent named '{name}', remove this copy, or run {dismiss}.";
     }
 }
