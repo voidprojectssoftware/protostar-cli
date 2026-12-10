@@ -715,7 +715,7 @@ public sealed class AgentPushTests : IDisposable
         var real = Personal("real.md", "real");
         await Sut().PushAsync(Request(), CancellationToken.None);
         var first = Personal("dup-a.md", "dup");
-        var second = Personal("z/dup-b.md", "dup", "Different body");
+        var second = Personal(Path.Combine("z", "dup-b.md"), "dup", "Different body");
 
         var fresh = await Sut().PushAsync(Request(fromHook: true), CancellationToken.None);
         var quiet = Sut().Changed(Home, Repo, RegistryUrl);
@@ -737,7 +737,7 @@ public sealed class AgentPushTests : IDisposable
     public async Task A_run_that_backed_up_a_change_is_recorded_as_a_success_noting_a_stuck_copy_but_a_new_refusal_fails_it()
     {
         Personal("dup-a.md", "dup");
-        var second = Personal("z/dup-b.md", "dup", "Different body");
+        var second = Personal(Path.Combine("z", "dup-b.md"), "dup", "Different body");
         var real = Personal("real.md", "real");
 
         var fresh = CapturePresenter.Record(await Sut().PushAsync(Request(fromHook: true), CancellationToken.None), "x: line");
@@ -753,7 +753,7 @@ public sealed class AgentPushTests : IDisposable
     public async Task A_named_push_that_settles_its_agent_is_recorded_and_names_others_still_refused()
     {
         Personal("dup-a.md", "dup");
-        var second = Personal("z/dup-b.md", "dup", "Different body");
+        var second = Personal(Path.Combine("z", "dup-b.md"), "dup", "Different body");
         var linter = Personal("linter.md", "linter");
         await Sut().PushAsync(Request(), CancellationToken.None);
         _api.PushFromElsewhere(null, "linter", "changed elsewhere");
