@@ -416,7 +416,7 @@ internal sealed class AgentPullService : IAgentPullService
         if (context.Listing is not { } listing)
             return null;
         if (_ledger.Get(context.Registry!, local.Path) is not { } recorded)
-            return UnsyncedCopyOf(listing, target, local);
+            return context.MatchByContent ? UnsyncedCopyOf(listing, target, local) : null;
         if (recorded.ProjectId is null != (target.Scope == AgentScope.Personal))
             return null;
         if (listing.RemovalOf(recorded.Name, recorded.ProjectId, recorded.Version) is not { } removal)
@@ -694,7 +694,11 @@ internal sealed class AgentPullService : IAgentPullService
             }
         }
 
-        return new Context(AgentPullRunFailure.None, null, registry, targets, agents, session.AccessToken, here, list);
+        // A copy with no sync record is matched by content only when the registry says its tombstones carry the hashes.
+        return new Context(AgentPullRunFailure.None, null, registry, targets, agents, session.AccessToken, here, list)
+        {
+            MatchByContent = check.Supports(RegistryCapability.AgentTombstoneHashes) == CapabilitySupport.Listed,
+        };
     }
 
     // Which project the folder is in, and the checkout root its project agents live under: the repo top level of this
@@ -784,6 +788,9 @@ internal sealed class AgentPullService : IAgentPullService
         AgentPullRunFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<Target> Targets, IReadOnlyList<RegistryAgent> Agents, string? AccessToken,
         Here? Here = null, RegistryAgentList? Listing = null)
     {
+        /// <summary>The registry lists <c>agent-tombstone-hashes</c>, so a copy with no sync record can be recognised (<see cref="UnsyncedAgentCopy"/>).</summary>
+        public bool MatchByContent { get; init; }
+
         public static Context Fail(AgentPullRunFailure failure, string? detail, Uri? registry) => new(failure, detail, registry, [], [], null);
     }
 

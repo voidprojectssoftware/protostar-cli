@@ -12,7 +12,7 @@ namespace Protostar.Cli.Unit;
 internal sealed class FakeAgentApi : IAgentApi
 {
     private readonly Dictionary<(Guid?, string), Stored> _agents = [];
-    private readonly Dictionary<(Guid?, string), (int Last, string? RenamedTo)> _removed = [];
+    private readonly Dictionary<(Guid?, string), (int Last, string? RenamedTo, IReadOnlyList<RegistryRemovedAgentVersion>? Versions)> _removed = [];
 
     public List<(string Path, SkillProject? Project)> Pushed { get; } = [];
 
@@ -51,7 +51,7 @@ internal sealed class FakeAgentApi : IAgentApi
 
     public void Delete(Guid? projectId, string name)
     {
-        _removed[(projectId, name)] = (_agents[(projectId, name)].Version, null);
+        _removed[(projectId, name)] = (_agents[(projectId, name)].Version, null, _agents[(projectId, name)].RemovedVersions);
         _agents.Remove((projectId, name));
     }
 
@@ -61,7 +61,7 @@ internal sealed class FakeAgentApi : IAgentApi
         _agents.Remove((projectId, name));
         agent.Name = newName;
         _agents[(projectId, newName)] = agent;
-        _removed[(projectId, name)] = (agent.Version, newName);
+        _removed[(projectId, name)] = (agent.Version, newName, agent.RemovedVersions);
         _removed.Remove((projectId, newName));
     }
 
@@ -143,7 +143,7 @@ internal sealed class FakeAgentApi : IAgentApi
         ListCalls++;
         return Task.FromResult(new RegistryAgentList(
             _agents.Select(a => new RegistryAgent(a.Value.Name, a.Value.Version, a.Value.Hash, a.Key.Item1, a.Key.Item1 is null ? null : "app", a.Value.First, "A test agent.", a.Value.Path)).ToList(),
-            _removed.Select(r => new RegistryRemovedAgent(r.Key.Item2, r.Key.Item1, r.Value.Last, r.Value.RenamedTo)).ToList(),
+            _removed.Select(r => new RegistryRemovedAgent(r.Key.Item2, r.Key.Item1, r.Value.Last, r.Value.RenamedTo) { Versions = r.Value.Versions ?? [] }).ToList(),
             null));
     }
 
@@ -164,5 +164,9 @@ internal sealed class FakeAgentApi : IAgentApi
         public string Hash => FakeAgentApi.Hash(Versions[Version].Bytes);
 
         public void Add(byte[] bytes, string path) => Versions[++Version] = (bytes, path);
+
+        // What the registry's tombstone keeps of each version (agent-tombstone-hashes).
+        public IReadOnlyList<RegistryRemovedAgentVersion> RemovedVersions =>
+            Versions.OrderBy(v => v.Key).Select(v => new RegistryRemovedAgentVersion(v.Key, FakeAgentApi.Hash(v.Value.Bytes))).ToList();
     }
 }
