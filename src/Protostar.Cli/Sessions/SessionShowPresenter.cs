@@ -160,7 +160,7 @@ internal static class SessionShowPresenter
             }
 
             _out.Line(new Span("Skills used", "bold"));
-            var nameWidth = Math.Min(MaxSkillName, used.Max(u => u.Skill.Name.Length));
+            var nameWidth = Math.Min(MaxSkillName, used.Max(u => Label(u.Skill.Name, u.Skill.CurrentName).Length));
             var usesWidth = used.Max(u => Uses(u.Skill).Length);
             var versionWidth = used.Max(u => Version(u.Skill).Length);
             foreach (var u in used)
@@ -177,7 +177,7 @@ internal static class SessionShowPresenter
 
                 Span[] line =
                 [
-                    new("  " + Truncate(u.Skill.Name, MaxSkillName).PadRight(nameWidth) + "  "),
+                    new("  " + Truncate(Label(u.Skill.Name, u.Skill.CurrentName), MaxSkillName).PadRight(nameWidth) + "  "),
                     new(Uses(u.Skill).PadLeft(usesWidth), "grey"),
                     new("  " + Version(u.Skill).PadRight(versionWidth)),
                 ];
@@ -201,7 +201,7 @@ internal static class SessionShowPresenter
             }
 
             _out.Line(new Span("Agents used", "bold"));
-            var nameWidth = Math.Min(MaxSkillName, used.Max(a => a.Name.Length));
+            var nameWidth = Math.Min(MaxSkillName, used.Max(a => Label(a.Name, a.CurrentName).Length));
             var usesWidth = used.Max(a => Uses(a.Uses).Length);
             var versionWidth = used.Max(a => Version(a.Version, a.VersionInferred).Length);
             foreach (var a in used)
@@ -210,7 +210,7 @@ internal static class SessionShowPresenter
                     : a.ProjectId is null ? new Span("personal", "grey")
                     : new Span("project", "grey");
                 _out.Line(
-                    new Span("  " + Truncate(a.Name, MaxSkillName).PadRight(nameWidth) + "  "),
+                    new Span("  " + Truncate(Label(a.Name, a.CurrentName), MaxSkillName).PadRight(nameWidth) + "  "),
                     new Span(Uses(a.Uses).PadLeft(usesWidth), "grey"),
                     new Span("  " + Version(a.Version, a.VersionInferred).PadRight(versionWidth) + "  "),
                     note);
@@ -219,6 +219,11 @@ internal static class SessionShowPresenter
             if (used.Any(a => a.VersionInferred))
                 _out.Line(new Span("  ? the version in use then, inferred from when the agent's versions were pushed", "grey"));
         }
+
+        // The name a skill or agent goes by now, with the one the session used when it was renamed since
+        // ("ef-migrator (was migrator)"), so the name shown is one `agents pull` and get_agent find.
+        private static string Label(string name, string? currentName) =>
+            currentName is { } current && current != name ? $"{current} (was {name})" : name;
 
         private static string Uses(SessionSkill skill) => Uses(skill.Uses);
 

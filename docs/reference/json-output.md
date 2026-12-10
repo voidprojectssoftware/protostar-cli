@@ -183,16 +183,21 @@ Each skill has the fields `get_session_skills` gives (see [The MCP tools](#the-m
 `name` (a plugin's skill as `plugin:skill`), `uses`, `firstUsedAt`, `lastUsedAt`,
 `skillId` and `version` when it matched one of your registry skills,
 `versionInferred` (`true` when `version` is present: it is inferred from when
-versions were pushed) and `deleted` (since deleted from the registry). It adds:
+versions were pushed), `deleted` (since deleted from the registry) and
+`currentName` (the skill's name now, which differs from `name` once it was
+renamed; absent when it matched none, or from a registry too old to say). It adds:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `installedHere` | boolean | A skill of that name is installed on this machine: a personal skill, or a project skill of the folder the command ran in when that folder is the session's project. Absent for a plugin's skill, which is not looked for, and when the skills on this machine (or the folder's project) could not be read. |
+| `installedHere` | boolean | A skill of its current name (`currentName`, else `name`) is installed on this machine: a personal skill, or a project skill of the folder the command ran in when that folder is the session's project. Absent for a plugin's skill, which is not looked for, and when the skills on this machine (or the folder's project) could not be read. |
 
 Each agent has the registry's fields: `name`, `uses`, `firstUsedAt`,
 `lastUsedAt`, `agentId` (absent once deleted), `projectId` (absent for a
 personal agent), `version` with `versionInferred: true` (the newest version
-pushed by the time the session ended; absent when none was) and `deleted`.
+pushed by the time the session ended; absent when none was), `deleted` and
+`currentName` (the agent's name now, which differs from `name` once it was
+renamed; absent once deleted, or from a registry too old to say). A name another
+agent took over after the session reads as `deleted: true`, never as that agent.
 
 ## `search`
 
@@ -241,7 +246,7 @@ codes add fields of their own, listed below.
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
 | `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `search` needs `search`. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
 | `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path. For `get_agent`, you have no agent of that name (in that project), or no such version. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
-| `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills` |
+| `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
 | `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` and `files`. Give the id. | MCP `get_memory` |
 | `ambiguous_agent` | More than one of your agents has that name (a personal and a project agent, or several projects). The error adds `agents`: objects with `name`, `projectId`, `project` and `version`. Give `project`. | MCP `get_agent` |

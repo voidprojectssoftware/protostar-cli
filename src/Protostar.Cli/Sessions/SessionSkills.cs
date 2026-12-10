@@ -21,7 +21,7 @@ internal interface ISessionSkills
     Task<IReadOnlyList<UsedSkill>?> GetAsync(OpenedSession session, string? harnessHome, string workingDirectory, CancellationToken cancellationToken);
 }
 
-/// <summary>One skill a session used, as the registry reports it, and whether a skill of that name is installed here.</summary>
+/// <summary>One skill a session used, as the registry reports it, and whether a skill of the name it goes by now (<see cref="SessionSkill.LookupName"/>) is installed here.</summary>
 /// <param name="InstalledHere">
 /// <c>null</c> when it was not looked for: a plugin skill (its name is <c>plugin:skill</c>), which comes from a plugin
 /// rather than a skill folder, a harness protostar cannot list skills for, or skills on this machine that could not be read.
@@ -97,9 +97,9 @@ internal sealed class SessionSkills : ISessionSkills
             bool? installed;
             if (UsedSkill.IsPluginName(skill.Name))
                 installed = null;
-            else if (personal.Contains(skill.Name))
+            else if (personal.Contains(skill.LookupName))
                 installed = true;
-            else if (here.TryGetValue(skill.Name, out var projectRoot))
+            else if (here.TryGetValue(skill.LookupName, out var projectRoot))
                 installed = await (inSessionProject ??= IsSessionProjectAsync(session, projectRoot, cancellationToken));
             else
                 installed = false;

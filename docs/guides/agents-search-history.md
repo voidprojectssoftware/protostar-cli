@@ -48,16 +48,20 @@ speaks MCP over standard input and output.
 | `list_sessions` | Optionally `project`, `machine` (a machine id), `since` (an ISO 8601 date or time) and `limit` (1 to 100, default 25) | Backed-up sessions, newest activity first, as `protostar sessions list --json` prints them. Sessions not backed up yet are not listed. |
 | `get_session` | `id` (a whole id or enough of its start), and optionally `full` and `offset` | The session's record and its messages in order: prompts, replies and tool calls, each with an `index`. With `full`, also tool inputs and results, and each subagent's conversation where it ran. The records are those of `protostar sessions show --json`. |
 | `get_session_skills` | `id` (a whole id or enough of its start) | The session's record and the skills it and its subagents used, earliest first: `name`, `uses`, `firstUsedAt`, `lastUsedAt`, and the registry skill it matched (`skillId`) with `version` and `versionInferred: true`. A transcript records only a skill's name, so the registry infers the version as the newest one pushed by the time the session used it; with none pushed by then, `version` is absent. A plugin skill (`plugin:skill`) matches no registry skill. `deleted: true` marks a skill since deleted. |
+| `get_session_agents` | `id` (a whole id or enough of its start) | The session's record and your custom agents it and its subagents delegated to, earliest first: `name` (as the session called it), `currentName` (the agent's name now, the one `get_agent` takes; it differs once the agent was renamed), `uses`, `firstUsedAt`, `lastUsedAt`, `agentId`, `projectId` (absent for a personal agent) and `version` with `versionInferred: true`, inferred as the newest version pushed by the time the session ended. Built-in and plugin agent types are never listed. `deleted: true` marks an agent since deleted, or a name another agent took over after the session. Needs a registry that lists `session-agents`. |
 | `get_memory` | `project` (an id or text in its name), and optionally `path` | The project's memory files as the registry has them now: `path`, `version`, the machine that wrote it and its `content`. |
-| `get_agent` | `name`, and optionally `project` (an id or text in its name) and `version` | One of your custom agents as the registry has it: `name`, `projectId`, `project`, `version`, `description`, `path` (in the agents folder), `pushedAt` and `content`, the whole Markdown file. `project` is needed only when the name is both a personal and a project agent, or in several projects; the error `ambiguous_agent` lists them. Installing an agent stays a CLI action. |
+| `get_agent` | `name`, and optionally `project` (an id or text in its name), `personal` (`true` for the personal agent) and `version` | One of your custom agents as the registry has it: `name`, `projectId`, `project`, `version`, `description`, `path` (in the agents folder), `pushedAt` and `content`, the whole Markdown file. When the name is both a personal and a project agent, or in several projects, pass `personal: true` for the personal one (in `~/.claude/agents`) or `project` for a project one; `personal` and `project` are not given together. Without either, the error `ambiguous_agent` lists the candidates, each with the `arguments` that read it (`{"name": ..., "personal": true}` or `{"name": ..., "project": "<projectId>"}`). Installing an agent stays a CLI action. |
 
 A typical exchange: the agent calls `search` with "EF Core migration", takes the
 `id` of the session hit, calls `get_session` with it to read the prompts,
 replies and tool calls in order, and `get_session_skills` to see which skills it
 used, so it can repeat the approach with the same ones. To delegate the way it
-did before, it calls `search` with `kind: agent` and what the work needs (for
-example "review migrations"), then `get_agent` with the hit's `name` to read the
-agent's definition.
+did before, it calls `get_session_agents` with the same `id` to see which of your
+agents the session used, then `get_agent` with each one's `currentName` (and
+`personal: true`, or `project` set to its `projectId`, when the name is in more
+than one scope) to read the agent's definition. To find an agent for new work, it
+calls `search` with `kind: agent` and what the work needs (for example "review
+migrations"), then `get_agent` with the hit's `name`.
 
 ## Secrets stay redacted
 
