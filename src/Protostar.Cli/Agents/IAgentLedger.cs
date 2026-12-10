@@ -31,6 +31,11 @@ internal interface IAgentLedger
 /// <param name="RefusedVersion">The registry's current version at a stale refusal, or the removed agent's last version.</param>
 /// <param name="RefusedAsRemoved">True when the refusal was because the agent was deleted or renamed, not stale.</param>
 /// <param name="RefusedRenamedTo">For a refusal because of a rename, the agent's name in the registry then.</param>
+/// <param name="DismissedHash">
+/// The content of this copy of a removed agent that the user chose to keep here unsynced (<c>protostar agents dismiss</c>).
+/// While the copy has this content it is never uploaded or renamed, and pull, remote and setup no longer list it as a
+/// decision. <c>null</c> when not dismissed.
+/// </param>
 internal sealed record AgentLedgerEntry(
     string ContentHash, int Version, string Name, Guid? ProjectId, string? RefusedHash = null, int? RefusedVersion = null,
-    bool RefusedAsRemoved = false, string? RefusedRenamedTo = null);
+    bool RefusedAsRemoved = false, string? RefusedRenamedTo = null, string? DismissedHash = null);

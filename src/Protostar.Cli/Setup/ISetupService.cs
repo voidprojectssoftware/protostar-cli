@@ -174,7 +174,7 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
 
     /// <summary>The agents the pull kept or left alone that only the user can settle, as <see cref="SkillDecisions"/> for skills.</summary>
     public IReadOnlyList<AgentPullEntry> AgentDecisions =>
-        AgentPull?.Entries.Where(e => e.Status is AgentPullStatus.ChangedBoth or AgentPullStatus.RemovedInRegistry
+        AgentPull?.Entries.Where(e => !e.Dismissed && e.Status is AgentPullStatus.ChangedBoth or AgentPullStatus.RemovedInRegistry
             or AgentPullStatus.LocalChanges or AgentPullStatus.Conflict).ToList() ?? [];
 }
 
