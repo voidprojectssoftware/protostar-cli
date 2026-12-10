@@ -1,5 +1,6 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Memory;
@@ -26,8 +27,14 @@ internal static class SetupPresenter
     /// <summary>The interaction a setup run reports to, printing each step and prompting on this console.</summary>
     /// <param name="catalog">Names harnesses in failure messages.</param>
     /// <param name="pushCommand">The exact command that backs up sessions later, printed when the backup is skipped.</param>
-    public static SetupInteraction Interaction(IHarnessCatalog catalog, string pushCommand) => new(
-        step => Step(step, catalog, pushCommand),
+    /// <param name="record">Takes the agent push's capture record when it left nothing failed, as <c>agents push</c> does.</param>
+    public static SetupInteraction Interaction(IHarnessCatalog catalog, string pushCommand, Action<CaptureRecord> record) => new(
+        step =>
+        {
+            if (step.AgentPush is { } agentPush)
+                CapturePresenter.RecordSettled(agentPush, record);
+            Step(step, catalog, pushCommand);
+        },
         ConfirmBackup,
         RunBackupAsync(catalog));
 
@@ -244,7 +251,7 @@ internal static class SetupPresenter
     }
 
     // The agents' copy of Skills: the push's line, then the pull's, one line per agent that changed, and every decision with
-    // its way out. Personal agents only, so there is no project column.
+    // its way out. A project agent is named with its project, as the Skills step names a project skill.
     private static List<string> Agents(SetupStepResult step, IHarnessCatalog catalog)
     {
         if (step.Skip == SetupSkip.NotSignedIn)
@@ -256,7 +263,7 @@ internal static class SetupPresenter
         var pushed = AgentPushPresenter.FailureMessage(push, catalog) is { } pushFailure
             ? $"Push: [red]{Markup.Escape(pushFailure)}[/]"
             : push.Entries.Count == 0
-                ? "Pushed: no personal agents on this machine."
+                ? "Pushed: no agents on this machine."
                 : $"Pushed: {push.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Created)} backed up, " +
                   $"{push.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Unchanged)} already backed up" +
                   (push.Entries.Count(e => e.Outcome.Status is AgentPushStatus.Stale or AgentPushStatus.Removed) is > 0 and var held
@@ -265,14 +272,14 @@ internal static class SetupPresenter
                       ? $", [red]{problems} not backed up[/]" : "") + ".";
         var pushLines = push.Entries
             .Where(e => e.Outcome.Status is AgentPushStatus.Created or AgentPushStatus.Refused or AgentPushStatus.Conflict or AgentPushStatus.Failed)
-            .Select(e => Markup.Escape(e.Agent.Name ?? e.Agent.RelativePath) + ": " + AgentPushPresenter.Describe(e.Outcome));
+            .Select(e => Markup.Escape(e.Outcome.ProjectName is { } project ? $"{e.Agent.Name} ({project})" : e.Agent.Name ?? e.Agent.RelativePath) + ": " + AgentPushPresenter.Describe(e.Outcome));
 
         var pull = step.AgentPull!;
         if (AgentPullPresenter.FailureMessage(pull.Failure, pull.Detail, pull.Registry, catalog) is { } failure)
             return [$"{pushed} Pull: {(step.Skip == SetupSkip.RegistryTooOld ? "[yellow]" : "[red]")}{Markup.Escape(failure)}[/]", .. pushLines];
 
-        var summary = pull.Entries.Count == 0 ? "Pulled: no personal agents in the registry yet." : $"Pulled: {AgentPullPresenter.Summary(pull)}.";
-        string Line(AgentPullEntry e) => Markup.Escape(e.Name) + ": " + AgentPullPresenter.Describe(e);
+        var summary = pull.Entries.Count == 0 ? "Pulled: no agents in the registry yet." : $"Pulled: {AgentPullPresenter.Summary(pull)}.";
+        string Line(AgentPullEntry e) => Markup.Escape(e.Project is { } project ? $"{e.Name} ({project})" : e.Name) + ": " + AgentPullPresenter.Describe(e);
         var decisions = step.AgentDecisions;
         var changed = pull.Entries.Where(e => e.Status is not (AgentPullStatus.UpToDate or AgentPullStatus.OtherProject) && !decisions.Contains(e)).ToList();
         var lines = new List<string> { $"{pushed} {summary}" };

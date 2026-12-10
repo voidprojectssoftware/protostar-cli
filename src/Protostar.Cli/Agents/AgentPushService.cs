@@ -76,18 +76,28 @@ internal sealed class AgentPushService : IAgentPushService
         }
 
         var changed = new List<DiscoveredAgent>();
+        var names = new HashSet<(AgentScope, string?, string)>();
         foreach (var agent in Discover(null, harnessHome, projectStart, out _))
         {
             if (agent.Name is null || agent.Description is null || Hash(agent) is not { } hash)
                 continue;
+            var duplicate = !names.Add(Key(agent));
             var recorded = _ledger.Get(uri, agent.Path);
-            if (recorded is not null && (Vouches(recorded, agent) && recorded.ContentHash == hash || recorded.RefusedHash == hash || recorded.DismissedHash == hash))
+            if (recorded is not null && (Vouches(recorded, agent) && recorded.ContentHash == hash || Remembers(recorded, hash, duplicate) || recorded.DismissedHash == hash))
                 continue;
             changed.Add(agent);
         }
 
         return changed;
     }
+
+    // Whether a refusal of these exact bytes still stands: a duplicate's only while another file still holds its name, so the
+    // copy left once the other goes is backed up by the next SessionEnd.
+    private static bool Remembers(AgentLedgerEntry recorded, string hash, bool duplicate) =>
+        recorded.RefusedHash == hash && (recorded.RefusedDuplicateOf is null || duplicate);
+
+    // An agent's identity in its scope: two files with one key are the same agent to the registry.
+    private static (AgentScope, string?, string) Key(DiscoveredAgent agent) => (agent.Scope, Root(agent), agent.Name!.ToLowerInvariant());
 
     /// <inheritdoc />
     public async Task<AgentPushRunResult> PushAsync(AgentPushRequest request, CancellationToken cancellationToken)
@@ -134,6 +144,7 @@ internal sealed class AgentPushService : IAgentPushService
         var entries = new AgentPushEntry?[selected.Count];
         var pending = new List<(int Index, byte[] Content, string Hash)>();
         var unconfirmed = new List<(int Index, byte[] Content, string Hash)>();
+        var renamedHere = new List<(int Index, byte[] Content, string Hash)>();
         // --as pushes under a new name, so there is no record of it to confirm: it always uploads.
         var verify = !request.FromHook && request.As is null;
         var seen = new Dictionary<(AgentScope, string?, string), (DiscoveredAgent Agent, string? Hash)>();
@@ -158,15 +169,14 @@ internal sealed class AgentPushService : IAgentPushService
             }
 
             var hash = Hash(content);
-            var key = (agent.Scope, Root(agent), agent.Name.ToLowerInvariant());
+            var key = Key(agent);
+            var recorded = _ledger.Get(registry, agent.Path);
             if (seen.TryGetValue(key, out var first))
             {
-                entries[i] = new AgentPushEntry(agent, CompareWithFirst(first.Agent, first.Hash, hash));
+                entries[i] = new AgentPushEntry(agent, Duplicate(registry, agent, recorded, first.Agent, first.Hash, hash));
                 continue;
             }
             seen[key] = (agent, hash);
-
-            var recorded = _ledger.Get(registry, agent.Path);
 
             // The user chose to keep this copy of a removed agent here unsynced (`agents dismiss`): nothing to send or ask.
             if (!request.Force && request.As is null && recorded?.DismissedHash is { } dismissed && dismissed == hash)
@@ -174,6 +184,21 @@ internal sealed class AgentPushService : IAgentPushService
                 entries[i] = new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Skipped, recorded.Version,
                     $"Dismissed: '{recorded.Name}' was deleted or renamed in the registry, and this copy is kept here unsynced. " +
                     $"`protostar agents push {Quote(agent.Name!)} --force` backs it up as a separate agent.", recorded.ProjectId));
+                continue;
+            }
+
+            // Its name line says another name than the agent this file synced as: renamed by editing the file, Claude Code's own
+            // way. Uploading it would fork the agent into two registry agents at one path, which no machine can hold both of, so
+            // it is refused with the command that renames the agent (cli#143). The command first lists, to see whether the old
+            // agent is still there to rename; the hook refuses from the ledger alone.
+            if (request.As is null && recorded is not null && RenamedHere(recorded, agent))
+            {
+                if (verify)
+                    renamedHere.Add((i, content, hash));
+                else
+                    entries[i] = new AgentPushEntry(agent, request.FromHook && recorded.RefusedAsRename && recorded.RefusedHash == hash
+                        ? new AgentPushOutcome(AgentPushStatus.Refused, recorded.Version, RenamedHereMessage(recorded.Name, agent.Name) + Remembered, recorded.ProjectId, Remembered: true)
+                        : RefuseRenamedHere(registry, agent, recorded, hash, RenamedHereMessage(recorded.Name, agent.Name)));
                 continue;
             }
 
@@ -187,30 +212,34 @@ internal sealed class AgentPushService : IAgentPushService
             }
 
             // The registry already refused exactly these bytes. The hook answers from the ledger until the file changes.
-            if (request.FromHook && recorded is not null && recorded.RefusedHash == hash)
+            if (request.FromHook && recorded is not null && recorded.RefusedHash == hash && recorded.RefusedDuplicateOf is null)
             {
-                const string remembered = " Refused earlier; not sent again until it changes.";
                 entries[i] = new AgentPushEntry(agent, recorded.RefusedAsRemoved
                     ? new AgentPushOutcome(AgentPushStatus.Removed, recorded.RefusedVersion,
-                        RemovedMessage(agent.Name, new RegistryRemovedAgent(agent.Name, recorded.ProjectId, recorded.RefusedVersion ?? 0, recorded.RefusedRenamedTo), edited: true) + remembered,
+                        RemovedMessage(agent.Name, new RegistryRemovedAgent(agent.Name, recorded.ProjectId, recorded.RefusedVersion ?? 0, recorded.RefusedRenamedTo), edited: true) + Remembered,
                         recorded.ProjectId, Remembered: true, RenamedTo: recorded.RefusedRenamedTo)
                     : new AgentPushOutcome(AgentPushStatus.Stale, recorded.RefusedVersion,
-                        StaleMessage(Vouches(recorded, agent) ? recorded.Version : 0, recorded.RefusedVersion) + remembered, recorded.ProjectId, Remembered: true));
+                        StaleMessage(Vouches(recorded, agent) ? recorded.Version : 0, recorded.RefusedVersion) + Remembered, recorded.ProjectId, Remembered: true));
                 continue;
             }
 
             pending.Add((i, content, hash));
         }
 
-        var mustList = verify && (unconfirmed.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null));
+        var mustList = verify && (unconfirmed.Count > 0 || renamedHere.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null));
 
         // A copy no sync record vouches for may still be a byte-identical copy of an agent since deleted or renamed
         // (cli#141). The command and the hook both check, but only for such a copy, which was about to be uploaded anyway,
         // and only from a registry that sends the hashes: an unchanged or ledgered agent still costs the hook nothing, and an
         // older registry is pushed to exactly as before.
         var unsynced = request.As is null && pending.Any(p => Synced(registry, selected[p.Index]) is null);
+        AgentPushRunResult Done() => new(AgentPushRunFailure.None, null, registry, entries.Select(e => e!).ToList())
+        {
+            StillRefused = request.Names.Count == 0 ? [] : StillRefused(registry, discovered.Except(selected)),
+        };
+
         if (pending.Count == 0 && !mustList)
-            return new AgentPushRunResult(AgentPushRunFailure.None, null, registry, entries.Select(e => e!).ToList());
+            return Done();
 
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } session })
@@ -225,7 +254,7 @@ internal sealed class AgentPushService : IAgentPushService
         }
 
         // An older registry has no /v1/agents: say so before anything is sent, rather than failing on a 404.
-        var projectAgents = pending.Concat(unconfirmed).Any(p => selected[p.Index].Scope == AgentScope.Project);
+        var projectAgents = pending.Concat(unconfirmed).Concat(renamedHere).Any(p => selected[p.Index].Scope == AgentScope.Project);
         var check = projectAgents
             ? await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents, RegistryCapability.Projects)
             : await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents);
@@ -239,14 +268,14 @@ internal sealed class AgentPushService : IAgentPushService
         {
             // Nothing pending means the one agent was refused locally (no name or description, unreadable): that is the answer.
             if (pending.FirstOrDefault() is not { Content: { } asContent } asOne)
-                return new AgentPushRunResult(AgentPushRunFailure.None, null, registry, entries.Select(e => e!).ToList());
+                return Done();
             var taken = await RegistryNamesAsync(registry, session.AccessToken, selected[0], cancellationToken);
             if (taken.Failure is { } takenFailure)
                 return takenFailure;
             if (RegistryHolder(asNew, taken) is { } registryHolder)
                 return AgentPushRunResult.Fail(AgentPushRunFailure.InvalidAs, Taken(asNew, registryHolder, selected[0], local, taken), registry);
             entries[asOne.Index] = new AgentPushEntry(selected[asOne.Index], await PushAsAsync(registry, session.AccessToken, selected[asOne.Index], asContent, asNew, cancellationToken));
-            return new AgentPushRunResult(AgentPushRunFailure.None, null, registry, entries.Select(e => e!).ToList());
+            return Done();
         }
 
         var gone = new HashSet<int>();
@@ -276,6 +305,14 @@ internal sealed class AgentPushService : IAgentPushService
         {
             var list = listed!;
             var agents = list.Agents!;
+
+            foreach (var (index, content, hash) in renamedHere)
+            {
+                if (SettleRenamedHere(registry, selected[index], content, hash, list, request.Force) is { } settled)
+                    entries[index] = new AgentPushEntry(selected[index], settled);
+                else
+                    pending.Add((index, content, hash));
+            }
 
             // An unedited project agent copy recorded under a project other than its folder's (pulled while the folder was
             // linked elsewhere) is still that project's agent, or this folder's project's and never synced there
@@ -367,7 +404,7 @@ internal sealed class AgentPushService : IAgentPushService
             entries[index] = new AgentPushEntry(selected[index], await PushOneAsync(
                 registry, session.AccessToken, selected[index], content, hash, request.Force, gone.Contains(index), elsewhere.Contains(index), cancellationToken));
 
-        return new AgentPushRunResult(AgentPushRunFailure.None, null, registry, entries.Select(e => e!).ToList());
+        return Done();
     }
 
     // Pushes one agent on the base its copy last synced, and records the result. With force a stale refusal is answered by
@@ -423,12 +460,12 @@ internal sealed class AgentPushService : IAgentPushService
         else if (outcome.Status == AgentPushStatus.Stale)
         {
             var entry = basis ?? new AgentLedgerEntry(string.Empty, 0, name, outcome.ProjectId);
-            _ledger.Record(registry, agent.Path, entry with { RefusedHash = hash, RefusedVersion = outcome.Version, RefusedAsRemoved = false, RefusedRenamedTo = null });
+            _ledger.Record(registry, agent.Path, entry.Refusing(hash, outcome.Version));
             outcome = outcome with { Message = StaleMessage(based, outcome.Version, syncedElsewhere: elsewhere) };
         }
         else if (outcome.Status == AgentPushStatus.Removed && basis is not null)
         {
-            _ledger.Record(registry, agent.Path, basis with { RefusedHash = hash, RefusedVersion = outcome.Version, RefusedAsRemoved = true, RefusedRenamedTo = outcome.RenamedTo });
+            _ledger.Record(registry, agent.Path, basis.Refusing(hash, outcome.Version, asRemoved: true, renamedTo: outcome.RenamedTo));
             outcome = outcome with { Message = RemovedMessage(name, new RegistryRemovedAgent(name, outcome.ProjectId, outcome.Version ?? 0, outcome.RenamedTo), edited: true) };
         }
 
@@ -650,9 +687,89 @@ internal sealed class AgentPushService : IAgentPushService
     private AgentPushOutcome RefuseRemoved(Uri registry, DiscoveredAgent agent, string hash, RegistryRemovedAgent removal)
     {
         var recorded = Synced(registry, agent)!;
-        _ledger.Record(registry, agent.Path, recorded with { RefusedHash = hash, RefusedVersion = removal.LastVersion, RefusedAsRemoved = true, RefusedRenamedTo = removal.RenamedTo });
+        _ledger.Record(registry, agent.Path, recorded.Refusing(hash, removal.LastVersion, asRemoved: true, renamedTo: removal.RenamedTo));
         return new AgentPushOutcome(AgentPushStatus.Removed, removal.LastVersion, RemovedMessage(agent.Name!, removal, edited: true), recorded.ProjectId, RenamedTo: removal.RenamedTo);
     }
+
+    private const string Remembered = " Refused earlier; not sent again until it changes.";
+
+    // A second file of a name already taken in its scope is never sent. The refusal is recorded like the registry's, so the hook
+    // does not start a push for the file at every SessionEnd (cli#143). Once recorded, the outcome is marked remembered, by the
+    // command too, since it is decided here without the registry: it is the same stuck copy, not news. The record holds until
+    // the file changes or the other file stops holding the name. An identical copy is recorded too, though nothing is lost.
+    private AgentPushOutcome Duplicate(
+        Uri registry, DiscoveredAgent agent, AgentLedgerEntry? recorded, DiscoveredAgent first, string? firstHash, string hash)
+    {
+        var outcome = CompareWithFirst(first, firstHash, hash);
+        if (recorded is { RefusedDuplicateOf: not null } && recorded.RefusedHash == hash)
+            return outcome with { Message = outcome.Status == AgentPushStatus.Conflict ? outcome.Message + Remembered : outcome.Message, Remembered = true };
+        _ledger.Record(registry, agent.Path, (recorded ?? new AgentLedgerEntry(string.Empty, 0, agent.Name!, null)).Refusing(hash, duplicateOf: first.Path));
+        return outcome;
+    }
+
+    // A record of this very file synced as an agent of the same scope under another name: the name line was edited.
+    private static bool RenamedHere(AgentLedgerEntry recorded, DiscoveredAgent agent) =>
+        recorded.ContentHash.Length > 0 && recorded.ProjectId is not null == (agent.Scope == AgentScope.Project) &&
+        !string.Equals(recorded.Name, agent.Name, StringComparison.Ordinal);
+
+    // The command's answer for a file renamed by editing its name line, once it has the registry's list; null to push it. While
+    // the agent it synced as is there it is refused, naming `agents rename`. When the registry already made that very rename
+    // elsewhere, the copy is recorded under the new name and goes on like any other: unchanged, or pushed on its base when it
+    // has other edits. When that agent is gone some other way there is nothing to rename: refused, or with --force backed up as
+    // a new agent (its old record dropped, so it is sent with no base).
+    private AgentPushOutcome? SettleRenamedHere(Uri registry, DiscoveredAgent agent, byte[] content, string hash, RegistryAgentList list, bool force)
+    {
+        var recorded = _ledger.Get(registry, agent.Path)!;
+        var name = agent.Name!;
+        var removal = list.RemovalOf(recorded.Name, recorded.ProjectId, recorded.Version);
+        if (removal is null && list.Agents!.Any(a => a.ProjectId == recorded.ProjectId && string.Equals(a.Name, recorded.Name, StringComparison.Ordinal)))
+            return RefuseRenamedHere(registry, agent, recorded, hash, RenamedHereMessage(recorded.Name, name));
+
+        if (removal?.RenamedTo == name)
+        {
+            var unedited = OnlyNameChanged(content, recorded);
+            _ledger.Record(registry, agent.Path, new AgentLedgerEntry(unedited ? hash : recorded.ContentHash, recorded.Version, name, recorded.ProjectId));
+            return unedited
+                ? new AgentPushOutcome(AgentPushStatus.Unchanged, recorded.Version,
+                    $"Already renamed from '{recorded.Name}' in the registry: recorded this copy under its new name.", recorded.ProjectId)
+                : null;
+        }
+
+        if (force)
+        {
+            _ledger.Forget(registry, agent.Path);
+            return null;
+        }
+
+        var how = removal is null ? "is no longer in the registry" : removal.RenamedTo is { } other ? $"was renamed to '{other}' in the registry" : "was deleted from the registry";
+        return RefuseRenamedHere(registry, agent, recorded, hash,
+            $"Its `name:` line now says '{name}', but it synced as '{recorded.Name}', which {how} since, so there is no agent to rename. Nothing was uploaded. " +
+            $"Run `protostar agents push {Quote(name)} --force` to back it up as a new agent named '{name}'.");
+    }
+
+    // Refuses a file renamed by editing its name line, and remembers it so the hook does not offer it again until it changes.
+    // The record still names the agent it synced as, which is what `agents rename` looks for.
+    private AgentPushOutcome RefuseRenamedHere(Uri registry, DiscoveredAgent agent, AgentLedgerEntry recorded, string hash, string message)
+    {
+        _ledger.Record(registry, agent.Path, recorded.Refusing(hash, asRename: true));
+        return new AgentPushOutcome(AgentPushStatus.Refused, recorded.Version, message, recorded.ProjectId);
+    }
+
+    /// <summary>Why a file whose <c>name</c> line was edited from <paramref name="oldName"/> to <paramref name="newName"/> was not uploaded, and the ways on.</summary>
+    internal static string RenamedHereMessage(string oldName, string newName) =>
+        $"Its `name:` line now says '{newName}', but this file synced as '{oldName}': a rename made by editing the file. It was not uploaded as a new agent, " +
+        $"which would leave '{oldName}' and '{newName}' in the registry at one path. Run `protostar agents rename {Quote(oldName)} {Quote(newName)}` to rename " +
+        $"the agent there and here, keeping its history. To keep both instead, put the name back and run `protostar agents push {Quote(oldName)} --as {Quote(newName)}`.";
+
+    /// <summary>True when <paramref name="content"/> is the content <paramref name="recorded"/> synced, apart from its <c>name</c> line.</summary>
+    internal static bool OnlyNameChanged(byte[] content, AgentLedgerEntry recorded) =>
+        Hash(AgentInstaller.Named(content, recorded.Name)) == recorded.ContentHash;
+
+    // The agents a named run left out whose current content a refusal is still recorded for, so a run that settled the named
+    // ones is not taken to mean every agent is backed up.
+    private List<DiscoveredAgent> StillRefused(Uri registry, IEnumerable<DiscoveredAgent> others) =>
+        others.Where(a => a.Name is not null && Hash(a) is { } hash && _ledger.Get(registry, a.Path) is { } recorded &&
+                          recorded.RefusedHash == hash && recorded.DismissedHash != hash).ToList();
 
     private AgentLedgerEntry? Synced(Uri registry, DiscoveredAgent agent) =>
         _ledger.Get(registry, agent.Path) is { } recorded && Vouches(recorded, agent) ? recorded : null;

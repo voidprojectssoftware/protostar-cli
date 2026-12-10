@@ -23,13 +23,20 @@ internal interface IAgentPushService
     /// with agents the ledger says are synced lists the registry's agents once, so a copy of an agent deleted or renamed
     /// elsewhere is reported (<see cref="AgentPushStatus.Removed"/>) instead of uploaded, unless <see cref="AgentPushRequest.Force"/>.
     /// </para>
+    /// <para>
+    /// A file whose <c>name</c> line no longer says the agent it synced as is refused (<see cref="AgentPushStatus.Refused"/>),
+    /// naming <c>agents rename</c>: uploading it would fork the agent into two at one path (cli#143). That refusal, and a
+    /// same-name duplicate's, are remembered in the ledger like the registry's, so the hook does not offer the file again
+    /// until it changes (a duplicate's until it is the only file with its name).
+    /// </para>
     /// </remarks>
     Task<AgentPushRunResult> PushAsync(AgentPushRequest request, CancellationToken cancellationToken);
 
     /// <summary>The agents the push would upload: those whose bytes differ from their ledger record. Local only: no network.</summary>
     /// <remarks>
     /// What the capture hook asks at <c>SessionEnd</c> before starting a background push, so a session that changed no agent
-    /// costs a hash of each agent file and nothing else. A file the registry already refused with these exact bytes, and a
+    /// costs a hash of each agent file and nothing else. A file already refused with these exact bytes (by the registry, or as a
+    /// rename by edit or a same-name duplicate that still is one), and a
     /// file without a name, do not count: pushing them again would only be refused again.
     /// </remarks>
     IReadOnlyList<DiscoveredAgent> Changed(string? harnessHome, string? projectStart, string? registry);
@@ -111,6 +118,13 @@ internal sealed record AgentPushRunResult(AgentPushRunFailure Failure, string? D
 {
     /// <summary>True when the run went ahead and every agent reached the registry (or was an identical duplicate).</summary>
     public bool Succeeded => Failure == AgentPushRunFailure.None && Entries.All(e => e.Outcome.Succeeded || e.Outcome.Status == AgentPushStatus.Skipped);
+
+    /// <summary>
+    /// For a run of named agents, the other agents here whose current content was refused earlier and not sent since; empty
+    /// for a run of every agent, whose entries already say so.
+    /// </summary>
+    /// <remarks>Lets the record of a run that settled the named agents say what is still not backed up (cli#143).</remarks>
+    public IReadOnlyList<DiscoveredAgent> StillRefused { get; init; } = [];
 
     public static AgentPushRunResult Fail(AgentPushRunFailure failure, string? detail, Uri? registry = null) => new(failure, detail, registry, []);
 }

@@ -384,18 +384,18 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
-    public async Task Personal_agents_are_pushed_then_pulled_after_skills_and_never_forced()
+    public async Task Agents_personal_and_the_folders_projects_are_pushed_then_pulled_after_skills_and_never_forced()
     {
-        await Run(yes: true);
+        await Run(yes: true, projectStart: "/src/demo-app");
 
         Assert.True(_calls.IndexOf("pull") < _calls.IndexOf("agents push"), string.Join(", ", _calls));
         Assert.True(_calls.IndexOf("agents push") < _calls.IndexOf("agents pull"), string.Join(", ", _calls));
         var push = Assert.Single(_agentPush.Requests);
-        Assert.Null(push.ProjectStart);
+        Assert.Equal("/src/demo-app", push.ProjectStart);
         Assert.False(push.Force);
         Assert.False(push.FromHook);
         var pull = Assert.Single(_agentPull.Requests);
-        Assert.Null(pull.ProjectStart);
+        Assert.Equal("/src/demo-app", pull.ProjectStart);
         Assert.Empty(pull.Names);
         Assert.False(pull.Force);
         Assert.Equal("/harness", pull.HarnessHome);
@@ -465,12 +465,12 @@ public sealed class SetupServiceTests
         Assert.False(result.Succeeded);
     }
 
-    private async Task<SetupResult> Run(bool yes, bool canAsk = false)
+    private async Task<SetupResult> Run(bool yes, bool canAsk = false, string? projectStart = null)
     {
         _calls.Clear();
         _reported.Clear();
         var service = new SetupService(_signIn, _hooks, _push, _skills, _memory, _sessions, _defaultRegistry, _agentPush, _agentPull);
-        var request = new SetupRequest(Registry, "/harness", new SignInOptions("dev", true, TimeSpan.FromMinutes(5)), yes, canAsk, null);
+        var request = new SetupRequest(Registry, "/harness", new SignInOptions("dev", true, TimeSpan.FromMinutes(5)), yes, canAsk, projectStart);
         return await service.RunAsync(request, Interaction(), CancellationToken.None);
     }
 

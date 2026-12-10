@@ -8,8 +8,12 @@ namespace Protostar.Cli.Agents;
 internal static class AgentPushPresenter
 {
     /// <summary>Renders a push run and returns the exit code: 0 when every agent reached the registry, otherwise 1.</summary>
-    public static int Render(AgentPushRunResult result, IHarnessCatalog catalog)
+    /// <param name="result">The run.</param>
+    /// <param name="catalog">Names harnesses in failure messages.</param>
+    /// <param name="record">Takes the run's capture record when it left nothing failed (<see cref="Capture.CapturePresenter.RecordSettled"/>).</param>
+    public static int Render(AgentPushRunResult result, IHarnessCatalog catalog, Action<Capture.CaptureRecord> record)
     {
+        Capture.CapturePresenter.RecordSettled(result, record);
         var authority = result.Registry?.GetLeftPart(UriPartial.Authority) ?? string.Empty;
         if (FailureMessage(result, catalog) is { } failure)
         {

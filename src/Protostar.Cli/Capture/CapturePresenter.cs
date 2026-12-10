@@ -148,8 +148,8 @@ internal static class CapturePresenter
         output.WriteLine(line);
 
         var attention = result.Failure != AgentPushRunFailure.None ||
-            result.Entries.Any(e => e.Outcome.Status is AgentPushStatus.Refused or AgentPushStatus.Failed or AgentPushStatus.Conflict ||
-                                    e.Outcome is { Status: AgentPushStatus.Stale or AgentPushStatus.Removed, Remembered: false } ||
+            result.Entries.Any(e => e.Outcome.Status is AgentPushStatus.Failed ||
+                                    e.Outcome is { Status: AgentPushStatus.Refused or AgentPushStatus.Conflict or AgentPushStatus.Stale or AgentPushStatus.Removed, Remembered: false } ||
                                     e.Outcome is { Status: AgentPushStatus.Created, LeftProject: not null });
         if (attention)
             log($"{DateTimeOffset.UtcNow:O} {line}");
@@ -157,6 +157,17 @@ internal static class CapturePresenter
         return 0;
     }
 
+    /// <summary>The capture record of an agent push run, from the hook or the command.</summary>
+    /// <remarks>
+    /// <para>
+    /// A run fails when it stopped early, when an upload failed, or when it met a refusal for the first time: a decision only
+    /// the user can make, which <c>status</c> reports until a later run works. A refusal answered from the ledger
+    /// (<see cref="AgentPushOutcome.Remembered"/>) was already recorded as a failure when it was new, so it does not fail a
+    /// run that backed something else up (cli#143): that run is a success whose note names the copies still not backed up, as
+    /// does one that settled named agents while <see cref="AgentPushRunResult.StillRefused"/> lists others.
+    /// </para>
+    /// <para>The note also carries a copy filed in a project other than the one it last synced in, as before.</para>
+    /// </remarks>
     internal static CaptureRecord Record(AgentPushRunResult result, string line)
     {
         var now = DateTimeOffset.UtcNow;
@@ -164,7 +175,7 @@ internal static class CapturePresenter
         CaptureFailure? reason = result.Failure switch
         {
             AgentPushRunFailure.None => result.Entries.Any(e => e.Outcome.Status is AgentPushStatus.Failed) ? CaptureFailure.Other
-                : result.Entries.Any(e => e.Outcome.Status is AgentPushStatus.Refused or AgentPushStatus.Conflict or AgentPushStatus.Stale or AgentPushStatus.Removed)
+                : result.Entries.Any(e => e.Outcome is { Remembered: false, Status: AgentPushStatus.Refused or AgentPushStatus.Conflict or AgentPushStatus.Stale or AgentPushStatus.Removed })
                     ? CaptureFailure.Refused
                     : null,
             AgentPushRunFailure.NotLoggedIn => CaptureFailure.NotSignedIn,
@@ -173,10 +184,33 @@ internal static class CapturePresenter
             AgentPushRunFailure.Incompatible => CaptureFailure.Incompatible,
             _ => CaptureFailure.Other,
         };
-        return reason is null
-            ? new CaptureRecord(now, CaptureKind.Agents, true, registry, result.Entries.Count,
-                Note: result.Entries.Any(e => e.Outcome is { Status: AgentPushStatus.Created, LeftProject: not null }) ? ErrorText(line) : null)
-            : new CaptureRecord(now, CaptureKind.Agents, false, registry, result.Entries.Count, Reason: reason, Error: ErrorText(line));
+        if (reason is not null)
+            return new CaptureRecord(now, CaptureKind.Agents, false, registry, result.Entries.Count, Reason: reason, Error: ErrorText(line));
+
+        var stuck = result.Entries
+            .Where(e => e.Outcome is { Remembered: true, Status: not AgentPushStatus.Skipped })
+            .Select(e => e.Agent)
+            .Concat(result.StillRefused)
+            .Select(a => $"'{a.Name ?? a.RelativePath}' ({a.Path})")
+            .ToList();
+        var notes = new List<string>();
+        if (result.Entries.Any(e => e.Outcome is { Status: AgentPushStatus.Created, LeftProject: not null }))
+            notes.Add(ErrorText(line));
+        if (stuck.Count > 0)
+            notes.Add($"Still not backed up, refused earlier and not sent again until changed: {string.Join(", ", stuck)}. `protostar agents push` says why and what to do.");
+        return new CaptureRecord(now, CaptureKind.Agents, true, registry, result.Entries.Count, Note: notes.Count == 0 ? null : string.Join(" ", notes));
+    }
+
+    /// <summary>Records an agent push the user ran (the command or setup) when it left nothing failed, so <c>status</c> sees the settlement.</summary>
+    /// <remarks>
+    /// Agent backups otherwise heal only when a later <c>SessionEnd</c> finds a changed agent, so a refusal settled by hand
+    /// (<c>agents push NAME --force</c>) left <c>status</c> failing for good (cli#143). A run that did not work records nothing:
+    /// a push run offline, say, is no news about backups, and the hook's records stay the ones that report failures.
+    /// </remarks>
+    public static void RecordSettled(AgentPushRunResult result, Action<CaptureRecord> record)
+    {
+        if (result.Entries.Count > 0 && Record(result, $"protostar agents push: {DescribeAgents(result)}") is { Ok: true } settled)
+            record(settled);
     }
 
     // The background push names the project the registry filed the agent in, from the push's answer (as for skills).
@@ -190,17 +224,20 @@ internal static class CapturePresenter
         if (AgentPushPresenter.FailureMessage(result, null) is { } failure)
             return $"agents not backed up: {failure}";
 
-        var changed = result.Entries.Where(e => e.Outcome.Status != AgentPushStatus.Unchanged).ToList();
+        // An identical duplicate the ledger already answered for loses nothing, so it is not news at every SessionEnd.
+        var changed = result.Entries.Where(e => e.Outcome.Status != AgentPushStatus.Unchanged && e.Outcome is not { Status: AgentPushStatus.Skipped, Remembered: true }).ToList();
         if (changed.Count == 0)
             return "agents already backed up.";
-        return string.Join("; ", changed.Select(e => e.Outcome.Status switch
+        // Each part loses its own closing period, so the joined line never ends in two (cli#143).
+        return string.Join("; ", changed.Select(e => (e.Outcome.Status switch
         {
             AgentPushStatus.Created when e.Outcome.LeftProject is not null =>
                 $"agent '{e.Agent.Name}' backed up as v{e.Outcome.Version} {LeftProjectNote(e.Outcome)}",
             AgentPushStatus.Created => $"agent '{e.Agent.Name}' backed up as v{e.Outcome.Version}",
             AgentPushStatus.Stale => $"agent '{e.Agent.Name}' not backed up: {e.Outcome.Message} Run `protostar agents push {e.Agent.Name}` to choose which to keep",
+            AgentPushStatus.Conflict or AgentPushStatus.Skipped => $"agent '{e.Agent.Name}' at {e.Agent.RelativePath} not backed up: {e.Outcome.Message}",
             _ => $"agent '{e.Agent.Name ?? e.Agent.RelativePath}' not backed up: {e.Outcome.Message}",
-        })) + ".";
+        }).TrimEnd('.'))) + ".";
     }
 
     /// <summary>Writes the line for a background session push, logs it when it needs attention, and returns 0.</summary>

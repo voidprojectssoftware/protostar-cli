@@ -80,7 +80,7 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
             return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), Console.Out, CaptureLog.Append, CaptureRecords.Append);
         }
 
-        return AgentPushPresenter.Render(await _push.PushAsync(request, cancellation), _catalog);
+        return AgentPushPresenter.Render(await _push.PushAsync(request, cancellation), _catalog, CaptureRecords.Append);
     }
 }
 

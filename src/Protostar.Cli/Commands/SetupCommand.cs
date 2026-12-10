@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Setup;
@@ -8,7 +9,7 @@ using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
 
-/// <summary><c>protostar setup</c>: signs in, installs hooks, pushes and pulls skills and personal agents, and backs up sessions, idempotently.</summary>
+/// <summary><c>protostar setup</c>: signs in, installs hooks, pushes and pulls skills and agents (personal, and the current project's), and backs up sessions, idempotently.</summary>
 /// <remarks>The steps are in <see cref="SetupService"/> and the output in <see cref="SetupPresenter"/>.</remarks>
 internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
 {
@@ -55,7 +56,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             settings.Yes,
             CanAsk: !Console.IsInputRedirected && AnsiConsole.Profile.Capabilities.Interactive,
             ProjectStart: Directory.GetCurrentDirectory());
-        var interaction = SetupPresenter.Interaction(_catalog, SetupPresenter.PushCommand(settings.Registry, settings.HarnessHome));
+        var interaction = SetupPresenter.Interaction(_catalog, SetupPresenter.PushCommand(settings.Registry, settings.HarnessHome), CaptureRecords.Append);
         return SetupPresenter.Render(await _setup.RunAsync(request, interaction, ctrlC.Token));
     }
 }

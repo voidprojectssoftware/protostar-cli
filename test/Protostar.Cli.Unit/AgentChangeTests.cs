@@ -142,6 +142,78 @@ public sealed class AgentChangeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_rename_carries_out_a_name_line_edit_here_and_other_machines_follow_it_without_a_conflict()
+    {
+        var (onA, onB) = await OnBothMachines("reviewer");
+        Write(onA, FakeAgentApi.File("senior-reviewer", "v1"));
+        Assert.Equal(AgentPushStatus.Refused, Assert.Single((await Push(_a, fromHook: true)).Entries).Outcome.Status);
+
+        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "senior-reviewer", CancellationToken.None);
+
+        Assert.Equal("senior-reviewer", result.NewName);
+        Assert.Equal(new LocalAgentRename(onA, true, null, AlreadyNamed: true), Assert.Single(result.Copies));
+        Assert.Equal(new AgentLedgerEntry(AgentPushService.Hash(File.ReadAllBytes(onA)), 1, "senior-reviewer", null), _a.Ledger.Get(Registry, onA));
+        Assert.Equal(AgentPushStatus.Unchanged, Assert.Single((await Push(_a)).Entries).Outcome.Status);
+        Assert.Equal(AgentPullStatus.UpToDate, Assert.Single((await Pull(_a)).Entries).Status);
+
+        var pulled = await Pull(_b);
+        Assert.Equal(AgentPullStatus.FollowedRename, Assert.Single(pulled.Entries, e => e.Name == "reviewer").Status);
+        Assert.DoesNotContain(pulled.Entries, e => e.Status == AgentPullStatus.Conflict);
+        Assert.Equal(FakeAgentApi.File("senior-reviewer", "v1"), File.ReadAllText(onB));
+        Assert.Single(_api.Pushed);
+    }
+
+    [Fact]
+    public async Task A_name_line_edit_with_other_edits_is_renamed_and_its_edits_stay_to_push_on_the_same_base()
+    {
+        var (onA, onB) = await OnBothMachines("reviewer");
+        Write(onA, FakeAgentApi.File("senior-reviewer", "v1 and more"));
+
+        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "senior-reviewer", CancellationToken.None);
+        _api.Bases.Clear();
+        var pushed = Assert.Single((await Push(_a)).Entries).Outcome;
+
+        Assert.Equal(new LocalAgentRename(onA, true, null, AlreadyNamed: true, Edited: true), Assert.Single(result.Copies));
+        Assert.Equal((AgentPushStatus.Created, 2), (pushed.Status, pushed.Version));
+        Assert.Equal([1], _api.Bases);
+        await Pull(_b);
+        await Pull(_b);
+        Assert.Equal(FakeAgentApi.File("senior-reviewer", "v1 and more"), File.ReadAllText(onB));
+    }
+
+    [Fact]
+    public async Task A_copy_edited_under_its_old_name_still_stops_a_rename_even_when_another_copy_carries_the_new_name()
+    {
+        var (onA, _) = await OnBothMachines("reviewer");
+        var second = Write(Path.Combine(_a.Agents, "elsewhere", "reviewer.md"), FakeAgentApi.File("reviewer", "v1"));
+        _a.Ledger.Record(Registry, second, _a.Ledger.Get(Registry, onA)!);
+        Write(onA, FakeAgentApi.File("senior-reviewer", "v1"));
+        Write(second, FakeAgentApi.File("reviewer", "edited"));
+
+        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "senior-reviewer", CancellationToken.None);
+
+        Assert.Null(result.NewName);
+        Assert.Equal(second, Assert.Single(result.Edited).Path);
+        Assert.Empty(_api.Changes);
+    }
+
+    [Fact]
+    public async Task Remote_and_pull_name_agents_rename_for_a_copy_renamed_here_and_list_the_file_once()
+    {
+        var (onA, _) = await OnBothMachines("reviewer");
+        Write(onA, FakeAgentApi.File("senior-reviewer", "v1"));
+
+        var remote = await new AgentPullService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _a.Ledger, new FakeFacts(), _projects, new FakeMachine())
+            .CompareAsync(new AgentRemoteRequest(null, _a.Home, RegistryUrl), CancellationToken.None);
+
+        var listed = Assert.Single(remote.Agents);
+        Assert.Equal(("reviewer", AgentSyncState.Conflict), (listed.Name, listed.State));
+        Assert.Equal(
+            "The copy here was renamed to 'senior-reviewer' by editing its `name:` line. Run `protostar agents rename reviewer senior-reviewer` " +
+            "to rename the agent in the registry to match, keeping its history.", listed.Note);
+    }
+
+    [Fact]
     public async Task A_rename_to_a_taken_name_changes_nothing_here()
     {
         var (onA, _) = await OnBothMachines("reviewer");

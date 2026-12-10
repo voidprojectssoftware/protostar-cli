@@ -169,13 +169,15 @@ internal sealed class SetupService : ISetupService
             : step;
     }
 
-    // The agents' copy of SyncSkillsAsync, for personal agents only (the story asks for those; project agents travel with
-    // `agents push` and `agents pull` in a checkout, and the hook). A registry without agents or agent downloads is skipped,
-    // not failed: running setup again would not change it, only updating the registry would.
+    // The agents' copy of SyncSkillsAsync: personal agents, and the agents of the project the folder is in, by the same rules
+    // (ADR 0003; cli#143). Other projects' agents are counted as left for their checkouts, and a project agent's recorded base is
+    // checked against the folder's project before it is sent, as `agents push` does (#138). A registry without agents or agent
+    // downloads is skipped, not failed: running setup again would not change it, only updating the registry would.
     private async Task<SetupStepResult> SyncAgentsAsync(SetupRequest request, CancellationToken cancellationToken)
     {
-        var push = await _agentPush.PushAsync(new AgentPushRequest([], null, request.HarnessHome, null, request.Registry), cancellationToken);
-        var pull = await _agentPull.PullAsync(new AgentPullRequest([], null, request.HarnessHome, request.Registry), cancellationToken);
+        var push = await _agentPush.PushAsync(new AgentPushRequest([], null, request.HarnessHome, request.ProjectStart, request.Registry), cancellationToken);
+        var pull = await _agentPull.PullAsync(
+            new AgentPullRequest([], null, request.HarnessHome, request.Registry, Force: false, request.ProjectStart), cancellationToken);
 
         var outcome = pull switch
         {

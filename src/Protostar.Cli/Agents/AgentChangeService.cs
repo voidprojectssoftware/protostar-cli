@@ -104,7 +104,8 @@ internal sealed class AgentChangeService : IAgentChangeService
     public async Task<AgentRenameResult> RenameAsync(AgentTarget target, string newName, CancellationToken cancellationToken)
     {
         var agent = target.Agent;
-        var edited = target.Copies.Where(c => c.HasLocalChanges).ToList();
+        var named = target.Copies.Where(c => c.HasLocalChanges && Says(c.Path, newName)).ToList();
+        var edited = target.Copies.Where(c => c.HasLocalChanges).Except(named).ToList();
         if (edited.Count > 0)
             return new AgentRenameResult(target, null, null, edited, []);
 
@@ -115,7 +116,43 @@ internal sealed class AgentChangeService : IAgentChangeService
         if (newName == agent.Name)
             return new AgentRenameResult(target, newName, null, [], []);
 
-        return new AgentRenameResult(target, newName, null, [], target.Copies.Select(c => RenameCopy(target.Registry, c, newName)).ToList());
+        return new AgentRenameResult(target, newName, null, [],
+            target.Copies.Select(c => named.Contains(c) ? AdoptCopy(target.Registry, c, newName) : RenameCopy(target.Registry, c, newName)).ToList());
+    }
+
+    // Whether the copy's name line already says newName: the file was renamed by editing it, which this rename carries out.
+    private static bool Says(string path, string newName)
+    {
+        try
+        {
+            return AgentInstaller.NameOf(File.ReadAllBytes(path)) == newName;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    // A copy whose name line already says the new name (cli#143) is recorded under it at the version it synced, so the file
+    // is not touched. Unedited apart from that line, its own bytes are the record, so it is up to date. With other edits the
+    // record keeps the synced content's hash, so those edits stay local changes that the next push (or the hook) sends on
+    // that same base, where the stale check applies as to any edit.
+    private LocalAgentRename AdoptCopy(Uri registry, LocalAgentCopy copy, string newName)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(copy.Path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new LocalAgentRename(copy.Path, false, $"it could not be read again ({ex.Message}); `protostar agents pull` sorts it out");
+        }
+
+        var unedited = AgentPushService.OnlyNameChanged(bytes, copy.Recorded);
+        _ledger.Record(registry, copy.Path, new AgentLedgerEntry(
+            unedited ? AgentPushService.Hash(bytes) : copy.Recorded.ContentHash, copy.Recorded.Version, newName, copy.Recorded.ProjectId));
+        return new LocalAgentRename(copy.Path, true, null, AlreadyNamed: true, Edited: !unedited);
     }
 
     // Sets an unedited copy's name line and records it under the new name, still at the version it synced. A copy that

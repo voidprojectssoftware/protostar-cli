@@ -97,11 +97,18 @@ internal static class AgentChangePresenter
         }
 
         AnsiConsole.MarkupLine($"Renamed the {Describe(target)} to [bold]{Markup.Escape(result.NewName!)}[/] in [grey]{Markup.Escape(Authority(target.Registry))}[/]. Its version history came with it.");
+        var newName = Markup.Escape(Quote(result.NewName!));
         foreach (var copy in result.Copies)
         {
-            AnsiConsole.MarkupLine(copy.Renamed
-                ? $"Local copy renamed here (its `name:` line; the file stays where it is): {Markup.Escape(copy.Path)}"
-                : $"[yellow]Local copy not renamed: {Markup.Escape(copy.Path)} ({Markup.Escape(copy.Note ?? "no reason given")})[/]");
+            AnsiConsole.MarkupLine(copy switch
+            {
+                { AlreadyNamed: true, Edited: true } =>
+                    $"Local copy already named so, recorded under the new name: {Markup.Escape(copy.Path)}. [yellow]It has other changes not backed up yet:[/] " +
+                    $"`protostar agents push {newName}` backs them up (the capture hook does too, at the end of a session).",
+                { AlreadyNamed: true } => $"Local copy already named so, recorded under the new name: {Markup.Escape(copy.Path)}",
+                { Renamed: true } => $"Local copy renamed here (its `name:` line; the file stays where it is): {Markup.Escape(copy.Path)}",
+                _ => $"[yellow]Local copy not renamed: {Markup.Escape(copy.Path)} ({Markup.Escape(copy.Note ?? "no reason given")})[/]",
+            });
         }
         if (result.Copies.Count == 0)
             AnsiConsole.MarkupLine("[grey]This machine has no copy of it.[/]");

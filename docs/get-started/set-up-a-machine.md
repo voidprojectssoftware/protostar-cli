@@ -21,7 +21,7 @@ reason), or **failed**.
 | Sign-in | Signs you in to the registry in your browser, unless you already have a session the registry accepts | `protostar auth login` |
 | Hooks | Installs capture hooks into every harness it finds, so your skill use and sessions are captured | `protostar install-hooks --yes` |
 | Skills | Backs up this machine's skills, then installs or updates your skills from the registry | `protostar skills push`, then `protostar skills pull` |
-| Agents | Backs up this machine's personal custom agents, then installs or updates them from the registry, by the same rules as skills | `protostar agents push --personal-only`, then `protostar agents pull --personal-only` |
+| Agents | Backs up this machine's custom agents, then installs or updates yours from the registry, by the same rules as skills | `protostar agents push`, then `protostar agents pull` |
 | Memory | Brings your agents' memory to each project checked out here, never losing a change made here | `protostar memory pull` |
 | Configuration | Not available yet: syncing harness configuration is still to come, so this step always says so | |
 | Sessions | Offers to back up the sessions already on this machine | `protostar sessions push` |
@@ -79,7 +79,7 @@ Skills: done. Pushed: 1 backed up, 0 already backed up. Pulled: 2 installed, 0 u
   brew: new version v1
   greet-user: installed v1
   tidy-imports: installed v1
-Agents: done. Pushed: no personal agents on this machine. Pulled: 2 installed, 0 updated, 0 already up to date.
+Agents: done. Pushed: no agents on this machine. Pulled: 2 installed, 0 updated, 0 already up to date, 1 left for other projects' checkouts.
   reviewer: installed v3
   security-reviewer: installed v1
 Memory: done. Pulled memory for 1 project: 3 written, 0 updated, 0 already here, 1 conflicted, 1 project not on this machine.
@@ -139,12 +139,13 @@ rest still run, so one run tells you everything that needs attention.
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider (for example `github`). |
 | `--harness-home <DIR>` | Use a non-default harness config root, as [install-hooks](./connect-your-harness.md#pointing-at-a-non-default-harness-location) does. |
 
-Project skills are pushed and pulled the same way `skills push` and `skills pull`
-handle them: only those of the project the current folder belongs to. Run setup
-from your home folder to sync global skills only. The Agents step syncs
-personal agents only, wherever you run it; a project's agents come with
-`protostar agents pull` in a checkout of it. A registry that does not support
-agents yet skips the Agents step and says so, without failing setup.
+Project skills and project agents are pushed and pulled the same way the `skills`
+and `agents` push and pull commands handle them: only those of the project the
+current folder belongs to, installed into that checkout. Other projects' skills
+and agents are counted as "left for other projects' checkouts", and come with
+setup (or a pull) run in a checkout of their project. Run setup from your home
+folder to sync global skills and personal agents only. A registry that does not
+support agents yet skips the Agents step and says so, without failing setup.
 
 The pages that follow explain each step on its own, for when you want to run one
 by itself.
