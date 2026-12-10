@@ -37,7 +37,8 @@ transcripts read with `redacted=true`, and memory read with `redacted=true`. Bec
 support the parameter ignores it and sends the stored bytes, `get_session` requires the `redacted-read`
 capability and `get_memory` requires `memory-redacted-read` to be listed in `/v1/meta`; a registry that does not
 list them, or is too old to list capabilities at all, is refused with `registry_incompatible` before any content
-is requested. `get_session_skills` is likewise gated on `session-skills`.
+is requested. `get_session_skills` is likewise gated on `session-skills`, and `get_session_agents` (added by
+protostar-cli#142, with `get_agent` from E7) on `session-agents`.
 
 **Failures are tool errors, never crashes.** A failed call returns `isError` with the same error object and codes
 `--json` writes, so agents branch on the codes they already know.

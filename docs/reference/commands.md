@@ -1029,13 +1029,22 @@ pushed before the skill was last used. Each one is also marked when it applies:
 - **plugin**: a plugin's skill (`plugin:skill`). Plugins are not checked, so
   these are never marked "not installed here".
 
+A skill renamed since the session is shown by its name now, followed by the name
+the session used: `lint-js (was lint)`. "Installed here" looks for the name it
+has now.
+
 **Agents used** lists your own custom agents the session delegated to (its
 subagents' too), with how many times, the version marked `?`, and whether the
 agent matched is `personal` or `project` (a project agent of that name wins, as
 Claude Code loads them). The version is the newest pushed by the time the session
 ended, since protostar backs agents up when a session ends. Built-in agent types
 (`general-purpose`, `Explore`, `Plan`) and plugin agents are never listed.
-**deleted from the registry** marks an agent deleted since. "Agents used: none of
+**deleted from the registry** marks an agent deleted since. An agent renamed since
+is shown by its name now, followed by the name the session used:
+`ef-migrator (was migrator)`, so the name shown is one `protostar agents pull` and
+the MCP tool `get_agent` find. A name another agent took over after the session
+(a deleted or renamed agent's name pushed again as a new agent) still reads as
+**deleted from the registry**, never as the new agent. "Agents used: none of
 yours" means the session delegated to none of your agents.
 
 A registry that does not offer these (it does not list `session-skills`, or

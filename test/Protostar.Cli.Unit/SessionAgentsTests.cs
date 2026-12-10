@@ -100,6 +100,34 @@ public sealed class SessionAgentsTests
     }
 
     [Fact]
+    public async Task A_renamed_agent_is_shown_by_its_current_name_with_the_name_the_session_used()
+    {
+        IReadOnlyList<SessionAgent> agents =
+        [
+            new() { Name = "migrator", CurrentName = "ef-migrator", Uses = 1, AgentId = Guid.NewGuid(), ProjectId = Project, Version = 1, VersionInferred = true },
+            new() { Name = "reviewer", CurrentName = "reviewer", Uses = 2, AgentId = Guid.NewGuid(), Version = 1, VersionInferred = true },
+            new() { Name = "planner", Uses = 1, AgentId = Guid.NewGuid() },
+        ];
+
+        var output = await Render(Task.FromResult<IReadOnlyList<SessionAgent>?>(agents));
+
+        Assert.Contains("  ef-migrator (was migrator)   1 use  v1?  project", output, StringComparison.Ordinal);
+        Assert.Contains("  reviewer                    2 uses  v1?  personal", output, StringComparison.Ordinal);
+        Assert.Contains("  planner                      1 use       personal", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_session_record_passes_the_current_name_through()
+    {
+        IReadOnlyList<SessionAgent> agents = [new() { Name = "migrator", CurrentName = "ef-migrator", Uses = 1, AgentId = Guid.NewGuid() }];
+
+        var agent = SessionsJson.SessionRecord(Session().Detail.Transcript, null, agents)["agents"]![0]!;
+
+        Assert.Equal(("migrator", "ef-migrator"), (agent["name"]!.GetValue<string>(), agent["currentName"]!.GetValue<string>()));
+        Assert.Null(agent["lookupName"]);
+    }
+
+    [Fact]
     public async Task No_agent_of_the_users_says_so_and_without_a_list_there_is_no_agents_block()
     {
         var none = await Render(Task.FromResult<IReadOnlyList<SessionAgent>?>([]));

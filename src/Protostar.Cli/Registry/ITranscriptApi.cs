@@ -103,8 +103,14 @@ internal sealed record SessionAgent
     /// <summary>True when <see cref="Version"/> is set: inferred from push times, never read from the transcript.</summary>
     [JsonPropertyName("versionInferred")] public bool VersionInferred { get; init; }
 
-    /// <summary>True when the agent has since been deleted from the registry.</summary>
+    /// <summary>True when the agent has since been deleted from the registry, or another agent took its name over after the session.</summary>
     [JsonPropertyName("deleted")] public bool Deleted { get; init; }
+
+    /// <summary>The matched agent's name now; differs from <see cref="Name"/> once it was renamed. <c>null</c> when deleted, or from a registry that does not say.</summary>
+    [JsonPropertyName("currentName")] public string? CurrentName { get; init; }
+
+    /// <summary>The name the agent goes by now, the one <c>get_agent</c> and <c>agents pull</c> find: <see cref="CurrentName"/> when the registry gives one, otherwise <see cref="Name"/>.</summary>
+    [JsonIgnore] public string LookupName => CurrentName ?? Name;
 }
 
 /// <summary>One skill a session used, as the registry reports it.</summary>
@@ -129,8 +135,14 @@ internal sealed record SessionSkill
     /// <summary>True when <see cref="Version"/> is set: inferred from push times, never read from the transcript.</summary>
     [JsonPropertyName("versionInferred")] public bool VersionInferred { get; init; }
 
-    /// <summary>True when the skill has since been deleted from the registry.</summary>
+    /// <summary>True when the skill has since been deleted from the registry, or another skill took its name over after the use.</summary>
     [JsonPropertyName("deleted")] public bool Deleted { get; init; }
+
+    /// <summary>The matched skill's name now; differs from <see cref="Name"/> once it was renamed. <c>null</c> when it matched none, or from a registry that does not say.</summary>
+    [JsonPropertyName("currentName")] public string? CurrentName { get; init; }
+
+    /// <summary>The name the skill goes by now: <see cref="CurrentName"/> when the registry gives one, otherwise <see cref="Name"/>.</summary>
+    [JsonIgnore] public string LookupName => CurrentName ?? Name;
 }
 
 /// <summary>A value, or why the registry did not return one.</summary>

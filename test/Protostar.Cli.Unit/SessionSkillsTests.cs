@@ -57,6 +57,18 @@ public sealed class SessionSkillsTests
     }
 
     [Fact]
+    public async Task A_skill_renamed_since_the_session_is_installed_here_under_its_current_name()
+    {
+        // registry#90: after `skills rename lint lint-js`, lint-js is installed, which is the skill the session's lint is now.
+        _registry.Skills = [new JsonObject { ["name"] = "lint", ["uses"] = 1, ["skillId"] = Guid.NewGuid(), ["currentName"] = "lint-js" }];
+        Installed("lint-js");
+
+        var used = await Sut().GetAsync(Session(), null, "/work", CancellationToken.None);
+
+        Assert.True(Assert.Single(used!).InstalledHere);
+    }
+
+    [Fact]
     public async Task A_project_skill_counts_only_when_the_folder_is_the_session_project_and_is_resolved_once()
     {
         Used("deploy", "release");

@@ -198,6 +198,31 @@ internal sealed class HistoryTools
         });
     }
 
+    [McpServerTool(Name = "get_session_agents", Title = "Agents a session used", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("List the developer's custom agents a backed-up session delegated to (its subagents' included), earliest first used first, so " +
+        "the work can be delegated the same way again: name (as the session called it), currentName (the agent's name now, which get_agent " +
+        "takes; it differs once the agent was renamed), uses, firstUsedAt, lastUsedAt, agentId, projectId (absent for a personal agent), and the " +
+        "version inferred from when versions were pushed (version, versionInferred). deleted: true for an agent since deleted from the registry. " +
+        "Built-in and plugin agent types are never listed.")]
+    public async Task<CallToolResult> GetSessionAgentsAsync(
+        [Description("The session's id, or enough of its start to name one session.")] string id,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            return Invalid("id is required: a session id from search or list_sessions.");
+
+        id = id.Trim();
+        var result = await _history.GetSessionAgentsAsync(_registry, id, cancellationToken);
+        if (Unopened(result.Session, id) is { } failed)
+            return failed;
+
+        return Ok(new JsonObject
+        {
+            ["session"] = SessionsJson.ListRecord(new ListedSession(result.Session.Session!.Detail.Transcript, null)),
+            ["agents"] = new JsonArray([.. result.Agents.Select(a => JsonSerializer.SerializeToNode(a, TranscriptJson.Options))]),
+        });
+    }
+
     [McpServerTool(Name = "get_memory", Title = "Read memory", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read the memory files the developer's agents keep about a project, as the registry has them now, with secrets redacted: each " +
         "file's path, version, the machine that wrote it and its content. Without path, every file of the project; files that do not fit are " +
@@ -227,10 +252,12 @@ internal sealed class HistoryTools
     [McpServerTool(Name = "get_agent", Title = "Read a custom agent", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read one of the developer's custom agents (a Claude Code subagent definition) as the registry has it, with secrets redacted: name, " +
         "project, version, description, path (in the agents folder), pushedAt and content, the whole Markdown file with its front matter. Find agents " +
-        "with search, kind agent. Read-only: installing an agent is done with the protostar CLI.")]
+        "with search, kind agent, or get_session_agents (its currentName). When the name is both a personal and a project agent, pass personal: true " +
+        "for the personal one, or project for a project one. Read-only: installing an agent is done with the protostar CLI.")]
     public async Task<CallToolResult> GetAgentAsync(
         [Description("The agent's name, as search shows it.")] string name,
         [Description("The agent's project: its id, or text in its name. Needed only when the name is both a personal and a project agent, or in several projects.")] string? project = null,
+        [Description("True to read the personal agent of that name (in ~/.claude/agents), never a project one. Not given with project. Defaults to false.")] bool personal = false,
         [Description("The version to read. The current one when left out.")] int? version = null,
         CancellationToken cancellationToken = default)
     {
@@ -238,25 +265,43 @@ internal sealed class HistoryTools
             return Invalid("name is required: an agent's name from search with kind agent.");
         if (version is < 1)
             return Invalid("version must be 1 or more.");
+        project = string.IsNullOrWhiteSpace(project) ? null : project.Trim();
+        if (personal && project is not null)
+            return Invalid("Give personal or project, not both: personal: true reads the personal agent, project a project's.");
 
-        var result = await _history.GetAgentAsync(_registry, name.Trim(), string.IsNullOrWhiteSpace(project) ? null : project.Trim(), version, cancellationToken);
+        var result = await _history.GetAgentAsync(_registry, name.Trim(), project, personal, version, cancellationToken);
         switch (result.Outcome)
         {
             case AgentReadOutcome.NotFound:
                 return Error(SessionsJson.NotFound, result.Detail ?? "Not found.");
             case AgentReadOutcome.Ambiguous:
-                return Error(AmbiguousAgent, $"More than one of your agents is named '{name}'. Give its project.", new JsonObject
-                {
-                    ["agents"] = new JsonArray([.. result.Candidates.Select(a => (JsonNode)new JsonObject
-                    {
-                        ["name"] = a.Name, ["projectId"] = a.ProjectId, ["project"] = a.ProjectName, ["version"] = a.Version,
-                    })]),
-                });
+                return Error(
+                    AmbiguousAgent,
+                    $"More than one of your agents is named '{name}'. Call get_agent again with one candidate's arguments: personal: true " +
+                    "for the personal agent, or project set to a project agent's projectId.",
+                    new JsonObject { ["agents"] = new JsonArray([.. result.Candidates.Select(Candidate)]) });
             case AgentReadOutcome.Failed:
                 return Failure(result.Failure, result.Detail, result.Registry)!;
         }
 
         return Ok(AgentRecord(result.Content!, result.ProjectName, MaxResultChars));
+    }
+
+    /// <summary>One candidate of an <c>ambiguous_agent</c> error, with the get_agent <c>arguments</c> that read it.</summary>
+    /// <remarks>A project is picked by id, not name, since one project's name may be text in another's.</remarks>
+    internal static JsonNode Candidate(RegistryAgent agent)
+    {
+        var arguments = new JsonObject { ["name"] = agent.Name };
+        if (agent.ProjectId is { } projectId)
+            arguments["project"] = projectId.ToString();
+        else
+            arguments["personal"] = true;
+
+        return new JsonObject
+        {
+            ["name"] = agent.Name, ["projectId"] = agent.ProjectId, ["project"] = agent.ProjectName, ["version"] = agent.Version,
+            ["arguments"] = arguments,
+        };
     }
 
     /// <summary>An agent as get_agent returns it, its file cut to fit <paramref name="budget"/> characters of JSON, with <c>truncated</c> set when it was.</summary>

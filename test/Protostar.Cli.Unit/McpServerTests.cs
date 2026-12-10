@@ -50,11 +50,11 @@ public sealed class McpServerTests
     }
 
     [Fact]
-    public void The_server_serves_exactly_six_tools_and_every_one_is_read_only()
+    public void The_server_serves_exactly_seven_tools_and_every_one_is_read_only()
     {
         var tools = HistoryServer.Tools(Sut()).Select(t => t.ProtocolTool).ToList();
 
-        Assert.Equal(["search", "list_sessions", "get_session", "get_session_skills", "get_memory", "get_agent"], tools.Select(t => t.Name));
+        Assert.Equal(["search", "list_sessions", "get_session", "get_session_skills", "get_session_agents", "get_memory", "get_agent"], tools.Select(t => t.Name));
         Assert.All(tools, t =>
         {
             Assert.True(t.Annotations!.ReadOnlyHint);
@@ -173,6 +173,60 @@ public sealed class McpServerTests
     }
 
     [Fact]
+    public async Task get_agent_with_personal_reads_the_personal_agent_when_a_project_agent_has_the_same_name()
+    {
+        var result = await Sut().GetAgentAsync("reviewer", personal: true);
+
+        Assert.NotEqual(true, result.IsError);
+        var content = Assert.Single(_registry.Asked, u => u.AbsolutePath == "/v1/agents/reviewer/content");
+        Assert.Equal("?redacted=true", content.Query);
+        Assert.Null(Body(result)["projectId"]);
+    }
+
+    [Fact]
+    public async Task ambiguous_agent_gives_each_candidate_the_arguments_that_read_it()
+    {
+        var error = Body(await Sut().GetAgentAsync("reviewer"))["error"]!;
+
+        Assert.Contains("personal: true", error["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        var arguments = error["agents"]!.AsArray().Select(a => a!["arguments"]!.ToJsonString()).ToList();
+        Assert.Equal(["""{"name":"reviewer","personal":true}""", $$"""{"name":"reviewer","project":"{{ProjectId}}"}"""], arguments);
+    }
+
+    [Fact]
+    public async Task each_ambiguous_candidates_arguments_read_that_one_agent()
+    {
+        var tools = Sut();
+        var candidates = Body(await tools.GetAgentAsync("reviewer"))["error"]!["agents"]!.AsArray();
+
+        foreach (var candidate in candidates)
+        {
+            var arguments = candidate!["arguments"]!;
+            var read = await tools.GetAgentAsync(
+                arguments["name"]!.GetValue<string>(), arguments["project"]?.GetValue<string>(), arguments["personal"]?.GetValue<bool>() ?? false);
+            Assert.NotEqual(true, read.IsError);
+        }
+
+        var queries = _registry.Asked.Where(u => u.AbsolutePath == "/v1/agents/reviewer/content").Select(u => u.Query).ToList();
+        Assert.Equal(["?redacted=true", $"?redacted=true&projectId={ProjectId}"], queries);
+    }
+
+    [Fact]
+    public async Task get_agent_with_both_personal_and_project_is_an_invalid_argument()
+    {
+        Assert.Equal(HistoryTools.InvalidArgument, ErrorCode(await Sut().GetAgentAsync("reviewer", project: "demo", personal: true)));
+    }
+
+    [Fact]
+    public async Task get_agent_with_personal_for_a_name_only_in_a_project_is_not_found()
+    {
+        var result = await Sut().GetAgentAsync("planner", personal: true);
+
+        Assert.Equal(SessionsJson.NotFound, ErrorCode(result));
+        Assert.Contains("among your personal agents", Body(result)["error"]!["message"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task get_agent_for_a_name_the_user_has_no_agent_of_is_not_found()
     {
         Assert.Equal(SessionsJson.NotFound, ErrorCode(await Sut().GetAgentAsync("general-purpose")));
@@ -226,6 +280,8 @@ public sealed class McpServerTests
         Assert.Equal(SessionsJson.NotSignedIn, ErrorCode(await tools.GetSessionAsync(SessionId)));
         Assert.Equal(SessionsJson.NotSignedIn, ErrorCode(await tools.GetMemoryAsync("demo")));
         Assert.Equal(SessionsJson.NotSignedIn, ErrorCode(await tools.GetSessionSkillsAsync(SessionId)));
+        Assert.Equal(SessionsJson.NotSignedIn, ErrorCode(await tools.GetSessionAgentsAsync(SessionId)));
+        Assert.Equal(SessionsJson.NotSignedIn, ErrorCode(await tools.GetAgentAsync("reviewer", personal: true)));
     }
 
     [Fact]
@@ -262,6 +318,39 @@ public sealed class McpServerTests
         Assert.Equal(SessionsJson.RegistryIncompatible, ErrorCode(result));
         Assert.Contains("Update the registry", Body(result)["error"]!["message"]!.GetValue<string>());
         Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.StartsWith("/v1/transcripts", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task get_session_agents_lists_the_registrys_agents_with_their_current_names()
+    {
+        var result = await Sut().GetSessionAgentsAsync(SessionId[..8]);
+
+        Assert.NotEqual(true, result.IsError);
+        Assert.Contains(_registry.Asked, u => u.AbsolutePath == $"/v1/transcripts/claude-code/{SessionId}/agents");
+        Assert.Equal(SessionId, Body(result)["session"]!["id"]!.GetValue<string>());
+        var agents = Body(result)["agents"]!.AsArray();
+        Assert.Equal(["migrator", "tester"], agents.Select(a => a!["name"]!.GetValue<string>()));
+        Assert.Equal("ef-migrator", agents[0]!["currentName"]!.GetValue<string>());
+        Assert.Equal(ProjectId, agents[0]!["projectId"]!.GetValue<Guid>());
+        Assert.True(agents[1]!["deleted"]!.GetValue<bool>());
+        Assert.Null(agents[1]!["currentName"]);
+    }
+
+    [Theory]
+    [InlineData("sessions,redacted-read,search,agents,agent-content")]
+    [InlineData(null)]
+    public async Task get_session_agents_on_a_registry_without_session_agents_is_refused_before_anything_is_read(string? capabilities)
+    {
+        _registry.Capabilities = capabilities?.Split(',');
+
+        Assert.Equal(SessionsJson.RegistryIncompatible, ErrorCode(await Sut().GetSessionAgentsAsync(SessionId)));
+        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.StartsWith("/v1/transcripts", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task get_session_agents_for_an_unknown_id_is_not_found()
+    {
+        Assert.Equal(SessionsJson.NotFound, ErrorCode(await Sut().GetSessionAgentsAsync("00000000")));
     }
 
     [Fact]
@@ -364,7 +453,7 @@ public sealed class McpServerTests
     {
         public List<Uri> Asked { get; } = [];
         public string[]? Capabilities { get; set; } =
-            ["sessions", "session-skills", "redacted-read", "memory", "memory-content", "search", "memory-redacted-read", "agents", "agent-content", "agent-search"];
+            ["sessions", "session-skills", "redacted-read", "memory", "memory-content", "search", "memory-redacted-read", "agents", "agent-content", "session-agents", "agent-search"];
         public bool Down { get; set; }
 
         /// <summary>The session's content lines; a prompt and a reply when not set.</summary>
@@ -411,6 +500,18 @@ public sealed class McpServerTests
                         },
                         new JsonObject { ["name"] = "plugin:review", ["uses"] = 1, ["versionInferred"] = false, ["deleted"] = false }),
                 }),
+                $"/v1/transcripts/claude-code/{SessionId}/agents" => Json(new JsonObject
+                {
+                    ["harness"] = "claude-code", ["key"] = SessionId,
+                    ["agents"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["name"] = "migrator", ["uses"] = 1, ["firstUsedAt"] = "2026-11-19T10:00:00Z", ["lastUsedAt"] = "2026-11-19T10:00:00Z",
+                            ["agentId"] = Guid.NewGuid(), ["projectId"] = ProjectId, ["version"] = 1, ["versionInferred"] = true, ["deleted"] = false,
+                            ["currentName"] = "ef-migrator",
+                        },
+                        new JsonObject { ["name"] = "tester", ["uses"] = 2, ["versionInferred"] = false, ["deleted"] = true }),
+                }),
                 "/v1/search" => Json(new JsonArray(new JsonObject
                 {
                     ["kind"] = "agent", ["name"] = "migrator", ["version"] = 2, ["description"] = "Plans migrations.",
@@ -421,7 +522,8 @@ public sealed class McpServerTests
                     ["agents"] = new JsonArray(
                         new JsonObject { ["name"] = "migrator", ["version"] = 2, ["contentHash"] = "AB", ["firstVersion"] = 1 },
                         new JsonObject { ["name"] = "reviewer", ["version"] = 1, ["contentHash"] = "CD", ["firstVersion"] = 1 },
-                        new JsonObject { ["name"] = "reviewer", ["version"] = 3, ["contentHash"] = "EF", ["projectId"] = ProjectId, ["projectName"] = "github.com/example/demo", ["firstVersion"] = 1 }),
+                        new JsonObject { ["name"] = "reviewer", ["version"] = 3, ["contentHash"] = "EF", ["projectId"] = ProjectId, ["projectName"] = "github.com/example/demo", ["firstVersion"] = 1 },
+                        new JsonObject { ["name"] = "planner", ["version"] = 1, ["contentHash"] = "01", ["projectId"] = ProjectId, ["projectName"] = "github.com/example/demo", ["firstVersion"] = 1 }),
                     ["removed"] = new JsonArray(),
                 }),
                 var path when path.StartsWith("/v1/agents/", StringComparison.Ordinal) && url.Query.Contains("version=9", StringComparison.Ordinal) => Json(
