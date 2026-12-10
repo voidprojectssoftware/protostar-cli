@@ -181,9 +181,10 @@ public sealed class AgentPullTests : IDisposable
         var again = await Pull();
         var push = await Push().PushAsync(new AgentPushRequest([], null, Home, null, RegistryUrl), CancellationToken.None);
 
-        Assert.Equal(AgentSyncState.RemovedInRegistry, Assert.Single(remote.Agents, a => a.Name == "reviewer").State);
-        Assert.Contains("`protostar agents pull` renames this copy to match", Assert.Single(remote.Agents, a => a.Name == "reviewer").Note);
-        Assert.Equal(AgentSyncState.UpdateAvailable, Assert.Single(remote.Agents, a => a.Name == "code-reviewer").State);
+        // The file is listed once, under the registry's name (cli#143), not also as a copy gone from the registry.
+        var listed = Assert.Single(remote.Agents);
+        Assert.Equal(("code-reviewer", AgentSyncState.UpdateAvailable), (listed.Name, listed.State));
+        Assert.Equal("The copy here is named 'reviewer'; `protostar agents pull` renames it to match.", listed.Note);
         Assert.Equal(AgentPullStatus.FollowedRename, Assert.Single(result.Entries, e => e.Name == "reviewer").Status);
         Assert.Equal(AgentPullStatus.UpToDate, Assert.Single(result.Entries, e => e.Name == "code-reviewer").Status);
         Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(file));
@@ -402,10 +403,10 @@ public sealed class AgentPullTests : IDisposable
         var result = await Pull();
         var again = await Pull();
 
-        var before = Assert.Single(remote.Agents, a => a.Name == "reviewer");
-        Assert.Equal(AgentSyncState.RemovedInRegistry, before.State);
-        Assert.Contains("This copy has no sync record here, but it is identical to v1", before.Note);
-        Assert.Equal(AgentSyncState.UpdateAvailable, Assert.Single(remote.Agents, a => a.Name == "code-reviewer").State);
+        // The file is listed once, under the registry's name (cli#143), not also as a copy gone from the registry.
+        var listed = Assert.Single(remote.Agents);
+        Assert.Equal(("code-reviewer", AgentSyncState.UpdateAvailable), (listed.Name, listed.State));
+        Assert.Equal("The copy here is named 'reviewer'; `protostar agents pull` renames it to match.", listed.Note);
         Assert.Equal(AgentPullStatus.FollowedRename, Assert.Single(result.Entries, e => e.Name == "reviewer").Status);
         Assert.Equal(AgentPullStatus.UpToDate, Assert.Single(result.Entries, e => e.Name == "code-reviewer").Status);
         Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(file));

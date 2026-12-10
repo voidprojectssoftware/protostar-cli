@@ -93,19 +93,22 @@ With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
 (`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`; and
 `login`), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
-per `kind`: `skills`, `sessions`, `memory`, with `failing`, `lastSuccessAt`,
+per `kind`: `skills`, `sessions`, `memory`, `agents`, with `failing`, `lastSuccessAt`,
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
 `transcripts`) and `problems`, the stable reasons for a non-zero exit:
 `notSignedIn`, `sessionRejected`, `registryUnreachable`, `noHarness`,
-`hooksMissing`, `skillsFailing`, `sessionsFailing`, `memoryFailing`,
+`hooksMissing`, `skillsFailing`, `sessionsFailing`, `memoryFailing`, `agentsFailing`,
 `sessionsAwaitingRetry`. Names are camelCase and absent values are left out. An
 unusable registry URL prints `{"error":{"code":"invalid_registry","message":...}}`
 to standard error and exits `1`.
 
 The backup history comes from `~/.protostar/capture-records.jsonl`, which the
 hooks append to (see [`capture`](#protostar-capture)). Records for another
-registry are ignored.
+registry are ignored. Agent backups also clear when you settle one by hand: an
+`agents push` (or the Agents step of `setup`) that leaves nothing failed writes a
+successful record, so `status` stops reporting a refusal you already resolved,
+for example with `agents push NAME --force`. One that fails writes nothing.
 
 ## `protostar install`
 
@@ -536,6 +539,22 @@ it is recorded as that version and reported as kept, never uploaded under the ol
 registry from before agents is
 named as too old instead of failing. Exit code 1 when anything was not backed up.
 
+**Renaming an agent by editing its `name:` line** (Claude Code's own way) is
+noticed: a file whose `name:` no longer says the agent it last synced as, at the
+same path, is not uploaded as a new agent, which would leave both names in the
+registry at one path that no machine can hold. The push says so and names
+`protostar agents rename OLD NEW`, which renames the agent in the registry and
+records this file under the new name, keeping its history (see
+[`agents rename`](#protostar-agents-rename-old-new)). To keep both agents instead,
+put the old name back and use `--as NEW`. When the registry already renamed the
+agent to the same new name, the copy is simply recorded under it; when the old
+agent was deleted, there is nothing to rename, and `--force` backs the file up as
+a new agent. Two files of one scope with the same name: the first is backed up,
+the other refused (or skipped when identical). Each of these refusals is
+remembered, so the capture hook does not try the same file again at the end of
+every session; it tries again once the file changes, and a duplicate once it is
+the only file with its name.
+
 You rarely need to run it: at the end of each session the capture hook backs up the
 agents that changed (see [`capture`](#protostar-capture)).
 
@@ -615,6 +634,13 @@ a copy edited there is kept and reported.
 registry is asked, and nothing changes. Push the changes first
 (`protostar agents push OLD`), or drop them (`protostar agents pull OLD --force`),
 then rename again.
+
+**A copy whose `name:` line already says `<NEW>`** (renamed by editing the file,
+which `agents push` refuses and points here for) does not stop the rename. Its
+file is left as it is and recorded under the new name at the version it synced.
+Any other changes in it stay local changes, so the next `agents push` (or the
+capture hook) backs them up on that same version, refused as usual if the agent
+has moved on in the registry since.
 
 `<OLD>` must be the registry agent's exact current name. Without options, the
 personal agent of that name or the current folder's project agent of that name
@@ -1354,13 +1380,17 @@ backed up into a different project than it last synced in) are also appended to
 
 Each skill backup and each background push also appends one JSON line to
 `~/.protostar/capture-records.jsonl`, which [`status`](#protostar-status) reads:
-when it finished (`at`), the `kind` (`skills`, `sessions`, `memory`), whether it
+when it finished (`at`), the `kind` (`skills`, `sessions`, `memory`, `agents`), whether it
 worked (`ok`), the `registry`, how many `items` it handled, the session `bytes`
 sent, and for a failure the `reason` (`notSignedIn`, `sessionExpired`,
 `registryUnreachable`, `refused`, `other`) and the `error` message. A skill backup
 that worked but filed a copy in a project other than the one it last synced in
 (after a `project unlink`) also carries a `note`, the hook's line, which `status`
-shows under the **Skills** row. Records hold no
+shows under the **Skills** row. An agent push fails when it meets a refusal for
+the first time; a copy refused earlier and not sent again until it changes (a
+stale edit, a same-name duplicate, a `name:` edit waiting for `agents rename`) does
+not fail a later push that backed something else up, which is recorded as a
+success with a `note` naming the copies still not backed up. Records hold no
 transcript or memory content. A run that tried nothing (a throttled `Stop`, a
 project with no memory, an ignored event) writes none. Writing a record is best
 effort and takes no lock; at 256 KiB the file is renamed to

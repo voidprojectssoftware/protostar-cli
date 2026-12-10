@@ -27,7 +27,7 @@ internal interface IAgentLedger
 /// <param name="Version">The registry version for that content, which the next push names as its base; 0 when it never synced one.</param>
 /// <param name="Name">The registry agent name the content was synced as, exactly.</param>
 /// <param name="ProjectId">The registry project it was synced under; <c>null</c> for a personal agent.</param>
-/// <param name="RefusedHash">Content the registry last refused (stale, or a copy of a removed agent); the hook does not send it again.</param>
+/// <param name="RefusedHash">Content last refused (by the registry as stale or as a copy of a removed agent, or by the push itself as a rename made by editing the file or a same-name duplicate); the hook does not send it again.</param>
 /// <param name="RefusedVersion">The registry's current version at a stale refusal, or the removed agent's last version.</param>
 /// <param name="RefusedAsRemoved">True when the refusal was because the agent was deleted or renamed, not stale.</param>
 /// <param name="RefusedRenamedTo">For a refusal because of a rename, the agent's name in the registry then.</param>
@@ -36,6 +36,26 @@ internal interface IAgentLedger
 /// While the copy has this content it is never uploaded or renamed, and pull, remote and setup no longer list it as a
 /// decision. <c>null</c> when not dismissed.
 /// </param>
+/// <param name="RefusedAsRename">
+/// True when the push refused <paramref name="RefusedHash"/> without sending it because the file's <c>name</c> line no
+/// longer says <paramref name="Name"/>: a rename made by editing the file, which <c>protostar agents rename</c> carries out.
+/// </param>
+/// <param name="RefusedDuplicateOf">
+/// When the push refused <paramref name="RefusedHash"/> without sending it because another file of the same scope has the
+/// same name and was taken as the agent, that file's path. The refusal holds only while the other file still has the name.
+/// </param>
 internal sealed record AgentLedgerEntry(
     string ContentHash, int Version, string Name, Guid? ProjectId, string? RefusedHash = null, int? RefusedVersion = null,
-    bool RefusedAsRemoved = false, string? RefusedRenamedTo = null, string? DismissedHash = null);
+    bool RefusedAsRemoved = false, string? RefusedRenamedTo = null, string? DismissedHash = null, bool RefusedAsRename = false,
+    string? RefusedDuplicateOf = null)
+{
+    /// <summary>This record with a refusal of <paramref name="hash"/> and no other refusal reason.</summary>
+    /// <remarks>Every refusal is recorded through this, so a new reason never inherits an old one's flags.</remarks>
+    public AgentLedgerEntry Refusing(
+        string hash, int? version = null, bool asRemoved = false, string? renamedTo = null, bool asRename = false, string? duplicateOf = null) =>
+        this with
+        {
+            RefusedHash = hash, RefusedVersion = version, RefusedAsRemoved = asRemoved, RefusedRenamedTo = renamedTo, RefusedAsRename = asRename,
+            RefusedDuplicateOf = duplicateOf,
+        };
+}

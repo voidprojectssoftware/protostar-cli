@@ -112,5 +112,12 @@ internal sealed record AgentPushRunResult(AgentPushRunFailure Failure, string? D
     /// <summary>True when the run went ahead and every agent reached the registry (or was an identical duplicate).</summary>
     public bool Succeeded => Failure == AgentPushRunFailure.None && Entries.All(e => e.Outcome.Succeeded || e.Outcome.Status == AgentPushStatus.Skipped);
 
+    /// <summary>
+    /// For a run of named agents, the other agents here whose current content was refused earlier and not sent since; empty
+    /// for a run of every agent, whose entries already say so.
+    /// </summary>
+    /// <remarks>Lets the record of a run that settled the named agents say what is still not backed up (cli#143).</remarks>
+    public IReadOnlyList<DiscoveredAgent> StillRefused { get; init; } = [];
+
     public static AgentPushRunResult Fail(AgentPushRunFailure failure, string? detail, Uri? registry = null) => new(failure, detail, registry, []);
 }

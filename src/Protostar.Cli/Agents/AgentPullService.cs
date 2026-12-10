@@ -91,7 +91,7 @@ internal sealed class AgentPullService : IAgentPullService
             // since it synced says so, rather than looking like an agent that was never backed up.
             if (names.Count == 0)
             {
-                foreach (var leftover in leftovers)
+                foreach (var leftover in leftovers.Where(l => !ListedUnderRegistryName(context, target, matches, l)))
                 {
                     comparisons.Add(RemovedCopyOf(context, target, leftover) is { } removed
                         ? new AgentComparison(target.Harness, leftover.Name!, AgentSyncState.RemovedInRegistry, null, leftover.Path, removed.Recorded.Version,
@@ -365,16 +365,17 @@ internal sealed class AgentPullService : IAgentPullService
             if (!Occupied(path))
                 return new AgentComparison(harness, remote.Name, AgentSyncState.NotInstalled, remote, null, null, Project: project);
 
-            // The file there may be an unedited copy of this agent from before a rename, which a pull renames to follow
-            // before it compares: then this agent is here already, only under its old name.
-            var renamed = target.Local
-                .Where(l => SamePath(l.Path, path))
-                .Select(l => RemovedCopyOf(context, target, l))
-                .FirstOrDefault(r => r is { Edited: false, Dismissed: false } && r.Removal.RenamedTo == current.Name);
-            return renamed is null
-                ? new AgentComparison(harness, remote.Name, AgentSyncState.Conflict, remote, path, null, OccupiedNote(path), project)
-                : new AgentComparison(harness, remote.Name, AgentSyncState.UpdateAvailable, remote, path, renamed.Recorded.Version,
-                    $"The copy here is named '{renamed.Local.Name}'; `protostar agents pull` renames it to match.", project);
+            // The file there may be this agent under another name: an unedited copy from before a rename, which a pull renames
+            // to follow before it compares, or a copy renamed here by editing its name line, which only `agents rename` settles.
+            return OtherwiseNamed(context, target, path, current) switch
+            {
+                { Removed: { } renamed } => new AgentComparison(harness, remote.Name, AgentSyncState.UpdateAvailable, remote, path, renamed.Recorded.Version,
+                    $"The copy here is named '{renamed.Local.Name}'; `protostar agents pull` renames it to match.", project),
+                { Local: var here } => new AgentComparison(harness, remote.Name, AgentSyncState.Conflict, remote, path, null,
+                    $"The copy here was renamed to '{here.Name}' by editing its `name:` line. Run `protostar agents rename {Quote(current.Name)} {Quote(here.Name!)}` " +
+                    "to rename the agent in the registry to match, keeping its history.", project),
+                null => new AgentComparison(harness, remote.Name, AgentSyncState.Conflict, remote, path, null, OccupiedNote(path), project),
+            };
         }
 
         // A record only speaks for the registry agent it was synced as: the same name and the same project. A record of the
@@ -425,6 +426,27 @@ internal sealed class AgentPullService : IAgentPullService
         var hash = HashOrNull(local.Path);
         return new RemovedCopy(local, recorded, removal, hash != recorded.ContentHash) { Hash = hash };
     }
+
+    // The local file at `current`'s registry path when it is `current` under another name: an unedited copy from before a
+    // rename in the registry (Removed set), or a copy whose record names `current` but whose name line was edited here (cli#143).
+    // Null when the file there is something else.
+    private (DiscoveredAgent Local, RemovedCopy? Removed)? OtherwiseNamed(Context context, Target target, string path, RegistryAgent current)
+    {
+        if (target.Local.FirstOrDefault(l => SamePath(l.Path, path)) is not { } local)
+            return null;
+        if (RemovedCopyOf(context, target, local) is { Edited: false, Dismissed: false } removed && removed.Removal.RenamedTo == current.Name)
+            return (local, removed);
+        if (_ledger.Get(context.Registry!, local.Path) is { ContentHash.Length: > 0 } recorded && recorded.ProjectId == current.ProjectId &&
+            string.Equals(recorded.Name, current.Name, StringComparison.Ordinal) && !string.Equals(local.Name, current.Name, StringComparison.Ordinal))
+            return (local, null);
+        return null;
+    }
+
+    // Whether a local agent no registry agent claimed by name is already listed under a registry agent it is, by OtherwiseNamed,
+    // so `agents remote` shows the file once.
+    private bool ListedUnderRegistryName(Context context, Target target, IReadOnlyList<Match> matches, DiscoveredAgent leftover) =>
+        matches.Any(m => m.Installed is null && m.Remote.Path is { } relative && AgentInstaller.PathFor(target.AgentsDirectory, relative) is { } path &&
+                         SamePath(path, leftover.Path) && OtherwiseNamed(context, target, path, m.Remote) is not null);
 
     // A copy the ledger has no record of (a restored backup, dotfiles, a lost sync history) whose content is a version of an
     // agent deleted or renamed in this target's scope: a copy of that agent, unedited since that version (cli#141). The

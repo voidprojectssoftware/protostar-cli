@@ -86,6 +86,13 @@ internal static class AgentInstaller
         return bom ? [.. Encoding.UTF8.Preamble, .. body] : body;
     }
 
+    /// <summary>The <c>name</c> an agent file's front matter gives; <c>null</c> when it gives none.</summary>
+    internal static string? NameOf(byte[] content)
+    {
+        var bom = content.AsSpan().StartsWith(Encoding.UTF8.Preamble);
+        return ClaudeCodeHarness.ParseAgentFrontMatter(Encoding.UTF8.GetString(bom ? content[3..] : content)).Name;
+    }
+
     // The full target path, refused when it leaves the agents folder, is not a .md file, or passes through a symbolic link
     // below the folder.
     private static string Inside(string agentsDirectory, string filePath)

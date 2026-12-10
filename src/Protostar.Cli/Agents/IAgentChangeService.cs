@@ -35,7 +35,9 @@ internal interface IAgentChangeService
     /// <para>
     /// Refused before the registry is asked when a local copy has changes not yet pushed: renaming under unpushed work would
     /// leave a copy whose content is neither the old agent nor the new one, so the way out (push, or pull with
-    /// <c>--force</c>) comes first.
+    /// <c>--force</c>) comes first. The exception is a copy whose <c>name</c> line already says <paramref name="newName"/>:
+    /// renamed by editing the file, which the push refuses and names this command for (cli#143). It is recorded under the new
+    /// name at the version it synced, and any other edits in it stay local changes, pushed afterwards on that base.
     /// </para>
     /// <para>
     /// The registry renames the agent, not its stored file, which keeps the old <c>name</c> line; a pull rewrites that line
@@ -95,4 +97,6 @@ internal sealed record AgentRenameResult(
 /// <param name="Path">The agent file, which stays where it is.</param>
 /// <param name="Renamed">True when its <c>name</c> line now says the new name.</param>
 /// <param name="Note">Why it was left as it was; <c>null</c> when renamed.</param>
-internal sealed record LocalAgentRename(string Path, bool Renamed, string? Note);
+/// <param name="AlreadyNamed">Its <c>name</c> line already said the new name (renamed by editing the file), so only its record changed.</param>
+/// <param name="Edited">For <paramref name="AlreadyNamed"/>, it has other changes too, still to be pushed.</param>
+internal sealed record LocalAgentRename(string Path, bool Renamed, string? Note, bool AlreadyNamed = false, bool Edited = false);

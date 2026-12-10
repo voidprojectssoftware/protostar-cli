@@ -650,6 +650,139 @@ public sealed class AgentPushTests : IDisposable
         Assert.Empty(_api.Pushed);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_name_line_edit_is_refused_naming_agents_rename_and_remembered_so_the_hook_stops_offering_it(bool fromHook)
+    {
+        var file = Personal("reviewer.md", "reviewer");
+        await Sut().PushAsync(Request(), CancellationToken.None);
+        Write(file, "senior-reviewer", "You review code.");
+
+        var outcome = Assert.Single((await Sut().PushAsync(Request(fromHook), CancellationToken.None)).Entries).Outcome;
+        var again = Assert.Single((await Sut().PushAsync(Request(fromHook: true), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal((AgentPushStatus.Refused, false), (outcome.Status, outcome.Remembered));
+        Assert.Contains("Run `protostar agents rename reviewer senior-reviewer` to rename the agent there and here", outcome.Message);
+        Assert.Contains("put the name back and run `protostar agents push reviewer --as senior-reviewer`", outcome.Message);
+        Assert.Single(_api.Pushed);
+        Assert.Equal(["reviewer"], (await _api.ListAgentsAsync(Registry, "tok", CancellationToken.None)).Agents!.Select(a => a.Name));
+        Assert.Equal(("reviewer", true), (_ledger.Get(Registry, file)!.Name, _ledger.Get(Registry, file)!.RefusedAsRename));
+        Assert.Empty(Sut().Changed(Home, Repo, RegistryUrl));
+        Assert.Equal((AgentPushStatus.Refused, true), (again.Status, again.Remembered));
+        Assert.EndsWith("Refused earlier; not sent again until it changes.", again.Message);
+    }
+
+    [Fact]
+    public async Task A_name_line_edit_matching_a_rename_already_made_in_the_registry_is_recorded_under_the_new_name()
+    {
+        var file = Personal("reviewer.md", "reviewer");
+        await Sut().PushAsync(Request(), CancellationToken.None);
+        _api.Rename(null, "reviewer", "senior-reviewer");
+        Write(file, "senior-reviewer", "You review code.");
+
+        var outcome = Assert.Single((await Sut().PushAsync(Request(), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal(AgentPushStatus.Unchanged, outcome.Status);
+        Assert.Single(_api.Pushed);
+        Assert.Equal(("senior-reviewer", 1), (_ledger.Get(Registry, file)!.Name, _ledger.Get(Registry, file)!.Version));
+        Assert.Empty(Sut().Changed(Home, Repo, RegistryUrl));
+    }
+
+    [Fact]
+    public async Task A_name_line_edit_of_a_deleted_agent_has_nothing_to_rename_and_force_backs_it_up_as_new()
+    {
+        var file = Personal("reviewer.md", "reviewer");
+        await Sut().PushAsync(Request(), CancellationToken.None);
+        _api.Delete(null, "reviewer");
+        Write(file, "senior-reviewer", "You review code.");
+
+        var refused = Assert.Single((await Sut().PushAsync(Request(), CancellationToken.None)).Entries).Outcome;
+        _api.Bases.Clear();
+        var forced = Assert.Single((await Sut().PushAsync(Request(force: true), CancellationToken.None)).Entries).Outcome;
+
+        Assert.Equal(AgentPushStatus.Refused, refused.Status);
+        Assert.Contains("'reviewer', which was deleted from the registry since, so there is no agent to rename", refused.Message);
+        Assert.Contains("`protostar agents push senior-reviewer --force`", refused.Message);
+        Assert.Equal((AgentPushStatus.Created, 1), (forced.Status, forced.Version));
+        Assert.Equal([0], _api.Bases);
+        Assert.Equal("senior-reviewer", _ledger.Get(Registry, file)!.Name);
+    }
+
+    [Fact]
+    public async Task A_same_name_duplicate_is_refused_once_then_remembered_until_it_is_the_only_copy()
+    {
+        var real = Personal("real.md", "real");
+        await Sut().PushAsync(Request(), CancellationToken.None);
+        var first = Personal("dup-a.md", "dup");
+        var second = Personal("z/dup-b.md", "dup", "Different body");
+
+        var fresh = await Sut().PushAsync(Request(fromHook: true), CancellationToken.None);
+        var quiet = Sut().Changed(Home, Repo, RegistryUrl);
+        Write(real, "real", "edited for real");
+        var mixed = await Sut().PushAsync(Request(fromHook: true), CancellationToken.None);
+
+        Assert.Equal((AgentPushStatus.Conflict, false), (fresh.Entries.Single(e => e.Agent.Path == second).Outcome.Status, fresh.Entries.Single(e => e.Agent.Path == second).Outcome.Remembered));
+        Assert.Empty(quiet);
+        var stuck = mixed.Entries.Single(e => e.Agent.Path == second).Outcome;
+        Assert.Equal((AgentPushStatus.Conflict, true), (stuck.Status, stuck.Remembered));
+        Assert.Equal(AgentPushStatus.Created, mixed.Entries.Single(e => e.Agent.Path == real).Outcome.Status);
+        Assert.Equal(["dup-a.md", "real.md", "real.md"], _api.Pushed.Select(p => p.Path).Order(StringComparer.Ordinal));
+
+        File.Delete(first);
+        Assert.Equal(second, Assert.Single(Sut().Changed(Home, Repo, RegistryUrl)).Path);
+    }
+
+    [Fact]
+    public async Task A_run_that_backed_up_a_change_is_recorded_as_a_success_noting_a_stuck_copy_but_a_new_refusal_fails_it()
+    {
+        Personal("dup-a.md", "dup");
+        var second = Personal("z/dup-b.md", "dup", "Different body");
+        var real = Personal("real.md", "real");
+
+        var fresh = CapturePresenter.Record(await Sut().PushAsync(Request(fromHook: true), CancellationToken.None), "x: line");
+        Write(real, "real", "edited");
+        var mixed = CapturePresenter.Record(await Sut().PushAsync(Request(fromHook: true), CancellationToken.None), "x: line");
+
+        Assert.Equal((false, CaptureFailure.Refused), (fresh.Ok, fresh.Reason));
+        Assert.True(mixed.Ok);
+        Assert.Equal($"Still not backed up, refused earlier and not sent again until changed: 'dup' ({second}). `protostar agents push` says why and what to do.", mixed.Note);
+    }
+
+    [Fact]
+    public async Task A_named_push_that_settles_its_agent_is_recorded_and_names_others_still_refused()
+    {
+        Personal("dup-a.md", "dup");
+        var second = Personal("z/dup-b.md", "dup", "Different body");
+        var linter = Personal("linter.md", "linter");
+        await Sut().PushAsync(Request(), CancellationToken.None);
+        _api.PushFromElsewhere(null, "linter", "changed elsewhere");
+        Write(linter, "linter", "changed here");
+        var refused = await Sut().PushAsync(Request(names: "linter"), CancellationToken.None);
+        var records = new List<CaptureRecord>();
+
+        CapturePresenter.RecordSettled(refused, records.Add);
+        CapturePresenter.RecordSettled(await Sut().PushAsync(Request(force: true, names: "linter"), CancellationToken.None), records.Add);
+
+        var settled = Assert.Single(records);
+        Assert.Equal((CaptureKind.Agents, true), (settled.Kind, settled.Ok));
+        Assert.Contains($"'dup' ({second})", settled.Note);
+    }
+
+    [Fact]
+    public void A_background_line_never_ends_in_two_periods()
+    {
+        var agent = new DiscoveredAgent { Name = "dup", Scope = AgentScope.Personal, Path = "/a/z/dup-b.md", RelativePath = "z/dup-b.md" };
+        var result = new AgentPushRunResult(AgentPushRunFailure.None, null, Registry,
+            [new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Stale, 2, "Nothing was overwritten. Refused earlier; not sent again until it changes.", Remembered: true)),
+             new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Conflict, null, "Differs. Refused earlier; not sent again until it changes.", Remembered: true))]);
+
+        var line = CapturePresenter.DescribeAgents(result);
+
+        Assert.DoesNotContain("..", line);
+        Assert.EndsWith("not sent again until it changes.", line);
+    }
+
     [Fact]
     public async Task The_agent_list_reads_each_removed_names_version_hashes()
     {
