@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.3.0...v0.4.0) (2026-12-10)
+
+
+### Features
+
+* **mcp:** get_agent names the personal scope, and get_session_agents lists a session's agents ([#142](https://github.com/voidprojectssoftware/protostar-cli/issues/142)) ([#146](https://github.com/voidprojectssoftware/protostar-cli/issues/146)) ([6f8fa0f](https://github.com/voidprojectssoftware/protostar-cli/commit/6f8fa0f7bc892025d35945bb925fc1b6293f092d))
+
+
+### Bug Fixes
+
+* **agents:** a name: edit, settled refusals, duplicate files and project agents in setup ([#143](https://github.com/voidprojectssoftware/protostar-cli/issues/143)) ([#147](https://github.com/voidprojectssoftware/protostar-cli/issues/147)) ([74b3c2f](https://github.com/voidprojectssoftware/protostar-cli/commit/74b3c2f1b99ba3287cd0d0162118e49729352ba1))
+* **agents:** recognise an unsynced copy of a renamed or deleted agent, and add agents dismiss ([#141](https://github.com/voidprojectssoftware/protostar-cli/issues/141)) ([#144](https://github.com/voidprojectssoftware/protostar-cli/issues/144)) ([0ca2961](https://github.com/voidprojectssoftware/protostar-cli/commit/0ca2961a06409c73d1c2d7613cdfd8cc2475190b))
+
 ## [0.3.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.2.0...v0.3.0) (2026-11-24)
 
 
