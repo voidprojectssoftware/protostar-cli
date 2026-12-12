@@ -12,7 +12,7 @@ internal static class SkillChangePresenter
         if (result.Failure != SkillPullRunFailure.SkillNotFound)
             return SkillPullPresenter.Failure(result.Failure, result.Detail, result.Registry, catalog);
 
-        AnsiConsole.MarkupLine($"[red]{Markup.Escape(result.Detail ?? "No such skill.")}[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(result.Detail ?? "No such skill.")}[/]");
         return 1;
     }
 
@@ -23,21 +23,21 @@ internal static class SkillChangePresenter
     /// <remarks>Without <c>--yes</c> and with no terminal to ask on, it refuses rather than waiting for an answer that never comes.</remarks>
     public static int? ConfirmDelete(SkillTarget target, bool yes, bool inputRedirected)
     {
-        AnsiConsole.MarkupLine($"This deletes the {Describe(target)} from [grey]{Markup.Escape(Authority(target.Registry))}[/], {Versions(target.Skill.Version)}. It cannot be undone.");
+        AnsiConsole.MarkupLine($"This deletes the {Describe(target)} from [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/], {Versions(target.Skill.Version)}. It cannot be undone.");
         foreach (var copy in target.Copies)
         {
             AnsiConsole.MarkupLine(copy.HasLocalChanges
-                ? $"[yellow]This machine has a copy with changes that were never pushed:[/] {Markup.Escape(copy.Path)}"
-                : $"[grey]This machine has a copy at {Markup.Escape(copy.Path)}.[/]");
+                ? $"[{Theme.Warn}]This machine has a copy with changes that were never pushed:[/] {Markup.Escape(copy.Path)}"
+                : $"[{Theme.Muted}]This machine has a copy at {Markup.Escape(copy.Path)}.[/]");
         }
         if (target.Copies.Count > 0)
-            AnsiConsole.MarkupLine("[grey]Local copies are not deleted: only the registry's copy goes.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Local copies are not deleted: only the registry's copy goes.[/]");
 
         if (yes)
             return null;
         if (inputRedirected)
         {
-            AnsiConsole.MarkupLine("[red]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
@@ -52,13 +52,13 @@ internal static class SkillChangePresenter
     {
         if (result.Error is { } error)
         {
-            AnsiConsole.MarkupLine($"[red]Not deleted: {Markup.Escape(error)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: {Markup.Escape(error)}[/]");
             return 1;
         }
 
-        AnsiConsole.MarkupLine($"Deleted the {Describe(result.Target)} and its versions from [grey]{Markup.Escape(Authority(result.Target.Registry))}[/].");
+        AnsiConsole.MarkupLine($"Deleted the {Describe(result.Target)} and its versions from [{Theme.Muted}]{Markup.Escape(Authority(result.Target.Registry))}[/].");
         AnsiConsole.MarkupLine(result.Target.Copies.Count == 0
-            ? "[grey]No local copy was touched.[/]"
+            ? $"[{Theme.Muted}]No local copy was touched.[/]"
             : $"Local {(result.Target.Copies.Count == 1 ? "copy is" : "copies are")} untouched: {Markup.Escape(string.Join(", ", result.Target.Copies.Select(c => c.Path)))}. " +
               "The registry remembers the delete, so a push or setup here or on another machine does not upload it again: `protostar skills remote` lists such copies as gone from the registry. " +
               "Remove a copy you no longer want; `protostar skills push NAME --force` restores it on purpose.");
@@ -71,7 +71,7 @@ internal static class SkillChangePresenter
         var target = result.Target;
         if (result.Error is { } error)
         {
-            AnsiConsole.MarkupLine($"[red]Not renamed: {Markup.Escape(error)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not renamed: {Markup.Escape(error)}[/]");
             return 1;
         }
 
@@ -81,7 +81,7 @@ internal static class SkillChangePresenter
             return 0;
         }
 
-        AnsiConsole.MarkupLine($"Renamed the {Describe(target)} to [bold]{Markup.Escape(result.NewName!)}[/] in [grey]{Markup.Escape(Authority(target.Registry))}[/]. Its version history came with it.");
+        AnsiConsole.MarkupLine($"Renamed the {Describe(target)} to [bold]{Markup.Escape(result.NewName!)}[/] in [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/]. Its version history came with it.");
 
         var code = 0;
         if (result.Push is { } push)
@@ -92,7 +92,7 @@ internal static class SkillChangePresenter
             }
             else
             {
-                AnsiConsole.MarkupLine($"[yellow]Its SKILL.md still names it '{Markup.Escape(target.Skill.Name)}': pushing the renamed SKILL.md failed ({Markup.Escape(push.Message ?? "no reason given")}). Push a copy with the new name to finish.[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Warn}]Its SKILL.md still names it '{Markup.Escape(target.Skill.Name)}': pushing the renamed SKILL.md failed ({Markup.Escape(push.Message ?? "no reason given")}). Push a copy with the new name to finish.[/]");
                 code = 1;
             }
         }
@@ -101,11 +101,11 @@ internal static class SkillChangePresenter
         {
             var moved = copy.Path != copy.OldPath ? $"{copy.OldPath} -> {copy.Path}" : copy.Path;
             var what = copy.ManifestRenamed ? "renamed here" : "kept its SKILL.md (it declares no name)";
-            AnsiConsole.MarkupLine($"Local copy {what}: {Markup.Escape(moved)}" + (copy.Note is { } note ? $" [yellow]({Markup.Escape(note)})[/]" : ""));
+            AnsiConsole.MarkupLine($"Local copy {what}: {Markup.Escape(moved)}" + (copy.Note is { } note ? $" [{Theme.Warn}]({Markup.Escape(note)})[/]" : ""));
         }
         if (result.Copies.Count == 0)
-            AnsiConsole.MarkupLine("[grey]This machine has no copy of it.[/]");
-        AnsiConsole.MarkupLine("[grey]The registry remembers the old name, so other machines do not push it back. Their next `protostar skills pull` (or setup) renames an unedited copy to match; a copy edited there is kept and reported.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]This machine has no copy of it.[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Muted}]The registry remembers the old name, so other machines do not push it back. Their next `protostar skills pull` (or setup) renames an unedited copy to match; a copy edited there is kept and reported.[/]");
         return code;
     }
 

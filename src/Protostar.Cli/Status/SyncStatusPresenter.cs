@@ -28,33 +28,33 @@ internal static class SyncStatusPresenter
         }
 
         var grid = new Grid().AddColumn(new GridColumn().NoWrap().PadRight(2)).AddColumn();
-        grid.AddRow("[grey]Registry[/]", $"{Markup.Escape(status.Registry.GetLeftPart(UriPartial.Authority))} [grey](from {Markup.Escape(SignInPresenter.Describe(status.Source))})[/]");
-        grid.AddRow("[grey]Sign-in[/]", SignIn(status));
-        grid.AddRow("[grey]Hooks[/]", Hooks(status));
+        grid.AddRow($"[{Theme.Muted}]Registry[/]", $"{Markup.Escape(status.Registry.GetLeftPart(UriPartial.Authority))} [{Theme.Muted}](from {Markup.Escape(SignInPresenter.Describe(status.Source))})[/]");
+        grid.AddRow($"[{Theme.Muted}]Sign-in[/]", SignIn(status));
+        grid.AddRow($"[{Theme.Muted}]Hooks[/]", Hooks(status));
         foreach (var backup in status.Backups)
-            grid.AddRow($"[grey]{Name(backup.Kind)}[/]", Backup(backup));
+            grid.AddRow($"[{Theme.Muted}]{Name(backup.Kind)}[/]", Backup(backup));
         if (status.FailedSessions.Count > 0)
-            grid.AddRow("[grey]Retrying[/]", $"[yellow]{SessionsPresenter.Count(status.FailedSessions.Count, "session")} whose backup failed[/], " +
+            grid.AddRow($"[{Theme.Muted}]Retrying[/]", $"[{Theme.Warn}]{SessionsPresenter.Count(status.FailedSessions.Count, "session")} whose backup failed[/], " +
                 $"oldest {SessionsPresenter.Ago(status.FailedSessions[0].FailedAt)}; the next hook that reaches the registry retries them.");
-        grid.AddRow("[grey]Pending[/]", status.Token is { ReadOnly: true } && status.PendingBytes > 0
-            ? $"{SessionsPresenter.Bytes(status.PendingBytes)} in {SessionsPresenter.Count(status.PendingTranscripts, "transcript")} [grey](not backed up: the access token is read-only)[/]"
+        grid.AddRow($"[{Theme.Muted}]Pending[/]", status.Token is { ReadOnly: true } && status.PendingBytes > 0
+            ? $"{SessionsPresenter.Bytes(status.PendingBytes)} in {SessionsPresenter.Count(status.PendingTranscripts, "transcript")} [{Theme.Muted}](not backed up: the access token is read-only)[/]"
             : status.PendingBytes == 0
             ? "nothing; every transcript is backed up"
-            : $"{SessionsPresenter.Bytes(status.PendingBytes)} in {SessionsPresenter.Count(status.PendingTranscripts, "transcript")} [grey](goes with the next hook, or run `protostar sessions push`)[/]");
+            : $"{SessionsPresenter.Bytes(status.PendingBytes)} in {SessionsPresenter.Count(status.PendingTranscripts, "transcript")} [{Theme.Muted}](goes with the next hook, or run `protostar sessions push`)[/]");
         AnsiConsole.Write(grid);
         AnsiConsole.WriteLine();
 
         if (problems.Count == 0)
         {
-            AnsiConsole.MarkupLine(status.Token is { ReadOnly: true }
-                ? "[green]This machine can pull.[/] Its access token is read-only, so nothing is backed up from here."
-                : "[green]This machine is syncing.[/]");
+            AnsiConsole.MarkupLine(Theme.Done + (status.Token is { ReadOnly: true }
+                ? $"[{Theme.Ok}]This machine can pull.[/] Its access token is read-only, so nothing is backed up from here."
+                : $"[{Theme.Ok}]This machine is syncing.[/]"));
             return 0;
         }
 
-        AnsiConsole.MarkupLine("[red]Needs attention:[/]");
+        AnsiConsole.MarkupLine($"{Theme.Warning}[{Theme.Fail}]Needs attention:[/]");
         foreach (var problem in problems)
-            AnsiConsole.MarkupLine($"  - {Markup.Escape(Advice(problem, status))}");
+            Theme.Line($"  - {Markup.Escape(Advice(problem, status))}");
         return 1;
     }
 
@@ -63,7 +63,7 @@ internal static class SyncStatusPresenter
     {
         if (json)
             return SessionsJson.Error(SessionsJson.InvalidRegistry, message);
-        AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         return 1;
     }
 
@@ -102,37 +102,37 @@ internal static class SyncStatusPresenter
 
     private static string SignIn(SyncStatus status)
     {
-        var who = status.Login is { Length: > 0 } login ? $" as [aqua]{Markup.Escape(login)}[/]" : string.Empty;
+        var who = status.Login is { Length: > 0 } login ? $" as [{Theme.Accent}]{Markup.Escape(login)}[/]" : string.Empty;
         if (status.FromEnvironment)
         {
             return status.SignIn switch
             {
-                SignInState.SignedIn => $"[green]using the {Markup.Escape(AccessTokenPresenter.Describe(status.Token!))}[/]{who}",
-                SignInState.NotChecked => $"using the access token in {AuthConstants.TokenEnvVar} [grey](not checked with the registry: --offline)[/]",
-                SignInState.Rejected => $"[red]the access token in {AuthConstants.TokenEnvVar} does not work[/]",
-                _ => $"[yellow]using the access token in {AuthConstants.TokenEnvVar}, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
+                SignInState.SignedIn => $"[{Theme.Ok}]using the {Markup.Escape(AccessTokenPresenter.Describe(status.Token!))}[/]{who}",
+                SignInState.NotChecked => $"using the access token in {AuthConstants.TokenEnvVar} [{Theme.Muted}](not checked with the registry: --offline)[/]",
+                SignInState.Rejected => $"[{Theme.Fail}]the access token in {AuthConstants.TokenEnvVar} does not work[/]",
+                _ => $"[{Theme.Warn}]using the access token in {AuthConstants.TokenEnvVar}, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
             };
         }
 
         return status.SignIn switch
         {
-            SignInState.SignedIn => $"[green]signed in[/]{who}",
-            SignInState.NotChecked => $"signed in{who} [grey](not checked with the registry: --offline)[/]",
-            SignInState.Rejected => $"[red]the registry refused the stored sign-in[/]{who} [grey](expired or revoked)[/]",
-            SignInState.Unreachable => $"[yellow]signed in{who}, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
-            _ => "[red]not signed in[/]",
+            SignInState.SignedIn => $"[{Theme.Ok}]signed in[/]{who}",
+            SignInState.NotChecked => $"signed in{who} [{Theme.Muted}](not checked with the registry: --offline)[/]",
+            SignInState.Rejected => $"[{Theme.Fail}]the registry refused the stored sign-in[/]{who} [{Theme.Muted}](expired or revoked)[/]",
+            SignInState.Unreachable => $"[{Theme.Warn}]signed in{who}, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
+            _ => $"[{Theme.Fail}]not signed in[/]",
         };
     }
 
     private static string Hooks(SyncStatus status)
     {
         if (status.Hooks.Count == 0)
-            return "[red]no harness found that takes capture hooks[/]";
+            return $"[{Theme.Fail}]no harness found that takes capture hooks[/]";
         return string.Join("\n", status.Hooks.Select(h =>
-            h.Error is not null ? $"{Markup.Escape(h.Harness)}: [red]settings unreadable[/] [grey]({Markup.Escape(h.Error)})[/]"
-            : !h.Installed && status.Token is { ReadOnly: true } ? $"{Markup.Escape(h.Harness)}: not installed [grey](not needed with a read-only access token)[/]"
-            : h.Installed ? $"{Markup.Escape(h.Harness)}: [green]installed[/] [grey]({Markup.Escape(h.SettingsPath)})[/]"
-            : $"{Markup.Escape(h.Harness)}: [red]not installed[/] [grey]({Markup.Escape(h.SettingsPath)})[/]"));
+            h.Error is not null ? $"{Markup.Escape(h.Harness)}: [{Theme.Fail}]settings unreadable[/] [{Theme.Muted}]({Markup.Escape(h.Error)})[/]"
+            : !h.Installed && status.Token is { ReadOnly: true } ? $"{Markup.Escape(h.Harness)}: not installed [{Theme.Muted}](not needed with a read-only access token)[/]"
+            : h.Installed ? $"{Markup.Escape(h.Harness)}: [{Theme.Ok}]installed[/] [{Theme.Muted}]({Markup.Escape(h.SettingsPath)})[/]"
+            : $"{Markup.Escape(h.Harness)}: [{Theme.Fail}]not installed[/] [{Theme.Muted}]({Markup.Escape(h.SettingsPath)})[/]"));
     }
 
     private static string Name(CaptureKind kind) => kind switch
@@ -146,16 +146,16 @@ internal static class SyncStatusPresenter
     private static string Backup(BackupStatus backup)
     {
         // A note is news, not a problem: it sits under the row whether or not later backups failed.
-        var note = backup.LastNoteAt is { } noted ? $"\n[grey]Note from {When(noted)}:[/] {Markup.Escape(backup.LastNote!)}" : "";
+        var note = backup.LastNoteAt is { } noted ? $"\n[{Theme.Muted}]Note from {When(noted)}:[/] {Markup.Escape(backup.LastNote!)}" : "";
         if (!backup.Failing)
-            return (backup.LastSuccessAt is { } ok ? $"[green]last backed up {When(ok)}[/]" : "no background backup recorded yet") + note;
+            return (backup.LastSuccessAt is { } ok ? $"[{Theme.Ok}]last backed up {When(ok)}[/]" : "no background backup recorded yet") + note;
         var failures = SessionsPresenter.Count(backup.FailuresSinceSuccess, "failure");
         var since = backup.LastSuccessAt is { } last ? $"since the last backup {When(last)}" : "and no backup recorded";
-        return $"[red]{failures}[/] {since}; newest {When(backup.LastFailureAt!.Value)}: " +
+        return $"[{Theme.Fail}]{failures}[/] {since}; newest {When(backup.LastFailureAt!.Value)}: " +
             Markup.Escape(backup.LastError ?? backup.LastReason?.ToString() ?? "unknown error") + note;
     }
 
-    private static string When(DateTimeOffset at) => $"{SessionsPresenter.Ago(at)} [grey]({at.ToLocalTime():yyyy-MM-dd HH:mm})[/]";
+    private static string When(DateTimeOffset at) => $"{SessionsPresenter.Ago(at)} [{Theme.Muted}]({at.ToLocalTime():yyyy-MM-dd HH:mm})[/]";
 
     private static string Advice(SyncProblem problem, SyncStatus status) => problem switch
     {

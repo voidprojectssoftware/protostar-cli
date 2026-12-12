@@ -230,6 +230,17 @@ public sealed class MemoryBrowseTests : IDisposable
     }
 
     [Fact]
+    public async Task Show_of_a_missing_file_names_the_project_by_name_not_by_id()
+    {
+        _registry.File(Alpha, "dns.md", versions: 1);
+
+        var result = await Show("nope.md", "alpha");
+
+        Assert.Equal(MemoryReadOutcome.NotFound, result.Outcome);
+        Assert.Equal("Project example/alpha has no memory file nope.md.", result.Detail);
+    }
+
+    [Fact]
     public async Task Show_with_a_name_matching_two_projects_gives_both_to_choose_from()
     {
         _registry.File(Alpha, "dns.md", versions: 1);
@@ -302,6 +313,14 @@ public sealed class MemoryBrowseTests : IDisposable
             var project = Guid.Parse(url.AbsolutePath.Split('/')[3]);
             if (project == Broken)
                 return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+            if (url.Query.Contains("path=nope.md", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent(
+                        $$"""{"type":"https://protostar.dev/problems/unknown-memory-file","title":"Project {{project}} has no memory file nope.md."}""", Encoding.UTF8, "application/problem+json"),
+                };
+            }
             var files = url.AbsolutePath.EndsWith("/content", StringComparison.Ordinal)
                 ? new JsonArray(new JsonObject { ["path"] = "dns.md", ["version"] = 2, ["content"] = Convert.ToBase64String("[redacted:github-token]"u8) })
                 : _files[project].DeepClone();

@@ -57,7 +57,7 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
 
         if (!File.Exists(dest))
         {
-            AnsiConsole.MarkupLine($"[grey]Nothing to remove — {Markup.Escape(dest)} does not exist.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Nothing to remove: {Markup.Escape(dest)} does not exist.[/]");
             return 0;
         }
 
@@ -76,14 +76,14 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
             }
             catch (Exception ex)
             {
-                AnsiConsole.MarkupLine($"[red]Uninstall failed:[/] {Markup.Escape(ex.Message)}");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]Uninstall failed:[/] {Markup.Escape(ex.Message)}");
                 return 1;
             }
 
             if (!settings.NoModifyPath)
                 PathManager.RemoveFromPath(dir);
-            AnsiConsole.MarkupLine($"Removed [aqua]protostar[/] from [grey]{Markup.Escape(dir)}[/].");
-            AnsiConsole.MarkupLine("[grey]The running executable finishes deleting itself as this process exits.[/]");
+            AnsiConsole.MarkupLine($"Removed [{Theme.Accent}]protostar[/] from [{Theme.Muted}]{Markup.Escape(dir)}[/].");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]The running executable finishes deleting itself as this process exits.[/]");
             return 0;
         }
 
@@ -108,13 +108,13 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
         }
         catch (Exception ex)
         {
-            AnsiConsole.MarkupLine($"[red]Uninstall failed:[/] {Markup.Escape(ex.Message)}");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Uninstall failed:[/] {Markup.Escape(ex.Message)}");
             return 1;
         }
 
         if (!settings.NoModifyPath)
             PathManager.RemoveFromPath(dir);
-        AnsiConsole.MarkupLine($"Removed [aqua]protostar[/] from [grey]{Markup.Escape(dir)}[/].");
+        AnsiConsole.MarkupLine($"Removed [{Theme.Accent}]protostar[/] from [{Theme.Muted}]{Markup.Escape(dir)}[/].");
         return 0;
     }
 

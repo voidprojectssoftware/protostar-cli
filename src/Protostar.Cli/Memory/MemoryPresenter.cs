@@ -13,7 +13,7 @@ internal static class MemoryPresenter
     {
         if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } message)
         {
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
             return 1;
         }
 
@@ -33,7 +33,7 @@ internal static class MemoryPresenter
                     Markup.Escape(f.Directory),
                     f.Uploaded.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     f.Deleted.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    f.Error is null ? "[green]backed up[/]" : $"[red]{Markup.Escape(f.Error)}[/]");
+                    f.Error is null ? $"[{Theme.Ok}]backed up[/]" : $"[{Theme.Fail}]{Markup.Escape(f.Error)}[/]");
             }
             AnsiConsole.Write(table);
         }
@@ -47,14 +47,14 @@ internal static class MemoryPresenter
         var deleted = result.Folders.Sum(f => f.Deleted);
         var projects = result.Folders.Count(f => f.Uploaded + f.Deleted > 0);
         if (result.Folders.Count == 0)
-            AnsiConsole.MarkupLine("[grey]No agent memory found on this machine.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No agent memory found on this machine.[/]");
         else if (uploaded + deleted == 0 && result.Complete)
-            AnsiConsole.MarkupLine($"Memory for {SessionsPresenter.Count(result.Folders.Count, "project")} was already up to date in [grey]{authority}[/].");
+            AnsiConsole.MarkupLine($"Memory for {SessionsPresenter.Count(result.Folders.Count, "project")} was already up to date in [{Theme.Muted}]{authority}[/].");
         else
             AnsiConsole.MarkupLine(
-                $"Backed up {SessionsPresenter.Count(uploaded, "file")} for {SessionsPresenter.Count(projects, "project")} from [grey]{machine}[/]" +
+                $"Backed up {SessionsPresenter.Count(uploaded, "file")} for {SessionsPresenter.Count(projects, "project")} from [{Theme.Muted}]{machine}[/]" +
                 (deleted > 0 ? $", and recorded {SessionsPresenter.Count(deleted, "deleted file")}" : "") +
-                $". Registry: [grey]{authority}[/].");
+                $". Registry: [{Theme.Muted}]{authority}[/].");
 
         return result.Complete ? 0 : 1;
     }
@@ -64,7 +64,7 @@ internal static class MemoryPresenter
     {
         if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } message)
         {
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
             return 1;
         }
 
@@ -77,10 +77,10 @@ internal static class MemoryPresenter
             table.AddColumn("Not backed up, or to resolve");
             foreach (var f in result.Folders.Where(f => f.Pending > 0 || f.Conflicts.Count > 0))
             {
-                var lines = f.New.Select(p => $"{Markup.Escape(p)} [grey](new)[/]")
-                    .Concat(f.Changed.Select(p => $"{Markup.Escape(p)} [grey](changed)[/]"))
-                    .Concat(f.Deleted.Select(p => $"{Markup.Escape(p)} [grey](deleted here)[/]"))
-                    .Concat(f.Conflicts.Select(p => $"{Markup.Escape(p)} [yellow](conflict: merge it into the file it is beside, then delete it)[/]"));
+                var lines = f.New.Select(p => $"{Markup.Escape(p)} [{Theme.Muted}](new)[/]")
+                    .Concat(f.Changed.Select(p => $"{Markup.Escape(p)} [{Theme.Muted}](changed)[/]"))
+                    .Concat(f.Deleted.Select(p => $"{Markup.Escape(p)} [{Theme.Muted}](deleted here)[/]"))
+                    .Concat(f.Conflicts.Select(p => $"{Markup.Escape(p)} [{Theme.Warn}](conflict: merge it into the file it is beside, then delete it)[/]"));
                 table.AddRow(Markup.Escape(f.Directory), string.Join('\n', lines));
             }
             AnsiConsole.Write(table);
@@ -93,8 +93,8 @@ internal static class MemoryPresenter
         var conflicts = conflicted.Sum(f => f.Conflicts.Count);
         AnsiConsole.MarkupLine(
             $"Memory for {SessionsPresenter.Count(result.Folders.Count, "project")} on this machine, {SessionsPresenter.Count(files, "file")}. " +
-            (pending.Count == 0 ? "[green]All backed up.[/]" : $"[yellow]{SessionsPresenter.Count(pending.Sum(f => f.Pending), "file")} not backed up yet.[/] Run `protostar memory push`.") +
-            (conflicts > 0 ? $" [yellow]{SessionsPresenter.Count(conflicts, "conflict")} to resolve.[/]" : ""));
+            (pending.Count == 0 ? $"[{Theme.Ok}]All backed up.[/]" : $"[{Theme.Warn}]{SessionsPresenter.Count(pending.Sum(f => f.Pending), "file")} not backed up yet.[/] Run `protostar memory push`.") +
+            (conflicts > 0 ? $" [{Theme.Warn}]{SessionsPresenter.Count(conflicts, "conflict")} to resolve.[/]" : ""));
         return result.FullySynced ? 0 : 1;
     }
 
@@ -103,18 +103,17 @@ internal static class MemoryPresenter
     {
         if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } message)
         {
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
             return 1;
         }
 
         foreach (var line in PullLines(result))
-            AnsiConsole.MarkupLine(line);
+            Theme.Line(line);
         return result.Complete ? 0 : 1;
     }
 
-    /// <summary>A pull's summary line, then one line per checkout written to, kept file, and project not on this machine.</summary>
-    /// <remarks>Shared with the Memory step of <c>protostar setup</c>, so a pull reads the same either way.</remarks>
-    public static List<string> PullLines(MemoryPullResult result)
+    // The summary line, then one line per checkout where something happened, one per file to tell about, and the projects not here.
+    private static List<string> PullLines(MemoryPullResult result)
     {
         if (result.NoHarness)
             return ["No supported harness that keeps agent memory was found on this machine."];
@@ -122,44 +121,69 @@ internal static class MemoryPresenter
             return ["No memory in the registry yet."];
 
         var conflicted = result.Folders.Sum(f => f.Notes.Count(n => n.Kind == MemoryPullNoteKind.Conflicted));
+        var upToDate = result.Folders.Sum(f => f.UpToDate);
+        var moved = Theme.Counts((result.Written, "written", null), (result.Updated, "updated", null), (conflicted, "conflicted", Theme.Warn));
         var lines = new List<string>
         {
-            $"Pulled memory for {SessionsPresenter.Count(result.Folders.Select(f => f.ProjectName).Distinct().Count(), "project")}: " +
-            $"{result.Written} written, {result.Updated} updated, {result.Folders.Sum(f => f.UpToDate)} already here" +
-            (conflicted > 0 ? $", [yellow]{conflicted} conflicted[/]" : "") +
-            (result.NotHere.Count > 0 ? $", [grey]{SessionsPresenter.Count(result.NotHere.Count, "project")} not on this machine[/]" : "") + ".",
+            moved is null
+                ? $"Nothing to pull{(upToDate > 0 ? $"; {SessionsPresenter.Count(upToDate, "file")} already here" : "")}."
+                : $"Pulled memory for {SessionsPresenter.Count(result.Folders.Select(f => f.ProjectName).Distinct().Count(), "project")}: " +
+                    $"{moved}{(upToDate > 0 ? $", {upToDate} already here" : "")}.",
         };
 
-        foreach (var folder in result.Folders)
-        {
-            lines.Add(
-                $"  [aqua]{Markup.Escape(folder.ProjectName)}[/] [grey]{Markup.Escape(folder.Directory)}[/]: " +
-                (folder.Error is { } error
-                    ? $"[red]{Markup.Escape(error)}[/]"
-                    : $"{folder.Written} written, {folder.Updated} updated, {folder.UpToDate} already here [grey]({Markup.Escape(folder.MemoryFolder)})[/]"));
-            foreach (var note in folder.Notes)
-                lines.Add($"    {Markup.Escape(note.Path)}: {Describe(note)}");
-        }
-
-        foreach (var absent in result.NotHere)
-            lines.Add($"  [yellow]Skipped[/] [aqua]{Markup.Escape(absent.ProjectName)}[/]: not on this machine. Clone it, open it in your harness or name its folder with --scan, then pull again.");
+        lines.AddRange(FolderLines(result, _ => true).Select(l => $"  {l}"));
+        if (result.NotHere.Count > 0)
+            lines.AddRange(
+            [
+                $"  Not on this machine: {Names(result.NotHere)}.",
+                $"    Clone one, open it in your harness or name its folder with --scan, then pull again.{AllNames(result.NotHere)}",
+            ]);
         return lines;
     }
+
+    /// <summary>One line per checkout where a pull wrote something, failed or has a note to tell, with a line for each note <paramref name="show"/> keeps.</summary>
+    /// <remarks>Shared with the Memory step of <c>setup</c> and <c>sync</c>, so a pull reads the same either way.</remarks>
+    public static IEnumerable<string> FolderLines(MemoryPullResult result, Func<MemoryPullNote, bool> show)
+    {
+        foreach (var folder in result.Folders)
+        {
+            var notes = folder.Notes.Where(show).ToList();
+            if (folder.Written + folder.Updated + notes.Count == 0 && folder.Error is null)
+                continue;
+            var did = folder.Error is { } error
+                ? $": [{Theme.Fail}]{Markup.Escape(error)}[/]"
+                : Theme.Counts((folder.Written, "written", null), (folder.Updated, "updated", null)) is { } counts ? $": {counts}" : "";
+            yield return $"[{Theme.Accent}]{Markup.Escape(folder.ProjectName)}[/]{did} [{Theme.Muted}]({Markup.Escape(folder.MemoryFolder)})[/]";
+            foreach (var note in notes)
+                yield return $"  {Markup.Escape(note.Path)}: {Describe(note)}";
+        }
+    }
+
+    private const int FewNames = 3;
+
+    /// <summary>The projects by name, counted past the first few.</summary>
+    public static string Names(IReadOnlyList<MemoryPullAbsent> projects) =>
+        string.Join(", ", projects.Take(FewNames).Select(p => $"[{Theme.Accent}]{Markup.Escape(p.ProjectName)}[/]")) +
+        (projects.Count > FewNames ? $" and {projects.Count - FewNames} more" : "");
+
+    /// <summary>Where to see the names <see cref="Names"/> left out; empty when it left out none.</summary>
+    public static string AllNames(IReadOnlyList<MemoryPullAbsent> projects) =>
+        projects.Count > FewNames ? $" [{Theme.Accent}]`protostar memory list`[/] names them all." : "";
 
     private static string Describe(MemoryPullNote note) => note.Kind switch
     {
         MemoryPullNoteKind.Conflicted =>
-            $"[yellow]conflicted (here and on {Machines(note)})[/]. Kept this machine's; {Machines(note)}'s is beside it as " +
+            $"[{Theme.Warn}]conflicted (here and on {Machines(note)})[/]. Kept this machine's; {Machines(note)}'s is beside it as " +
             $"{Markup.Escape(note.Detail ?? "")}, listed in {MemoryIndex.FileName}. Merge it by hand, then delete the copy.",
         MemoryPullNoteKind.Merged => $"changed here and on {Machines(note)}; merged line by line, {SessionsPresenter.Count(int.Parse(note.Detail ?? "0", System.Globalization.CultureInfo.InvariantCulture), "line")} added.",
-        MemoryPullNoteKind.Restored => $"[yellow]deleted here, then changed on {Machines(note)}; brought back with that change.[/]",
+        MemoryPullNoteKind.Restored => $"[{Theme.Warn}]deleted here, then changed on {Machines(note)}; brought back with that change.[/]",
         MemoryPullNoteKind.IndexTooLong =>
-            $"[yellow]{Markup.Escape(note.Detail ?? "")} lines; Claude Code loads only the first {MemoryIndex.LoadedLines} lines " +
+            $"[{Theme.Warn}]{Markup.Escape(note.Detail ?? "")} lines; Claude Code loads only the first {MemoryIndex.LoadedLines} lines " +
             $"({MemoryIndex.LoadedBytes / 1024} KB), so trim it.[/]",
-        MemoryPullNoteKind.DeletedHere => "[grey]deleted here; not brought back.[/]",
-        MemoryPullNoteKind.DeletedEverywhere => "[grey]deleted on every machine; not written.[/]",
-        MemoryPullNoteKind.DeletedElsewhere => $"[yellow]deleted on {Machines(note)}; kept here.[/]",
-        _ => "[red]refused: its path or content failed a safety check; not written.[/]",
+        MemoryPullNoteKind.DeletedHere => $"[{Theme.Muted}]deleted here; not brought back.[/]",
+        MemoryPullNoteKind.DeletedEverywhere => $"[{Theme.Muted}]deleted on every machine; not written.[/]",
+        MemoryPullNoteKind.DeletedElsewhere => $"[{Theme.Warn}]deleted on {Machines(note)}; kept here.[/]",
+        _ => $"[{Theme.Fail}]refused: its path or content failed a safety check; not written.[/]",
     };
 
     private static string Machines(MemoryPullNote note) => Markup.Escape(string.Join(", ", note.Machines));
@@ -173,11 +197,11 @@ internal static class MemoryPresenter
         foreach (var (folder, file) in oversized)
         {
             yield return
-                $"[yellow]Skipped[/] {Markup.Escape(folder)}/memory/{Markup.Escape(file.Path)}: {SessionsPresenter.Bytes(file.Size)}, " +
+                $"[{Theme.Warn}]Skipped[/] {Markup.Escape(folder)}/memory/{Markup.Escape(file.Path)}: {SessionsPresenter.Bytes(file.Size)}, " +
                 $"over the {MemorySyncService.MaxFileBytes / 1024} KiB limit for a memory file.";
         }
 
         foreach (var s in skipped)
-            yield return $"[yellow]Skipped[/] memory folder {Markup.Escape(s.Folder)}: {Markup.Escape(s.Reason)}";
+            yield return $"[{Theme.Warn}]Skipped[/] memory folder {Markup.Escape(s.Folder)}: {Markup.Escape(s.Reason)}";
     }
 }

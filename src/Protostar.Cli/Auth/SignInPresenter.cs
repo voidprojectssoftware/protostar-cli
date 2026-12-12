@@ -15,8 +15,8 @@ internal static class SignInPresenter
             return 1;
         }
 
-        var who = result.Login is { Length: > 0 } login ? $" as [aqua]{Markup.Escape(login)}[/]" : string.Empty;
-        AnsiConsole.MarkupLine($"[green]Signed in[/] to [grey]{Markup.Escape(Authority(result.Registry))}[/]{who}.");
+        var who = result.Login is { Length: > 0 } login ? $" as [{Theme.Accent}]{Markup.Escape(login)}[/]" : string.Empty;
+        AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed in[/] to [{Theme.Muted}]{Markup.Escape(Authority(result.Registry))}[/]{who}.");
         return 0;
     }
 
@@ -30,27 +30,27 @@ internal static class SignInPresenter
         switch (check.Verification)
         {
             case SessionVerification.Verified when check.Token is { } token:
-                AnsiConsole.MarkupLine($"[green]Using the {Markup.Escape(AccessTokenPresenter.Describe(token))}[/] for [grey]{authority}[/] as [aqua]{login}[/].");
-                AnsiConsole.MarkupLine($"[grey]It comes from {AuthConstants.TokenEnvVar}, which is used instead of any stored sign-in.[/]");
+                Theme.Line($"{Theme.Done}[{Theme.Ok}]Using the {Markup.Escape(AccessTokenPresenter.Describe(token))}[/] for [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
+                AnsiConsole.MarkupLine($"[{Theme.Muted}]It comes from {AuthConstants.TokenEnvVar}, which is used instead of any stored sign-in.[/]");
                 break;
             case var verification when check.FromEnvironment:
-                AnsiConsole.MarkupLine(verification == SessionVerification.Unreachable
-                    ? $"[yellow]Using the access token in {AuthConstants.TokenEnvVar}[/] for [grey]{authority}[/] [grey](could not verify it; the registry may be unreachable).[/]"
-                    : $"[red]The access token in {AuthConstants.TokenEnvVar} does not work[/] for [grey]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
+                Theme.Line(verification == SessionVerification.Unreachable
+                    ? $"{Theme.Warning}[{Theme.Warn}]Using the access token in {AuthConstants.TokenEnvVar}[/] for [{Theme.Muted}]{authority}[/] [{Theme.Muted}](could not verify it; the registry may be unreachable).[/]"
+                    : $"{Theme.Failed}[{Theme.Fail}]The access token in {AuthConstants.TokenEnvVar} does not work[/] for [{Theme.Muted}]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
                 break;
             case SessionVerification.NoSession:
-                AnsiConsole.MarkupLine($"Not logged in to [grey]{authority}[/].");
+                AnsiConsole.MarkupLine($"Not logged in to [{Theme.Muted}]{authority}[/].");
                 break;
             case SessionVerification.Verified:
-                AnsiConsole.MarkupLine($"[green]Logged in[/] to [grey]{authority}[/] as [aqua]{login}[/].");
+                AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Logged in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
                 break;
             default:
-                AnsiConsole.MarkupLine($"[yellow]Logged in[/] to [grey]{authority}[/] as [aqua]{login}[/] " +
-                    "[grey](could not verify with the registry; it may be unreachable or the session expired).[/]");
+                Theme.Line($"{Theme.Warning}[{Theme.Warn}]Logged in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/] " +
+                    $"[{Theme.Muted}](could not verify with the registry; it may be unreachable or the session expired).[/]");
                 break;
         }
 
-        AnsiConsole.MarkupLine($"[grey]Registry from {Markup.Escape(Describe(source))}.[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
         return 0;
     }
 
@@ -70,23 +70,23 @@ internal static class SignInPresenter
         switch (result.Failure)
         {
             case SignInFailure.RegistryUnreachable:
-                yield return $"[red]Could not reach the registry at[/] [grey]{registry}[/]: {detail}";
+                yield return $"[{Theme.Fail}]Could not reach the registry at[/] [{Theme.Muted}]{registry}[/]: {detail}";
                 break;
             case SignInFailure.NotARegistry:
-                yield return $"[red]{Markup.Escape(Authority(result.Registry))} is not a protostar registry[/] (no valid /v1/meta response).";
-                yield return "[grey]If the registry runs under .NET Aspire, use the 'api' resource URL from the dashboard, not the dashboard URL.[/]";
+                yield return $"[{Theme.Fail}]{Markup.Escape(Authority(result.Registry))} is not a protostar registry[/] (no valid /v1/meta response).";
+                yield return $"[{Theme.Muted}]If the registry runs under .NET Aspire, use the 'api' resource URL from the dashboard, not the dashboard URL.[/]";
                 break;
             case SignInFailure.Incompatible:
-                yield return $"[red]{detail}[/]";
+                yield return $"[{Theme.Fail}]{detail}[/]";
                 break;
             case SignInFailure.TimedOut:
-                yield return "[red]Timed out waiting for the browser sign-in.[/]";
+                yield return $"[{Theme.Fail}]Timed out waiting for the browser sign-in.[/]";
                 break;
             case SignInFailure.Rejected:
-                yield return $"[red]Sign-in failed:[/] {detail}";
+                yield return $"[{Theme.Fail}]Sign-in failed:[/] {detail}";
                 break;
             case SignInFailure.SaveFailed:
-                yield return $"[red]Signed in, but could not save the session to[/] [grey]{Markup.Escape(ProtostarPaths.ConfigDir())}[/].";
+                yield return $"[{Theme.Fail}]Signed in, but could not save the session to[/] [{Theme.Muted}]{Markup.Escape(ProtostarPaths.ConfigDir())}[/].";
                 break;
         }
     }

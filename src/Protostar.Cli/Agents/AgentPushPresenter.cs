@@ -1,5 +1,6 @@
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
+using Protostar.Cli.Skills;
 using Spectre.Console;
 
 namespace Protostar.Cli.Agents;
@@ -17,13 +18,13 @@ internal static class AgentPushPresenter
         var authority = result.Registry?.GetLeftPart(UriPartial.Authority) ?? string.Empty;
         if (FailureMessage(result, catalog) is { } failure)
         {
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(failure)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(failure)}[/]");
             return 1;
         }
 
         if (result.Entries.Count == 0)
         {
-            AnsiConsole.MarkupLine("[grey]No agents found. Nothing to back up.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No agents found. Nothing to back up.[/]");
             return 0;
         }
 
@@ -47,12 +48,12 @@ internal static class AgentPushPresenter
         var removed = result.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Removed);
         var problems = result.Entries.Count(e => e.Outcome.Status is AgentPushStatus.Refused or AgentPushStatus.Failed or AgentPushStatus.Conflict or AgentPushStatus.Stale);
         if (created == 0 && problems == 0 && removed == 0)
-            AnsiConsole.MarkupLine($"Everything was already up to date in [grey]{Markup.Escape(authority)}[/].");
+            AnsiConsole.MarkupLine($"Everything was already up to date in [{Theme.Muted}]{Markup.Escape(authority)}[/].");
         else
             AnsiConsole.MarkupLine(
-                $"Backed up to [grey]{Markup.Escape(authority)}[/]: {created} new, {unchanged} unchanged" +
-                (removed > 0 ? $", [yellow]{removed} not uploaded because {(removed == 1 ? "it was" : "they were")} deleted or renamed in the registry[/]" : "") +
-                (problems > 0 ? $", [red]{problems} not backed up[/]." : "."));
+                $"Backed up to [{Theme.Muted}]{Markup.Escape(authority)}[/]: {created} new, {unchanged} unchanged" +
+                (removed > 0 ? $", [{Theme.Warn}]{removed} not uploaded because {(removed == 1 ? "it was" : "they were")} deleted or renamed in the registry[/]" : "") +
+                (problems > 0 ? $", [{Theme.Fail}]{problems} not backed up[/]." : "."));
 
         foreach (var entry in result.Entries.Where(e => e.Outcome.Status == AgentPushStatus.Stale))
             ResolutionHelp(entry.Agent.Name!, entry.Outcome.Version);
@@ -82,26 +83,23 @@ internal static class AgentPushPresenter
     /// <remarks>Each way out is one command, as for skills: keep both pushes this copy as a new agent, after which the pull puts the registry's back.</remarks>
     internal static void ResolutionHelp(string name, int? registryVersion)
     {
-        var theirs = registryVersion is { } v ? $"v{v}" : "the registry's version";
-        var quoted = Markup.Escape(name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name);
-        AnsiConsole.MarkupLine($"[yellow]'{Markup.Escape(name)}' changed here and in the registry.[/] Choose one:");
-        AnsiConsole.MarkupLine($"  keep yours:   [blue]protostar agents push {quoted} --force[/] [grey](replaces {theirs}, which stays in history)[/]");
-        AnsiConsole.MarkupLine($"  keep theirs:  [blue]protostar agents pull {quoted} --force[/] [grey](overwrites your copy here)[/]");
-        AnsiConsole.MarkupLine($"  keep both:    [blue]protostar agents push {quoted} --as NEW-NAME[/] [grey](pushes yours as a new agent, then pull {quoted})[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Warn}]'{Markup.Escape(name)}' changed here and in the registry.[/] Choose one:");
+        foreach (var way in SkillPushPresenter.WaysOut("agent", name, registryVersion))
+            Theme.Line($"  {way}");
     }
 
     internal static string Describe(AgentPushOutcome outcome) => outcome.Status switch
     {
-        AgentPushStatus.Created when outcome.Message is { } note => $"[green]new version v{outcome.Version}[/] {Markup.Escape(note)}",
-        AgentPushStatus.Created => $"[green]new version v{outcome.Version}[/]",
-        AgentPushStatus.Unchanged => $"[grey]unchanged (v{outcome.Version})[/]",
-        AgentPushStatus.Stale => $"[red]changed here and in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[yellow]renamed to {Markup.Escape(renamedTo)} in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Removed => $"[yellow]deleted in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Skipped => $"[yellow]skipped:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Refused => $"[red]refused:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Conflict => $"[red]conflict:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        _ => $"[red]failed:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        AgentPushStatus.Created when outcome.Message is { } note => $"[{Theme.Ok}]new version v{outcome.Version}[/] {Markup.Escape(note)}",
+        AgentPushStatus.Created => $"[{Theme.Ok}]new version v{outcome.Version}[/]",
+        AgentPushStatus.Unchanged => $"[{Theme.Muted}]unchanged (v{outcome.Version})[/]",
+        AgentPushStatus.Stale => $"[{Theme.Fail}]changed here and in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        AgentPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[{Theme.Warn}]renamed to {Markup.Escape(renamedTo)} in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        AgentPushStatus.Removed => $"[{Theme.Warn}]deleted in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        AgentPushStatus.Skipped => $"[{Theme.Warn}]skipped:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        AgentPushStatus.Refused => $"[{Theme.Fail}]refused:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        AgentPushStatus.Conflict => $"[{Theme.Fail}]conflict:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        _ => $"[{Theme.Fail}]failed:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
     };
 
     private static string Scope(AgentPushEntry entry) =>

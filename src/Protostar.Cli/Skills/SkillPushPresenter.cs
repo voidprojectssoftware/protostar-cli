@@ -16,11 +16,11 @@ internal static class SkillPushPresenter
         if (FailureMessage(result, catalog) is { } failure)
             return Error(failure);
         if (result.Warning is { } warning)
-            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(warning)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Warn}]{Markup.Escape(warning)}[/]");
 
         if (result.Entries.Count == 0)
         {
-            AnsiConsole.MarkupLine("[grey]No skills found. Nothing to back up.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No skills found. Nothing to back up.[/]");
             return 0;
         }
 
@@ -43,12 +43,12 @@ internal static class SkillPushPresenter
         var removed = result.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Removed);
 
         if (created == 0 && problems == 0 && removed == 0)
-            AnsiConsole.MarkupLine($"Everything was already up to date in [grey]{Markup.Escape(authority)}[/].");
+            AnsiConsole.MarkupLine($"Everything was already up to date in [{Theme.Muted}]{Markup.Escape(authority)}[/].");
         else
             AnsiConsole.MarkupLine(
-                $"Backed up to [grey]{Markup.Escape(authority)}[/]: {created} new, {unchanged} unchanged" +
-                (removed > 0 ? $", [yellow]{removed} not uploaded because {(removed == 1 ? "it was" : "they were")} deleted or renamed in the registry[/]" : "") +
-                (problems > 0 ? $", [red]{problems} not backed up[/]." : "."));
+                $"Backed up to [{Theme.Muted}]{Markup.Escape(authority)}[/]: {created} new, {unchanged} unchanged" +
+                (removed > 0 ? $", [{Theme.Warn}]{removed} not uploaded because {(removed == 1 ? "it was" : "they were")} deleted or renamed in the registry[/]" : "") +
+                (problems > 0 ? $", [{Theme.Fail}]{problems} not backed up[/]." : "."));
 
         foreach (var entry in result.Entries.Where(e => e.Outcome.Status == SkillPushStatus.Stale))
             ResolutionHelp(entry.Skill.Name, entry.Outcome.Version);
@@ -78,12 +78,23 @@ internal static class SkillPushPresenter
     /// <remarks>Also printed by <c>skills remote</c> and <c>skills pull</c> for a copy in that state.</remarks>
     internal static void ResolutionHelp(string name, int? registryVersion)
     {
+        AnsiConsole.MarkupLine($"[{Theme.Warn}]'{Markup.Escape(name)}' changed here and in the registry.[/] Choose one:");
+        foreach (var way in WaysOut("skill", name, registryVersion))
+            Theme.Line($"  {way}");
+    }
+
+    /// <summary>One line per way out of "changed here and in the registry", each with the command that takes it.</summary>
+    /// <param name="kind"><c>skill</c> or <c>agent</c>: both have the same three.</param>
+    internal static string[] WaysOut(string kind, string name, int? registryVersion)
+    {
         var theirs = registryVersion is { } v ? $"v{v}" : "the registry's version";
-        var quoted = Quote(name);
-        AnsiConsole.MarkupLine($"[yellow]'{Markup.Escape(name)}' changed here and in the registry.[/] Choose one:");
-        AnsiConsole.MarkupLine($"  keep yours:   [blue]protostar skills push {Markup.Escape(quoted)} --force[/] [grey](replaces {theirs}, which stays in history)[/]");
-        AnsiConsole.MarkupLine($"  keep theirs:  [blue]protostar skills pull {Markup.Escape(quoted)} --force[/] [grey](overwrites your copy here)[/]");
-        AnsiConsole.MarkupLine($"  keep both:    [blue]protostar skills push {Markup.Escape(quoted)} --as NEW-NAME[/] [grey](pushes yours as a new skill, then pull {Markup.Escape(quoted)})[/]");
+        var quoted = Markup.Escape(Quote(name));
+        return
+        [
+            $"keep yours:   [{Theme.Accent}]protostar {kind}s push {quoted} --force[/] [{Theme.Muted}](replaces {theirs}, which stays in history)[/]",
+            $"keep theirs:  [{Theme.Accent}]protostar {kind}s pull {quoted} --force[/] [{Theme.Muted}](overwrites your copy here)[/]",
+            $"keep both:    [{Theme.Accent}]protostar {kind}s push {quoted} --as NEW-NAME[/] [{Theme.Muted}](pushes yours as a new {kind}, then pull {quoted})[/]",
+        ];
     }
 
     private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
@@ -91,17 +102,17 @@ internal static class SkillPushPresenter
     // Markup for one skill's outcome. The registry's reason is escaped; the colour tags are not.
     internal static string Describe(SkillPushOutcome outcome) => outcome.Status switch
     {
-        SkillPushStatus.Created when outcome.Message is { } note => $"[green]new version v{outcome.Version}[/] {Markup.Escape(note)}",
-        SkillPushStatus.Created => $"[green]new version v{outcome.Version}[/]",
-        SkillPushStatus.Stale => $"[red]changed here and in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[yellow]renamed to {Markup.Escape(renamedTo)} in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Removed => $"[yellow]deleted in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Unchanged when outcome.Message is { } note => $"[grey]unchanged (v{outcome.Version})[/] {Markup.Escape(note)}",
-        SkillPushStatus.Unchanged => $"[grey]unchanged (v{outcome.Version})[/]",
-        SkillPushStatus.Skipped => $"[yellow]skipped:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Refused => $"[red]refused:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Conflict => $"[red]conflict:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        _ => $"[red]failed:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        SkillPushStatus.Created when outcome.Message is { } note => $"[{Theme.Ok}]new version v{outcome.Version}[/] {Markup.Escape(note)}",
+        SkillPushStatus.Created => $"[{Theme.Ok}]new version v{outcome.Version}[/]",
+        SkillPushStatus.Stale => $"[{Theme.Fail}]changed here and in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        SkillPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[{Theme.Warn}]renamed to {Markup.Escape(renamedTo)} in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        SkillPushStatus.Removed => $"[{Theme.Warn}]deleted in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        SkillPushStatus.Unchanged when outcome.Message is { } note => $"[{Theme.Muted}]unchanged (v{outcome.Version})[/] {Markup.Escape(note)}",
+        SkillPushStatus.Unchanged => $"[{Theme.Muted}]unchanged (v{outcome.Version})[/]",
+        SkillPushStatus.Skipped => $"[{Theme.Warn}]skipped:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        SkillPushStatus.Refused => $"[{Theme.Fail}]refused:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        SkillPushStatus.Conflict => $"[{Theme.Fail}]conflict:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        _ => $"[{Theme.Fail}]failed:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
     };
 
     // "global", or "project" with the registry project it was filed under when the registry said.
@@ -110,7 +121,7 @@ internal static class SkillPushPresenter
 
     private static int Error(string message)
     {
-        AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         return 1;
     }
 }

@@ -40,18 +40,18 @@ internal static class AccessTokenPresenter
 
         if (tokens.Count == 0)
         {
-            AnsiConsole.MarkupLine("No access tokens. Create one with [blue]protostar auth token create --name NAME[/].");
+            AnsiConsole.MarkupLine($"No access tokens. Create one with [{Theme.Accent}]`protostar auth token create --name NAME`[/].");
             return 0;
         }
 
-        var table = new Table().AddColumns("Name", "Access", "Created", "Expires");
+        var table = new Table().Border(TableBorder.Rounded).AddColumns("Name", "Access", "Created", "Expires");
         foreach (var t in tokens)
         {
             table.AddRow(
                 Markup.Escape(t.Name),
                 t.ReadOnly ? "read-only" : "read and write",
                 Day(t.CreatedAt),
-                t.ExpiresAt <= DateTimeOffset.UtcNow ? $"[red]expired {Day(t.ExpiresAt)}[/]" : Day(t.ExpiresAt));
+                t.ExpiresAt <= DateTimeOffset.UtcNow ? $"[{Theme.Fail}]expired {Day(t.ExpiresAt)}[/]" : Day(t.ExpiresAt));
         }
 
         AnsiConsole.Write(table);
@@ -62,7 +62,7 @@ internal static class AccessTokenPresenter
     {
         if (result.Value is not { } token)
             return Failed(result.Error);
-        AnsiConsole.MarkupLine($"[green]Revoked[/] the access token [aqua]{Markup.Escape(token.Name)}[/]. Whatever still uses it is refused from now on.");
+        AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Revoked[/] the access token [{Theme.Accent}]{Markup.Escape(token.Name)}[/]. Whatever still uses it is refused from now on.");
         return 0;
     }
 

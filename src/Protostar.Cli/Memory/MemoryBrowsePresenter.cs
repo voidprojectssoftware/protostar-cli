@@ -27,30 +27,30 @@ internal static class MemoryBrowsePresenter
         }
 
         if (result.FolderProject is { } folder)
-            AnsiConsole.MarkupLine($"[grey]In {Markup.Escape(folder)}, this folder's project.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]In {Markup.Escape(folder)}, this folder's project.[/]");
 
         if (result.Projects.Count > 0)
             AnsiConsole.Write(Table(result.Projects));
 
         foreach (var skipped in result.Skipped)
-            AnsiConsole.MarkupLine($"[yellow]Skipped[/] memory folder {Markup.Escape(skipped.Folder)}: {Markup.Escape(skipped.Reason)}");
+            AnsiConsole.MarkupLine($"[{Theme.Warn}]Skipped[/] memory folder {Markup.Escape(skipped.Folder)}: {Markup.Escape(skipped.Reason)}");
 
         if (failure is not null)
         {
             AnsiConsole.MarkupLine(
-                $"[red]{Markup.Escape(failure)}[/]" +
+                $"[{Theme.Fail}]{Markup.Escape(failure)}[/]" +
                 (result.Failure == SessionSyncFailure.InvalidRegistry ? ""
-                    : result.Projects.Count > 0 ? " [grey]Showing only the memory files on this machine.[/]"
-                    : " [grey]No memory files on this machine to show.[/]"));
+                    : result.Projects.Count > 0 ? $" [{Theme.Muted}]Showing only the memory files on this machine.[/]"
+                    : $" [{Theme.Muted}]No memory files on this machine to show.[/]"));
             return 1;
         }
 
         if (result.Projects.Count == 0)
         {
             AnsiConsole.MarkupLine(
-                request.Project is { } project ? $"[grey]No memory matches --project {Markup.Escape(project)}. Leave it out to see every project.[/]"
-                : request.LocalOnly ? "[grey]No agent memory found on this machine.[/]"
-                : "[grey]No memory backed up yet. Run `protostar memory push`.[/]");
+                request.Project is { } project ? $"[{Theme.Muted}]No memory matches --project {Markup.Escape(project)}. Leave it out to see every project.[/]"
+                : request.LocalOnly ? $"[{Theme.Muted}]No agent memory found on this machine.[/]"
+                : $"[{Theme.Muted}]No memory backed up yet. Run `protostar memory push`.[/]");
         }
         return 0;
     }
@@ -76,10 +76,11 @@ internal static class MemoryBrowsePresenter
         table.AddColumn("Machines");
         foreach (var project in projects)
         {
-            foreach (var file in project.Files)
+            foreach (var (index, file) in project.Files.Index())
             {
                 table.AddRow(
-                    Markup.Escape(project.Name),
+                    // Named once on a terminal, where the rows below are read together; a script wants it on each.
+                    index == 0 || Console.IsOutputRedirected ? Markup.Escape(project.Name) : "",
                     Markup.Escape(file.Path),
                     file.Versions?.ToString(CultureInfo.InvariantCulture) ?? "-",
                     string.Join('\n', file.Copies.Select(c => Describe(c, file.Copies))));
@@ -92,19 +93,22 @@ internal static class MemoryBrowsePresenter
     private static string Describe(MemoryCopy copy, IReadOnlyList<MemoryCopy> all)
     {
         var name = copy.MachineName ?? $"unregistered machine {SessionsPresenter.Short(copy.MachineId.ToString())}";
-        var text = Markup.Escape(name) + (copy.ThisMachine ? " [grey](this machine)[/]" : "") + (copy.Version is { } v ? $" v{v}" : "");
+        // Other machines that share a name are told apart by the start of their id.
+        if (copy is { MachineName: not null, ThisMachine: false } && all.Any(c => c.MachineName == copy.MachineName && c.MachineId != copy.MachineId))
+            name += $" ({SessionsPresenter.Short(copy.MachineId.ToString())})";
+        var text = Markup.Escape(name) + (copy.ThisMachine ? $" [{Theme.Muted}](this machine)[/]" : "") + (copy.Version is { } v ? $" v{v}" : "");
         if (all.Count(c => c.MachineId == copy.MachineId) > 1)
-            text += $" [grey]{Markup.Escape(copy.Folder)}[/]";
+            text += $" [{Theme.Muted}]{Markup.Escape(copy.Folder)}[/]";
         if (copy.DeletedAt is not null)
-            return text + " [grey]deleted there[/]";
+            return text + $" [{Theme.Muted}]deleted there[/]";
         return text + copy.State switch
         {
-            MemoryLocalState.New => " [yellow]not backed up[/]",
-            MemoryLocalState.Changed => " [yellow]changed since, not backed up[/]",
-            MemoryLocalState.DeletedHere => " [yellow]deleted here, not recorded yet[/]",
-            MemoryLocalState.TooLarge => " [yellow]too large to back up[/]",
-            MemoryLocalState.ConflictCopy => " [yellow]conflict copy from a pull[/]",
-            MemoryLocalState.Missing => " [red]missing from the registry[/]",
+            MemoryLocalState.New => $" [{Theme.Warn}]not backed up[/]",
+            MemoryLocalState.Changed => $" [{Theme.Warn}]changed since, not backed up[/]",
+            MemoryLocalState.DeletedHere => $" [{Theme.Warn}]deleted here, not recorded yet[/]",
+            MemoryLocalState.TooLarge => $" [{Theme.Warn}]too large to back up[/]",
+            MemoryLocalState.ConflictCopy => $" [{Theme.Warn}]conflict copy from a pull[/]",
+            MemoryLocalState.Missing => $" [{Theme.Fail}]missing from the registry[/]",
             _ => "",
         };
     }
@@ -121,7 +125,7 @@ internal static class MemoryBrowsePresenter
         writer.Line(new Span(file.Path, "bold"));
         writer.Line(new Span(
             $"{project.ProjectName} · v{file.Version}{(file.Current ? "" : ", not the current version")}" +
-            $" · from {file.MachineName ?? "a machine no longer registered"}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}", "grey"));
+            $" · from {file.MachineName ?? "a machine no longer registered"}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}", Theme.Muted));
         writer.Line();
         foreach (var line in Encoding.UTF8.GetString(file.Content).TrimEnd('\n').Split('\n'))
             writer.Line(new Span(line.TrimEnd('\r')));
@@ -134,7 +138,7 @@ internal static class MemoryBrowsePresenter
         if (json)
             return SessionsJson.Error(code, message, extra: projects.Count > 0 ? MemoryJson.Projects(projects) : null);
 
-        AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         foreach (var p in projects)
             AnsiConsole.MarkupLine($"  {p.ProjectId}  {Markup.Escape(p.ProjectName)}");
         return 1;

@@ -9,15 +9,18 @@ using Spectre.Console;
 
 namespace Protostar.Cli.Sync;
 
-/// <summary>The console face of <see cref="ISyncService"/>: each step as <c>setup</c> prints it, then one summary and the exit code.</summary>
+/// <summary>The console face of <see cref="ISyncService"/>: what moved, step by step as <c>setup</c> prints it, then one summary and the exit code.</summary>
+/// <remarks>What is left to the user (decisions, items not backed up or left out) is named in the summary only.</remarks>
 internal static class SyncPresenter
 {
+    private const string ReadOnlyToken = "because the access token in use is read-only.";
+
     /// <summary>Prints each step as it finishes, as setup does, and records a settled agent push as <c>agents push</c> does.</summary>
     public static Action<SetupStepResult> StepFinished(IHarnessCatalog catalog, Action<CaptureRecord> record) => step =>
     {
         if (step.AgentPush is { } agentPush)
             CapturePresenter.RecordSettled(agentPush, record);
-        SetupPresenter.Step(step, catalog);
+        SetupPresenter.Step(step, catalog, summaryFollows: true);
     };
 
     /// <summary>Prints the summary and returns the exit code: 0 when nothing went wrong, 1 when anything failed, was refused or needs a decision.</summary>
@@ -27,22 +30,22 @@ internal static class SyncPresenter
         switch (result.Stop)
         {
             case SyncStop.InvalidRegistry:
-                AnsiConsole.MarkupLine($"[red]{Markup.Escape(result.Detail ?? "Invalid registry URL.")}[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(result.Detail ?? "Invalid registry URL.")}[/]");
                 return 1;
             case SyncStop.NotSignedIn when result.Detail is { } problem:
-                AnsiConsole.MarkupLine($"[red]{Markup.Escape(problem)}[/] Nothing was synced.");
+                Theme.Line($"[{Theme.Fail}]{Markup.Escape(problem)}[/] Nothing was synced.");
                 return 1;
             case SyncStop.NotSignedIn:
-                AnsiConsole.MarkupLine($"[red]Not signed in to[/] [grey]{authority}[/]. Run [blue]protostar setup[/] to sign in and set this machine up, then sync.");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]Not signed in to[/] [{Theme.Muted}]{authority}[/]. Run [{Theme.Accent}]`protostar setup`[/] to sign in and set this machine up, then sync.");
                 return 1;
             case SyncStop.RegistryUnreachable:
-                AnsiConsole.MarkupLine($"[red]Could not reach the registry at[/] [grey]{authority}[/]. Nothing was synced; try again when it is up.");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]Could not reach the registry at[/] [{Theme.Muted}]{authority}[/]. Nothing was synced; try again when it is up.");
                 return 1;
         }
 
         AnsiConsole.WriteLine();
         foreach (var line in Summary(result))
-            AnsiConsole.MarkupLine(line);
+            Theme.Line(line);
         return result.Succeeded ? 0 : 1;
     }
 
@@ -63,38 +66,46 @@ internal static class SyncPresenter
         var notBackedUp = result.NotBackedUp;
         var leftOut = LeftOut(steps);
 
-        var lines = new List<string>
+        var registry = $"[{Theme.Muted}]({Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority))})[/]";
+        if (up is null && down is null && failed.Count + decisionCount + notBackedUp.Count + leftOut.Count == 0)
         {
-            $"[bold]Summary[/] [grey]({Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority))})[/]",
-            result.PullOnly ? "  Up: nothing was uploaded, because the access token in use is read-only." : $"  Up: {up ?? "nothing"}.",
-            $"  Down: {down ?? "nothing"}.",
-        };
+            return result.PullOnly
+                ? [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine has everything the registry has for it {registry}.", $"Nothing was uploaded, {ReadOnlyToken}"]
+                : [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine is level with the registry {registry}."];
+        }
+
+        var lines = new List<string> { $"[bold]Summary[/] {registry}" };
+        if (result.PullOnly)
+            lines.Add($"  Up: nothing was uploaded, {ReadOnlyToken}");
+        if (up is not null)
+            lines.Add($"  Up: {up}.");
+        if (down is not null)
+            lines.Add($"  Down: {down}.");
         if (decisionCount > 0)
         {
-            lines.Add($"  [yellow]Needs a decision ({decisionCount}):[/]");
+            lines.Add($"  [{Theme.Warn}]Needs a decision ({decisionCount}):[/]");
             lines.AddRange(steps.SelectMany(SetupPresenter.DecisionLines).Select(l => $"    {l}"));
         }
         if (notBackedUp.Count > 0)
         {
-            lines.Add($"  [red]Not backed up ({notBackedUp.Count}):[/]");
+            lines.Add($"  [{Theme.Fail}]Not backed up ({notBackedUp.Count}):[/]");
             lines.AddRange(notBackedUp.Select(l => $"    {Markup.Escape(l)}"));
         }
         if (leftOut.Count > 0)
         {
-            lines.Add("  [yellow]Left out:[/]");
+            lines.Add($"  [{Theme.Warn}]Left out:[/]");
             lines.AddRange(leftOut.Select(l => $"    {l}"));
         }
         if (failed.Count > 0)
-            lines.Add($"  [red]Failed:[/] {string.Join(", ", failed)} (see above). The other steps still ran.");
+            lines.Add($"  [{Theme.Fail}]Failed:[/] {string.Join(", ", failed)} (see above). The other steps still ran.");
 
         lines.Add(
-            failed.Count > 0 ? "[red]Not level yet.[/] Fix what failed and run [blue]protostar sync[/] again; what already synced is not repeated."
-            : notBackedUp.Count > 0 ? "[red]Not level yet.[/] Some items could not be backed up; the summary above says why."
-            : decisionCount > 0 ? "[yellow]Synced, but some items need your decision.[/] The summary above says how to settle each one."
-            : leftOut.Count > 0 ? "[yellow]Synced, except for what was left out.[/] The summary above says what and why."
-            : result.PullOnly ? "[green]This machine has everything the registry has for it.[/]"
-            : up is null && down is null ? "[green]Nothing to do.[/] This machine is level with the registry."
-            : "[green]This machine is level with the registry.[/]");
+            failed.Count > 0 ? $"{Theme.Failed}[{Theme.Fail}]Not level yet.[/] Fix what failed and run [{Theme.Accent}]`protostar sync`[/] again; what already synced is not repeated."
+            : notBackedUp.Count > 0 ? $"{Theme.Failed}[{Theme.Fail}]Not level yet.[/] Some items could not be backed up."
+            : decisionCount > 0 ? $"{Theme.Decision}[{Theme.Warn}]Synced, but {(decisionCount == 1 ? "1 item needs" : $"{decisionCount} items need")} your decision.[/]"
+            : leftOut.Count > 0 ? $"{Theme.Warning}[{Theme.Warn}]Synced, except for what was left out.[/]"
+            : result.PullOnly ? $"{Theme.Done}[{Theme.Ok}]This machine has everything the registry has for it.[/]"
+            : $"{Theme.Done}[{Theme.Ok}]This machine is level with the registry.[/]");
         return lines;
     }
 
@@ -116,18 +127,14 @@ internal static class SyncPresenter
         {
             lines.AddRange(pull.Folders.SelectMany(f => f.Notes.Where(n => n.Kind == MemoryPullNoteKind.Refused)
                 .Select(n => $"Memory file {Markup.Escape(n.Path)} of {Markup.Escape(f.ProjectName)}: refused by a safety check, so not written.")));
-            if (pull.NotHere.Count > 0)
-            {
-                lines.Add($"Memory of {string.Join(", ", pull.NotHere.Select(p => $"[aqua]{Markup.Escape(p.ProjectName)}[/]"))}: no checkout found on this machine. " +
-                    "Clone it, then run [blue]protostar sync[/] in it.");
-            }
+            lines.AddRange(SetupPresenter.NotHere(pull.NotHere));
         }
 
         if (Items(
             steps.Sum(s => s.Skills?.Entries.Count(e => e.Status == SkillPullStatus.OtherProject) ?? 0),
             steps.Sum(s => s.AgentPull?.Entries.Count(e => e.Status == AgentPullStatus.OtherProject) ?? 0), 0) is { } elsewhere)
         {
-            lines.Add($"{elsewhere} of other projects. Run [blue]protostar sync[/] in their checkouts.");
+            lines.Add($"{elsewhere} of other projects. Run [{Theme.Accent}]`protostar sync`[/] in their checkouts.");
         }
 
         return lines;

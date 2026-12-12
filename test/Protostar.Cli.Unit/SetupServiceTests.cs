@@ -549,6 +549,21 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
+    public async Task A_quiet_sync_with_a_read_only_access_token_reads_as_success()
+    {
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+
+        var summary = await QuietSummary();
+
+        Assert.Equal(
+            "Nothing to do. This machine has everything the registry has for it (https://registry.test).\n" +
+            "Nothing was uploaded, because the access token in use is read-only.", summary);
+        Assert.Equal("Skills: already done. Nothing to pull.", StepText(SetupStep.Skills, summaryFollows: true));
+        Assert.Equal("Agents: already done. Nothing to pull.", StepText(SetupStep.Agents, summaryFollows: true));
+        Assert.Equal("Memory: already done. Nothing to pull.", StepText(SetupStep.Memory, summaryFollows: true));
+    }
+
+    [Fact]
     public async Task Sync_with_a_read_only_access_token_never_advises_a_push()
     {
         _signIn.Verification = SessionVerification.Verified;
@@ -598,6 +613,22 @@ public sealed class SetupServiceTests
 
         Assert.DoesNotContain(_calls, c => c.Contains("push"));
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.ReadOnlyToken), (result.Steps[^1].Outcome, result.Steps[^1].Skip));
+        var (clean, lines) = SetupPresenter.Closing(result);
+        Assert.True(clean);
+        Assert.Contains("set up.", lines[0]);
+        Assert.Contains("Its token is read-only, so nothing is backed up.", lines);
+        Assert.Contains("read-only, so nothing is backed up from here. 1 session", StepText(SetupStep.Sessions, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task Setup_with_a_read_only_access_token_and_no_sessions_does_not_promise_a_backup()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+
+        await Run(yes: true);
+
+        Assert.DoesNotContain("back up new activity", StepText(SetupStep.Sessions, summaryFollows: false));
     }
 
     [Fact]
@@ -743,6 +774,69 @@ public sealed class SetupServiceTests
 
         Assert.Contains("Needs a decision (1)", await QuietSummary());
     }
+
+    [Fact]
+    public async Task Projects_without_a_checkout_are_named_once_with_a_count_past_three()
+    {
+        foreach (var name in new[] { "alpha", "beta", "gamma", "delta", "omega" })
+            _memory.NotHere.Add(new MemoryPullAbsent(Guid.NewGuid(), name, 1));
+
+        var summary = await QuietSummary();
+        var syncStep = StepText(SetupStep.Memory, summaryFollows: true);
+        var setupStep = StepText(SetupStep.Memory, summaryFollows: false);
+
+        foreach (var text in new[] { summary, setupStep })
+        {
+            Assert.Contains("alpha, beta, gamma and 2 more.", text);
+            Assert.Contains("`protostar memory list` names them all", text);
+        }
+        Assert.DoesNotContain("alpha", syncStep);
+    }
+
+    [Fact]
+    public async Task A_step_in_which_nothing_moved_says_so_in_one_line()
+    {
+        await QuietSummary();
+
+        Assert.Equal("Skills: already done. Nothing to push or pull.", StepText(SetupStep.Skills, summaryFollows: false));
+        Assert.Equal("Agents: already done. Nothing to push or pull.", StepText(SetupStep.Agents, summaryFollows: false));
+        Assert.Equal("Memory: already done. Nothing to push or pull.", StepText(SetupStep.Memory, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task A_skill_changed_on_both_sides_keeps_each_command_on_its_own_line_once()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _skills.Status = SkillPullStatus.ChangedBoth;
+
+        var sync = await Sync();
+        var summary = Spectre.Console.Markup.Remove(string.Join('\n', SyncPresenter.Summary(sync)));
+        var setupStep = StepText(SetupStep.Skills, summaryFollows: false);
+
+        foreach (var text in new[] { summary, setupStep })
+        {
+            var lines = text.Split('\n');
+            Assert.Single(lines, l => l.Contains("keep yours:") && l.Contains("protostar skills push ") && l.Contains(" --force"));
+            Assert.Single(lines, l => l.Contains("keep theirs:") && l.Contains("protostar skills pull ") && l.Contains(" --force"));
+            Assert.Single(lines, l => l.Contains("keep both:") && l.Contains(" --as NEW-NAME"));
+        }
+        Assert.Equal("Skills: needs a decision (1)", StepText(SetupStep.Skills, summaryFollows: true).Split('.')[0]);
+        Assert.DoesNotContain("--force", StepText(SetupStep.Skills, summaryFollows: true));
+    }
+
+    [Fact]
+    public async Task A_refused_skill_is_named_in_the_setup_step_and_only_counted_before_a_summary()
+    {
+        _push.Status = SkillPushStatus.Refused;
+        await QuietSummary();
+
+        Assert.Contains("\n  greet: refused:", StepText(SetupStep.Skills, summaryFollows: false));
+        Assert.Equal("Skills: already done. Pushed: 1 not backed up.", StepText(SetupStep.Skills, summaryFollows: true));
+    }
+
+    // A step of the last run as it is printed, without its styles.
+    private string StepText(SetupStep step, bool summaryFollows) => Spectre.Console.Markup.Remove(string.Join('\n',
+        SetupPresenter.StepLines(_reported.Single(s => s.Step == step), new HarnessCatalog([]), "", summaryFollows)));
 
     // The summary of a sync in which nothing moved, apart from what the test set up.
     private async Task<string> QuietSummary()

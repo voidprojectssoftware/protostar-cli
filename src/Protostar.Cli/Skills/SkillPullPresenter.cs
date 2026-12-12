@@ -17,7 +17,7 @@ internal static class SkillPullPresenter
         var authority = Authority(result.Registry);
         if (result.Skills.Count == 0)
         {
-            AnsiConsole.MarkupLine($"[grey]No skills in {Markup.Escape(authority)} and none installed here.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No skills in {Markup.Escape(authority)} and none installed here.[/]");
             return 0;
         }
 
@@ -40,7 +40,7 @@ internal static class SkillPullPresenter
             if (showProject)
                 cells.Add(Project(skill.Project));
             cells.Add(Markup.Escape(skill.Name));
-            cells.Add(skill.Remote is { } remote ? $"v{remote.Version}" : "[grey]-[/]");
+            cells.Add(skill.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             cells.Add(Describe(skill, result.Version));
             cells.Add(Markup.Escape(SkillsPresenter.Truncate(skill.Remote?.Description ?? string.Empty, 60)));
             table.AddRow(cells.ToArray());
@@ -64,16 +64,16 @@ internal static class SkillPullPresenter
         var changedBoth = result.Skills.Count(s => s.State == SkillSyncState.ChangedBoth);
         var elsewhere = result.Skills.Count(s => s.State == SkillSyncState.OtherProject);
         AnsiConsole.MarkupLine(pullable > 0
-            ? $"{pullable} can be pulled from [grey]{Markup.Escape(authority)}[/]. Run `protostar skills pull` to get them."
+            ? $"{pullable} can be pulled from [{Theme.Muted}]{Markup.Escape(authority)}[/]. Run `protostar skills pull` to get them."
             : conflicts > 0 || changedBoth > 0
-                ? $"Nothing else can be pulled from [grey]{Markup.Escape(authority)}[/]."
-                : $"Everything in [grey]{Markup.Escape(authority)}[/] is on this machine.");
+                ? $"Nothing else can be pulled from [{Theme.Muted}]{Markup.Escape(authority)}[/]."
+                : $"Everything in [{Theme.Muted}]{Markup.Escape(authority)}[/] is on this machine.");
         if (conflicts > 0)
-            AnsiConsole.MarkupLine($"[red]{conflicts} cannot be pulled until the conflict is resolved[/] [grey](--force does not override a conflict)[/].");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{conflicts} cannot be pulled until the conflict is resolved[/] [{Theme.Muted}](--force does not override a conflict)[/].");
         if (elsewhere > 0)
             AnsiConsole.MarkupLine(elsewhere == 1
-                ? "[grey]1 belongs to another project and is only pulled from a checkout of that project.[/]"
-                : $"[grey]{elsewhere} belong to other projects and are only pulled from a checkout of their project.[/]");
+                ? $"[{Theme.Muted}]1 belongs to another project and is only pulled from a checkout of that project.[/]"
+                : $"[{Theme.Muted}]{elsewhere} belong to other projects and are only pulled from a checkout of their project.[/]");
         foreach (var both in result.Skills.Where(s => s.State == SkillSyncState.ChangedBoth))
             SkillPushPresenter.ResolutionHelp(both.Name, both.Remote?.Version);
         return 0;
@@ -88,7 +88,7 @@ internal static class SkillPullPresenter
         var authority = Authority(result.Registry);
         if (result.Entries.Count == 0)
         {
-            AnsiConsole.MarkupLine($"[grey]No skills in {Markup.Escape(authority)}. Nothing to pull.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No skills in {Markup.Escape(authority)}. Nothing to pull.[/]");
             return 0;
         }
 
@@ -111,35 +111,26 @@ internal static class SkillPullPresenter
                 cells.Add(Project(entry.Project));
             cells.Add(Markup.Escape(entry.Name));
             cells.Add(Describe(entry));
-            cells.Add($"[grey]{Markup.Escape(entry.Path)}[/]");
+            cells.Add($"[{Theme.Muted}]{Markup.Escape(entry.Path)}[/]");
             table.AddRow(cells.ToArray());
         }
         AnsiConsole.Write(table);
 
-        var installed = result.Entries.Count(e => e.Status == SkillPullStatus.Installed);
-        var updated = result.Entries.Count(e => e.Status == SkillPullStatus.Updated);
-        var current = result.Entries.Count(e => e.Status == SkillPullStatus.UpToDate);
-        var held = result.Entries.Count(e => e.Status == SkillPullStatus.LocalChanges);
-        var both = result.Entries.Count(e => e.Status == SkillPullStatus.ChangedBoth);
-        var failed = result.Entries.Count(e => e.Status == SkillPullStatus.Failed);
-        var conflicted = result.Entries.Count(e => e.Status == SkillPullStatus.Conflict);
-        var elsewhere = result.Entries.Count(e => e.Status == SkillPullStatus.OtherProject);
-        var followed = result.Entries.Count(e => e.Status == SkillPullStatus.FollowedRename);
-        var gone = result.Entries.Count(e => e is { Status: SkillPullStatus.RemovedInRegistry, Dismissed: false });
-        var dismissed = result.Entries.Count(e => e is { Status: SkillPullStatus.RemovedInRegistry, Dismissed: true });
-
-        AnsiConsole.MarkupLine(
-            $"From [grey]{Markup.Escape(authority)}[/]: {installed} installed, {updated} updated, {current} already up to date" +
-            (held > 0 ? $", [yellow]{held} kept because of local changes[/]" : string.Empty) +
-            (both > 0 ? $", [yellow]{both} kept because they changed here and in the registry[/]" : string.Empty) +
-            (conflicted > 0 ? $", [red]{conflicted} skipped as conflicts[/]" : string.Empty) +
-            (failed > 0 ? $", [red]{failed} failed[/]" : string.Empty) +
-            (elsewhere > 0 ? $", [grey]{elsewhere} left for other projects' checkouts[/]" : string.Empty) +
-            (followed > 0 ? $", {followed} renamed here to follow the registry" : string.Empty) +
-            (gone > 0 ? $", [yellow]{gone} kept although deleted or renamed in the registry[/]" : string.Empty) +
-            (dismissed > 0 ? $", [grey]{dismissed} dismissed (kept here unsynced)[/]" : string.Empty) + ".");
-        if (held > 0)
-            AnsiConsole.MarkupLine("[grey]Back up local changes with `protostar skills push`, or overwrite them with `protostar skills pull --force`.[/]");
+        int Of(SkillPullStatus status) => result.Entries.Count(e => e.Status == status && !e.Dismissed);
+        AnsiConsole.MarkupLine($"From [{Theme.Muted}]{Markup.Escape(authority)}[/]: " + Theme.Counts(
+            (Of(SkillPullStatus.Installed), "installed", null),
+            (Of(SkillPullStatus.Updated), "updated", null),
+            (Of(SkillPullStatus.UpToDate), "already up to date", null),
+            (Of(SkillPullStatus.LocalChanges), "kept because of local changes", Theme.Warn),
+            (Of(SkillPullStatus.ChangedBoth), "kept because they changed here and in the registry", Theme.Warn),
+            (Of(SkillPullStatus.Conflict), "skipped as conflicts", Theme.Fail),
+            (Of(SkillPullStatus.Failed), "failed", Theme.Fail),
+            (Of(SkillPullStatus.OtherProject), "left for other projects' checkouts", Theme.Muted),
+            (Of(SkillPullStatus.FollowedRename), "renamed here to follow the registry", null),
+            (Of(SkillPullStatus.RemovedInRegistry), "kept although deleted or renamed in the registry", Theme.Warn),
+            (result.Entries.Count(e => e.Dismissed), "dismissed (kept here unsynced)", Theme.Muted)) + ".");
+        if (Of(SkillPullStatus.LocalChanges) > 0)
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Back up local changes with `protostar skills push`, or overwrite them with `protostar skills pull --force`.[/]");
         foreach (var entry in result.Entries.Where(e => e.Status == SkillPullStatus.ChangedBoth))
             SkillPushPresenter.ResolutionHelp(entry.Name, result.Version is null ? entry.Version : null);
 
@@ -153,7 +144,7 @@ internal static class SkillPullPresenter
             return code;
 
         foreach (var entry in result.Entries)
-            AnsiConsole.MarkupLine($"Dismissed [bold]{Markup.Escape(entry.Name)}[/] at [grey]{Markup.Escape(entry.Path)}[/]: {Markup.Escape(entry.Message ?? string.Empty)}");
+            AnsiConsole.MarkupLine($"Dismissed [bold]{Markup.Escape(entry.Name)}[/] at [{Theme.Muted}]{Markup.Escape(entry.Path)}[/]: {Markup.Escape(entry.Message ?? string.Empty)}");
         return 0;
     }
 
@@ -165,41 +156,41 @@ internal static class SkillPullPresenter
 
     private static string State(SkillComparison skill, int? version) => skill.State switch
     {
-        SkillSyncState.UpToDate when version is { } pinned => $"[green]matches v{pinned}[/]",
-        SkillSyncState.UpToDate => "[green]up to date[/]",
-        SkillSyncState.NotInstalled => "[blue]not installed[/]",
+        SkillSyncState.UpToDate when version is { } pinned => $"[{Theme.Ok}]matches v{pinned}[/]",
+        SkillSyncState.UpToDate => $"[{Theme.Ok}]up to date[/]",
+        SkillSyncState.NotInstalled => $"[{Theme.Accent}]not installed[/]",
         SkillSyncState.UpdateAvailable when version is { } pinned => skill.LocalVersion is { } have
-            ? $"[yellow]can be replaced with v{pinned} (have v{have}, unedited)[/]"
-            : $"[yellow]can be replaced with v{pinned} (unedited)[/]",
-        SkillSyncState.UpdateAvailable => skill.LocalVersion is { } v ? $"[yellow]update available (have v{v})[/]" : "[yellow]update available[/]",
-        SkillSyncState.LocalChanges => "[red]local changes[/]",
+            ? $"[{Theme.Warn}]can be replaced with v{pinned} (have v{have}, unedited)[/]"
+            : $"[{Theme.Warn}]can be replaced with v{pinned} (unedited)[/]",
+        SkillSyncState.UpdateAvailable => skill.LocalVersion is { } v ? $"[{Theme.Warn}]update available (have v{v})[/]" : $"[{Theme.Warn}]update available[/]",
+        SkillSyncState.LocalChanges => $"[{Theme.Fail}]local changes[/]",
         SkillSyncState.ChangedBoth => skill.LocalVersion is { } based and > 0
-            ? $"[red]changed here and in the registry[/] (this copy is based on v{based})"
-            : "[red]changed here and in the registry[/]",
-        SkillSyncState.Conflict => $"[red]conflict:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
-        SkillSyncState.OtherProject => $"[grey]other project:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
-        SkillSyncState.RemovedInRegistry when skill.Remote is not null => $"[yellow]a new skill took this name:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
-        SkillSyncState.RemovedInRegistry => $"[yellow]gone from the registry:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
-        _ => "[grey]only here (not backed up)[/]",
+            ? $"[{Theme.Fail}]changed here and in the registry[/] (this copy is based on v{based})"
+            : $"[{Theme.Fail}]changed here and in the registry[/]",
+        SkillSyncState.Conflict => $"[{Theme.Fail}]conflict:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
+        SkillSyncState.OtherProject => $"[{Theme.Muted}]other project:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
+        SkillSyncState.RemovedInRegistry when skill.Remote is not null => $"[{Theme.Warn}]a new skill took this name:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
+        SkillSyncState.RemovedInRegistry => $"[{Theme.Warn}]gone from the registry:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
+        _ => $"[{Theme.Muted}]only here (not backed up)[/]",
     };
 
-    private static string Project(string? project) => project is null ? "[grey]global[/]" : Markup.Escape(project);
+    private static string Project(string? project) => project is null ? $"[{Theme.Muted}]global[/]" : Markup.Escape(project);
 
     internal static string Describe(SkillPullEntry entry)
     {
         var text = entry.Status switch
         {
-            SkillPullStatus.Installed => $"[green]installed v{entry.Version}[/]",
-            SkillPullStatus.ChangedBoth => "[yellow]kept: changed here and in the registry[/]",
-            SkillPullStatus.Updated => $"[green]updated to v{entry.Version}[/]",
-            SkillPullStatus.UpToDate => $"[grey]up to date (v{entry.Version})[/]",
-            SkillPullStatus.LocalChanges => "[yellow]kept: has local changes[/]",
-            SkillPullStatus.Conflict => "[red]conflict:[/]",
-            SkillPullStatus.OtherProject => "[grey]not here:[/]",
-            SkillPullStatus.FollowedRename => "[green]followed the rename:[/]",
-            SkillPullStatus.RemovedInRegistry when entry.Dismissed => "[grey]kept, removed from the registry:[/]",
-            SkillPullStatus.RemovedInRegistry => "[yellow]kept, removed from the registry:[/]",
-            _ => "[red]failed[/]",
+            SkillPullStatus.Installed => $"[{Theme.Ok}]installed v{entry.Version}[/]",
+            SkillPullStatus.ChangedBoth => $"[{Theme.Warn}]kept: changed here and in the registry[/]",
+            SkillPullStatus.Updated => $"[{Theme.Ok}]updated to v{entry.Version}[/]",
+            SkillPullStatus.UpToDate => $"[{Theme.Muted}]up to date (v{entry.Version})[/]",
+            SkillPullStatus.LocalChanges => $"[{Theme.Warn}]kept: has local changes[/]",
+            SkillPullStatus.Conflict => $"[{Theme.Fail}]conflict:[/]",
+            SkillPullStatus.OtherProject => $"[{Theme.Muted}]not here:[/]",
+            SkillPullStatus.FollowedRename => $"[{Theme.Ok}]followed the rename:[/]",
+            SkillPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry:[/]",
+            SkillPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry:[/]",
+            _ => $"[{Theme.Fail}]failed[/]",
         };
         return entry.Message is { } message ? $"{text} {Markup.Escape(message)}" : text;
     }
@@ -214,7 +205,7 @@ internal static class SkillPullPresenter
         if (message is null)
             return null;
 
-        AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         return 1;
     }
 

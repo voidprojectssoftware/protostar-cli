@@ -34,22 +34,22 @@ internal sealed class LogoutCommand : Command<LogoutCommand.Settings>
         }
         catch (FormatException ex)
         {
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(ex.Message)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(ex.Message)}[/]");
             return 1;
         }
 
         var authority = registry.GetLeftPart(UriPartial.Authority);
         if (_environment.IsSet)
-            AnsiConsole.MarkupLine($"[yellow]{AuthConstants.TokenEnvVar} is set[/], and its access token stays in use until you unset it.");
+            AnsiConsole.MarkupLine($"[{Theme.Warn}]{AuthConstants.TokenEnvVar} is set[/], and its access token stays in use until you unset it.");
 
         if (_tokens.Load(registry) is null)
         {
-            AnsiConsole.MarkupLine($"Not logged in to [grey]{Markup.Escape(authority)}[/].");
+            AnsiConsole.MarkupLine($"Not logged in to [{Theme.Muted}]{Markup.Escape(authority)}[/].");
             return 0;
         }
 
         _tokens.Delete(registry);
-        AnsiConsole.MarkupLine($"[green]Signed out[/] of [grey]{Markup.Escape(authority)}[/].");
+        AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed out[/] of [{Theme.Muted}]{Markup.Escape(authority)}[/].");
         return 0;
     }
 }

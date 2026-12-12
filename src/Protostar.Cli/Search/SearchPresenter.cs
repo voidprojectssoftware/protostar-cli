@@ -34,7 +34,7 @@ internal static partial class SearchPresenter
         {
             if (json)
                 return SessionsJson.Error(SessionsJson.Code(result.Failure)!, message);
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
             return 1;
         }
 
@@ -45,7 +45,7 @@ internal static partial class SearchPresenter
         }
 
         if (result.FolderProject is { } folder)
-            AnsiConsole.MarkupLine($"[grey]In {Markup.Escape(folder)}, this folder's project.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]In {Markup.Escape(folder)}, this folder's project.[/]");
 
         if (result.Hits.Count == 0)
         {
@@ -64,7 +64,7 @@ internal static partial class SearchPresenter
                 new Markup($"[bold]{Kind(hit)}[/]"),
                 new Rows(
                     new Markup(Markup.Escape(SessionsPresenter.Truncate(Title(hit), room))),
-                    new Markup($"[grey]{Markup.Escape(SessionsPresenter.Truncate(Meta(hit), room))}[/]"),
+                    new Markup($"[{Theme.Muted}]{Markup.Escape(SessionsPresenter.Truncate(Meta(hit), room))}[/]"),
                     new Markup(Highlight(Segments(hit.Snippet, 2 * room)))));
         }
         AnsiConsole.Write(grid);
@@ -132,7 +132,7 @@ internal static partial class SearchPresenter
 
     // The runs as markup, matches highlighted.
     private static string Highlight(IEnumerable<(string Text, bool Match)> runs) =>
-        string.Concat(runs.Select(r => r.Match ? $"[bold yellow]{Markup.Escape(r.Text)}[/]" : Markup.Escape(r.Text)));
+        string.Concat(runs.Select(r => r.Match ? $"[bold {Theme.Warn}]{Markup.Escape(r.Text)}[/]" : Markup.Escape(r.Text)));
 
     private static string Kind(SearchHit hit) => hit.Kind switch
     {

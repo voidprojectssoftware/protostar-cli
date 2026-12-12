@@ -21,7 +21,7 @@ internal static class ProjectPresenter
         }
 
         var grid = Grid();
-        grid.AddRow("[grey]Folder[/]", Markup.Escape(result.Facts.WorkingDirectory));
+        grid.AddRow($"[{Theme.Muted}]Folder[/]", Markup.Escape(result.Facts.WorkingDirectory));
         if (result.Project is { } project)
             AddProject(grid, project, result.Facts);
         else
@@ -31,8 +31,8 @@ internal static class ProjectPresenter
 
         if (result.Project is null)
         {
-            AnsiConsole.MarkupLine($"[yellow]The project could not be checked with the registry: {Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
-            AnsiConsole.MarkupLine("[grey]What is shown is what can be worked out on this machine; the project's name and id come from the registry.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Warn}]The project could not be checked with the registry: {Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]What is shown is what can be worked out on this machine; the project's name and id come from the registry.[/]");
             return 1;
         }
 
@@ -45,7 +45,7 @@ internal static class ProjectPresenter
     {
         if (result.Change is not { } change)
         {
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
             return 1;
         }
 
@@ -59,18 +59,18 @@ internal static class ProjectPresenter
         });
 
         var grid = Grid();
-        grid.AddRow("[grey]Folder[/]", Markup.Escape(result.Facts.WorkingDirectory));
+        grid.AddRow($"[{Theme.Muted}]Folder[/]", Markup.Escape(result.Facts.WorkingDirectory));
         AddProject(grid, change.Project, result.Facts);
         if (change.Outcome != "nothingToUnlink")
         {
             if (change.MovedSkills.Count > 0 || result.LeftSkills is null)
             {
-                grid.AddRow("[grey]Skills moved[/]", change.MovedSkills.Count == 0
-                    ? "[grey]none[/]"
+                grid.AddRow($"[{Theme.Muted}]Skills moved[/]", change.MovedSkills.Count == 0
+                    ? $"[{Theme.Muted}]none[/]"
                     : Markup.Escape(string.Join(", ", change.MovedSkills)));
             }
             if (change.MovedAgents.Count > 0)
-                grid.AddRow("[grey]Agents moved[/]", Markup.Escape(string.Join(", ", change.MovedAgents)));
+                grid.AddRow($"[{Theme.Muted}]Agents moved[/]", Markup.Escape(string.Join(", ", change.MovedAgents)));
         }
         AnsiConsole.Write(grid);
 
@@ -149,13 +149,13 @@ internal static class ProjectPresenter
 
     private static void AddProject(Grid grid, RemoteProject project, ProjectFacts facts)
     {
-        grid.AddRow("[grey]Project[/]", $"[bold]{Markup.Escape(project.Name)}[/]");
-        grid.AddRow("[grey]Id[/]", project.ProjectId is { } id ? id.ToString() : "[grey]none yet: the first backup from here creates it[/]");
-        grid.AddRow("[grey]Recognised by[/]", Markup.Escape(Recognition(project.RecognisedBy, facts)));
+        grid.AddRow($"[{Theme.Muted}]Project[/]", $"[bold]{Markup.Escape(project.Name)}[/]");
+        grid.AddRow($"[{Theme.Muted}]Id[/]", project.ProjectId is { } id ? id.ToString() : $"[{Theme.Muted}]none yet: the first backup from here creates it[/]");
+        grid.AddRow($"[{Theme.Muted}]Recognised by[/]", Markup.Escape(Recognition(project.RecognisedBy, facts)));
         if (project.Subpath is { Length: > 0 } subpath)
-            grid.AddRow("[grey]Subfolder[/]", Markup.Escape(subpath));
+            grid.AddRow($"[{Theme.Muted}]Subfolder[/]", Markup.Escape(subpath));
         if (!string.Equals(project.Folder, facts.WorkingDirectory, StringComparison.Ordinal))
-            grid.AddRow("[grey]Filed by[/]", Markup.Escape(project.Folder) + (facts.IsGit ? " [grey](the repo's main worktree on this machine)[/]" : ""));
+            grid.AddRow($"[{Theme.Muted}]Filed by[/]", Markup.Escape(project.Folder) + (facts.IsGit ? $" [{Theme.Muted}](the repo's main worktree on this machine)[/]" : ""));
     }
 
     // Offline: what the registry would key the folder by, without its project name or id.
@@ -168,16 +168,16 @@ internal static class ProjectPresenter
             { IsGit: true } => "a repo with no commits yet: this machine and path",
             _ => "this machine and path (not a git repo)",
         };
-        grid.AddRow("[grey]Identity[/]", Markup.Escape(identity));
+        grid.AddRow($"[{Theme.Muted}]Identity[/]", Markup.Escape(identity));
         if (facts.Subpath is { Length: > 0 } subpath)
-            grid.AddRow("[grey]Subfolder[/]", Markup.Escape(subpath.TrimEnd('/', '\\')));
+            grid.AddRow($"[{Theme.Muted}]Subfolder[/]", Markup.Escape(subpath.TrimEnd('/', '\\')));
     }
 
     private static void AddGit(Grid grid, ProjectFacts facts)
     {
         if (!facts.IsGit)
         {
-            grid.AddRow("[grey]Git[/]", "[grey]not a git repo[/]");
+            grid.AddRow($"[{Theme.Muted}]Git[/]", $"[{Theme.Muted}]not a git repo[/]");
             return;
         }
 
@@ -190,7 +190,7 @@ internal static class ProjectPresenter
             parts.Add($"{remote.Name} {remote.Url}");
         if (facts.MainWorktree is { } main && facts.TopLevel is { } top && !string.Equals(main, top, StringComparison.Ordinal))
             parts.Add($"worktree of {main}");
-        grid.AddRow("[grey]Git[/]", Markup.Escape(string.Join(", ", parts)));
+        grid.AddRow($"[{Theme.Muted}]Git[/]", Markup.Escape(string.Join(", ", parts)));
     }
 
     private static void RenderSuggestions(RemoteProject project)
@@ -201,7 +201,7 @@ internal static class ProjectPresenter
         AnsiConsole.MarkupLine("This folder might belong to another project. Nothing is linked until you say so:");
         foreach (var suggestion in project.Suggestions)
         {
-            AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(suggestion.Name)}[/] [grey]({suggestion.ProjectId}): {Markup.Escape(suggestion.Reason)}[/]");
+            AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(suggestion.Name)}[/] [{Theme.Muted}]({suggestion.ProjectId}): {Markup.Escape(suggestion.Reason)}[/]");
             AnsiConsole.MarkupLine($"    protostar project link {suggestion.ProjectId}");
         }
     }

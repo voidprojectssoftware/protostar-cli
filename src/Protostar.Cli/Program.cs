@@ -229,8 +229,15 @@ app.Configure(config =>
 // Spectre fails on an option before the first command while parsing, before the interceptor could run.
 if (OptionGuard.CheckRoot(args, commandNames) is { } misplaced)
 {
-    AnsiConsole.MarkupLine($"[red]Error:[/] {Markup.Escape(misplaced)}");
+    AnsiConsole.MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(misplaced)}");
     return -1;
+}
+
+// On a terminal the version comes with the mark. Anywhere else the framework prints the bare version, which scripts read.
+if (Theme.Decorated && args is ["--version" or "-v"])
+{
+    Mark.Print($"[{Theme.Accent}]protostar[/] {CliInfo.Version}");
+    return 0;
 }
 
 return app.Run(args);

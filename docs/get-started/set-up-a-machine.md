@@ -14,7 +14,9 @@ $ protostar setup
 
 It runs these steps in order and prints one line for each: **done**,
 **already done**, **needs a decision** (skills, agents and memory), **skipped** (with the
-reason), or **failed**.
+reason), or **failed**. On a terminal with colour each line starts with a symbol, and a run
+that finishes everything ends with the Void Projects mark, drawn differently every time. Piped
+output and `NO_COLOR` have neither.
 
 | Step | What it does | Same as |
 |---|---|---|
@@ -54,18 +56,21 @@ closing line says how many are left instead of "already set up":
 
 ```console
 $ protostar setup
-Sign-in: already done. Signed in to https://localhost:7443 as alice.
-Hooks: already done. Claude Code: capture hooks already up to date (~/.claude/settings.json)
-Skills: needs a decision. Pushed: 0 backed up, 2 already backed up, 1 not pushed because they changed here and in the registry, 1 not pushed because they were deleted or renamed in the registry. Pulled: 0 installed, 0 updated, 2 already up to date, 1 kept because they changed here and in the registry, 1 kept although deleted or renamed in the registry.
+✓ Sign-in: already done. Signed in to https://localhost:7443 as alice.
+✓ Hooks: already done. Claude Code: capture hooks already up to date (~/.claude/settings.json)
+? Skills: needs a decision (2). Nothing else to push or pull.
   brew: kept: changed here and in the registry
-    Keep yours: protostar skills push brew --force; theirs: protostar skills pull brew --force; both: protostar skills push brew --as NEW-NAME.
+    keep yours:   protostar skills push brew --force (replaces v3, which stays in history)
+    keep theirs:  protostar skills pull brew --force (overwrites your copy here)
+    keep both:    protostar skills push brew --as NEW-NAME (pushes yours as a new skill, then pull brew)
   tidy: kept, removed from the registry: Deleted from the registry (at v1) after this copy last synced. This copy is kept: remove it if you no longer want it, or run `protostar skills push tidy --force` to restore it.
-Memory: already done. Pulled memory for 1 project: 0 written, 0 updated, 3 already here.
-  demo-app /home/alice/src/demo-app: 0 written, 0 updated, 3 already here (~/.claude/projects/-home-alice-src-demo-app/memory)
-Configuration: skipped. Not available yet: syncing harness configuration is still to come.
-Sessions: already done. All 3 transcripts backed up.
-  The capture hooks back up new activity from here on.
-Set up, but 2 skills need a decision. The Skills step above says how to settle each one.
+✓ Agents: already done. Nothing to push or pull.
+✓ Memory: already done. Nothing to push or pull.
+- Configuration: skipped. Not available yet.
+✓ MCP server: already done. Claude Code already has a server named protostar; left as it is.
+✓ Sessions: already done. All 3 transcripts backed up.
+
+? Set up, but 2 skills need a decision. The Skills step above says how to settle each one.
 ```
 
 Once you have settled them, the next run says the machine is already set up.
@@ -74,26 +79,28 @@ Once you have settled them, the next run says the machine is already set up.
 $ protostar setup --yes
 Opening your browser to sign in. If it doesn't open, use the URL below, then return here.
 https://localhost:7443/connect/authorize?...
-Sign-in: done. Signed in to https://localhost:7443 as alice.
-Hooks: done. Claude Code: wrote capture hooks (~/.claude/settings.json)
-Skills: done. Pushed: 1 backed up, 0 already backed up. Pulled: 2 installed, 0 updated, 1 already up to date.
+✓ Sign-in: done. Signed in to https://localhost:7443 as alice.
+✓ Hooks: done. Claude Code: wrote capture hooks (~/.claude/settings.json)
+✓ Skills: done. Pushed: 1 backed up. Pulled: 2 installed.
   brew: new version v1
   greet-user: installed v1
   tidy-imports: installed v1
-Agents: done. Pushed: no agents on this machine. Pulled: 2 installed, 0 updated, 0 already up to date, 1 left for other projects' checkouts.
+✓ Agents: done. Pulled: 2 installed. 1 left for other projects' checkouts.
   reviewer: installed v3
   security-reviewer: installed v1
-Memory: needs a decision. Pushed: no memory on this machine. Pulled memory for 1 project: 3 written, 0 updated, 0 already here, 1 conflicted, 1 project not on this machine.
-  demo-app /home/alice/work/demo-app: 3 written, 0 updated, 0 already here (~/.claude/projects/-home-alice-work-demo-app/memory)
+? Memory: needs a decision (1). Pulled: 3 written.
+  demo-app: 3 written (~/.claude/projects/-home-alice-work-demo-app/memory)
     notes.md: conflicted (here and on laptop). Kept this machine's; laptop's is beside it as notes.from-laptop.md, listed in MEMORY.md. Merge it by hand, then delete the copy.
-  Skipped other-app: not on this machine. Clone it, open it in your harness or name its folder with --scan, then pull again.
-Configuration: skipped. Not available yet: syncing harness configuration is still to come.
-MCP server: done. Registered `protostar mcp` with Claude Code (user scope), so agents can search your history and memory.
+  Memory with no checkout on this machine: other-app.
+    Clone one, then run `protostar sync` in it.
+- Configuration: skipped. Not available yet.
+✓ MCP server: done. Registered `protostar mcp` with Claude Code (user scope), so agents can search your history and memory.
 2 sessions, 817.6 KB not backed up yet. Backing them up now, newest first; Ctrl+C stops cleanly and the next push carries on.
 ...
-Sessions: done. Backed up 2 sessions (817.6 KB).
+✓ Sessions: done. Backed up 2 sessions (817.6 KB).
   The capture hooks back up new activity from here on.
-Set up, but 1 memory file needs a decision. The Memory step above says how to settle it.
+
+? Set up, but 1 memory file needs a decision. The Memory step above says how to settle it.
 ```
 
 ## Backing up your existing sessions
@@ -115,16 +122,17 @@ Every step is safe to repeat. A second run changes nothing and says so:
 
 ```console
 $ protostar setup
-Sign-in: already done. Signed in to https://localhost:7443 as alice.
-Hooks: already done. Claude Code: capture hooks already up to date (~/.claude/settings.json)
-Skills: already done. Pushed: 0 backed up, 3 already backed up. Pulled: 0 installed, 0 updated, 3 already up to date.
-Agents: already done. Pushed: 0 backed up, 2 already backed up. Pulled: 0 installed, 0 updated, 2 already up to date.
-Memory: already done. Pulled memory for 1 project: 0 written, 0 updated, 3 already here.
-  demo-app /home/alice/src/demo-app: 0 written, 0 updated, 3 already here (~/.claude/projects/-home-alice-src-demo-app/memory)
-Configuration: skipped. Not available yet: syncing harness configuration is still to come.
-Sessions: already done. All 3 transcripts backed up.
-  The capture hooks back up new activity from here on.
-This machine is already set up. Nothing changed.
+✓ Sign-in: already done. Signed in to https://localhost:7443 as alice.
+✓ Hooks: already done. Claude Code: capture hooks already up to date (~/.claude/settings.json)
+✓ Skills: already done. Nothing to push or pull.
+✓ Agents: already done. Nothing to push or pull.
+✓ Memory: already done. Nothing to push or pull.
+- Configuration: skipped. Not available yet.
+✓ MCP server: already done. Claude Code already has a server named protostar; left as it is.
+✓ Sessions: already done. All 3 transcripts backed up.
+
+✓ This machine is already set up.
+  Nothing changed.
 ```
 
 Setup exits `0` when no step failed (a skipped step, or a skill that needs a

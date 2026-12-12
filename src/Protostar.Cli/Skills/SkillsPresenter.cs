@@ -18,18 +18,18 @@ internal static class SkillsPresenter
         {
             case SkillQueryFailure.UnknownHarness:
                 AnsiConsole.MarkupLine(
-                    $"[red]Unknown harness '{Markup.Escape(result.OffendingHarnessId!)}'.[/] " +
+                    $"[{Theme.Fail}]Unknown harness '{Markup.Escape(result.OffendingHarnessId!)}'.[/] " +
                     $"Known: {catalog.KnownIds}");
                 return 1;
             case SkillQueryFailure.Unsupported:
                 AnsiConsole.MarkupLine(
-                    $"[red]Harness '{Markup.Escape(result.OffendingHarnessId!)}' does not support skill discovery.[/]");
+                    $"[{Theme.Fail}]Harness '{Markup.Escape(result.OffendingHarnessId!)}' does not support skill discovery.[/]");
                 return 1;
         }
 
         if (result.Skills.Count == 0)
         {
-            AnsiConsole.MarkupLine("[grey]No skills found.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No skills found.[/]");
             return 0;
         }
 
@@ -41,7 +41,7 @@ internal static class SkillsPresenter
         {
             // The placeholder is markup, so it must not be escaped; a real description must be.
             var description = skill.Description is null
-                ? "[grey](no description)[/]"
+                ? $"[{Theme.Muted}](no description)[/]"
                 : Markup.Escape(Truncate(skill.Description));
             table.AddRow(
                 Markup.Escape(skill.Scope.ToString().ToLowerInvariant()),

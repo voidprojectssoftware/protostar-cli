@@ -61,9 +61,9 @@ See [Set up a machine](../get-started/set-up-a-machine.md).
 Bring this machine level with your others: push, then pull, your skills, custom
 agents and memory (personal, and the current folder's project's), by the same
 rules as each module's own `push` and `pull` (nothing is overwritten and nothing
-is forced). Each module gets one line as in `setup`, then one summary says what
-went up, what came down, and what needs your decision with the command that
-settles each one. A module that fails (the registry dropping mid-run, a refusal)
+is forced). Each module gets one line as in `setup`, with the items that moved, then
+one summary says what went up, what came down, and what needs your decision with the
+command that settles each one. A run with nothing to do ends with one line instead. A module that fails (the registry dropping mid-run, a refusal)
 does not stop the others; the summary names it.
 
 The git checkout you run it in always gets its project's memory, from the root or
@@ -76,6 +76,9 @@ is unknown, a memory file over the size limit, or memory, skills and agents of
 projects with no checkout found here. None of that changes the exit code. A memory
 conflict stays a decision until you merge the copy and delete it.
 
+With a read-only [access token](configuration.md#access-tokens) it only pulls. When there is nothing left to pull that
+is a success, and the output says once that nothing was uploaded.
+
 `sync` does not sign in, install hooks, register the MCP server or back up
 sessions: run [`protostar setup`](#protostar-setup) once on a new machine for
 those. Without a session it says so and syncs nothing. Exits `1` when anything
@@ -83,14 +86,16 @@ failed, was refused or needs a decision, otherwise `0`.
 
 ```console
 $ protostar sync
-Skills: done. Pushed: no skills on this machine. Pulled: 1 installed, ...
-Agents: done. ...
-Memory: done. ...
+✓ Skills: done. Pulled: 1 installed, 1 updated.
+  brew: updated to v2
+  greet: installed v1
+✓ Agents: already done. Nothing to push or pull.
+✓ Memory: done. Pushed: 1 backed up.
 
 Summary (https://registry.example)
-  Up: nothing.
-  Down: 1 skill, 1 agent and 2 memory files.
-This machine is level with the registry.
+  Up: 1 memory file.
+  Down: 2 skills.
+✓ This machine is level with the registry.
 ```
 
 | Option | Description |
@@ -986,7 +991,7 @@ $ protostar memory list
 │ Project                  │ File      │ Versions │ Machines                   │
 ├──────────────────────────┼───────────┼──────────┼────────────────────────────┤
 │ github.com/example/alpha │ MEMORY.md │        1 │ laptop (this machine) v1   │
-│ github.com/example/alpha │ dns.md    │        2 │ desktop v2                 │
+│                          │ dns.md    │        2 │ desktop v2                 │
 │                          │           │          │ laptop (this machine) v1   │
 │                          │           │          │ changed since, not backed  │
 │                          │           │          │ up                         │
@@ -999,7 +1004,9 @@ to, so its project is unknown.
 **Versions** is how many versions the registry keeps, numbered from 1. Read any of
 them with [`memory show --version`](#protostar-memory-show-path). **Machines** shows
 the version each machine last sent. The registry records only machines that sent a
-file, so another machine that pulled one and never changed it is not shown. For this
+file, so another machine that pulled one and never changed it is not shown. Other machines that
+share a name are followed by the start of their id. On a terminal a project is named on its
+first row only; piped output names it on every row. For this
 machine the files on disk are used, pulled ones included, with a note when one is not
 backed up, changed since it was synced, deleted, too large, a conflict copy from a
 pull, or missing from the registry.
@@ -1107,15 +1114,16 @@ same shape (`x.from-name.md`, no dot in the name) is treated as a copy too.
 Files are written through a temporary file and a move, never through a symbolic
 link, and only inside the memory folder. Each file written is recorded as backed
 up, so the next `memory push` does not send it back. Projects with memory but no
-checkout here are listed as skipped.
+checkout here are named, the first few and then a count.
 
 ```console
 $ protostar memory pull
-Pulled memory for 1 project: 1 written, 1 updated, 0 already here, 1 conflicted, 1 project not on this machine.
-  alpha /home/alice/work/alpha: 1 written, 1 updated, 0 already here (/home/alice/.claude/projects/-home-alice-work-alpha/memory)
+Pulled memory for 1 project: 1 written, 1 updated, 1 conflicted.
+  alpha: 1 written, 1 updated (/home/alice/.claude/projects/-home-alice-work-alpha/memory)
     MEMORY.md: changed here and on laptop; merged line by line, 1 line added.
     notes/port.md: conflicted (here and on laptop). Kept this machine's; laptop's is beside it as notes/port.from-laptop.md, listed in MEMORY.md. Merge it by hand, then delete the copy.
-  Skipped beta: not on this machine. Clone it, open it in your harness or name its folder with --scan, then pull again.
+  Not on this machine: beta.
+    Clone one, open it in your harness or name its folder with --scan, then pull again.
 ```
 
 | Option | Description |

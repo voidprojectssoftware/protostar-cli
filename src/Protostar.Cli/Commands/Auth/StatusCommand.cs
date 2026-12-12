@@ -26,7 +26,7 @@ internal sealed class StatusCommand : AsyncCommand<StatusCommand.Settings>
         }
         catch (FormatException ex)
         {
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(ex.Message)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(ex.Message)}[/]");
             return 1;
         }
 

@@ -48,7 +48,7 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
         var source = Environment.ProcessPath;
         if (source is null || !File.Exists(source))
         {
-            AnsiConsole.MarkupLine("[red]Could not determine the running executable to install.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Could not determine the running executable to install.[/]");
             return 1;
         }
 
@@ -57,7 +57,7 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
 
         if (PathsEqual(source, dest))
         {
-            AnsiConsole.MarkupLine($"[green]protostar[/] is already installed at [grey]{Markup.Escape(dest)}[/].");
+            AnsiConsole.MarkupLine($"[{Theme.Ok}]protostar[/] is already installed at [{Theme.Muted}]{Markup.Escape(dest)}[/].");
             ReportPath(dir, settings.NoModifyPath);
             return InstallHooksTail(settings, dest);
         }
@@ -86,13 +86,13 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
         }
         catch (Exception ex)
         {
-            AnsiConsole.MarkupLine($"[red]Install failed:[/] {Markup.Escape(ex.Message)}");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Install failed:[/] {Markup.Escape(ex.Message)}");
             return 1;
         }
 
-        AnsiConsole.MarkupLine($"Installed [aqua]protostar[/] [grey]v{CliInfo.Version}[/] → [grey]{Markup.Escape(dest)}[/]");
+        AnsiConsole.MarkupLine($"Installed [{Theme.Accent}]protostar[/] [{Theme.Muted}]v{CliInfo.Version}[/] → [{Theme.Muted}]{Markup.Escape(dest)}[/]");
         if (!isSingleFile)
-            AnsiConsole.MarkupLine("[grey]Framework-dependent build: copied the full build output; requires the .NET runtime.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Framework-dependent build: copied the full build output; requires the .NET runtime.[/]");
         ReportPath(dir, settings.NoModifyPath);
         return InstallHooksTail(settings, dest);
     }
@@ -114,7 +114,7 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
             return 0;
 
         AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine("[grey]Installing capture hooks into detected harnesses...[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Muted}]Installing capture hooks into detected harnesses...[/]");
         var result = _hooks.Install(new HookInstallOptions
         {
             RootOverride = settings.HarnessHome,
@@ -128,13 +128,13 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
         if (noModifyPath)
         {
             if (!PathManager.IsOnPath(dir))
-                AnsiConsole.MarkupLine($"[grey]{Markup.Escape(dir)} is not on PATH (left unchanged).[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Muted}]{Markup.Escape(dir)} is not on PATH (left unchanged).[/]");
             return;
         }
 
         var hint = PathManager.EnsureOnPath(dir);
         if (hint is not null)
-            AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(hint)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Warn}]{Markup.Escape(hint)}[/]");
     }
 
     private static bool PathsEqual(string a, string b)
