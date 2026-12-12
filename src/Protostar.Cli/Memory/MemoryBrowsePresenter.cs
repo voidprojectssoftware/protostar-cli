@@ -1,0 +1,142 @@
+using System.Globalization;
+using System.Text;
+using Protostar.Cli.Harness;
+using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
+using Spectre.Console;
+
+namespace Protostar.Cli.Memory;
+
+/// <summary>The console face of <c>memory list</c> and <c>memory show</c>, as text or as <see cref="MemoryJson"/> records.</summary>
+internal static class MemoryBrowsePresenter
+{
+    /// <summary>Renders the listing and returns the exit code: 0, or 1 when the registry could not be asked.</summary>
+    /// <remarks>This machine's files are listed either way, followed by why the rest are missing, as <c>sessions list</c> does.</remarks>
+    public static int RenderList(MemoryListResult result, MemoryListRequest request, IHarnessCatalog catalog, bool json)
+    {
+        var failure = SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog);
+        if (json)
+        {
+            // An unusable --registry lists nothing at all: even this machine's files are known per registry.
+            if (result.Failure != SessionSyncFailure.InvalidRegistry)
+            {
+                SessionsJson.WriteArray(
+                    result.Projects.SelectMany(p => p.Files.Select(f => MemoryJson.FileRecord(p, f))).Concat(result.Skipped.Select(MemoryJson.SkippedRecord)));
+            }
+            return failure is null ? 0 : SessionsJson.Error(SessionsJson.Code(result.Failure)!, failure);
+        }
+
+        if (result.FolderProject is { } folder)
+            AnsiConsole.MarkupLine($"[grey]In {Markup.Escape(folder)}, this folder's project.[/]");
+
+        if (result.Projects.Count > 0)
+            AnsiConsole.Write(Table(result.Projects));
+
+        foreach (var skipped in result.Skipped)
+            AnsiConsole.MarkupLine($"[yellow]Skipped[/] memory folder {Markup.Escape(skipped.Folder)}: {Markup.Escape(skipped.Reason)}");
+
+        if (failure is not null)
+        {
+            AnsiConsole.MarkupLine(
+                $"[red]{Markup.Escape(failure)}[/]" +
+                (result.Failure == SessionSyncFailure.InvalidRegistry ? ""
+                    : result.Projects.Count > 0 ? " [grey]Showing only the memory files on this machine.[/]"
+                    : " [grey]No memory files on this machine to show.[/]"));
+            return 1;
+        }
+
+        if (result.Projects.Count == 0)
+        {
+            AnsiConsole.MarkupLine(
+                request.Project is { } project ? $"[grey]No memory matches --project {Markup.Escape(project)}. Leave it out to see every project.[/]"
+                : request.LocalOnly ? "[grey]No agent memory found on this machine.[/]"
+                : "[grey]No memory backed up yet. Run `protostar memory push`.[/]");
+        }
+        return 0;
+    }
+
+    /// <summary>Writes the file <paramref name="request"/> asked for, or why there is none, and returns the exit code.</summary>
+    public static int RenderShow(MemoryReadResult result, MemoryReadRequest request, IHarnessCatalog catalog, bool json) => result.Outcome switch
+    {
+        MemoryReadOutcome.Found => ShowFile(result.Content!, result.Content!.Files.Single(), json),
+        MemoryReadOutcome.NotFound => ShowError(
+            SessionsJson.NotFound, $"{result.Detail} Run `protostar memory list` to see your projects and their files.", result.Candidates, json),
+        MemoryReadOutcome.Ambiguous => ShowError(
+            MemoryJson.AmbiguousProject, $"'{request.Project}' matches more than one project with memory. Give its id.", result.Candidates, json),
+        _ => ShowError(
+            SessionsJson.Code(result.Failure)!, SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog)!, [], json),
+    };
+
+    private static Table Table(IReadOnlyList<MemoryListedProject> projects)
+    {
+        var table = new Table().Border(TableBorder.Rounded);
+        table.AddColumn("Project");
+        table.AddColumn("File");
+        table.AddColumn(new TableColumn("Versions").RightAligned());
+        table.AddColumn("Machines");
+        foreach (var project in projects)
+        {
+            foreach (var file in project.Files)
+            {
+                table.AddRow(
+                    Markup.Escape(project.Name),
+                    Markup.Escape(file.Path),
+                    file.Versions?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                    string.Join('\n', file.Copies.Select(c => Describe(c, file.Copies))));
+            }
+        }
+        return table;
+    }
+
+    // "laptop v2", with the checkout named when the machine has more than one copy of the file.
+    private static string Describe(MemoryCopy copy, IReadOnlyList<MemoryCopy> all)
+    {
+        var name = copy.MachineName ?? $"unregistered machine {SessionsPresenter.Short(copy.MachineId.ToString())}";
+        var text = Markup.Escape(name) + (copy.ThisMachine ? " [grey](this machine)[/]" : "") + (copy.Version is { } v ? $" v{v}" : "");
+        if (all.Count(c => c.MachineId == copy.MachineId) > 1)
+            text += $" [grey]{Markup.Escape(copy.Folder)}[/]";
+        if (copy.DeletedAt is not null)
+            return text + " [grey]deleted there[/]";
+        return text + copy.State switch
+        {
+            MemoryLocalState.New => " [yellow]not backed up[/]",
+            MemoryLocalState.Changed => " [yellow]changed since, not backed up[/]",
+            MemoryLocalState.DeletedHere => " [yellow]deleted here, not recorded yet[/]",
+            MemoryLocalState.TooLarge => " [yellow]too large to back up[/]",
+            MemoryLocalState.ConflictCopy => " [yellow]conflict copy from a pull[/]",
+            MemoryLocalState.Missing => " [red]missing from the registry[/]",
+            _ => "",
+        };
+    }
+
+    private static int ShowFile(RemoteMemoryContent project, RemoteMemoryFile file, bool json)
+    {
+        if (json)
+        {
+            SessionsJson.WriteObject(MemoryJson.ShowRecord(project, file));
+            return 0;
+        }
+
+        var writer = ConversationWriter.ForConsole();
+        writer.Line(new Span(file.Path, "bold"));
+        writer.Line(new Span(
+            $"{project.ProjectName} · v{file.Version}{(file.Current ? "" : ", not the current version")}" +
+            $" · from {file.MachineName ?? "a machine no longer registered"}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}", "grey"));
+        writer.Line();
+        foreach (var line in Encoding.UTF8.GetString(file.Content).TrimEnd('\n').Split('\n'))
+            writer.Line(new Span(line.TrimEnd('\r')));
+        writer.Flush();
+        return 0;
+    }
+
+    private static int ShowError(string code, string message, IReadOnlyList<RemoteMemoryProject> projects, bool json)
+    {
+        if (json)
+            return SessionsJson.Error(code, message, extra: projects.Count > 0 ? MemoryJson.Projects(projects) : null);
+
+        AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+        foreach (var p in projects)
+            AnsiConsole.MarkupLine($"  {p.ProjectId}  {Markup.Escape(p.ProjectName)}");
+        return 1;
+    }
+}

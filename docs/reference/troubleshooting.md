@@ -107,6 +107,8 @@ What each command needs:
 | `sessions status --verify` | `sessions`, `transcript-lookup` |
 | `memory push` | `memory` |
 | `memory pull` | `memory`, `memory-content` (`memory-base-versions` is used when listed) |
+| `memory list` | `memory` |
+| `memory show` | `memory-redacted-read` |
 | `search` | `search`; with `--kind agent`, also `agent-search` |
 | MCP `get_session` | `redacted-read` |
 | MCP `get_session_skills` | `session-skills`, `redacted-read` |
@@ -116,7 +118,7 @@ What each command needs:
 
 A registry from before the list sends no `capabilities` at all. That counts as
 **unknown**: commands go ahead as they always did, and a 404 gets the same
-message. The exceptions are `sessions show` and the MCP tools: they refuse a
+message. The exceptions are `sessions show`, `memory show` and the MCP tools: they refuse a
 registry that cannot list `redacted-read`, `memory-redacted-read`,
 `session-skills` or `agent-content` (and searching agents refuses one that cannot
 list `agent-search`), because a registry that ignores the request to redact would

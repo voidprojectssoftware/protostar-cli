@@ -981,10 +981,14 @@ public sealed class MemorySyncTests : IDisposable
             return Task.FromResult(ApiResult<RemoteMemoryContent>.Success(new RemoteMemoryContent { ProjectId = projectId, ProjectName = name, Files = files }));
         }
 
-        // A pull never reads redacted memory; only protostar mcp does.
+        // A pull never reads redacted memory; only protostar mcp and memory show do.
         public Task<ApiResult<RemoteMemoryContent>> GetRedactedMemoryContentAsync(
-            Uri registry, string accessToken, Guid projectId, string? path, CancellationToken cancellationToken) =>
+            Uri registry, string accessToken, Guid projectId, string? path, int? version, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A pull must read the stored bytes, never redacted memory.");
+
+        // Only memory list asks for it (MemoryBrowseTests).
+        public Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<ApiResult<RemoteProject>> ResolveProjectAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, CancellationToken cancellationToken)
         {

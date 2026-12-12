@@ -6,6 +6,7 @@ using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Harness.ClaudeCode;
 using Protostar.Cli.Mcp;
+using Protostar.Cli.Memory;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Search;
@@ -35,7 +36,7 @@ public sealed class McpServerTests
         var reader = new SessionReader(catalog, tokens, capabilities, api);
         return new HistoryTools(
             new SearchService(tokens, capabilities, api, new NotGit(), api, new FakeMachine()),
-            new AgentHistoryService(tokens, capabilities, api, api, api, reader),
+            new AgentHistoryService(tokens, capabilities, api, new MemoryReader(tokens, capabilities, api, new NotGit(), api, new FakeMachine()), api, reader),
             reader, catalog, Registry);
     }
 
@@ -382,7 +383,7 @@ public sealed class McpServerTests
     {
         var result = await Sut().GetMemoryAsync("example");
 
-        Assert.Equal(HistoryTools.AmbiguousProject, ErrorCode(result));
+        Assert.Equal(MemoryJson.AmbiguousProject, ErrorCode(result));
         Assert.Equal(2, Body(result)["error"]!["projects"]!.AsArray().Count);
     }
 

@@ -5,7 +5,8 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar search` and `protostar status` take `--json`. With it
+The `protostar sessions` commands, `protostar memory list` and `show`, `protostar search` and
+`protostar status` take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -18,6 +19,8 @@ codes. The output without `--json` is unchanged.
 | `protostar sessions status` | One JSON array of [transcript records](#sessions-status). |
 | `protostar sessions push` | One JSON array of [backup records](#sessions-push). |
 | `protostar sessions show` | [JSON Lines](#sessions-show): a session record, then one record per message, one per line, as the session downloads. |
+| `protostar memory list` | One JSON array of [memory file records](#memory-list). |
+| `protostar memory show` | One JSON object, the [memory file](#memory-show). |
 | `protostar search` | One JSON array of [search hits](#search). |
 | `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status). |
 
@@ -199,6 +202,49 @@ pushed by the time the session ended; absent when none was), `deleted` and
 renamed; absent once deleted, or from a registry too old to say). A name another
 agent took over after the session reads as `deleted: true`, never as that agent.
 
+## `memory list`
+
+One record per memory file, by project name and then path, followed by one per memory
+folder on this machine that was skipped. `type` tells them apart.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | string | `file`, or `skippedFolder` for a folder that could not be matched to a project of its own. |
+| `projectId` | string (UUID) | The project. Absent when the registry has no such project yet or was not asked. |
+| `project` | string | The project's name, or its folder's name when the registry was not asked. |
+| `path` | string | The file's path in the project's memory folder, which `memory show` takes. |
+| `versions` | integer | How many versions the registry keeps, numbered from 1. Absent when it has none of the file or was not asked. |
+| `updatedAt` | time | When the registry last recorded a change to the file on any machine. Absent as for `versions`. |
+| `copies` | array | One object per machine and checkout: see below. |
+| `folder`, `reason` | string | Only for `skippedFolder`: the harness's name for the folder, and why it was skipped. |
+
+Each copy has:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `machineId` | string (UUID) | The machine. |
+| `machineName` | string | Its name. Absent once it is no longer registered. |
+| `thisMachine` | boolean | `true` for the machine the command ran on, else absent. |
+| `folder` | string | The checkout on that machine. |
+| `version` | integer | The version it last sent, or for a file on this machine last synced. Absent when it never was. |
+| `deletedAt` | time | When the registry was told the file was deleted there. Absent while it is present. |
+| `state` | string | Only for a file on this machine: `backedUp`, `new`, `changed`, `deletedHere` (and the registry not told yet), `tooLarge`, `conflictCopy`, or `missing` (synced once, but the registry does not hold that version). |
+
+When the registry cannot be asked, the array still lists this machine's files, the
+error object goes to standard error, and the exit code is `1`. A state other than
+`backedUp` is not an error.
+
+## `memory show`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `projectId`, `project`, `path` | string | As in [`memory list`](#memory-list). |
+| `version` | integer | The version shown. |
+| `current` | boolean | Whether it is the file's current version. |
+| `machineId`, `machineName` | string | The machine that first sent this version. `machineName` is absent once it is no longer registered. |
+| `deletedEverywhere` | boolean | `true` when every machine that had the file deleted it, else absent. |
+| `content` | string | The file's text, with secrets redacted by the registry. |
+
 ## `search`
 
 One record per hit, best match first. Every field but the snippet comes from the
@@ -241,14 +287,14 @@ codes add fields of their own, listed below.
 |---|---|---|
 | `invalid_registry` | The registry URL (from `--registry`, the environment or the saved default) is not usable. | all |
 | `unknown_harness` | `--harness` names no harness that keeps sessions. | `sessions` |
-| `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `search` |
+| `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memory list`, `show`; `search` |
 | `session_expired` | The sign-in expired and could not be refreshed. Run `protostar auth login`. | as above |
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
-| `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `search` needs `search`. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
-| `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path. For `get_agent`, you have no agent of that name (in that project), or no such version. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
+| `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memory list` needs `memory`, `search` needs `search`. `memory show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
+| `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memory show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. | `sessions show`; `memory show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
 | `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
-| `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` and `files`. Give the id. | MCP `get_memory` |
+| `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` and `files`. Give the id. | `memory show`; MCP `get_memory` |
 | `ambiguous_agent` | More than one of your agents has that name (a personal and a project agent, or several projects). The error adds `agents`: objects with `name`, `projectId`, `project` and `version`. Give `project`. | MCP `get_agent` |
 | `incomplete` | The push ran, but some transcripts failed or were left part way; their records say which. | `sessions push` |
 | `interrupted` | Stopped with Ctrl+C. Nothing is lost; push again to carry on. | `sessions push` |

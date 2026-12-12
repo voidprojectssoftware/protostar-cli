@@ -17,6 +17,10 @@ internal interface IMemorySyncService
     /// <summary>Compares the memory on disk with the ledger, without contacting the registry.</summary>
     MemoryStatusResult Status(string? registry, string? harnessHome);
 
+    /// <summary>The registry's memory files for every project and which machines sent each, with this machine's own files and their state.</summary>
+    /// <remarks>Changes nothing, here or in the registry. Never reads or compares what two machines' versions say.</remarks>
+    Task<MemoryListResult> ListAsync(MemoryListRequest request, CancellationToken cancellationToken);
+
     /// <summary>Writes the registry's memory into the memory folder of each local checkout of its project, never losing a local change.</summary>
     Task<MemoryPullResult> PullAsync(MemoryPullRequest request, CancellationToken cancellationToken);
 }
@@ -530,6 +534,22 @@ internal sealed partial class MemorySyncService : IMemorySyncService
     private async Task<(SessionSyncFailure Failure, string? Detail, Session? Session)> ConnectAsync(
         Uri registry, CancellationToken cancellationToken, params string[] also)
     {
+        var connected = await ConnectReadOnlyAsync(registry, cancellationToken, also);
+        if (connected.Session is not { } session || _machine.IsRegisteredWith(registry))
+            return connected;
+
+        var machine = _machine.Get();
+        var registered = await _machines.RegisterMachineAsync(registry, session.AccessToken, machine.Id, machine.Name, machine.OperatingSystem, cancellationToken);
+        if (!registered.Ok)
+            return (SessionSyncFailure.RegistryUnreachable, registered.Error, null);
+        _machine.MarkRegistered(registry);
+        return connected;
+    }
+
+    // The sign-in and capability checks alone, without registering this machine, for a command that changes nothing.
+    private async Task<(SessionSyncFailure Failure, string? Detail, Session? Session)> ConnectReadOnlyAsync(
+        Uri registry, CancellationToken cancellationToken, params string[] also)
+    {
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } stored })
         {
@@ -545,16 +565,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         if (!check.Ok)
             return (SessionSyncService.CheckFailure(check), check.Detail, null);
 
-        var machine = _machine.Get();
-        if (!_machine.IsRegisteredWith(registry))
-        {
-            var registered = await _machines.RegisterMachineAsync(registry, stored.AccessToken, machine.Id, machine.Name, machine.OperatingSystem, cancellationToken);
-            if (!registered.Ok)
-                return (SessionSyncFailure.RegistryUnreachable, registered.Error, null);
-            _machine.MarkRegistered(registry);
-        }
-
-        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, machine.Id));
+        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, _machine.Get().Id));
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────────

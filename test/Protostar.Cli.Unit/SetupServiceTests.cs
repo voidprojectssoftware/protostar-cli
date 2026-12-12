@@ -935,6 +935,8 @@ public sealed class SetupServiceTests
 
         public MemoryStatusResult Status(string? registry, string? harnessHome) => throw new NotSupportedException();
 
+        public Task<MemoryListResult> ListAsync(MemoryListRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<MemoryPullResult> PullAsync(MemoryPullRequest request, CancellationToken cancellationToken)
         {
             Calls.Add("memory pull");

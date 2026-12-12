@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Search;
 using Protostar.Cli.Sessions;
@@ -41,9 +42,6 @@ internal sealed class HistoryTools
 
     /// <summary>A tool argument is out of range or malformed.</summary>
     internal const string InvalidArgument = "invalid_argument";
-
-    /// <summary>A project name matches more than one project with memory; the error's <c>projects</c> lists them.</summary>
-    internal const string AmbiguousProject = "ambiguous_project";
 
     /// <summary>An agent name matches agents in more than one scope; the error's <c>agents</c> lists them.</summary>
     internal const string AmbiguousAgent = "ambiguous_agent";
@@ -239,9 +237,9 @@ internal sealed class HistoryTools
         switch (result.Outcome)
         {
             case MemoryReadOutcome.NotFound:
-                return Error(SessionsJson.NotFound, result.Detail ?? "Not found.", result.Candidates.Count > 0 ? Projects(result.Candidates) : null);
+                return Error(SessionsJson.NotFound, result.Detail ?? "Not found.", result.Candidates.Count > 0 ? MemoryJson.Projects(result.Candidates) : null);
             case MemoryReadOutcome.Ambiguous:
-                return Error(AmbiguousProject, $"'{project}' matches more than one project with memory. Give its id.", Projects(result.Candidates));
+                return Error(MemoryJson.AmbiguousProject, $"'{project}' matches more than one project with memory. Give its id.", MemoryJson.Projects(result.Candidates));
             case MemoryReadOutcome.Failed:
                 return Failure(result.Failure, result.Detail, result.Registry)!;
         }
@@ -440,11 +438,6 @@ internal sealed class HistoryTools
         SessionsPresenter.FailureMessage(failure, detail, registry, _catalog) is { } message
             ? Error(SessionsJson.Code(failure)!, message)
             : null;
-
-    private static JsonObject Projects(IReadOnlyList<RemoteMemoryProject> projects) => new()
-    {
-        ["projects"] = new JsonArray([.. projects.Select(p => (JsonNode)new JsonObject { ["projectId"] = p.ProjectId, ["project"] = p.ProjectName, ["files"] = p.Files })]),
-    };
 
     private static CallToolResult Invalid(string message) => Error(InvalidArgument, message);
 

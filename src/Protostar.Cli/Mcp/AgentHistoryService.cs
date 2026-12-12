@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 
@@ -94,32 +95,6 @@ internal sealed record SessionSkillsResult(SessionOpenResult Session, IReadOnlyL
 /// <param name="Agents">The agents as the registry matched them, earliest first used first; empty unless the session was found and listed.</param>
 internal sealed record SessionAgentsResult(SessionOpenResult Session, IReadOnlyList<SessionAgent> Agents);
 
-/// <summary>Whether <see cref="IAgentHistoryService.GetMemoryAsync"/> found what it was asked for.</summary>
-internal enum MemoryReadOutcome
-{
-    Found,
-
-    /// <summary>No project with memory matches, or it has no file at that path.</summary>
-    NotFound,
-
-    /// <summary>The name matches more than one project; <see cref="MemoryReadResult.Candidates"/> lists them.</summary>
-    Ambiguous,
-
-    /// <summary>The registry could not be asked; <see cref="MemoryReadResult.Failure"/> says why.</summary>
-    Failed,
-}
-
-/// <summary>The result of reading a project's memory.</summary>
-/// <param name="Detail">For <see cref="MemoryReadOutcome.Failed"/> or <see cref="MemoryReadOutcome.NotFound"/>, the reason in words.</param>
-/// <param name="Candidates">For <see cref="MemoryReadOutcome.Ambiguous"/> and a project not found, the projects that have memory to choose from.</param>
-internal sealed record MemoryReadResult(
-    MemoryReadOutcome Outcome, SessionSyncFailure Failure, string? Detail, Uri? Registry, RemoteMemoryContent? Content,
-    IReadOnlyList<RemoteMemoryProject> Candidates)
-{
-    public static MemoryReadResult Fail(SessionSyncFailure failure, string? detail, Uri? registry) =>
-        new(MemoryReadOutcome.Failed, failure, detail, registry, null, []);
-}
-
 /// <summary>Production <see cref="IAgentHistoryService"/>.</summary>
 /// <remarks>
 /// Every call resolves the registry and the stored sign-in afresh, so signing in while the server runs takes effect on
@@ -129,9 +104,6 @@ internal sealed record MemoryReadResult(
 /// </remarks>
 internal sealed class AgentHistoryService : IAgentHistoryService
 {
-    /// <summary>The capability that makes a memory download honour <c>redacted=true</c>.</summary>
-    internal const string MemoryRedactedRead = RegistryCapability.MemoryRedactedRead;
-
     /// <summary>The capability that serves the skills a session used (registry#14).</summary>
     internal const string SessionSkills = RegistryCapability.SessionSkills;
 
@@ -144,12 +116,12 @@ internal sealed class AgentHistoryService : IAgentHistoryService
     private readonly IAccessTokenProvider _tokens;
     private readonly IRegistryCapabilities _capabilities;
     private readonly ITranscriptApi _transcripts;
-    private readonly IMemoryApi _memory;
+    private readonly IMemoryReader _memory;
     private readonly IAgentApi _agents;
     private readonly ISessionReader _reader;
 
     public AgentHistoryService(
-        IAccessTokenProvider tokens, IRegistryCapabilities capabilities, ITranscriptApi transcripts, IMemoryApi memory, IAgentApi agents, ISessionReader reader)
+        IAccessTokenProvider tokens, IRegistryCapabilities capabilities, ITranscriptApi transcripts, IMemoryReader memory, IAgentApi agents, ISessionReader reader)
     {
         _tokens = tokens;
         _capabilities = capabilities;
@@ -213,39 +185,8 @@ internal sealed class AgentHistoryService : IAgentHistoryService
     }
 
     /// <inheritdoc />
-    public async Task<MemoryReadResult> GetMemoryAsync(string? registry, string project, string? path, CancellationToken cancellationToken)
-    {
-        var connection = await ConnectAsync(registry, MemoryRedactedRead, cancellationToken);
-        if (connection.Failure != SessionSyncFailure.None)
-            return MemoryReadResult.Fail(connection.Failure, connection.Detail, connection.Registry);
-        var (url, token) = (connection.Registry!, connection.Token!);
-
-        var projects = await _memory.ListMemoryProjectsAsync(url, token, cancellationToken);
-        if (!projects.Ok)
-            return MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, projects.Error, url);
-
-        // The registry's rule for a project filter: an id matches exactly, anything else is text in the name, ignoring case.
-        var matches = Guid.TryParse(project, out var id)
-            ? projects.Value!.Where(p => p.ProjectId == id).ToList()
-            : projects.Value!.Where(p => p.ProjectName.Contains(project, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (matches.Count == 0)
-            return new MemoryReadResult(MemoryReadOutcome.NotFound, SessionSyncFailure.None, $"No project with memory matches '{project}'.", url, null, projects.Value!);
-        if (matches.Count > 1)
-        {
-            // A name that is exactly one project's whole name picks it, so a project whose name another contains stays reachable.
-            var exact = matches.Where(p => string.Equals(p.ProjectName, project, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (exact.Count != 1)
-                return new MemoryReadResult(MemoryReadOutcome.Ambiguous, SessionSyncFailure.None, null, url, null, matches);
-            matches = exact;
-        }
-
-        var content = await _memory.GetRedactedMemoryContentAsync(url, token, matches[0].ProjectId, path, cancellationToken);
-        if (content.Ok)
-            return new MemoryReadResult(MemoryReadOutcome.Found, SessionSyncFailure.None, null, url, content.Value, []);
-        return content.MemoryUnknown
-            ? new MemoryReadResult(MemoryReadOutcome.NotFound, SessionSyncFailure.None, content.Error, url, null, [])
-            : MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, content.Error, url);
-    }
+    public Task<MemoryReadResult> GetMemoryAsync(string? registry, string project, string? path, CancellationToken cancellationToken) =>
+        _memory.ReadAsync(new MemoryReadRequest(registry, project, path), cancellationToken);
 
     /// <inheritdoc />
     public async Task<AgentReadResult> GetAgentAsync(string? registry, string name, string? project, bool personal, int? version, CancellationToken cancellationToken)
@@ -310,9 +251,10 @@ internal sealed class AgentHistoryService : IAgentHistoryService
         return new Connection(SessionSyncFailure.None, null, registry, stored.AccessToken);
     }
 
-    // Strict: a registry too old to list capabilities is refused, not asked. The redacted reads must never be assumed,
+    // Strict: a registry too old to list capabilities is refused, not asked. A redacted read must never be assumed,
     // because a registry that ignores `redacted=true` serves the stored lines, secrets included, and refusing is the
     // lesser harm. Session skills, session agents and agent content came after the list itself, so a registry without
-    // the list cannot have them. (redacted-read is checked by ISessionReader.OpenAsync, for sessions show too.)
-    private static bool Strict(string capability) => capability is MemoryRedactedRead or SessionSkills or SessionAgents or AgentContent;
+    // the list cannot have them. (redacted-read is checked by ISessionReader.OpenAsync and memory-redacted-read by
+    // IMemoryReader, for sessions show and memory show too.)
+    private static bool Strict(string capability) => capability is SessionSkills or SessionAgents or AgentContent;
 }
