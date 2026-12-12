@@ -3,6 +3,7 @@ using Protostar.Cli;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Commands;
 using Protostar.Cli.Commands.Auth;
 using Protostar.Cli.Harness;
@@ -61,6 +62,8 @@ services.AddSingleton<IAgentLedger, AgentLedger>();
 services.AddSingleton<IAgentPushService, AgentPushService>();
 services.AddSingleton<IAgentPullService, AgentPullService>();
 services.AddSingleton<IAgentChangeService, AgentChangeService>();
+services.AddSingleton<IClusterApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IClusterService, ClusterService>();
 services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();
@@ -152,6 +155,26 @@ app.Configure(config =>
             .WithDescription("Delete an agent and all its versions from the registry. Local files are never deleted.");
         agents.AddCommand<AgentsDismissCommand>("dismiss")
             .WithDescription("Keep a local copy of an agent deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
+    });
+
+    config.AddBranch(Named("cluster"), cluster =>
+    {
+        cluster.SetDescription("Group some of your skills, agents and projects under a name.");
+        cluster.AddCommand<ClusterListCommand>("list")
+            .WithDescription("List your clusters and how much each holds.");
+        cluster.AddCommand<ClusterShowCommand>("show")
+            .WithDescription("Show what is in a cluster.");
+        cluster.AddCommand<ClusterCreateCommand>("create")
+            .WithDescription("Create an empty cluster.");
+        cluster.AddCommand<ClusterRenameCommand>("rename")
+            .WithDescription("Rename a cluster. What is in it stays.");
+        cluster.AddCommand<ClusterDeleteCommand>("delete")
+            .WithDescription("Delete a cluster. What is in it is never deleted.");
+        cluster.AddCommand<ClusterAddCommand>("add")
+            .WithDescription("Add skills, agents and projects to a cluster, by name or as skill:NAME, agent:NAME or project:NAME.")
+            .WithExample("cluster", "add", "laptop", "code-review", "agent:planner", "project:.");
+        cluster.AddCommand<ClusterRemoveCommand>("remove")
+            .WithDescription("Take items out of a cluster. They are not deleted.");
     });
 
     config.AddBranch(Named("sessions"), sessions =>

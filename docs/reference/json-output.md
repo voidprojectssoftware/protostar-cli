@@ -5,8 +5,8 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar memory list` and `show`, `protostar search` and
-`protostar status` take `--json`. With it
+The `protostar sessions` commands, `protostar memory list` and `show`, `protostar cluster list` and `show`,
+`protostar search` and `protostar status` take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -21,6 +21,8 @@ codes. The output without `--json` is unchanged.
 | `protostar sessions show` | [JSON Lines](#sessions-show): a session record, then one record per message, one per line, as the session downloads. |
 | `protostar memory list` | One JSON array of [memory file records](#memory-list). |
 | `protostar memory show` | One JSON object, the [memory file](#memory-show). |
+| `protostar cluster list` | One JSON array of [cluster records](#cluster-list-and-cluster-show). |
+| `protostar cluster show` | One JSON object, the [cluster](#cluster-list-and-cluster-show). |
 | `protostar search` | One JSON array of [search hits](#search). |
 | `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status). |
 
@@ -245,6 +247,18 @@ error object goes to standard error, and the exit code is `1`. A state other tha
 | `deletedEverywhere` | boolean | `true` when every machine that had the file deleted it, else absent. |
 | `content` | string | The file's text, with secrets redacted by the registry. |
 
+## `cluster list` and `cluster show` {#cluster-list-and-cluster-show}
+
+`list` prints an array of clusters by name, and `show` prints one.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string (UUID) | The cluster. A rename keeps it. |
+| `name` | string | Its name. |
+| `createdAt` | time | When it was created. |
+| `skills`, `agents` | array | The personal skills and personal agents in it: `id` and current `name` for each. |
+| `projects` | array | The projects in it, in the same form. Each brings its own skills, agents and memory, which are not listed here. |
+
 ## `search`
 
 One record per hit, best match first. Every field but the snippet comes from the
@@ -287,14 +301,14 @@ codes add fields of their own, listed below.
 |---|---|---|
 | `invalid_registry` | The registry URL (from `--registry`, the environment or the saved default) is not usable. | all |
 | `unknown_harness` | `--harness` names no harness that keeps sessions. | `sessions` |
-| `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memory list`, `show`; `search` |
+| `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memory list`, `show`; `cluster list`, `show`; `search` |
 | `session_expired` | The sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the access token in `PROTOSTAR_TOKEN` cannot be used; the message says why. | as above |
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
-| `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memory list` needs `memory`, `search` needs `search`. `memory show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
+| `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memory list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memory show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
 | `read_only_token` | The access token in use is read-only, so there is no push. | `sessions push` |
 | `access_token_in_use` | `PROTOSTAR_TOKEN` is set, and an access token cannot manage access tokens. | `auth token list` |
-| `refused` | The registry refused or failed the request; the message says why. | `auth token list` |
-| `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memory show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. | `sessions show`; `memory show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
+| `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `cluster list`, `show` |
+| `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memory show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `cluster show`, you have no cluster of that name. | `sessions show`; `memory show`; `cluster show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
 | `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
 | `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` and `files`. Give the id. | `memory show`; MCP `get_memory` |

@@ -107,6 +107,7 @@ What each command needs:
 | `agents push` | `agents`; with project agents also `projects` |
 | `agents remote`, `agents pull`, the Agents step of `setup` | `agents`, `agent-content`; with project agents also `projects` |
 | `agents rename`, `agents delete` | `agents`; also `projects` unless `--personal-only` |
+| `cluster` | `clusters` |
 | `project` | `projects` |
 | `auth token`, and every command with `PROTOSTAR_TOKEN` set | `access-tokens` |
 | `sessions push`, `list` | `sessions` |
