@@ -1,3 +1,4 @@
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 
@@ -64,7 +65,11 @@ internal interface IAgentPushService
 /// </param>
 internal sealed record AgentPushRequest(
     IReadOnlyList<string> Names, string? HarnessId, string? HarnessHome, string? ProjectStart, string? Registry, bool Force = false, bool FromHook = false,
-    string? As = null);
+    string? As = null)
+{
+    /// <summary>The cluster this machine keeps to, which then decides what is pushed; <c>null</c> for a command, which takes what it is told.</summary>
+    public ClusterFilter? Cluster { get; init; }
+}
 
 /// <summary>Why a push run stopped before uploading anything.</summary>
 internal enum AgentPushRunFailure
@@ -107,6 +112,9 @@ internal enum AgentPushRunFailure
 
     /// <summary>The access token in use is read-only, so there is no push.</summary>
     ReadOnlyToken,
+
+    /// <summary>The cluster this machine keeps to cannot be used; the detail says why and what to do.</summary>
+    NoCluster,
 }
 
 /// <summary>One agent file and what happened to it.</summary>

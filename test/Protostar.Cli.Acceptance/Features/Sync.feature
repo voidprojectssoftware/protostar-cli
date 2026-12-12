@@ -29,3 +29,7 @@ Feature: Bringing a machine level with the others in one command
     When I run protostar with "sync --registry not-a-url"
     Then the exit code is 1
     And the output contains "Invalid registry URL"
+
+  Scenario: A cluster and --all together are refused
+    When I run protostar with "sync laptop --all"
+    Then the output contains "not both"

@@ -1,13 +1,15 @@
 using System.ComponentModel;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sync;
+using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
 
-/// <summary><c>protostar sync</c>: pushes, then pulls, skills, agents and memory (personal, and the current project's), with one summary.</summary>
+/// <summary><c>protostar sync [NAME]</c>: pushes, then pulls, skills, agents and memory (personal, and the current project's), with one summary; with a name, only what is in that cluster.</summary>
 /// <remarks>The steps are in <see cref="SyncService"/> and the output in <see cref="SyncPresenter"/>.</remarks>
 internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
 {
@@ -20,12 +22,27 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
         _catalog = catalog;
     }
 
-    public sealed class Settings : MemorySettings;
+    public sealed class Settings : MemorySettings
+    {
+        [CommandArgument(0, "[NAME]")]
+        [Description("Sync only the skills, agents and projects in this cluster, now and in every later sync, setup and hook. Omit to keep to the cluster named last, or to sync everything when none was.")]
+        public string? Name { get; init; }
+
+        [CommandOption("--all")]
+        [Description("Stop keeping to a cluster and sync everything again.")]
+        public bool All { get; init; }
+
+        public override ValidationResult Validate() =>
+            All && Name is not null ? ValidationResult.Error("Name a cluster or use --all, not both.") : ValidationResult.Success();
+    }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         using var ctrlC = new CtrlCCancellation(cancellation);
-        var scope = new SyncScope(settings.Registry, settings.HarnessHome, Directory.GetCurrentDirectory());
-        return SyncPresenter.Render(await _sync.RunAsync(scope, SyncPresenter.StepFinished(_catalog, CaptureRecords.Append), ctrlC.Token));
+        var scope = new SyncScope(settings.Registry, settings.HarnessHome, Directory.GetCurrentDirectory())
+        {
+            Pick = new ClusterPick(settings.Name, settings.All),
+        };
+        return SyncPresenter.Render(await _sync.RunAsync(scope, SyncPresenter.StepFinished(_catalog, CaptureRecords.Append), ctrlC.Token), scope.Pick);
     }
 }

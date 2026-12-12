@@ -64,6 +64,8 @@ services.AddSingleton<IAgentPullService, AgentPullService>();
 services.AddSingleton<IAgentChangeService, AgentChangeService>();
 services.AddSingleton<IClusterApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IClusterService, ClusterService>();
+services.AddSingleton<IClusterStore, ClusterStore>();
+services.AddSingleton<IClusterChoice, ClusterChoice>();
 services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();

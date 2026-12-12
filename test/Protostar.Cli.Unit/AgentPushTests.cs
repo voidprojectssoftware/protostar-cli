@@ -450,8 +450,8 @@ public sealed class AgentPushTests : IDisposable
         var changed = new FakeAgentPush { Answer = [new DiscoveredAgent { Name = "reviewer", Scope = AgentScope.Personal, Path = "/x.md", RelativePath = "x.md" }] };
         var payload = $"{{\"cwd\": {System.Text.Json.JsonSerializer.Serialize(_root)}}}";
 
-        var handed = await new CaptureService(new NoSkills(), background, changed).HandleAsync("SessionEnd", payload, CancellationToken.None);
-        var idle = await new CaptureService(new NoSkills(), background, new FakeAgentPush()).HandleAsync("SessionEnd", payload, CancellationToken.None);
+        var handed = await new CaptureService(new NoSkills(), background, changed, new FakeClusterChoice()).HandleAsync("SessionEnd", payload, CancellationToken.None);
+        var idle = await new CaptureService(new NoSkills(), background, new FakeAgentPush(), new FakeClusterChoice()).HandleAsync("SessionEnd", payload, CancellationToken.None);
 
         Assert.Equal(CaptureAction.AgentsHandedOff, handed.Action);
         Assert.Equal(1, handed.AgentsHandedOff);

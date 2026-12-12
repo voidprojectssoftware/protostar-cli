@@ -1,5 +1,6 @@
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Registry;
@@ -10,8 +11,8 @@ namespace Protostar.Cli.Status;
 /// <summary>Answers "is this machine syncing?" for <c>protostar status</c>.</summary>
 /// <remarks>
 /// Offline first: everything comes from this machine (the credential store, the harness settings, the capture records,
-/// the session ledger and its failure marks). The registry is asked one thing only, whether the stored sign-in is
-/// still good, bounded by <see cref="SyncStatusService.ProbeTimeout"/>, and not at all with
+/// the session ledger and its failure marks). The registry is asked only whether the stored sign-in is still good and,
+/// on a machine that keeps to a cluster, whether that still exists, each bounded by <see cref="SyncStatusService.ProbeTimeout"/>, and not at all with
 /// <see cref="SyncStatusRequest.Offline"/>.
 /// </remarks>
 internal interface ISyncStatusService
@@ -101,6 +102,9 @@ internal enum SyncProblem
 
     /// <summary>The newest agent backup failed.</summary>
     AgentsFailing,
+
+    /// <summary>The cluster this machine keeps to was deleted, or the record of it cannot be read, so skills, agents and memory do not sync.</summary>
+    ClusterUnusable,
 }
 
 /// <summary>The answer to "is this machine syncing?".</summary>
@@ -126,6 +130,9 @@ internal sealed record SyncStatus(
     /// <summary>Why that access token cannot be used, for people.</summary>
     public string? TokenProblem { get; init; }
 
+    /// <summary>The cluster this machine keeps to; <c>null</c> when it syncs everything.</summary>
+    public ClusterStanding? Cluster { get; init; }
+
     /// <summary>What needs attention; empty when this machine is syncing.</summary>
     /// <remarks>Pending bytes alone are not a problem: a live session always has some until its next push.</remarks>
     public IReadOnlyList<SyncProblem> Problems
@@ -141,6 +148,8 @@ internal sealed record SyncStatus(
                     _ => (SyncProblem?)null,
                 } is { } signIn)
                 problems.Add(signIn);
+            if (Cluster is { Problem: not null })
+                problems.Add(SyncProblem.ClusterUnusable);
             // The rest is about backing up, which a machine with a read-only access token is not meant to do.
             if (Token is { ReadOnly: true })
                 return problems;
@@ -148,7 +157,8 @@ internal sealed record SyncStatus(
                 problems.Add(SyncProblem.NoHarness);
             else if (Hooks.Any(h => !h.Installed))
                 problems.Add(SyncProblem.HooksMissing);
-            foreach (var backup in Backups.Where(b => b.Failing))
+            // Failures for want of the cluster are that one problem, not one for each kind.
+            foreach (var backup in Backups.Where(b => b.Failing && !(b.LastReason == CaptureFailure.NoCluster && Cluster is { Problem: not null })))
             {
                 problems.Add(backup.Kind switch
                 {
@@ -179,18 +189,20 @@ internal sealed class SyncStatusService : ISyncStatusService
     private readonly IHookInstallService _hooks;
     private readonly ISessionSyncService _sessions;
     private readonly ISessionLedger _ledger;
+    private readonly IClusterChoice _clusters;
     private readonly Func<IReadOnlyList<CaptureRecord>> _records;
 
     public SyncStatusService(
-        ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger)
-        : this(tokens, environment, signIn, hooks, sessions, ledger, () => CaptureRecords.Read(CaptureRecords.DefaultPath()))
+        ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
+        IClusterChoice clusters)
+        : this(tokens, environment, signIn, hooks, sessions, ledger, clusters, () => CaptureRecords.Read(CaptureRecords.DefaultPath()))
     {
     }
 
     /// <summary>For tests: reads the capture records from <paramref name="records"/>.</summary>
     internal SyncStatusService(
         ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
-        Func<IReadOnlyList<CaptureRecord>> records)
+        IClusterChoice clusters, Func<IReadOnlyList<CaptureRecord>> records)
     {
         _tokens = tokens;
         _environment = environment;
@@ -198,6 +210,7 @@ internal sealed class SyncStatusService : ISyncStatusService
         _hooks = hooks;
         _sessions = sessions;
         _ledger = ledger;
+        _clusters = clusters;
         _records = records;
     }
 
@@ -213,7 +226,10 @@ internal sealed class SyncStatusService : ISyncStatusService
             .ToList();
 
         var authority = registry.GetLeftPart(UriPartial.Authority);
-        var records = _records().Where(r => r.Registry is null || string.Equals(r.Registry, authority, StringComparison.OrdinalIgnoreCase)).ToList();
+        var cluster = await ClusterAsync(registry, ask: signIn == SignInState.SignedIn, cancellationToken);
+        var records = _records()
+            .Where(r => (r.Registry is null || string.Equals(r.Registry, authority, StringComparison.OrdinalIgnoreCase)) && !Settled(r, cluster))
+            .ToList();
         var backups = Enum.GetValues<CaptureKind>().Select(kind => Summarize(kind, records.Where(r => r.Kind == kind).ToList())).ToList();
 
         var pending = _sessions.Status(registry.ToString(), null, request.HarnessHome).Transcripts.Where(t => t.BytesPending > 0).ToList();
@@ -225,7 +241,27 @@ internal sealed class SyncStatusService : ISyncStatusService
             FromEnvironment = _environment.IsSet,
             Token = check?.Token,
             TokenProblem = check?.Problem,
+            Cluster = cluster,
         };
+    }
+
+    // Choosing a cluster, or going back to everything, changes what a backup covers: a failure from before may be of an item
+    // that no longer goes, and nothing would ever succeed to clear it. Sessions go whatever the cluster.
+    private static bool Settled(CaptureRecord record, ClusterStanding? cluster) =>
+        !record.Ok && record.Kind != CaptureKind.Sessions && (cluster is null ? record.Reason == CaptureFailure.NoCluster : record.At < cluster.Since);
+
+    private async Task<ClusterStanding?> ClusterAsync(Uri registry, bool ask, CancellationToken cancellationToken)
+    {
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        probe.CancelAfter(ProbeTimeout);
+        try
+        {
+            return await _clusters.StandingAsync(registry, ask, probe.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException && !cancellationToken.IsCancellationRequested)
+        {
+            return await _clusters.StandingAsync(registry, ask: false, cancellationToken);
+        }
     }
 
     // The credential store answers signed out without the network; only a stored sign-in or an access token is checked, and briefly.

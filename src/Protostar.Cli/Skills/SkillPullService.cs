@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -155,6 +156,8 @@ internal sealed class SkillPullService : ISkillPullService
         var selected = Select(context.Skills, request.Names, out var missing);
         if (missing is not null)
             return SkillPullRunResult.Fail(SkillPullRunFailure.SkillNotFound, missing, registry);
+        if (request.Cluster is { } cluster)
+            selected = [.. selected.Where(s => cluster.Brings(ClusterItemKind.Skill, s.Name, s.ProjectId))];
 
         var pinned = await PinAsync(context, selected, request.Version, cancellationToken);
         if (pinned.Error is { } pinError)
@@ -174,7 +177,7 @@ internal sealed class SkillPullService : ISkillPullService
                 var local = target.Local.ToList();
                 foreach (var leftover in leftovers)
                 {
-                    if (RemovedCopyOf(context, target, leftover) is not { } removed)
+                    if (request.Cluster?.PassesOver(LocalItem.Of(leftover), target.ProjectId) == true || RemovedCopyOf(context, target, leftover) is not { } removed)
                         continue;
                     var (entry, renamed) = SettleRemoved(target, removed, registry);
                     entries.Add(entry);

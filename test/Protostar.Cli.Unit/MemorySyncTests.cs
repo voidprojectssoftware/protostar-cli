@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Harness.ClaudeCode;
 using Protostar.Cli.Memory;
@@ -922,6 +923,51 @@ public sealed class MemorySyncTests : IDisposable
     [InlineData("/home/me/b-fac/.claude/worktrees/agent-1", "-home-me-b-fac--claude-worktrees-agent-1")]
     public void The_project_folder_name_is_the_path_with_every_non_alphanumeric_character_replaced(string directory, string expected) =>
         Assert.Equal(expected, _harness.ProjectFolderName(directory));
+
+    // ── on a machine that keeps to a cluster ───────────────────────────────────────
+
+    private ClusterFilter Keeping(Guid project) => new(
+        new ChosenCluster(Guid.NewGuid(), "laptop", default, [new ChosenMember(ClusterItemKind.Project, project, "alpha")], [], []), [],
+        _ =>
+        {
+            _clusterAsked++;
+            return Task.FromResult<(RemoteCluster?, ClusterProblem?)>((new RemoteCluster { Name = "laptop", Projects = [new RemoteClusterMember(project, "alpha")] }, null));
+        },
+        (facts, cancellation) => _registry.ResolveProjectAsync(new Uri(Registry), "tok", Guid.Empty, facts, cancellation), _projects.Resolve);
+
+    private int _clusterAsked;
+
+    [Fact]
+    public async Task Only_the_memory_of_a_member_project_is_pushed_and_pulled()
+    {
+        var (here, outside) = (Checkout("alpha"), Checkout("beta"));
+        var alpha = _registry.RemoteProject("alpha", here, ("remote.md", "from elsewhere"));
+        _registry.RemoteProject("beta", outside, ("remote.md", "not for here"));
+        _registry.RemoteProject("gamma", "/src/gamma", ("remote.md", "no checkout, not in the cluster"));
+        foreach (var checkout in new[] { here, outside })
+            Memory(Project(checkout, checkout), "local.md", "x");
+
+        var push = await Sut().PushAsync(new MemoryPushRequest(Registry, _root) { Cluster = Keeping(alpha) }, CancellationToken.None);
+        var pull = await Sut().PullAsync(new MemoryPullRequest(Registry, _root, []) { Cluster = Keeping(alpha) }, CancellationToken.None);
+
+        Assert.Equal(here, Assert.Single(_registry.Pushes).Facts.WorkingDirectory);
+        Assert.Equal(here, Assert.Single(push.Folders).Directory);
+        Assert.Equal(alpha, Assert.Single(_registry.ContentAsked));
+        Assert.Empty(pull.NotHere);
+        Assert.False(File.Exists(MemoryFile(outside, "remote.md")));
+    }
+
+    [Fact]
+    public async Task A_hooks_push_with_nothing_new_does_not_ask_for_the_cluster()
+    {
+        var alpha = _registry.RemoteProject("alpha", "/src/alpha");
+        Memory(Project("/src/alpha", "/src/alpha"), "local.md", "alpha");
+        await Push();
+
+        await Sut().PushAsync(new MemoryPushRequest(Registry, _root) { Cluster = Keeping(alpha) }, CancellationToken.None);
+
+        Assert.Equal(0, _clusterAsked);
+    }
 
     // ── fakes ──────────────────────────────────────────────────────────────────────
 

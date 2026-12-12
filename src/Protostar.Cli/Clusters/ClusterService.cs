@@ -105,7 +105,7 @@ internal sealed class ClusterService : IClusterService
                 if (!resolved.Ok)
                     return Refused<ClusterChange>(resolved.Error!);
                 if (resolved.Value!.ProjectId is not { } id)
-                    return Refused<ClusterChange>($"This folder's project, {resolved.Value.Name}, is not in the registry yet. Back something up from here first, with `protostar sync`.");
+                    return Refused<ClusterChange>($"This folder's project, {resolved.Value.Name}, is not in the registry yet. Back something up from here first, with `protostar sessions push` or `protostar skills push`.");
                 parsed = parsed.Select(i => i == here ? i with { Name = id.ToString() } : i).ToList();
             }
 

@@ -42,6 +42,9 @@ internal enum CaptureFailure
     /// </summary>
     Incompatible,
 
+    /// <summary>The cluster this machine keeps to was deleted, or the record of it cannot be read; the message gives the ways on.</summary>
+    NoCluster,
+
     /// <summary>Anything else; the message says what.</summary>
     Other,
 }

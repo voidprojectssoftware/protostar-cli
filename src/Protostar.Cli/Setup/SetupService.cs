@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Mcp;
@@ -23,9 +24,10 @@ internal sealed class SetupService : ISetupService
     private readonly ISessionSyncService _sessions;
     private readonly IDefaultRegistryStore _defaultRegistry;
     private readonly IMcpRegistrar _mcp;
+    private readonly IClusterChoice _clusters;
 
     public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
-        IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp)
+        IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters)
     {
         _signIn = signIn;
         _hooks = hooks;
@@ -33,6 +35,7 @@ internal sealed class SetupService : ISetupService
         _sessions = sessions;
         _defaultRegistry = defaultRegistry;
         _mcp = mcp;
+        _clusters = clusters;
     }
 
     /// <inheritdoc />
@@ -68,17 +71,33 @@ internal sealed class SetupService : ISetupService
         var pullOnly = signIn.SessionCheck?.Token is { ReadOnly: true };
         var scope = new SyncScope(request.Registry, request.HarnessHome, request.ProjectStart, pullOnly);
 
-        Finish(whyNotSignedIn == SetupSkip.None
+        var cluster = new ClusterOpening();
+        var whyNoSync = whyNotSignedIn;
+        if (whyNotSignedIn == SetupSkip.None)
+        {
+            cluster = await _clusters.OpenAsync(new ClusterRequest(registry, request.Registry, request.HarnessHome, request.ProjectStart, new ClusterPick()), cancellationToken);
+            scope = scope with { Cluster = cluster.Filter };
+            if (cluster.Problem is not null)
+            {
+                whyNoSync = SetupSkip.NoCluster;
+                Finish(new SetupStepResult(SetupStep.Cluster, SetupOutcome.Failed) { ClusterProblem = cluster.Problem });
+            }
+        }
+
+        Finish(whyNoSync == SetupSkip.None
             ? await _sync.SkillsAsync(scope, cancellationToken)
-            : new SetupStepResult(SetupStep.Skills, SetupOutcome.Skipped, whyNotSignedIn));
+            : new SetupStepResult(SetupStep.Skills, SetupOutcome.Skipped, whyNoSync));
 
-        Finish(whyNotSignedIn == SetupSkip.None
+        Finish(whyNoSync == SetupSkip.None
             ? await _sync.AgentsAsync(scope, cancellationToken)
-            : new SetupStepResult(SetupStep.Agents, SetupOutcome.Skipped, whyNotSignedIn));
+            : new SetupStepResult(SetupStep.Agents, SetupOutcome.Skipped, whyNoSync));
 
-        Finish(whyNotSignedIn == SetupSkip.None
+        Finish(whyNoSync == SetupSkip.None
             ? await _sync.MemoryAsync(scope, cancellationToken)
-            : new SetupStepResult(SetupStep.Memory, SetupOutcome.Skipped, whyNotSignedIn));
+            : new SetupStepResult(SetupStep.Memory, SetupOutcome.Skipped, whyNoSync));
+
+        if (_clusters.Finish(cluster, steps) is { } report)
+            Finish(new SetupStepResult(SetupStep.Cluster, SetupOutcome.AlreadyDone) { Cluster = report });
 
         Finish(new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, SetupSkip.NotAvailableYet));
 

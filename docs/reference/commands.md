@@ -40,6 +40,9 @@ per step (done, already done, needs a decision, skipped, or failed) and is safe
 to run again. Exits `1` when a step failed or there is
 [no harness to set up](./configuration.md#when-a-harness-counts-as-installed), otherwise `0`.
 
+On a machine that keeps to a [cluster](#sync-one-cluster), skills, agents and memory keep to it here too, and a
+**Cluster** line says which one.
+
 The MCP step runs `claude mcp add --scope user protostar -- <path to protostar> mcp`
 once, through Claude Code's own command rather than by editing `~/.claude.json`.
 When a server named `protostar` is already registered, in any scope, it is left
@@ -100,8 +103,45 @@ Summary (https://registry.example)
 ✓ This machine is level with the registry.
 ```
 
-| Option | Description |
+### Sync one cluster {#sync-one-cluster}
+
+`protostar sync NAME` brings only what is in that [cluster](#protostar-cluster): its skills, its agents, and everything
+of its projects (skills, agents and memory) in their checkouts. The machine then keeps to the cluster: plain `sync`,
+`setup` and the capture hooks all do, and each `sync` says which one it used. `protostar sync --all` goes back to
+everything.
+
+```console
+$ protostar sync laptop
+✓ Skills: done. Pulled: 1 installed.
+  brew: installed v1
+✓ Agents: already done. Nothing to push or pull.
+✓ Memory: already done. Nothing to push or pull.
+
+Summary (https://registry.example), cluster laptop
+  Down: 1 skill.
+  Left alone: 2 skills and 1 agent that were here already and not in the cluster.
+✓ This machine is level with the cluster laptop.
+```
+
+| On this machine | What happens |
 |---|---|
+| A skill or agent in the cluster | Pushed and pulled by the usual rules. |
+| A personal skill or agent that was here before and is not in the cluster | Left alone: not pushed, not pulled. Counted once. Naming another cluster, or `--all`, decides this again. |
+| A personal skill or agent you make later | Backed up, but not added to the cluster. `sync` prints the `cluster add` command once. |
+| A project that is not in the cluster | Nothing of it is pushed or pulled. `sync` in its checkout prints the `cluster add` command. |
+| Something taken out of the cluster | Stays on the machine and is no longer synced. `sync` says so once. |
+| Session history | Always backed up, whatever the cluster. |
+
+- A cluster that does not exist, or a registry too old for clusters, exits `1` before anything is written or remembered.
+- A renamed cluster is followed. If it was deleted, `sync`, `setup` and the hooks sync nothing but sessions until you
+  run `protostar sync OTHER` or `protostar sync --all`.
+- The choice is per registry and per machine. Commands you name items to, such as `skills push` and `agents pull`, are
+  not limited by it.
+
+| Argument or option | Description |
+|---|---|
+| `[NAME]` | The cluster to sync and keep to. |
+| `--all` | Forget the cluster and sync everything. |
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
 | `--harness-home <DIR>` | Override the harness config root. |
 
@@ -113,15 +153,15 @@ when the hooks last backed up skills, sessions and memory in the background, the
 failures since then with the newest error, the newest note about a backup that
 worked but needs telling (such as a skill filed in a different project after
 `project unlink`), sessions whose backup failed and wait
-for a retry, and the session bytes not backed up yet.
+for a retry, and the session bytes not backed up yet. On a machine that keeps to a [cluster](#sync-one-cluster), it says which one.
 
 It works offline. Everything comes from this machine except one quick check that
-the stored sign-in is still good, which gives up after 3 seconds and is skipped
+the stored sign-in is still good (and that the cluster, if any, still exists), which gives up after 3 seconds and is skipped
 with `--offline`. With no stored sign-in the registry is not contacted at all.
 
 Exits `0` when the machine is syncing and `1` when something needs attention: not
 signed in, the sign-in refused, the registry not answering, no harness or hooks
-missing, the newest background backup of a kind failed, or sessions waiting to be
+missing, the cluster deleted, the newest background backup of a kind failed, or sessions waiting to be
 retried. Pending bytes alone are not a problem, since a live session always has
 some until its next push. With a read-only access token nothing is meant to back up, so only the sign-in counts.
 
@@ -149,20 +189,20 @@ Needs attention:
 With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
 (`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`; and
-`login`; with `PROTOSTAR_TOKEN` set also `accessToken`, with `name`, `readOnly`, `expiresAt` and `problem`), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
+`login`; with `PROTOSTAR_TOKEN` set also `accessToken`, with `name`, `readOnly`, `expiresAt` and `problem`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
 per `kind`: `skills`, `sessions`, `memory`, `agents`, with `failing`, `lastSuccessAt`,
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
 `transcripts`) and `problems`, the stable reasons for a non-zero exit:
 `notSignedIn`, `sessionRejected`, `registryUnreachable`, `noHarness`,
 `hooksMissing`, `skillsFailing`, `sessionsFailing`, `memoryFailing`, `agentsFailing`,
-`sessionsAwaitingRetry`. Names are camelCase and absent values are left out. An
+`sessionsAwaitingRetry`, `clusterUnusable`. Names are camelCase and absent values are left out. An
 unusable registry URL prints `{"error":{"code":"invalid_registry","message":...}}`
 to standard error and exits `1`.
 
 The backup history comes from `~/.protostar/capture-records.jsonl`, which the
 hooks append to (see [`capture`](#protostar-capture)). Records for another
-registry are ignored. Agent backups also clear when you settle one by hand: an
+registry are ignored, and so are failed skill, agent and memory backups from before the machine took on its cluster. Agent backups also clear when you settle one by hand: an
 `agents push` (or the Agents step of `setup`) that leaves nothing failed writes a
 successful record, so `status` stops reporting a refusal you already resolved,
 for example with `agents push NAME --force`. One that fails writes nothing.
@@ -777,7 +817,8 @@ Group some of your skills, agents and projects under a name. A cluster holds ref
 stays in, and one that is deleted from the registry drops out. A new item that takes a deleted one's name does not join,
 and neither does one restored with `push --force`. A cluster cannot contain another cluster.
 
-Clusters live in the registry, so these commands change nothing on this machine. They need a registry that lists the
+Clusters live in the registry, so these commands change nothing on this machine. To bring one to a machine, run
+[`protostar sync NAME`](#sync-one-cluster). They need a registry that lists the
 `clusters` capability. All of them take `--registry <URL>`, as elsewhere. With a read-only access token, only `list` and
 `show` work.
 

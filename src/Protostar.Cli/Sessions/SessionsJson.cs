@@ -41,6 +41,9 @@ internal static class SessionsJson
     /// <summary>The access token in use is read-only, so there is no push.</summary>
     public const string ReadOnlyToken = "read_only_token";
 
+    /// <summary>The cluster this machine keeps to cannot be used. Only a hook's push meets it, so no command prints it today.</summary>
+    public const string NoCluster = "no_cluster";
+
     /// <summary><c>sessions push</c> ran but some transcripts failed or were left part way; the records say which.</summary>
     public const string Incomplete = "incomplete";
 
@@ -67,6 +70,7 @@ internal static class SessionsJson
         SessionSyncFailure.SessionExpired => SessionExpired,
         SessionSyncFailure.Incompatible => RegistryIncompatible,
         SessionSyncFailure.ReadOnlyToken => ReadOnlyToken,
+        SessionSyncFailure.NoCluster => NoCluster,
         _ => RegistryUnreachable,
     };
 

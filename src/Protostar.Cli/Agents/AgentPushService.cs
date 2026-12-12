@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -91,6 +92,15 @@ internal sealed class AgentPushService : IAgentPushService
         return changed;
     }
 
+    private static AgentPushRunFailure Failure(SessionSyncFailure failure) => failure switch
+    {
+        SessionSyncFailure.NotLoggedIn => AgentPushRunFailure.NotLoggedIn,
+        SessionSyncFailure.SessionExpired => AgentPushRunFailure.SessionExpired,
+        SessionSyncFailure.RegistryUnreachable => AgentPushRunFailure.RegistryUnreachable,
+        SessionSyncFailure.Incompatible => AgentPushRunFailure.Incompatible,
+        _ => AgentPushRunFailure.NoCluster,
+    };
+
     // Whether a refusal of these exact bytes still stands: a duplicate's only while another file still holds its name, so the
     // copy left once the other goes is backed up by the next SessionEnd.
     private static bool Remembers(AgentLedgerEntry recorded, string hash, bool duplicate) =>
@@ -124,6 +134,9 @@ internal sealed class AgentPushService : IAgentPushService
             var wanted = new HashSet<string>(request.Names, StringComparer.OrdinalIgnoreCase);
             selected = discovered.Where(a => a.Name is not null && wanted.Contains(a.Name)).ToList();
         }
+
+        if (request.Cluster is { } keepsTo)
+            selected = selected.Where(a => !keepsTo.LeavesAlone(LocalItem.Of(a))).ToList();
 
         // A file without a name or description is the user's to fix, and `agents push` says so. The hook leaves it out, so
         // it is not reported as a failed backup at the end of every session.
@@ -226,6 +239,23 @@ internal sealed class AgentPushService : IAgentPushService
             pending.Add((i, content, hash));
         }
 
+        if (request.Cluster is { } cluster)
+        {
+            // What the ledger settled needs no request, so a hook whose agents did not change still makes none.
+            var open = Enumerable.Range(0, selected.Count)
+                .Where(i => entries[i]?.Outcome is not ({ Status: AgentPushStatus.Unchanged } or { Remembered: true })).ToList();
+            var (outside, problem) = await cluster.OutsideAsync([.. open.Select(i => LocalItem.Of(selected[i]))], cancellationToken);
+            if (problem is not null)
+                return AgentPushRunResult.Fail(Failure(problem.Failure), problem.InOneLine, registry);
+            foreach (var i in open.Where(i => outside.Contains(LocalItem.Of(selected[i]))))
+            {
+                entries[i] = null;
+                pending.RemoveAll(p => p.Index == i);
+                unconfirmed.RemoveAll(p => p.Index == i);
+                renamedHere.RemoveAll(p => p.Index == i);
+            }
+        }
+
         var mustList = verify && (unconfirmed.Count > 0 || renamedHere.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null));
 
         // A copy no sync record vouches for may still be a byte-identical copy of an agent since deleted or renamed
@@ -233,7 +263,7 @@ internal sealed class AgentPushService : IAgentPushService
         // and only from a registry that sends the hashes: an unchanged or ledgered agent still costs the hook nothing, and an
         // older registry is pushed to exactly as before.
         var unsynced = request.As is null && pending.Any(p => Synced(registry, selected[p.Index]) is null);
-        AgentPushRunResult Done() => new(AgentPushRunFailure.None, null, registry, entries.Select(e => e!).ToList())
+        AgentPushRunResult Done() => new(AgentPushRunFailure.None, null, registry, entries.OfType<AgentPushEntry>().ToList())
         {
             StillRefused = request.Names.Count == 0 ? [] : StillRefused(registry, discovered.Except(selected)),
         };

@@ -1,3 +1,4 @@
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 
@@ -80,7 +81,11 @@ internal sealed record SkillPullRequest(
     string? Registry,
     bool Force = false,
     string? ProjectStart = null,
-    int? Version = null);
+    int? Version = null)
+{
+    /// <summary>The cluster this machine keeps to, which then decides what is pulled; <c>null</c> for a command, which takes what it is told.</summary>
+    public ClusterFilter? Cluster { get; init; }
+}
 
 /// <summary>Why a remote listing or pull stopped before doing anything.</summary>
 internal enum SkillPullRunFailure

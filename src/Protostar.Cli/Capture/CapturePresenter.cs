@@ -50,14 +50,16 @@ internal static class CapturePresenter
     }
 
     // A skill backup's outcome, or a failure to start the session backup. Nothing for an ignored event, a session
-    // handed off (its push keeps its own record), or a skill that is not local, since none of them backed anything up.
+    // handed off (its push keeps its own record), or a skill that is not local or not in this machine's cluster, since none
+    // of them backed anything up.
     internal static CaptureRecord? Record(CaptureResult result, string line)
     {
         var now = DateTimeOffset.UtcNow;
         if (result.Action == CaptureAction.Failed)
             return new CaptureRecord(now, result.SkillName is null ? CaptureKind.Sessions : CaptureKind.Skills, false, null, 0,
                 Reason: CaptureFailure.Other, Error: result.Message);
-        if (result.Action != CaptureAction.SkillBackedUp || result.Push is not { } push || push.Failure == SkillPushRunFailure.SkillNotFound)
+        if (result.Action != CaptureAction.SkillBackedUp || result.Push is not { } push || push.Failure == SkillPushRunFailure.SkillNotFound ||
+            push is { Failure: SkillPushRunFailure.None, Entries.Count: 0 })
             return null;
 
         var registry = push.Registry?.GetLeftPart(UriPartial.Authority);
@@ -71,6 +73,7 @@ internal static class CapturePresenter
             SkillPushRunFailure.SessionExpired => CaptureFailure.SessionExpired,
             SkillPushRunFailure.RegistryUnreachable => CaptureFailure.RegistryUnreachable,
             SkillPushRunFailure.Incompatible => CaptureFailure.Incompatible,
+            SkillPushRunFailure.NoCluster => CaptureFailure.NoCluster,
             _ => CaptureFailure.Other,
         };
         return reason is null
@@ -159,7 +162,9 @@ internal static class CapturePresenter
                                     e.Outcome is { Status: AgentPushStatus.Created, LeftProject: not null });
         if (attention)
             log($"{DateTimeOffset.UtcNow:O} {line}");
-        record(Record(result, line));
+        // Every changed agent was outside the cluster this machine keeps to, so nothing was backed up and nothing failed.
+        if (result is not { Failure: AgentPushRunFailure.None, Entries.Count: 0 })
+            record(Record(result, line));
         return 0;
     }
 
@@ -188,6 +193,7 @@ internal static class CapturePresenter
             AgentPushRunFailure.SessionExpired => CaptureFailure.SessionExpired,
             AgentPushRunFailure.RegistryUnreachable => CaptureFailure.RegistryUnreachable,
             AgentPushRunFailure.Incompatible => CaptureFailure.Incompatible,
+            AgentPushRunFailure.NoCluster => CaptureFailure.NoCluster,
             _ => CaptureFailure.Other,
         };
         if (reason is not null)
@@ -291,6 +297,7 @@ internal static class CapturePresenter
         SessionSyncFailure.SessionExpired => CaptureFailure.SessionExpired,
         SessionSyncFailure.RegistryUnreachable => CaptureFailure.RegistryUnreachable,
         SessionSyncFailure.Incompatible => CaptureFailure.Incompatible,
+        SessionSyncFailure.NoCluster => CaptureFailure.NoCluster,
         _ => CaptureFailure.Other,
     };
 

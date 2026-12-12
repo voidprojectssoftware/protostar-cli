@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Spectre.Console.Cli;
 
@@ -16,9 +17,11 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
 {
     private readonly IAgentPushService _push;
     private readonly IHarnessCatalog _catalog;
+    private readonly IClusterChoice _clusters;
 
-    public AgentsPushCommand(IAgentPushService push, IHarnessCatalog catalog)
+    public AgentsPushCommand(IAgentPushService push, IHarnessCatalog catalog, IClusterChoice clusters)
     {
+        _clusters = clusters;
         _push = push;
         _catalog = catalog;
     }
@@ -77,6 +80,7 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
         if (settings.FromHook)
         {
             BackgroundPush.DetachFromTerminal();
+            request = request with { Cluster = _clusters.ForHook(settings.Registry) };
             return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), Console.Out, CaptureLog.Append, CaptureRecords.Append);
         }
 

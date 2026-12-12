@@ -1,5 +1,6 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
@@ -24,7 +25,7 @@ internal static class SyncPresenter
     };
 
     /// <summary>Prints the summary and returns the exit code: 0 when nothing went wrong, 1 when anything failed, was refused or needs a decision.</summary>
-    public static int Render(SyncResult result)
+    public static int Render(SyncResult result, ClusterPick pick)
     {
         var authority = result.Registry is { } registry ? Markup.Escape(registry.GetLeftPart(UriPartial.Authority)) : "";
         switch (result.Stop)
@@ -33,13 +34,16 @@ internal static class SyncPresenter
                 AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(result.Detail ?? "Invalid registry URL.")}[/]");
                 return 1;
             case SyncStop.NoHarness:
-                Array.ForEach(SetupPresenter.NoHarness("nothing was synced", "protostar sync"), Theme.Line);
+                Array.ForEach(SetupPresenter.NoHarness("nothing was synced", "protostar sync" + (pick.Name is { } name ? $" {Markup.Escape(name)}" : pick.All ? " --all" : "")), Theme.Line);
                 return 1;
             case SyncStop.NotSignedIn when result.Detail is { } problem:
                 Theme.Line($"[{Theme.Fail}]{Markup.Escape(problem)}[/] Nothing was synced.");
                 return 1;
             case SyncStop.NotSignedIn:
                 AnsiConsole.MarkupLine($"[{Theme.Fail}]Not signed in to[/] [{Theme.Muted}]{authority}[/]. Run [{Theme.Accent}]`protostar setup`[/] to sign in and set this machine up, then sync.");
+                return 1;
+            case SyncStop.NoCluster:
+                ClusterPresenter.ProblemLines(result.ClusterProblem!, "Nothing was synced.").ForEach(Theme.Line);
                 return 1;
             case SyncStop.RegistryUnreachable:
                 AnsiConsole.MarkupLine($"[{Theme.Fail}]Could not reach the registry at[/] [{Theme.Muted}]{authority}[/]. Nothing was synced; try again when it is up.");
@@ -70,20 +74,29 @@ internal static class SyncPresenter
         var leftOut = LeftOut(steps);
 
         var registry = $"[{Theme.Muted}]({Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority))})[/]";
+        var cluster = result.Cluster;
+        var level = cluster is null ? "level with the registry" : $"level with the cluster {ClusterPresenter.Name(cluster.Name)}";
+        var has = cluster is null ? "has everything the registry has for it" : $"has everything in the cluster {ClusterPresenter.Name(cluster.Name)} for it";
+        List<string> clusterNews =
+        [
+            .. cluster is null ? [] : ClusterPresenter.NewsLines(cluster),
+            .. result.ForgotCluster is { } forgot ? new[] { $"This machine no longer keeps to the cluster {ClusterPresenter.Name(forgot)}: it syncs everything." } : [],
+        ];
         if (up is null && down is null && failed.Count + decisionCount + notBackedUp.Count + leftOut.Count == 0)
         {
             return result.PullOnly
-                ? [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine has everything the registry has for it {registry}.", $"Nothing was uploaded, {ReadOnlyToken}"]
-                : [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine is level with the registry {registry}."];
+                ? [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine {has} {registry}.", $"Nothing was uploaded, {ReadOnlyToken}", .. clusterNews]
+                : [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine is {level} {registry}.", .. clusterNews];
         }
 
-        var lines = new List<string> { $"[bold]Summary[/] {registry}" };
+        var lines = new List<string> { $"[bold]Summary[/] {registry}{(cluster is null ? "" : $", cluster {ClusterPresenter.Name(cluster.Name)}")}" };
         if (result.PullOnly)
             lines.Add($"  Up: nothing was uploaded, {ReadOnlyToken}");
         if (up is not null)
             lines.Add($"  Up: {up}.");
         if (down is not null)
             lines.Add($"  Down: {down}.");
+        lines.AddRange(clusterNews.Select(l => $"  {l}"));
         if (decisionCount > 0)
         {
             lines.Add($"  [{Theme.Warn}]Needs a decision ({decisionCount}):[/]");
@@ -107,8 +120,8 @@ internal static class SyncPresenter
             : notBackedUp.Count > 0 ? $"{Theme.Failed}[{Theme.Fail}]Not level yet.[/] Some items could not be backed up."
             : decisionCount > 0 ? $"{Theme.Decision}[{Theme.Warn}]Synced, but {(decisionCount == 1 ? "1 item needs" : $"{decisionCount} items need")} your decision.[/]"
             : leftOut.Count > 0 ? $"{Theme.Warning}[{Theme.Warn}]Synced, except for what was left out.[/]"
-            : result.PullOnly ? $"{Theme.Done}[{Theme.Ok}]This machine has everything the registry has for it.[/]"
-            : $"{Theme.Done}[{Theme.Ok}]This machine is level with the registry.[/]");
+            : result.PullOnly ? $"{Theme.Done}[{Theme.Ok}]This machine {has}.[/]"
+            : $"{Theme.Done}[{Theme.Ok}]This machine is {level}.[/]");
         return lines;
     }
 

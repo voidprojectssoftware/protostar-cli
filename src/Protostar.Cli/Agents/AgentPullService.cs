@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -131,6 +132,8 @@ internal sealed class AgentPullService : IAgentPullService
         var selected = Select(context.Agents, request.Names, out var missing);
         if (missing is not null)
             return AgentPullRunResult.Fail(AgentPullRunFailure.AgentNotFound, missing, registry);
+        if (request.Cluster is { } cluster)
+            selected = [.. selected.Where(a => cluster.Brings(ClusterItemKind.Agent, a.Name, a.ProjectId))];
 
         var pinned = await PinAsync(context, selected, request.Version, cancellationToken);
         if (pinned.Error is { } pinError)
@@ -148,7 +151,7 @@ internal sealed class AgentPullService : IAgentPullService
             var local = target.Local.ToList();
             foreach (var leftover in leftovers)
             {
-                if (RemovedCopyOf(context, target, leftover) is not { } removed)
+                if (request.Cluster?.PassesOver(LocalItem.Of(leftover), target.ProjectId) == true || RemovedCopyOf(context, target, leftover) is not { } removed)
                     continue;
                 var follows = removed.Removal.RenamedTo is { } newName && inScope.Any(r => string.Equals(r.Name, newName, StringComparison.Ordinal));
                 if (request.Names.Count > 0 && !follows)
