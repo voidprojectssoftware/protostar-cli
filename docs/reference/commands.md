@@ -32,11 +32,19 @@ $ protostar --version, -v   # print the version (e.g. 0.1.0)
 
 Set up this machine in one step: sign in, install capture hooks, back up this
 machine's skills and then pull the registry's, do the same for your personal
-custom agents, bring your agents' memory to the
-projects checked out here (as [`memory pull`](#protostar-memory-pull) does), and
-offer to back up existing sessions. Prints one line per step (done, already
-done, skipped, or failed) and is safe to run again. Exits `0` unless a step
-failed.
+custom agents and for your agents' memory (as [`memory push`](#protostar-memory-push)
+and [`memory pull`](#protostar-memory-pull) do, and always for the checkout you
+run it in, even one just cloned), register the MCP server with
+Claude Code (see below), and offer to back up existing sessions. Prints one line
+per step (done, already done, needs a decision, skipped, or failed) and is safe
+to run again. Exits `0` unless a step failed.
+
+The MCP step runs `claude mcp add --scope user protostar -- <path to protostar> mcp`
+once, through Claude Code's own command rather than by editing `~/.claude.json`.
+When a server named `protostar` is already registered, in any scope, it is left
+exactly as it is. When the `claude` command is not on `PATH`, the step is skipped
+and prints the command for you to run. With `--harness-home`, `claude` runs with
+that folder as `CLAUDE_CONFIG_DIR`.
 
 | Option | Description |
 |---|---|
@@ -47,6 +55,48 @@ failed.
 | `--harness-home <DIR>` | Override the harness config root. |
 
 See [Set up a machine](../get-started/set-up-a-machine.md).
+
+## `protostar sync`
+
+Bring this machine level with your others: push, then pull, your skills, custom
+agents and memory (personal, and the current folder's project's), by the same
+rules as each module's own `push` and `pull` (nothing is overwritten and nothing
+is forced). Each module gets one line as in `setup`, then one summary says what
+went up, what came down, and what needs your decision with the command that
+settles each one. A module that fails (the registry dropping mid-run, a refusal)
+does not stop the others; the summary names it.
+
+The git checkout you run it in always gets its project's memory, from the root or
+any folder inside it, even when you have just cloned it and never opened it in
+your harness. Other checkouts are found from the sessions your harness recorded.
+
+What a run could not cover is listed under "Left out" with the reason, and the
+closing line then does not say the machine is level: a memory folder whose project
+is unknown, a memory file over the size limit, or memory, skills and agents of
+projects with no checkout found here. None of that changes the exit code. A memory
+conflict stays a decision until you merge the copy and delete it.
+
+`sync` does not sign in, install hooks, register the MCP server or back up
+sessions: run [`protostar setup`](#protostar-setup) once on a new machine for
+those. Without a session it says so and syncs nothing. Exits `1` when anything
+failed, was refused or needs a decision, otherwise `0`.
+
+```console
+$ protostar sync
+Skills: done. Pushed: no skills on this machine. Pulled: 1 installed, ...
+Agents: done. ...
+Memory: done. ...
+
+Summary (https://registry.example)
+  Up: nothing.
+  Down: 1 skill, 1 agent and 2 memory files.
+This machine is level with the registry.
+```
+
+| Option | Description |
+|---|---|
+| `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
+| `--harness-home <DIR>` | Override the harness config root. |
 
 ## `protostar status`
 
@@ -1181,7 +1231,7 @@ $ protostar search '"DNS records"' --kind memory --project homelab --json
 
 Serve your backed-up sessions, memory and custom agents to coding agents as MCP tools, over
 standard input and output. Register it with your agent rather than running it
-yourself:
+yourself. [`protostar setup`](#protostar-setup) does this for Claude Code; by hand:
 
 ```console
 $ claude mcp add --scope user protostar -- protostar mcp

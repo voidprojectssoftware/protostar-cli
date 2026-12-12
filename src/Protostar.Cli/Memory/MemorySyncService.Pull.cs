@@ -12,7 +12,11 @@ namespace Protostar.Cli.Memory;
 /// <param name="Registry">The <c>--registry</c> option, or <c>null</c> for the environment or default.</param>
 /// <param name="HarnessHome">Override the harness config root.</param>
 /// <param name="Scan">Folders named with <c>--scan</c>: each, and its direct subfolders, is a candidate checkout besides those transcripts record.</param>
-internal sealed record MemoryPullRequest(string? Registry, string? HarnessHome, IReadOnlyList<string> Scan);
+/// <param name="Start">
+/// The folder the command runs in, or <c>null</c>. The git checkout containing it is a candidate even when no transcript
+/// records it, as on a machine where the repo was just cloned. Only that checkout: its subfolders are not searched.
+/// </param>
+internal sealed record MemoryPullRequest(string? Registry, string? HarnessHome, IReadOnlyList<string> Scan, string? Start = null);
 
 /// <summary>What to know about one registry memory file after a pull.</summary>
 internal enum MemoryPullNoteKind
@@ -98,7 +102,8 @@ internal sealed record MemoryPullResult(
 /// <para>
 /// <b>Finding a checkout.</b> The registry knows a project's facts, not where it is on this machine. Candidates are the
 /// working directories recorded by transcripts under the harness root (the folders this machine has opened in the
-/// harness), plus <c>--scan</c> folders and their direct subfolders. Nothing else is searched: no disk crawl. Each
+/// harness), plus <c>--scan</c> folders and their direct subfolders, plus the checkout containing
+/// <see cref="MemoryPullRequest.Start"/>. Nothing else is searched: no disk crawl. Each
 /// candidate that exists is resolved to facts, grouped by main worktree, and asked of the registry with
 /// <c>POST /v1/projects/resolve</c>, the same matching that files sessions; a checkout whose answer is a project with
 /// memory receives that memory.
@@ -158,7 +163,7 @@ internal sealed partial class MemorySyncService
             return new MemoryPullResult(SessionSyncFailure.None, null, registry, 0, [], []);
 
         // Which local checkout belongs to which project, asked once per checkout.
-        var checkouts = Checkouts(harnesses, request.Scan);
+        var checkouts = Checkouts(harnesses, request.Scan, request.Start);
         var byProject = new Dictionary<Guid, List<(IMemoryCapability Memory, HarnessLocation Location, string Directory)>>();
         foreach (var checkout in checkouts)
         {
@@ -205,9 +210,11 @@ internal sealed partial class MemorySyncService
 
     // One per harness and main worktree. A folder that no longer exists is not a checkout, so it is never resolved
     // (git would answer for the nearest folder above it instead).
-    private List<Checkout> Checkouts(List<(IMemoryCapability Memory, HarnessLocation Location)> harnesses, IReadOnlyList<string> scan)
+    private List<Checkout> Checkouts(List<(IMemoryCapability Memory, HarnessLocation Location)> harnesses, IReadOnlyList<string> scan, string? start)
     {
         var scanned = scan.SelectMany(Scanned).ToList();
+        if (StartCheckout(start) is not null)
+            scanned.Add(start!);
         var found = new List<Checkout>();
         foreach (var (memory, location) in harnesses)
         {

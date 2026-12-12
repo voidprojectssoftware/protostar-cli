@@ -18,6 +18,7 @@ using Protostar.Cli.Sessions;
 using Protostar.Cli.Setup;
 using Protostar.Cli.Skills;
 using Protostar.Cli.Status;
+using Protostar.Cli.Sync;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -59,7 +60,11 @@ services.AddSingleton<IAgentChangeService, AgentChangeService>();
 services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();
+services.AddSingleton<ISyncSteps, SyncSteps>();
+services.AddSingleton<IClaudeCommand, ClaudeCommand>();
+services.AddSingleton<IMcpRegistrar, McpRegistrar>();
 services.AddSingleton<ISetupService, SetupService>();
+services.AddSingleton<ISyncService, SyncService>();
 services.AddSingleton<ISyncStatusService, SyncStatusService>();
 services.AddSingleton<ISearchApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ISearchService, SearchService>();
@@ -96,7 +101,9 @@ app.Configure(config =>
     config.SetInterceptor(new OptionGuard());
 
     config.AddCommand<SetupCommand>(Named("setup"))
-        .WithDescription("Set up this machine in one step: sign in, install hooks, push and pull skills, and back up sessions. Safe to run again.");
+        .WithDescription("Set up this machine in one step: sign in, install hooks, push and pull skills, agents and memory, register the MCP server with Claude Code, and back up sessions. Safe to run again.");
+    config.AddCommand<SyncCommand>(Named("sync"))
+        .WithDescription("Bring this machine level with your others: push, then pull, skills, agents and memory (personal, and this folder's project's), with one summary. Exits 1 when anything failed or needs a decision.");
     config.AddCommand<SyncStatusCommand>(Named("status"))
         .WithDescription("Show whether this machine is syncing: sign-in, hooks, and how background backups have gone. Exits 1 when something needs attention.");
     config.AddCommand<InstallCommand>(Named("install"))
@@ -162,7 +169,7 @@ app.Configure(config =>
         .WithExample("search", "DNS", "--kind", "memory", "--project", ".");
 
     config.AddCommand<McpCommand>(Named("mcp"))
-        .WithDescription("Serve your backed-up sessions and memory to coding agents as read-only MCP tools, on stdio. Register it with `claude mcp add protostar -- protostar mcp`.");
+        .WithDescription("Serve your backed-up sessions and memory to coding agents as read-only MCP tools, on stdio. `protostar setup` registers it with Claude Code; by hand: `claude mcp add --scope user protostar -- protostar mcp`.");
 
     config.AddBranch(Named("memory"), memory =>
     {

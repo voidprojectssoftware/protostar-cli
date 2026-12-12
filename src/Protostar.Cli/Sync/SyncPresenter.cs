@@ -1,0 +1,146 @@
+using Protostar.Cli.Agents;
+using Protostar.Cli.Capture;
+using Protostar.Cli.Harness;
+using Protostar.Cli.Memory;
+using Protostar.Cli.Registry;
+using Protostar.Cli.Setup;
+using Protostar.Cli.Skills;
+using Spectre.Console;
+
+namespace Protostar.Cli.Sync;
+
+/// <summary>The console face of <see cref="ISyncService"/>: each step as <c>setup</c> prints it, then one summary and the exit code.</summary>
+internal static class SyncPresenter
+{
+    /// <summary>Prints each step as it finishes, as setup does, and records a settled agent push as <c>agents push</c> does.</summary>
+    public static Action<SetupStepResult> StepFinished(IHarnessCatalog catalog, Action<CaptureRecord> record) => step =>
+    {
+        if (step.AgentPush is { } agentPush)
+            CapturePresenter.RecordSettled(agentPush, record);
+        SetupPresenter.Step(step, catalog);
+    };
+
+    /// <summary>Prints the summary and returns the exit code: 0 when nothing went wrong, 1 when anything failed, was refused or needs a decision.</summary>
+    public static int Render(SyncResult result)
+    {
+        var authority = result.Registry is { } registry ? Markup.Escape(registry.GetLeftPart(UriPartial.Authority)) : "";
+        switch (result.Stop)
+        {
+            case SyncStop.InvalidRegistry:
+                AnsiConsole.MarkupLine($"[red]{Markup.Escape(result.Detail ?? "Invalid registry URL.")}[/]");
+                return 1;
+            case SyncStop.NotSignedIn:
+                AnsiConsole.MarkupLine($"[red]Not signed in to[/] [grey]{authority}[/]. Run [blue]protostar setup[/] to sign in and set this machine up, then sync.");
+                return 1;
+            case SyncStop.RegistryUnreachable:
+                AnsiConsole.MarkupLine($"[red]Could not reach the registry at[/] [grey]{authority}[/]. Nothing was synced; try again when it is up.");
+                return 1;
+        }
+
+        AnsiConsole.WriteLine();
+        foreach (var line in Summary(result))
+            AnsiConsole.MarkupLine(line);
+        return result.Succeeded ? 0 : 1;
+    }
+
+    /// <summary>The summary of a sync that ran its steps, as markup lines, ending with the closing line.</summary>
+    internal static List<string> Summary(SyncResult result)
+    {
+        var steps = result.Steps;
+        var up = Items(
+            steps.Sum(s => s.SkillPush?.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Created) ?? 0),
+            steps.Sum(s => s.AgentPush?.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Created) ?? 0),
+            steps.Sum(s => s.MemoryPush?.Folders.Sum(f => f.Uploaded + f.Deleted) ?? 0));
+        var down = Items(
+            steps.Sum(s => s.Skills?.Entries.Count(e => e.Status is SkillPullStatus.Installed or SkillPullStatus.Updated or SkillPullStatus.FollowedRename) ?? 0),
+            steps.Sum(s => s.AgentPull?.Entries.Count(e => e.Status is AgentPullStatus.Installed or AgentPullStatus.Updated or AgentPullStatus.FollowedRename) ?? 0),
+            steps.Sum(s => (s.MemoryPull?.Written ?? 0) + (s.MemoryPull?.Updated ?? 0)));
+        var failed = steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => s.Step.ToString()).ToList();
+        var decisionCount = steps.Sum(s => s.Decisions);
+        var notBackedUp = result.NotBackedUp;
+        var leftOut = LeftOut(steps);
+
+        var lines = new List<string>
+        {
+            $"[bold]Summary[/] [grey]({Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority))})[/]",
+            $"  Up: {up ?? "nothing"}.",
+            $"  Down: {down ?? "nothing"}.",
+        };
+        if (decisionCount > 0)
+        {
+            lines.Add($"  [yellow]Needs a decision ({decisionCount}):[/]");
+            lines.AddRange(steps.SelectMany(SetupPresenter.DecisionLines).Select(l => $"    {l}"));
+        }
+        if (notBackedUp.Count > 0)
+        {
+            lines.Add($"  [red]Not backed up ({notBackedUp.Count}):[/]");
+            lines.AddRange(notBackedUp.Select(l => $"    {Markup.Escape(l)}"));
+        }
+        if (leftOut.Count > 0)
+        {
+            lines.Add("  [yellow]Left out:[/]");
+            lines.AddRange(leftOut.Select(l => $"    {l}"));
+        }
+        if (failed.Count > 0)
+            lines.Add($"  [red]Failed:[/] {string.Join(", ", failed)} (see above). The other steps still ran.");
+
+        lines.Add(
+            failed.Count > 0 ? "[red]Not level yet.[/] Fix what failed and run [blue]protostar sync[/] again; what already synced is not repeated."
+            : notBackedUp.Count > 0 ? "[red]Not level yet.[/] Some items could not be backed up; the summary above says why."
+            : decisionCount > 0 ? "[yellow]Synced, but some items need your decision.[/] The summary above says how to settle each one."
+            : leftOut.Count > 0 ? "[yellow]Synced, except for what was left out.[/] The summary above says what and why."
+            : up is null && down is null ? "[green]Nothing to do.[/] This machine is level with the registry."
+            : "[green]This machine is level with the registry.[/]");
+        return lines;
+    }
+
+    // What this run did not cover, on this machine or in the registry, so the closing line never claims the two are level.
+    private static List<string> LeftOut(IReadOnlyList<SetupStepResult> steps)
+    {
+        var lines = new List<string>();
+        foreach (var step in steps.Where(s => s.Outcome == SetupOutcome.Skipped))
+        {
+            lines.Add($"{step.Step}: " + (step.Skip == SetupSkip.RegistryTooOld
+                ? "the registry does not support them yet."
+                : "no supported harness was found on this machine."));
+        }
+
+        foreach (var push in steps.Select(s => s.MemoryPush).OfType<MemoryPushResult>())
+            lines.AddRange(MemoryPresenter.ProblemLines(push));
+
+        foreach (var pull in steps.Select(s => s.MemoryPull).OfType<MemoryPullResult>())
+        {
+            lines.AddRange(pull.Folders.SelectMany(f => f.Notes.Where(n => n.Kind == MemoryPullNoteKind.Refused)
+                .Select(n => $"Memory file {Markup.Escape(n.Path)} of {Markup.Escape(f.ProjectName)}: refused by a safety check, so not written.")));
+            if (pull.NotHere.Count > 0)
+            {
+                lines.Add($"Memory of {string.Join(", ", pull.NotHere.Select(p => $"[aqua]{Markup.Escape(p.ProjectName)}[/]"))}: no checkout found on this machine. " +
+                    "Clone it, then run [blue]protostar sync[/] in it.");
+            }
+        }
+
+        if (Items(
+            steps.Sum(s => s.Skills?.Entries.Count(e => e.Status == SkillPullStatus.OtherProject) ?? 0),
+            steps.Sum(s => s.AgentPull?.Entries.Count(e => e.Status == AgentPullStatus.OtherProject) ?? 0), 0) is { } elsewhere)
+        {
+            lines.Add($"{elsewhere} of other projects. Run [blue]protostar sync[/] in their checkouts.");
+        }
+
+        return lines;
+    }
+
+    // "1 skill, 2 agents and 3 memory files", or null when all are zero.
+    private static string? Items(int skills, int agents, int memoryFiles)
+    {
+        var parts = new[] { (skills, "skill"), (agents, "agent"), (memoryFiles, "memory file") }
+            .Where(p => p.Item1 > 0)
+            .Select(p => p.Item1 == 1 ? $"1 {p.Item2}" : $"{p.Item1} {p.Item2}s")
+            .ToList();
+        return parts.Count switch
+        {
+            0 => null,
+            1 => parts[0],
+            _ => string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1],
+        };
+    }
+}

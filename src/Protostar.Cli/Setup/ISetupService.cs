@@ -1,30 +1,31 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Hooks;
+using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Skills;
 
 namespace Protostar.Cli.Setup;
 
-/// <summary>Gets a machine ready in one run: sign in, install hooks, push and pull skills and agents, pull memory, and back up sessions.</summary>
+/// <summary>Gets a machine ready in one run: sign in, install hooks, push and pull skills, agents and memory, register the MCP server, and back up sessions.</summary>
 /// <remarks>
 /// Backs <c>protostar setup</c>. Each step calls the same service its own command does (<see cref="ISignInService"/>,
 /// <see cref="IHookInstallService"/>, <see cref="ISkillPushService"/> and <see cref="ISkillPullService"/>,
 /// <see cref="IAgentPushService"/> and <see cref="IAgentPullService"/>,
-/// <see cref="IMemorySyncService"/>, <see cref="ISessionSyncService"/>), so setup has
+/// <see cref="IMemorySyncService"/>, <see cref="ISessionSyncService"/>, <see cref="IMcpRegistrar"/>), so setup has
 /// no second implementation of any of them. Every step is idempotent, so running setup again changes nothing and says so.
 /// </remarks>
 internal interface ISetupService
 {
     /// <summary>Runs every step in order, reporting each through <paramref name="interaction"/> as it finishes.</summary>
     /// <remarks>
-    /// The order is fixed: sign-in, hooks, skills, agents, memory, configuration, sessions. Agents follow skills with the same
+    /// The order is fixed: sign-in, hooks, skills, agents, memory, configuration, MCP, sessions. Agents follow skills with the same
     /// push-then-pull rules, for personal agents and the agents of the project <see cref="SetupRequest.ProjectStart"/> is in. Hooks go in before skills are pulled so a
     /// skill used the moment it lands is already captured; the pull records each skill in the ledger, so that capture
     /// recognises it as unchanged and does not push it straight back. Within the skills step this machine's skills are
     /// pushed before the registry's are pulled, so a skill changed here is backed up rather than kept back by the pull
-    /// as a local change. Memory is pulled after hooks for the same reason as skills: the pull records each file it
+    /// as a local change. Memory is pushed, then pulled, after hooks for the same reason as skills: the pull records each file it
     /// writes in the memory ledger, so the hooks' background push does not send it back. A step that needs the registry is skipped when
     /// sign-in did not succeed. Every step runs even when an earlier one failed, so one run reports everything.
     /// </remarks>
@@ -60,11 +61,14 @@ internal enum SetupStep
     /// <summary>Pushing this machine's agents (personal, and the folder's project's), then pulling the registry's, after skills and by the same rules.</summary>
     Agents,
 
-    /// <summary>Bringing the registry's memory to this machine's checkouts.</summary>
+    /// <summary>Pushing this machine's memory, then bringing the registry's to this machine's checkouts.</summary>
     Memory,
 
     /// <summary>Harness configuration sync (epic E4); not available yet, so always skipped.</summary>
     Configuration,
+
+    /// <summary>Registering <c>protostar mcp</c> with Claude Code, once; it needs no registry.</summary>
+    Mcp,
     Sessions,
 }
 
@@ -77,7 +81,7 @@ internal enum SetupOutcome
     /// <summary>Nothing needed changing.</summary>
     AlreadyDone,
 
-    /// <summary>The step ran, but something it found is left for the user to choose; see <see cref="SetupStepResult.SkillDecisions"/>.</summary>
+    /// <summary>The step ran, but something it found is left for the user to choose; see <see cref="SetupStepResult.Decisions"/>.</summary>
     /// <remarks>
     /// Not a failure: running setup again cannot settle it, only the user's choice can, so it does not change the exit code.
     /// It takes precedence over <see cref="Done"/> and <see cref="AlreadyDone"/>, so the step never reads as finished while
@@ -117,6 +121,9 @@ internal enum SetupSkip
 
     /// <summary>There was no terminal to ask on and <c>--yes</c> was not given.</summary>
     NoTerminal,
+
+    /// <summary>The <c>claude</c> command was not found, so the command that registers the MCP server is printed instead.</summary>
+    NoClaudeCommand,
 }
 
 /// <summary>Sessions on this machine the registry does not have yet.</summary>
@@ -124,6 +131,13 @@ internal enum SetupSkip
 /// <param name="Transcripts">Transcript files with something pending, subagents included.</param>
 /// <param name="Bytes">Bytes still to upload across them.</param>
 internal sealed record SessionBacklog(int Sessions, int Transcripts, long Bytes);
+
+/// <summary>A conflict copy still to be merged into the memory file it is beside.</summary>
+/// <param name="Directory">The checkout the memory belongs to.</param>
+/// <param name="MemoryFolder">The harness memory folder holding both files.</param>
+/// <param name="Copy">The copy's path within <paramref name="MemoryFolder"/>.</param>
+/// <param name="FromThisPull">Whether this run's pull wrote it, so the pull's own lines already describe it.</param>
+internal sealed record MemoryConflict(string Directory, string MemoryFolder, string Copy, bool FromThisPull);
 
 /// <summary>One step's outcome, with the result of the service it called.</summary>
 /// <remarks>Only the payloads that belong to <see cref="Step"/> are set; the presenter reads them to describe the step.</remarks>
@@ -150,8 +164,14 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The agent pull, for <see cref="SetupStep.Agents"/>.</summary>
     public AgentPullRunResult? AgentPull { get; init; }
 
+    /// <summary>The push of this machine's memory, for <see cref="SetupStep.Memory"/> when signed in; it runs before <see cref="MemoryPull"/>.</summary>
+    public MemoryPushResult? MemoryPush { get; init; }
+
     /// <summary>The memory pull, for <see cref="SetupStep.Memory"/> when signed in.</summary>
     public MemoryPullResult? MemoryPull { get; init; }
+
+    /// <summary>The MCP server registration, for <see cref="SetupStep.Mcp"/>.</summary>
+    public McpRegistrationResult? McpRegistration { get; init; }
 
     /// <summary>The offline backup status, for <see cref="SetupStep.Sessions"/>.</summary>
     public SessionStatusResult? SessionStatus { get; init; }
@@ -176,6 +196,19 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     public IReadOnlyList<AgentPullEntry> AgentDecisions =>
         AgentPull?.Entries.Where(e => !e.Dismissed && e.Status is AgentPullStatus.ChangedBoth or AgentPullStatus.RemovedInRegistry
             or AgentPullStatus.LocalChanges or AgentPullStatus.Conflict).ToList() ?? [];
+
+    /// <summary>Every open memory conflict: this machine's file kept, another machine's version beside it to merge by hand.</summary>
+    /// <remarks>Those this pull made, then those an earlier one left and the push found still there, so a conflict stays open until its copy is gone.</remarks>
+    public IReadOnlyList<MemoryConflict> MemoryDecisions =>
+    [
+        .. (MemoryPull?.Folders ?? [])
+            .SelectMany(f => f.Notes.Where(n => n.Kind == MemoryPullNoteKind.Conflicted).Select(n => new MemoryConflict(f.Directory, f.MemoryFolder, n.Detail!, FromThisPull: true)))
+            .Concat((MemoryPush?.Folders ?? []).SelectMany(f => f.Conflicts.Select(c => new MemoryConflict(f.Directory, f.MemoryFolder, c, FromThisPull: false))))
+            .DistinctBy(c => (c.Directory, c.Copy)),
+    ];
+
+    /// <summary>How many items in this step only the user can settle.</summary>
+    public int Decisions => SkillDecisions.Count + AgentDecisions.Count + MemoryDecisions.Count;
 }
 
 /// <summary>Every step's outcome, in order.</summary>
@@ -194,4 +227,7 @@ internal sealed record SetupResult(Uri? Registry, string? InvalidRegistry, IRead
 
     /// <summary>How many agents need the user's decision.</summary>
     public int AgentDecisions => Steps.Sum(s => s.AgentDecisions.Count);
+
+    /// <summary>How many memory files were left as conflicts to merge by hand.</summary>
+    public int MemoryDecisions => Steps.Sum(s => s.MemoryDecisions.Count);
 }

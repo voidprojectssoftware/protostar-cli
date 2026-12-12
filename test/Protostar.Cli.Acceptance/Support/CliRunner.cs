@@ -38,7 +38,7 @@ public static class CliRunner
     {
         return await CliWrap.Cli.Wrap(binaryPath)
             .WithArguments(args)
-            .WithEnvironmentVariables(env => env.Set("PROTOSTAR_CONFIG_DIR", LazyConfigDir.Value).Build())
+            .WithEnvironmentVariables(Isolated)
             // Non-zero exits are expected in some scenarios; assert on them rather than throwing.
             .WithValidation(CommandResultValidation.None)
             .ExecuteBufferedAsync();
@@ -55,7 +55,7 @@ public static class CliRunner
         var started = System.Diagnostics.Stopwatch.StartNew();
         var result = await CliWrap.Cli.Wrap(BinaryPath)
             .WithArguments(args)
-            .WithEnvironmentVariables(env => env.Set("PROTOSTAR_CONFIG_DIR", LazyConfigDir.Value).Build())
+            .WithEnvironmentVariables(Isolated)
             // CliWrap stops feeding stdin once the process exits, which cancels this.
             .WithStandardInputPipe(PipeSource.Create(async (_, cancellationToken) => await Task.Delay(Timeout.Infinite, cancellationToken)))
             .WithValidation(CommandResultValidation.None)
@@ -82,6 +82,12 @@ public static class CliRunner
             .WithValidation(CommandResultValidation.None)
             .ExecuteBufferedAsync();
     }
+
+    // The config dir as above, and a `claude` that does not exist, so `setup` never runs the developer's real Claude Code
+    // (which would register the MCP server in their own ~/.claude.json) and prints the command instead.
+    private static void Isolated(CliWrap.Builders.EnvironmentVariablesBuilder env) => env
+        .Set("PROTOSTAR_CONFIG_DIR", LazyConfigDir.Value)
+        .Set("PROTOSTAR_CLAUDE", Path.Combine(LazyConfigDir.Value, "no-claude-here"));
 
     private static string ResolveBinary()
     {

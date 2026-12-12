@@ -3,6 +3,7 @@ using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
+using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -57,8 +58,8 @@ internal static class SetupPresenter
         var failed = result.Steps.Count(s => s.Outcome == SetupOutcome.Failed);
         // Configuration is skipped on every run until it exists, so it does not make a run "partly set up".
         var skipped = result.Steps.Count(s => s.Outcome == SetupOutcome.Skipped && s.Skip != SetupSkip.NotAvailableYet);
-        var decisions = result.SkillDecisions + result.AgentDecisions;
-        var (needDecision, where, says) = Decisions(result.SkillDecisions, result.AgentDecisions);
+        var decisions = result.SkillDecisions + result.AgentDecisions + result.MemoryDecisions;
+        var (needDecision, where, says) = Decisions(result.SkillDecisions, result.AgentDecisions, result.MemoryDecisions);
         var alsoDecisions = decisions > 0 ? $" [yellow]{needDecision}[/]; the {where} {says} how to settle {(decisions == 1 ? "it" : "each")}." : "";
         AnsiConsole.MarkupLine(
             failed > 0 ? $"[red]Setup finished with {failed} failed step{(failed == 1 ? "" : "s")}.[/] Fix it and run `protostar setup` again; finished steps are not repeated.{alsoDecisions}"
@@ -69,19 +70,25 @@ internal static class SetupPresenter
         return failed > 0 ? 1 : 0;
     }
 
-    // "1 skill needs a decision" / "2 agents need a decision" / "1 skill and 1 agent need a decision", and which steps say how.
-    private static (string Need, string Where, string Says) Decisions(int skills, int agents)
+    // "1 skill needs a decision" / "2 agents need a decision" / "1 skill and 1 memory file need a decision", and which steps say how.
+    internal static (string Need, string Where, string Says) Decisions(int skills, int agents, int memory)
     {
-        string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
-        return (skills, agents) switch
+        var parts = new List<(int N, string Noun, string Step)> { (skills, "skill", "Skills"), (agents, "agent", "Agents"), (memory, "memory file", "Memory") }
+            .Where(p => p.N > 0).ToList();
+        var total = parts.Sum(p => p.N);
+        string Join(IEnumerable<string> items)
         {
-            (_, 0) => ($"{Count(skills, "skill")} {(skills == 1 ? "needs" : "need")} a decision", "Skills step", "says"),
-            (0, _) => ($"{Count(agents, "agent")} {(agents == 1 ? "needs" : "need")} a decision", "Agents step", "says"),
-            _ => ($"{Count(skills, "skill")} and {Count(agents, "agent")} need a decision", "Skills and Agents steps", "say"),
-        };
+            var list = items.ToList();
+            return list.Count <= 1 ? list.FirstOrDefault() ?? "" : string.Join(", ", list.Take(list.Count - 1)) + " and " + list[^1];
+        }
+        return ($"{Join(parts.Select(p => Count(p.N, p.Noun)))} {(total == 1 ? "needs" : "need")} a decision",
+            $"{Join(parts.Select(p => p.Step))} step{(parts.Count == 1 ? "" : "s")}",
+            parts.Count == 1 ? "says" : "say");
     }
 
-    private static void Step(SetupStepResult step, IHarnessCatalog catalog, string pushCommand)
+    /// <summary>One step's line and its continuation lines, as setup prints them; also how <c>protostar sync</c> prints its steps.</summary>
+    /// <param name="pushCommand">The <c>sessions push</c> command, for the Sessions step only.</param>
+    internal static void Step(SetupStepResult step, IHarnessCatalog catalog, string pushCommand = "")
     {
         var label = step.Step switch
         {
@@ -91,6 +98,7 @@ internal static class SetupPresenter
             SetupStep.Agents => "Agents",
             SetupStep.Memory => "Memory",
             SetupStep.Configuration => "Configuration",
+            SetupStep.Mcp => "MCP server",
             _ => "Sessions",
         };
         var outcome = step.Outcome switch
@@ -110,6 +118,7 @@ internal static class SetupPresenter
             SetupStep.Agents => Agents(step, catalog),
             SetupStep.Memory => Memory(step, catalog),
             SetupStep.Configuration => ["Not available yet: syncing harness configuration is still to come."],
+            SetupStep.Mcp => Mcp(step),
             _ => Sessions(step, catalog, pushCommand),
         };
 
@@ -124,6 +133,46 @@ internal static class SetupPresenter
             Console.WriteLine($"    {pushCommand}");
             AnsiConsole.MarkupLine($"  {HooksNote}");
         }
+        if (step.McpRegistration is { Outcome: McpRegistrationOutcome.NoClaudeCommand or McpRegistrationOutcome.Failed } mcp)
+            Console.WriteLine($"    {mcp.Command}");
+    }
+
+    /// <summary>Every item in <paramref name="step"/> only the user can settle, each named with its kind, then the commands that settle it.</summary>
+    /// <remarks>The closing summary of <c>protostar sync</c>; the Skills and Agents steps list the same items under their own heading.</remarks>
+    internal static List<string> DecisionLines(SetupStepResult step) =>
+    [
+        .. step.SkillDecisions.SelectMany(d => SkillDecision(d, showHarness: false).Select((l, i) => i == 0 ? $"Skill {l}" : l)),
+        .. step.AgentDecisions.SelectMany(d => AgentDecision(d).Select((l, i) => i == 0 ? $"Agent {l}" : l)),
+        .. step.MemoryDecisions.SelectMany(MemoryDecision),
+    ];
+
+    private static IEnumerable<string> MemoryDecision(MemoryConflict conflict) =>
+    [
+        $"Memory conflict in [aqua]{Markup.Escape(conflict.Directory)}[/]: {Markup.Escape(conflict.Copy)} is another machine's version of a file kept here.",
+        $"  Merge [blue]{Markup.Escape(Path.Combine(conflict.MemoryFolder, conflict.Copy))}[/] into the file it is beside, then delete the copy.",
+    ];
+
+    // A skill that needs a decision, then its way out when its description does not already give one.
+    private static IEnumerable<string> SkillDecision(SkillPullEntry decision, bool showHarness)
+    {
+        yield return SkillLine(decision, showHarness);
+        if (WayOut(decision) is { } wayOut)
+            yield return $"  {wayOut}";
+    }
+
+    // The agents' copy of SkillDecision.
+    private static IEnumerable<string> AgentDecision(AgentPullEntry decision)
+    {
+        yield return AgentLine(decision);
+        var name = Markup.Escape(decision.Name.Any(char.IsWhiteSpace) ? $"\"{decision.Name}\"" : decision.Name);
+        var wayOut = decision.Status switch
+        {
+            AgentPullStatus.ChangedBoth => $"Keep yours: [blue]protostar agents push {name} --force[/]; theirs: [blue]protostar agents pull {name} --force[/].",
+            AgentPullStatus.LocalChanges => $"Back it up: [blue]protostar agents push {name}[/]; or overwrite it: [blue]protostar agents pull {name} --force[/].",
+            _ => null,
+        };
+        if (wayOut is not null)
+            yield return $"  {wayOut}";
     }
 
     private static List<string> SignIn(SetupStepResult step)
@@ -187,9 +236,7 @@ internal static class SetupPresenter
         // Condensed: one line per skill that changed, capped. Up-to-date and other projects' skills are only counted.
         // Every skill that needs a decision is listed, uncapped, with its way out, since setup cannot settle it.
         var showHarness = result.Entries.Select(e => e.Harness.Id).Distinct().Count() > 1;
-        string Line(SkillPullEntry e) =>
-            (showHarness ? $"[grey]{Markup.Escape(e.Harness.Id)}[/] " : "") +
-            Markup.Escape(e.Project is { } project ? $"{e.Name} ({project})" : e.Name) + ": " + SkillPullPresenter.Describe(e);
+        string Line(SkillPullEntry e) => SkillLine(e, showHarness);
         var decisions = step.SkillDecisions;
         var changed = result.Entries.Where(e => e.Status is not (SkillPullStatus.UpToDate or SkillPullStatus.OtherProject) && !decisions.Contains(e)).ToList();
         var lines = new List<string> { $"{pushed} {summary}" };
@@ -197,14 +244,16 @@ internal static class SetupPresenter
         lines.AddRange(changed.Take(MaxSkillLines).Select(Line));
         if (changed.Count > MaxSkillLines)
             lines.Add($"[grey]... and {changed.Count - MaxSkillLines} more. `protostar skills remote` lists them all.[/]");
-        foreach (var decision in decisions)
-        {
-            lines.Add(Line(decision));
-            if (WayOut(decision) is { } wayOut)
-                lines.Add($"  {wayOut}");
-        }
+        lines.AddRange(decisions.SelectMany(d => SkillDecision(d, showHarness)));
         return lines;
     }
+
+    private static string SkillLine(SkillPullEntry e, bool showHarness) =>
+        (showHarness ? $"[grey]{Markup.Escape(e.Harness.Id)}[/] " : "") +
+        Markup.Escape(e.Project is { } project ? $"{e.Name} ({project})" : e.Name) + ": " + SkillPullPresenter.Describe(e);
+
+    private static string AgentLine(AgentPullEntry e) =>
+        Markup.Escape(e.Project is { } project ? $"{e.Name} ({project})" : e.Name) + ": " + AgentPullPresenter.Describe(e);
 
     // The way out of a decision whose pull message does not already give it. A conflict's and a removed skill's
     // message say what to do; changed both ways and local changes come with no message.
@@ -279,7 +328,7 @@ internal static class SetupPresenter
             return [$"{pushed} Pull: {(step.Skip == SetupSkip.RegistryTooOld ? "[yellow]" : "[red]")}{Markup.Escape(failure)}[/]", .. pushLines];
 
         var summary = pull.Entries.Count == 0 ? "Pulled: no agents in the registry yet." : $"Pulled: {AgentPullPresenter.Summary(pull)}.";
-        string Line(AgentPullEntry e) => Markup.Escape(e.Project is { } project ? $"{e.Name} ({project})" : e.Name) + ": " + AgentPullPresenter.Describe(e);
+        string Line(AgentPullEntry e) => AgentLine(e);
         var decisions = step.AgentDecisions;
         var changed = pull.Entries.Where(e => e.Status is not (AgentPullStatus.UpToDate or AgentPullStatus.OtherProject) && !decisions.Contains(e)).ToList();
         var lines = new List<string> { $"{pushed} {summary}" };
@@ -287,19 +336,7 @@ internal static class SetupPresenter
         lines.AddRange(changed.Take(MaxSkillLines).Select(Line));
         if (changed.Count > MaxSkillLines)
             lines.Add($"[grey]... and {changed.Count - MaxSkillLines} more. `protostar agents remote` lists them all.[/]");
-        foreach (var decision in decisions)
-        {
-            lines.Add(Line(decision));
-            var name = Markup.Escape(decision.Name.Any(char.IsWhiteSpace) ? $"\"{decision.Name}\"" : decision.Name);
-            var wayOut = decision.Status switch
-            {
-                AgentPullStatus.ChangedBoth => $"Keep yours: [blue]protostar agents push {name} --force[/]; theirs: [blue]protostar agents pull {name} --force[/].",
-                AgentPullStatus.LocalChanges => $"Back it up: [blue]protostar agents push {name}[/]; or overwrite it: [blue]protostar agents pull {name} --force[/].",
-                _ => null,
-            };
-            if (wayOut is not null)
-                lines.Add($"  {wayOut}");
-        }
+        lines.AddRange(decisions.SelectMany(AgentDecision));
         return lines;
     }
 
@@ -310,12 +347,41 @@ internal static class SetupPresenter
         if (step.Skip == SetupSkip.RegistryUnreachable)
             return [RegistryUnreachable];
 
+        // The push ran first; its line comes first, then the pull's.
+        var push = step.MemoryPush!;
+        var pushed = SessionsPresenter.FailureMessage(push.Failure, push.Detail, push.Registry, catalog) is { } pushFailure
+            ? $"Push: [red]{Markup.Escape(pushFailure)}[/]"
+            : push.Folders.Count == 0
+                ? (push.Skipped.Count == 0 ? "Pushed: no memory on this machine." : $"Pushed: nothing, [yellow]{Count(push.Skipped.Count, "memory folder")} skipped[/].")
+                : $"Pushed: {Count(push.Folders.Sum(f => f.Uploaded), "file")} backed up" +
+                  (push.Folders.Sum(f => f.Deleted) is > 0 and var deleted ? $", {Count(deleted, "deletion")} recorded" : "") +
+                  $", {push.Folders.Sum(f => f.UpToDate)} already backed up" +
+                  (push.Folders.Count(f => f.Error is not null) is > 0 and var failed ? $", [red]{Count(failed, "project")} not backed up[/]" : "") +
+                  (push.Skipped.Count > 0 ? $", [yellow]{Count(push.Skipped.Count, "memory folder")} skipped[/]" : "") + ".";
+        var pushLines = push.Folders.Where(f => f.Error is not null)
+            .Select(f => $"[aqua]{Markup.Escape(f.ProjectName ?? f.Directory)}[/]: [red]{Markup.Escape(f.Error!)}[/]")
+            .Concat(MemoryPresenter.ProblemLines(push))
+            .Concat(step.MemoryDecisions.Where(c => !c.FromThisPull).SelectMany(MemoryDecision));
+
         var pull = step.MemoryPull!;
         if (SessionsPresenter.FailureMessage(pull.Failure, pull.Detail, pull.Registry, catalog) is { } failure)
-            return [$"[red]{Markup.Escape(failure)}[/]"];
+            return [$"{pushed} Pull: [red]{Markup.Escape(failure)}[/]", .. pushLines];
 
         // The pull's own lines are indented for `memory pull`; setup indents continuation lines itself.
-        return [.. MemoryPresenter.PullLines(pull).Select(l => l.StartsWith("  ", StringComparison.Ordinal) ? l[2..] : l)];
+        var pulled = MemoryPresenter.PullLines(pull).Select(l => l.StartsWith("  ", StringComparison.Ordinal) ? l[2..] : l).ToList();
+        return [$"{pushed} {pulled[0]}", .. pushLines, .. pulled.Skip(1)];
+    }
+
+    private static List<string> Mcp(SetupStepResult step)
+    {
+        var mcp = step.McpRegistration!;
+        return mcp.Outcome switch
+        {
+            McpRegistrationOutcome.Registered => ["Registered `protostar mcp` with Claude Code (user scope), so agents can search your history and memory."],
+            McpRegistrationOutcome.AlreadyRegistered => ["Claude Code already has a server named protostar; left as it is."],
+            McpRegistrationOutcome.NoClaudeCommand => ["The `claude` command was not found. To let Claude Code use protostar, run:"],
+            _ => [$"[red]claude could not register it:[/] {Markup.Escape(mcp.Detail ?? "")}", "Run it yourself with:"],
+        };
     }
 
     private static List<string> Sessions(SetupStepResult step, IHarnessCatalog catalog, string pushCommand)

@@ -13,7 +13,7 @@ $ protostar setup
 ```
 
 It runs these steps in order and prints one line for each: **done**,
-**already done**, **needs a decision** (skills and agents), **skipped** (with the
+**already done**, **needs a decision** (skills, agents and memory), **skipped** (with the
 reason), or **failed**.
 
 | Step | What it does | Same as |
@@ -22,8 +22,9 @@ reason), or **failed**.
 | Hooks | Installs capture hooks into every harness it finds, so your skill use and sessions are captured | `protostar install-hooks --yes` |
 | Skills | Backs up this machine's skills, then installs or updates your skills from the registry | `protostar skills push`, then `protostar skills pull` |
 | Agents | Backs up this machine's custom agents, then installs or updates yours from the registry, by the same rules as skills | `protostar agents push`, then `protostar agents pull` |
-| Memory | Brings your agents' memory to each project checked out here, never losing a change made here | `protostar memory pull` |
+| Memory | Backs up this machine's agent memory, then brings yours to each project checked out here, never losing a change made here | `protostar memory push`, then `protostar memory pull` |
 | Configuration | Not available yet: syncing harness configuration is still to come, so this step always says so | |
+| MCP server | Registers `protostar mcp` with Claude Code at user scope, once, so your agents can search your history. Leaves an existing `protostar` server alone; without the `claude` command it prints the command to run | `claude mcp add --scope user protostar -- protostar mcp` |
 | Sessions | Offers to back up the sessions already on this machine | `protostar sessions push` |
 
 Hooks go in before skills are pulled, so a skill you use the moment it arrives
@@ -82,16 +83,17 @@ Skills: done. Pushed: 1 backed up, 0 already backed up. Pulled: 2 installed, 0 u
 Agents: done. Pushed: no agents on this machine. Pulled: 2 installed, 0 updated, 0 already up to date, 1 left for other projects' checkouts.
   reviewer: installed v3
   security-reviewer: installed v1
-Memory: done. Pulled memory for 1 project: 3 written, 0 updated, 0 already here, 1 conflicted, 1 project not on this machine.
+Memory: needs a decision. Pushed: no memory on this machine. Pulled memory for 1 project: 3 written, 0 updated, 0 already here, 1 conflicted, 1 project not on this machine.
   demo-app /home/alice/work/demo-app: 3 written, 0 updated, 0 already here (~/.claude/projects/-home-alice-work-demo-app/memory)
     notes.md: conflicted (here and on laptop). Kept this machine's; laptop's is beside it as notes.from-laptop.md, listed in MEMORY.md. Merge it by hand, then delete the copy.
   Skipped other-app: not on this machine. Clone it, open it in your harness or name its folder with --scan, then pull again.
 Configuration: skipped. Not available yet: syncing harness configuration is still to come.
+MCP server: done. Registered `protostar mcp` with Claude Code (user scope), so agents can search your history and memory.
 2 sessions, 817.6 KB not backed up yet. Backing them up now, newest first; Ctrl+C stops cleanly and the next push carries on.
 ...
 Sessions: done. Backed up 2 sessions (817.6 KB).
   The capture hooks back up new activity from here on.
-This machine is set up. Running `protostar setup` again changes nothing.
+Set up, but 1 memory file needs a decision. The Memory step above says how to settle it.
 ```
 
 ## Backing up your existing sessions
@@ -146,6 +148,15 @@ and agents are counted as "left for other projects' checkouts", and come with
 setup (or a pull) run in a checkout of their project. Run setup from your home
 folder to sync global skills and personal agents only. A registry that does not
 support agents yet skips the Agents step and says so, without failing setup.
+
+## Keep machines level with `protostar sync`
+
+Once a machine is set up, `protostar sync` brings it level with your others: it
+pushes, then pulls, your skills, agents and memory, by the same rules as setup,
+and ends with one summary of what went up, what came down and what needs your
+decision, with the command for each. It does not sign in, install hooks or
+register the MCP server; without a session it tells you to run setup. See
+[`protostar sync`](../reference/commands.md#protostar-sync).
 
 The pages that follow explain each step on its own, for when you want to run one
 by itself.
