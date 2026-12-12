@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -16,7 +17,11 @@ namespace Protostar.Cli.Memory;
 /// The folder the command runs in, or <c>null</c>. The git checkout containing it is a candidate even when no transcript
 /// records it, as on a machine where the repo was just cloned. Only that checkout: its subfolders are not searched.
 /// </param>
-internal sealed record MemoryPullRequest(string? Registry, string? HarnessHome, IReadOnlyList<string> Scan, string? Start = null);
+internal sealed record MemoryPullRequest(string? Registry, string? HarnessHome, IReadOnlyList<string> Scan, string? Start = null)
+{
+    /// <summary>The cluster this machine keeps to, which then decides what is pulled; <c>null</c> for a command, which takes what it is told.</summary>
+    public ClusterFilter? Cluster { get; init; }
+}
 
 /// <summary>What to know about one registry memory file after a pull.</summary>
 internal enum MemoryPullNoteKind
@@ -158,7 +163,7 @@ internal sealed partial class MemorySyncService
         var listed = await _api.ListMemoryProjectsAsync(registry, session.AccessToken, cancellationToken);
         if (!listed.Ok)
             return MemoryPullResult.Fail(SessionSyncFailure.RegistryUnreachable, listed.Error, registry);
-        var remote = listed.Value!;
+        var remote = listed.Value!.Where(p => request.Cluster?.HasProject(p.ProjectId) ?? true).ToList();
         if (remote.Count == 0)
             return new MemoryPullResult(SessionSyncFailure.None, null, registry, 0, [], []);
 

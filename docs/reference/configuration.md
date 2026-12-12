@@ -95,6 +95,7 @@ it. With none of these, protostar never creates `~/.claude`, and `setup` and `sy
 | `~/.protostar/credentials.json` | Your saved registry session (tokens). Owner-only permissions: `0600` on Unix, the per-user profile ACL on Windows. Override the directory with `PROTOSTAR_CONFIG_DIR`. |
 | `~/.protostar/config.json` | Your default registry, written by `setup` and `auth login`: `{ "registry": "https://registry.example" }`. Read leniently: a missing or malformed file means no default, and unknown fields are ignored and kept when protostar rewrites it. An invalid URL in `registry` is an error that names the file. Lives under `PROTOSTAR_CONFIG_DIR` when that is set. |
 | `~/.protostar/skill-ledger.json` | What protostar last backed up or pulled for each skill, per registry, so an unchanged skill is not uploaded again. |
+| `~/.protostar/clusters/` | The [cluster](commands.md#sync-one-cluster) this machine keeps to, one file per registry: its id and name, its members at the last sync, and the skills and agents left alone. Written by `sync NAME`, removed by `sync --all`. |
 | `~/.protostar/sessions/` | How much of each session transcript has reached each registry (one file per transcript), so a push sends only what is new. |
 | `~/.protostar/machine.json` | This machine's id and name, which sessions are filed under. The id is what `sessions list --machine` takes. |
 | `~/.protostar/capture.log` | Problems from the capture hooks and their background pushes that you may need to act on. |

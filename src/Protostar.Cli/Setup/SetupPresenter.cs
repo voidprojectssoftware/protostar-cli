@@ -1,6 +1,7 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Mcp;
@@ -150,6 +151,7 @@ internal static class SetupPresenter
         {
             SetupStep.SignIn => "Sign-in",
             SetupStep.Hooks => "Hooks",
+            SetupStep.Cluster => "Cluster",
             SetupStep.Skills => "Skills",
             SetupStep.Agents => "Agents",
             SetupStep.Memory => "Memory",
@@ -171,6 +173,7 @@ internal static class SetupPresenter
         {
             SetupStep.SignIn => SignIn(step),
             SetupStep.Hooks => Hooks(step, catalog),
+            SetupStep.Cluster => Cluster(step),
             SetupStep.Skills => Skills(step, catalog, summaryFollows),
             SetupStep.Agents => Agents(step, catalog, summaryFollows),
             SetupStep.Memory => Memory(step, catalog, summaryFollows),
@@ -271,8 +274,13 @@ internal static class SetupPresenter
     {
         SetupSkip.NotSignedIn => "Needs sign-in.",
         SetupSkip.RegistryUnreachable => RegistryUnreachable,
+        SetupSkip.NoCluster => "Needs the cluster.",
         _ => null,
     };
+
+    private static List<string> Cluster(SetupStepResult step) => step.ClusterProblem is { } problem
+        ? ClusterPresenter.ProblemLines(problem, "Skills, agents and memory were not synced.")
+        : [$"Skills, agents and memory keep to the cluster {ClusterPresenter.Name(step.Cluster!.Name)}.", .. ClusterPresenter.NewsLines(step.Cluster)];
 
     private static string? Counts(string verb, params (int N, string What, string? Style)[] counts) =>
         Theme.Counts(counts) is { } text ? $"{verb}: {text}." : null;

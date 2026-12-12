@@ -30,6 +30,12 @@ internal static class SyncStatusPresenter
         var grid = new Grid().AddColumn(new GridColumn().NoWrap().PadRight(2)).AddColumn();
         grid.AddRow($"[{Theme.Muted}]Registry[/]", $"{Markup.Escape(status.Registry.GetLeftPart(UriPartial.Authority))} [{Theme.Muted}](from {Markup.Escape(SignInPresenter.Describe(status.Source))})[/]");
         grid.AddRow($"[{Theme.Muted}]Sign-in[/]", SignIn(status));
+        if (status.Cluster is { } cluster)
+        {
+            grid.AddRow($"[{Theme.Muted}]Cluster[/]", cluster.Problem is not null
+                ? $"[{Theme.Fail}]{(cluster.Name is { } gone ? $"{Markup.Escape(gone)}, which was deleted" : "its record cannot be read")}[/]"
+                : $"[{Theme.Accent}]{Markup.Escape(cluster.Name!)}[/] [{Theme.Muted}](skills, agents and memory keep to it)[/]");
+        }
         grid.AddRow($"[{Theme.Muted}]Hooks[/]", Hooks(status));
         foreach (var backup in status.Backups)
             grid.AddRow($"[{Theme.Muted}]{Name(backup.Kind)}[/]", Backup(backup));
@@ -67,7 +73,15 @@ internal static class SyncStatusPresenter
         return 1;
     }
 
-    internal static JsonObject ToJson(SyncStatus status) => new()
+    internal static JsonObject ToJson(SyncStatus status)
+    {
+        var json = Fields(status);
+        if (status.Cluster is { } cluster)
+            json["cluster"] = Node(new { id = cluster.Id, name = cluster.Name, since = cluster.Since, problem = cluster.Problem });
+        return json;
+    }
+
+    private static JsonObject Fields(SyncStatus status) => new()
     {
         ["ok"] = status.Problems.Count == 0,
         ["registry"] = status.Registry.GetLeftPart(UriPartial.Authority),
@@ -152,7 +166,7 @@ internal static class SyncStatusPresenter
         var failures = SessionsPresenter.Count(backup.FailuresSinceSuccess, "failure");
         var since = backup.LastSuccessAt is { } last ? $"since the last backup {When(last)}" : "and no backup recorded";
         return $"[{Theme.Fail}]{failures}[/] {since}; newest {When(backup.LastFailureAt!.Value)}: " +
-            Markup.Escape(backup.LastError ?? backup.LastReason?.ToString() ?? "unknown error") + note;
+            (backup.LastReason == CaptureFailure.NoCluster ? "the cluster could not be used" : Markup.Escape(backup.LastError ?? backup.LastReason?.ToString() ?? "unknown error")) + note;
     }
 
     private static string When(DateTimeOffset at) => $"{SessionsPresenter.Ago(at)} [{Theme.Muted}]({at.ToLocalTime():yyyy-MM-dd HH:mm})[/]";
@@ -168,6 +182,7 @@ internal static class SyncStatusPresenter
         SyncProblem.SkillsFailing => $"Skill backups are failing{Hint(status, CaptureKind.Skills)}",
         SyncProblem.SessionsFailing => $"Session backups are failing{Hint(status, CaptureKind.Sessions)}",
         SyncProblem.MemoryFailing => $"Memory backups are failing{Hint(status, CaptureKind.Memory)}",
+        SyncProblem.ClusterUnusable => $"{status.Cluster!.Problem} Until then skills, agents and memory do not sync.",
         SyncProblem.AgentsFailing => $"Agent backups are failing{Hint(status, CaptureKind.Agents)}",
         _ => "Sessions whose backup failed are waiting to be retried. Run `protostar sessions push` to retry them now.",
     };
@@ -177,6 +192,7 @@ internal static class SyncStatusPresenter
         CaptureFailure.NotSignedIn or CaptureFailure.SessionExpired when status.FromEnvironment => $": {status.Backups.First(b => b.Kind == kind).LastError}",
         CaptureFailure.NotSignedIn or CaptureFailure.SessionExpired => ": not signed in. Run `protostar auth login`.",
         CaptureFailure.RegistryUnreachable => ": the registry could not be reached. They resume on their own once it can.",
+        CaptureFailure.NoCluster => $": {status.Backups.First(b => b.Kind == kind).LastError}",
         CaptureFailure.Incompatible => ": the registry does not offer what they need (the newest failure says what). Update the registry; they resume on their own once it does.",
         CaptureFailure.Refused when kind == CaptureKind.Skills => ": the registry refused a skill. Run `protostar skills remote` to choose which copy to keep.",
         CaptureFailure.Refused when kind == CaptureKind.Agents => ": the registry refused an agent. Run `protostar agents push` to see which and choose which copy to keep.",

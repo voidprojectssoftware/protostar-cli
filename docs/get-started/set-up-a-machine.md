@@ -168,5 +168,33 @@ decision, with the command for each. It does not sign in, install hooks or
 register the MCP server; without a session it tells you to run setup. See
 [`protostar sync`](../reference/commands.md#protostar-sync).
 
+## Use a cluster
+
+A work laptop or a container rarely needs everything. Put what it needs in a
+[cluster](../reference/commands.md#protostar-cluster) once, from any machine:
+
+```console
+$ protostar cluster create laptop
+$ protostar cluster add laptop skill:brew agent:reviewer project:github.com/example/demo
+```
+
+On the new machine, sign in and name the cluster before running setup, so that
+nothing else comes down first:
+
+```console
+$ protostar auth login
+$ protostar sync laptop
+$ protostar setup
+```
+
+From then on `sync`, `setup` and the capture hooks keep to that cluster. Skills
+and agents that were already there are left alone, changes to what is in the
+cluster go back to your other machines, and something new you make is backed up
+with the command that adds it. `protostar sync --all` goes back to everything.
+See [Sync one cluster](../reference/commands.md#sync-one-cluster).
+
+In a container, set [`PROTOSTAR_TOKEN`](../reference/configuration.md#access-tokens)
+instead of signing in.
+
 The pages that follow explain each step on its own, for when you want to run one
 by itself.

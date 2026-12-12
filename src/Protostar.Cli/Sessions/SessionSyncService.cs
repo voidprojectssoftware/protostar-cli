@@ -79,6 +79,9 @@ internal enum SessionSyncFailure
 
     /// <summary>The access token in use is read-only, so there is no push.</summary>
     ReadOnlyToken,
+
+    /// <summary>The cluster this machine keeps to cannot be used, so its memory is not synced. Never stops a session.</summary>
+    NoCluster,
 }
 
 /// <summary>What happened to one transcript.</summary>

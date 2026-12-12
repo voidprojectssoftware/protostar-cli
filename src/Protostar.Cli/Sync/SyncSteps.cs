@@ -1,4 +1,5 @@
 using Protostar.Cli.Agents;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Setup;
@@ -14,7 +15,14 @@ namespace Protostar.Cli.Sync;
 /// harness has opened it; <c>null</c> syncs global skills, personal agents and the memory of recorded checkouts only.
 /// </param>
 /// <param name="PullOnly">Do not push: the access token in use is read-only. The steps' push results are then <c>null</c>.</param>
-internal sealed record SyncScope(string? Registry, string? HarnessHome, string? ProjectStart, bool PullOnly = false);
+internal sealed record SyncScope(string? Registry, string? HarnessHome, string? ProjectStart, bool PullOnly = false)
+{
+    /// <summary>The cluster asked for, which <see cref="IClusterChoice.OpenAsync"/> turns into <see cref="Cluster"/>.</summary>
+    public ClusterPick Pick { get; init; } = new();
+
+    /// <summary>What the cluster this machine keeps to lets through; <c>null</c> for everything. The steps pass it on and never read it.</summary>
+    public ClusterFilter? Cluster { get; init; }
+}
 
 /// <summary>Pushes then pulls skills, agents and memory, one module at a time, for <c>setup</c> and <c>sync</c>.</summary>
 /// <remarks>
@@ -63,9 +71,9 @@ internal sealed class SyncSteps : ISyncSteps
     public async Task<SetupStepResult> SkillsAsync(SyncScope scope, CancellationToken cancellationToken)
     {
         var push = scope.PullOnly ? null : await _skillPush.PushAsync(
-            new SkillPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry), cancellationToken);
+            new SkillPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry) { Cluster = scope.Cluster }, cancellationToken);
         var pull = await _skillPull.PullAsync(
-            new SkillPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart), cancellationToken);
+            new SkillPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
 
         var outcome = pull switch
         {
@@ -90,9 +98,10 @@ internal sealed class SyncSteps : ISyncSteps
     /// <inheritdoc />
     public async Task<SetupStepResult> AgentsAsync(SyncScope scope, CancellationToken cancellationToken)
     {
-        var push = scope.PullOnly ? null : await _agentPush.PushAsync(new AgentPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry), cancellationToken);
+        var push = scope.PullOnly ? null : await _agentPush.PushAsync(
+            new AgentPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry) { Cluster = scope.Cluster }, cancellationToken);
         var pull = await _agentPull.PullAsync(
-            new AgentPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart), cancellationToken);
+            new AgentPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
 
         var outcome = pull switch
         {
@@ -118,8 +127,9 @@ internal sealed class SyncSteps : ISyncSteps
     /// <inheritdoc />
     public async Task<SetupStepResult> MemoryAsync(SyncScope scope, CancellationToken cancellationToken)
     {
-        var push = scope.PullOnly ? null : await _memory.PushAsync(new MemoryPushRequest(scope.Registry, scope.HarnessHome, Start: scope.ProjectStart), cancellationToken);
-        var pull = await _memory.PullAsync(new MemoryPullRequest(scope.Registry, scope.HarnessHome, [], scope.ProjectStart), cancellationToken);
+        var push = scope.PullOnly ? null : await _memory.PushAsync(
+            new MemoryPushRequest(scope.Registry, scope.HarnessHome, Start: scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
+        var pull = await _memory.PullAsync(new MemoryPullRequest(scope.Registry, scope.HarnessHome, [], scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
         var outcome = pull switch
         {
             { NoHarness: true } => SetupOutcome.Skipped,

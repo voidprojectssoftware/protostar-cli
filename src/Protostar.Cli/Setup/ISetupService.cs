@@ -1,5 +1,6 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
@@ -20,7 +21,8 @@ internal interface ISetupService
 {
     /// <summary>Runs every step in order, reporting each through <paramref name="interaction"/> as it finishes.</summary>
     /// <remarks>
-    /// The order is fixed: sign-in, hooks, skills, agents, memory, configuration, MCP, sessions. Agents follow skills with the same
+    /// The order is fixed: sign-in, hooks, skills, agents, memory, configuration, MCP, sessions. Skills, agents and memory keep to
+    /// the cluster the last <c>sync NAME</c> named, if any, and the cluster gets a line of its own. Agents follow skills with the same
     /// push-then-pull rules, for personal agents and the agents of the project <see cref="SetupRequest.ProjectStart"/> is in. Hooks go in before skills are pulled so a
     /// skill used the moment it lands is already captured; the pull records each skill in the ledger, so that capture
     /// recognises it as unchanged and does not push it straight back. Within the skills step this machine's skills are
@@ -56,6 +58,8 @@ internal enum SetupStep
 {
     SignIn,
     Hooks,
+    /// <summary>What there is to say about the cluster this machine keeps to: after memory, or before skills when it cannot be used. Not reported without one.</summary>
+    Cluster,
     Skills,
 
     /// <summary>Pushing this machine's agents (personal, and the folder's project's), then pulling the registry's, after skills and by the same rules.</summary>
@@ -127,6 +131,9 @@ internal enum SetupSkip
 
     /// <summary>The access token in use is read-only, so nothing can be backed up.</summary>
     ReadOnlyToken,
+
+    /// <summary>The cluster this machine keeps to cannot be used; the <see cref="SetupStep.Cluster"/> step says why.</summary>
+    NoCluster,
 }
 
 /// <summary>Sessions on this machine the registry does not have yet.</summary>
@@ -154,6 +161,12 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
 
     /// <summary>The hook install, for <see cref="SetupStep.Hooks"/>.</summary>
     public HookRunResult? Hooks { get; init; }
+
+    /// <summary>What there is to say about the cluster, for <see cref="SetupStep.Cluster"/> when it was used.</summary>
+    public ClusterReport? Cluster { get; init; }
+
+    /// <summary>Why it could not be used, for <see cref="SetupStep.Cluster"/>.</summary>
+    public ClusterProblem? ClusterProblem { get; init; }
 
     /// <summary>The push of this machine's skills, for <see cref="SetupStep.Skills"/> when signed in with more than a read-only access token; it runs before <see cref="Skills"/>.</summary>
     public SkillPushRunResult? SkillPush { get; init; }

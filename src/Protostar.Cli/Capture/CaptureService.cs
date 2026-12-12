@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Protostar.Cli.Agents;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Skills;
 
 namespace Protostar.Cli.Capture;
@@ -21,7 +22,9 @@ namespace Protostar.Cli.Capture;
 /// <c>Stop</c> and <c>SessionEnd</c> hand the session to <see cref="IBackgroundPush"/> and return at once.
 /// <c>SessionEnd</c> also hashes the custom agents of the session's <c>cwd</c> (and the personal ones) against the agent
 /// ledger in process (<see cref="IAgentPushService.Changed"/>), with no network call, and hands a detached
-/// <c>agents push</c> the work only when one changed (ADR 0003). No new hook is installed: <c>SessionEnd</c> already is.
+/// <c>agents push</c> the work only when one changed (ADR 0003). On a machine that keeps to a cluster, the
+/// <see cref="ClusterFilter"/> both pushes are given decides what goes, and a session goes whatever the cluster.
+/// No new hook is installed: <c>SessionEnd</c> already is.
 /// </remarks>
 internal sealed class CaptureService : ICaptureService
 {
@@ -38,12 +41,14 @@ internal sealed class CaptureService : ICaptureService
     private readonly ISkillPushService _push;
     private readonly IBackgroundPush _background;
     private readonly IAgentPushService _agents;
+    private readonly IClusterChoice _clusters;
 
-    public CaptureService(ISkillPushService push, IBackgroundPush background, IAgentPushService agents)
+    public CaptureService(ISkillPushService push, IBackgroundPush background, IAgentPushService agents, IClusterChoice clusters)
     {
         _push = push;
         _background = background;
         _agents = agents;
+        _clusters = clusters;
     }
 
     /// <inheritdoc />
@@ -63,7 +68,10 @@ internal sealed class CaptureService : ICaptureService
 
         try
         {
-            var request = new SkillPushRequest([skill], HarnessId: null, HarnessHome: null, ProjectStart: cwd, Registry: null, FromHook: true);
+            var request = new SkillPushRequest([skill], HarnessId: null, HarnessHome: null, ProjectStart: cwd, Registry: null, FromHook: true)
+            {
+                Cluster = _clusters.ForHook(registry: null),
+            };
             var result = await _push.PushAsync(request, cancellationToken);
             return new CaptureResult(CaptureAction.SkillBackedUp, skill, result, null);
         }
@@ -112,7 +120,9 @@ internal sealed class CaptureService : ICaptureService
         var cwd = ReadString(payload, "cwd") is { } dir && Directory.Exists(dir) ? dir : null;
         try
         {
-            var changed = _agents.Changed(harnessHome: null, projectStart: cwd, registry: null);
+            var cluster = _clusters.ForHook(registry: null);
+            var changed = _agents.Changed(harnessHome: null, projectStart: cwd, registry: null)
+                .Where(a => cluster?.LeavesAlone(LocalItem.Of(a)) != true).ToList();
             if (changed.Count == 0)
                 return new AgentHandOff(0, null);
             _background.StartAgents(cwd);

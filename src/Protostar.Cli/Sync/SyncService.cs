@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Setup;
@@ -13,7 +14,7 @@ namespace Protostar.Cli.Sync;
 /// </remarks>
 internal interface ISyncService
 {
-    /// <summary>Checks the stored session, then runs the skills, agents and memory steps in that order, reporting each as it finishes.</summary>
+    /// <summary>Checks the stored session, settles the cluster, then runs the skills, agents and memory steps in that order, reporting each as it finishes.</summary>
     /// <remarks>Every step runs even when an earlier one failed, so a registry that drops mid-run, or a refusal, is named without hiding the rest.</remarks>
     Task<SyncResult> RunAsync(SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken);
 }
@@ -34,6 +35,9 @@ internal enum SyncStop
 
     /// <summary>The registry could not be reached to check the session.</summary>
     RegistryUnreachable,
+
+    /// <summary>The cluster cannot be used; see <see cref="SyncResult.ClusterProblem"/>.</summary>
+    NoCluster,
 }
 
 /// <summary>The result of a sync.</summary>
@@ -45,6 +49,15 @@ internal sealed record SyncResult(Uri? Registry, SyncStop Stop, string? Detail, 
 {
     /// <summary>Whether nothing was pushed because the access token in use is read-only.</summary>
     public bool PullOnly { get; init; }
+
+    /// <summary>The cluster the sync kept to and what there is to say about it; <c>null</c> when it synced everything.</summary>
+    public ClusterReport? Cluster { get; init; }
+
+    /// <summary>The cluster <c>--all</c> made this machine forget.</summary>
+    public string? ForgotCluster { get; init; }
+
+    /// <summary>Why nothing was synced, for <see cref="SyncStop.NoCluster"/>.</summary>
+    public ClusterProblem? ClusterProblem { get; init; }
 
     /// <summary>True when the steps ran, none failed, nothing was refused and nothing is left for the user to decide.</summary>
     /// <remarks>Not the same as level with the registry: something may have been left out, which is neither a failure nor a decision.</remarks>
@@ -70,12 +83,14 @@ internal sealed class SyncService : ISyncService
     private readonly ISignInService _signIn;
     private readonly ISyncSteps _steps;
     private readonly IHarnessCatalog _catalog;
+    private readonly IClusterChoice _clusters;
 
-    public SyncService(ISignInService signIn, ISyncSteps steps, IHarnessCatalog catalog)
+    public SyncService(ISignInService signIn, ISyncSteps steps, IHarnessCatalog catalog, IClusterChoice clusters)
     {
         _signIn = signIn;
         _steps = steps;
         _catalog = catalog;
+        _clusters = clusters;
     }
 
     /// <inheritdoc />
@@ -105,7 +120,11 @@ internal sealed class SyncService : ISyncService
 
         // Not tried at all, rather than refused once per step: the summary says it once.
         var pullOnly = check.Token is { ReadOnly: true };
-        scope = scope with { PullOnly = pullOnly };
+        var cluster = await _clusters.OpenAsync(new ClusterRequest(registry, scope.Registry, scope.HarnessHome, scope.ProjectStart, scope.Pick), cancellationToken);
+        if (cluster.Problem is not null)
+            return new SyncResult(registry, SyncStop.NoCluster, null, []) { ClusterProblem = cluster.Problem };
+
+        scope = scope with { PullOnly = pullOnly, Cluster = cluster.Filter };
         var steps = new List<SetupStepResult>();
         foreach (var step in new Func<SyncScope, CancellationToken, Task<SetupStepResult>>[] { _steps.SkillsAsync, _steps.AgentsAsync, _steps.MemoryAsync })
         {
@@ -113,6 +132,11 @@ internal sealed class SyncService : ISyncService
             steps.Add(result);
             stepFinished(result);
         }
-        return new SyncResult(registry, SyncStop.None, null, steps) { PullOnly = pullOnly };
+        return new SyncResult(registry, SyncStop.None, null, steps)
+        {
+            PullOnly = pullOnly,
+            Cluster = _clusters.Finish(cluster, steps),
+            ForgotCluster = cluster.Forgot,
+        };
     }
 }

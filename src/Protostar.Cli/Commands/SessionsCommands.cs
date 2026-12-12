@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Memory;
@@ -44,10 +45,12 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
 {
     private readonly ISessionSyncService _sessions;
     private readonly IMemorySyncService _memory;
+    private readonly IClusterChoice _clusters;
     private readonly IHarnessCatalog _catalog;
 
-    public SessionsPushCommand(ISessionSyncService sessions, IMemorySyncService memory, IHarnessCatalog catalog)
+    public SessionsPushCommand(ISessionSyncService sessions, IMemorySyncService memory, IHarnessCatalog catalog, IClusterChoice clusters)
     {
+        _clusters = clusters;
         _sessions = sessions;
         _memory = memory;
         _catalog = catalog;
@@ -89,7 +92,9 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
             var throttle = settings.Throttle is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
             var one = new SessionSyncRequest(settings.Registry, settings.Harness, settings.HarnessHome, session, null, throttle);
             var exit = CapturePresenter.RenderBackgroundPush(await _sessions.SyncAsync(one, null, cancellation), Console.Out, CaptureLog.Append, CaptureRecords.Append);
-            var memory = await _memory.PushAsync(new MemoryPushRequest(settings.Registry, settings.HarnessHome, session), cancellation);
+            // The session itself went whatever the cluster: history is always backed up.
+            var memory = await _memory.PushAsync(
+                new MemoryPushRequest(settings.Registry, settings.HarnessHome, session) { Cluster = _clusters.ForHook(settings.Registry) }, cancellation);
             CapturePresenter.RenderBackgroundMemoryPush(memory, Console.Out, CaptureLog.Append, CaptureRecords.Append);
             return exit;
         }

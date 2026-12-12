@@ -1,5 +1,6 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Mcp;
@@ -31,6 +32,7 @@ public sealed class SetupServiceTests
     private readonly FakeAgentPush _agentPush = new();
     private readonly FakeAgentPull _agentPull = new();
     private readonly FakeMcp _mcp = new();
+    private readonly FakeClusterChoice _clusters = new();
     private readonly List<string> _calls = [];
     private readonly List<SetupStepResult> _reported = [];
     private bool _answer;
@@ -509,7 +511,7 @@ public sealed class SetupServiceTests
     [Fact]
     public async Task An_invalid_registry_stops_before_any_step()
     {
-        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters);
         var request = new SetupRequest("not a url", null, new SignInOptions(null, false, TimeSpan.FromMinutes(5)), true, false, null);
 
         var result = await service.RunAsync(request, Interaction(), CancellationToken.None);
@@ -518,6 +520,35 @@ public sealed class SetupServiceTests
         Assert.Empty(result.Steps);
         Assert.Empty(_calls);
         Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_cluster_that_cannot_be_used_fails_its_step_and_syncs_nothing_but_still_backs_up_sessions()
+    {
+        _clusters.Problem = new ClusterProblem(SessionSyncFailure.NoCluster, "The cluster laptop was deleted.", [("protostar sync --all", "goes back to everything")]);
+
+        var result = await Run(yes: true);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("Cluster: failed. The cluster laptop was deleted. Skills, agents and memory were not synced.\n    `protostar sync --all`  goes back to everything",
+            StepText(SetupStep.Cluster, summaryFollows: false));
+        Assert.Equal(
+            [(SetupStep.Skills, SetupSkip.NoCluster), (SetupStep.Agents, SetupSkip.NoCluster), (SetupStep.Memory, SetupSkip.NoCluster)],
+            result.Steps.Where(s => s.Skip == SetupSkip.NoCluster).Select(s => (s.Step, s.Skip)));
+        Assert.DoesNotContain(_calls, c => c.StartsWith("skills", StringComparison.Ordinal) || c.StartsWith("agents", StringComparison.Ordinal) || c.StartsWith("memory", StringComparison.Ordinal));
+        Assert.Equal(SetupSkip.None, result.Steps.Single(s => s.Step == SetupStep.Sessions).Skip);
+    }
+
+    [Fact]
+    public async Task Setup_says_which_cluster_it_kept_to_after_syncing()
+    {
+        _clusters.Report = new ClusterReport("laptop") { NotInIt = [new ClusterItem(ClusterItemKind.Skill, "fresh")] };
+
+        var result = await Run(yes: true);
+
+        Assert.Equal([SetupStep.Memory, SetupStep.Cluster], result.Steps.Skip(4).Take(2).Select(s => s.Step));
+        Assert.Contains("keep to the cluster laptop", StepText(SetupStep.Cluster, summaryFollows: false));
+        Assert.Contains("`protostar cluster add laptop skill:fresh`", StepText(SetupStep.Cluster, summaryFollows: false));
     }
 
     // ── protostar sync: the same steps, without sign-in, hooks, MCP or sessions ───────
@@ -588,7 +619,7 @@ public sealed class SetupServiceTests
 
         Assert.Equal(SyncStop.NoHarness, result.Stop);
         Assert.Equal(["check"], _calls);
-        Assert.Equal(1, SyncPresenter.Render(result));
+        Assert.Equal(1, SyncPresenter.Render(result, new ClusterPick()));
     }
 
     [Fact]
@@ -871,7 +902,7 @@ public sealed class SetupServiceTests
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SyncService(_signIn, Steps(), new HarnessCatalog(_harnesses));
+        var service = new SyncService(_signIn, Steps(), new HarnessCatalog(_harnesses), _clusters);
         return await service.RunAsync(new SyncScope(Registry, "/harness", projectStart), _reported.Add, CancellationToken.None);
     }
 
@@ -879,7 +910,7 @@ public sealed class SetupServiceTests
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters);
         var request = new SetupRequest(Registry, "/harness", new SignInOptions("dev", true, TimeSpan.FromMinutes(5)), yes, canAsk, projectStart);
         return await service.RunAsync(request, Interaction(), CancellationToken.None);
     }

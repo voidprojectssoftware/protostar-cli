@@ -1,3 +1,4 @@
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 
@@ -65,7 +66,11 @@ internal sealed record AgentRemoteRequest(
 /// <param name="ProjectStart">The folder whose project's agents are installed; <c>null</c> pulls personal agents only.</param>
 /// <param name="Version">Install this version of the one named agent instead of its current version. Needs exactly one name.</param>
 internal sealed record AgentPullRequest(
-    IReadOnlyList<string> Names, string? HarnessId, string? HarnessHome, string? Registry, bool Force = false, string? ProjectStart = null, int? Version = null);
+    IReadOnlyList<string> Names, string? HarnessId, string? HarnessHome, string? Registry, bool Force = false, string? ProjectStart = null, int? Version = null)
+{
+    /// <summary>The cluster this machine keeps to, which then decides what is pulled; <c>null</c> for a command, which takes what it is told.</summary>
+    public ClusterFilter? Cluster { get; init; }
+}
 
 /// <summary>Why a remote listing or pull stopped before doing anything.</summary>
 internal enum AgentPullRunFailure

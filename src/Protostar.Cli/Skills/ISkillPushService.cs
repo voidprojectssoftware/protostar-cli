@@ -1,3 +1,4 @@
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 
@@ -67,7 +68,11 @@ internal sealed record SkillPushRequest(
     string? Registry,
     bool Force = false,
     string? As = null,
-    bool FromHook = false);
+    bool FromHook = false)
+{
+    /// <summary>The cluster this machine keeps to, which then decides what is pushed; <c>null</c> for a command, which takes what it is told.</summary>
+    public ClusterFilter? Cluster { get; init; }
+}
 
 /// <summary>Why a push run stopped before uploading anything.</summary>
 internal enum SkillPushRunFailure
@@ -110,6 +115,9 @@ internal enum SkillPushRunFailure
 
     /// <summary>The access token in use is read-only, so there is no push.</summary>
     ReadOnlyToken,
+
+    /// <summary>The cluster this machine keeps to cannot be used; the detail says why and what to do.</summary>
+    NoCluster,
 }
 
 /// <summary>One skill and what happened to it.</summary>

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -36,7 +37,11 @@ internal interface IMemorySyncService
 /// The folder the command runs in, or <c>null</c>. The git checkout containing it is backed up even when no transcript
 /// records it, as on a machine where the repo was just cloned. Only that checkout: its subfolders are not searched.
 /// </param>
-internal sealed record MemoryPushRequest(string? Registry, string? HarnessHome, string? SessionPath = null, string? Start = null);
+internal sealed record MemoryPushRequest(string? Registry, string? HarnessHome, string? SessionPath = null, string? Start = null)
+{
+    /// <summary>The cluster this machine keeps to, which then decides what is pushed; <c>null</c> for a command, which takes what it is told.</summary>
+    public ClusterFilter? Cluster { get; init; }
+}
 
 /// <summary>A memory folder that was not backed up, and why.</summary>
 /// <param name="Folder">The harness's project folder name, for example <c>-home-me-src-repo</c>.</param>
@@ -187,13 +192,24 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 break;
 
             using var held = _ledger.TryLock(registry, folder.Memory.MemoryPath!);
-            if (held is null)
+            var plan = held is null ? null : Plan(registry, folder);
+
+            // Asked only for a folder with something to say, so a push with nothing new stays offline.
+            if (request.Cluster is { } cluster && plan is not { Pending: 0, Conflicts.Count: 0, Oversized.Count: 0 })
+            {
+                var membership = await cluster.FolderAsync(folder.Facts, cancellationToken);
+                if (membership.Problem is { } problem)
+                    return MemoryPushResult.Fail(problem.Failure, problem.InOneLine, registry);
+                if (!membership.Included)
+                    continue;
+            }
+
+            if (plan is null)
             {
                 outcomes.Add(Outcome(folder, null, 0, 0, 0, [], "Another protostar process is backing it up."));
                 continue;
             }
 
-            var plan = Plan(registry, folder);
             if (plan.Pending == 0)
             {
                 // Refresh write times the ledger had wrong, so the next run need not read these files again.

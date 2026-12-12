@@ -178,7 +178,7 @@ internal static class ClusterPresenter
     private static void AddHint(RemoteCluster cluster) =>
         Theme.Line($"Add to it with {Command($"protostar cluster add {cluster.Name} ITEM...")}.");
 
-    private static string Name(string cluster) => $"[{Theme.Accent}]{Markup.Escape(cluster)}[/]";
+    internal static string Name(string cluster) => $"[{Theme.Accent}]{Markup.Escape(cluster)}[/]";
 
     private static string Command(string command) => $"[{Theme.Accent}]`{Markup.Escape(command)}`[/]";
 
@@ -192,6 +192,57 @@ internal static class ClusterPresenter
     private static int Size(RemoteCluster cluster) => cluster.Skills.Count + cluster.Agents.Count + cluster.Projects.Count;
 
     /// <summary>"2 skills, 1 project", or "nothing".</summary>
+    /// <summary>Why the cluster this machine keeps to cannot be used, then each way on, for <c>sync</c> and <c>setup</c>.</summary>
+    /// <param name="consequence">What did not happen because of it.</param>
+    internal static List<string> ProblemLines(ClusterProblem problem, string consequence) =>
+    [
+        $"[{Theme.Fail}]{Markup.Escape(problem.Message)}[/] {consequence}",
+        .. problem.Ways.Select(w => $"  {Command(w.Command)}  [{Theme.Muted}]{w.Does}[/]"),
+    ];
+
+    /// <summary>What a run found to say about the cluster, each with its command; empty when there is no news.</summary>
+    internal static List<string> NewsLines(ClusterReport report)
+    {
+        var lines = new List<string>();
+        if (report.Empty)
+        {
+            lines.Add("The cluster is empty, so it brings nothing. To put something in it:");
+            lines.Add($"  {Add(report, "ITEM")}");
+        }
+
+        if (Count(report.LeftAlone.Skills, report.LeftAlone.Agents) is { } leftAlone)
+            lines.Add($"Left alone: {leftAlone} that {(report.LeftAlone.Skills + report.LeftAlone.Agents == 1 ? "was" : "were")} here already and not in the cluster.");
+        if (report.TakenOut.Count > 0)
+            lines.Add($"Taken out of the cluster: {string.Join(", ", report.TakenOut.Select(i => $"{ClusterItemSyntax.Word(i.Kind!.Value)} {Markup.Escape(i.Name)}"))}. What is here stays, and is no longer synced.");
+        if (report.Outside is { } project)
+        {
+            lines.Add($"This folder's project{(project.ProjectName is { } name ? $", {Markup.Escape(name)}," : "")} is not in the cluster, so nothing of it was synced. To add it{(project.ProjectId is null ? ", first back something up from here" : "")}:");
+            if (project.ProjectId is null)
+                lines.Add($"  {Command("protostar sessions push" + Registry(report))}");
+            lines.Add($"  {Add(report, $"{ClusterItemSyntax.Word(ClusterItemKind.Project)}:{ClusterItemSyntax.ThisFolder}")}");
+        }
+
+        if (report.NotInIt.Count > 0)
+        {
+            lines.Add($"Backed up, but not in the cluster: {string.Join(", ", report.NotInIt.Select(i => $"{ClusterItemSyntax.Word(i.Kind!.Value)} {Markup.Escape(i.Name)}"))}. To add {(report.NotInIt.Count == 1 ? "it" : "them")}:");
+            lines.Add($"  {Add(report, [.. report.NotInIt.Select(i => ClusterItemSyntax.Quote($"{ClusterItemSyntax.Word(i.Kind!.Value)}:{i.Name}"))])}");
+        }
+
+        return lines;
+    }
+
+    private static string Add(ClusterReport report, params string[] items) =>
+        Command($"protostar cluster add {report.Name} {string.Join(' ', items)}{Registry(report)}");
+
+    private static string Registry(ClusterReport report) => report.RegistryOption is { } url ? $" --registry {url}" : "";
+
+    // "2 skills and 1 agent", or null for neither.
+    private static string? Count(int skills, int agents)
+    {
+        var parts = new[] { (N: skills, Noun: "skill"), (N: agents, Noun: "agent") }.Where(p => p.N > 0).Select(p => $"{p.N} {p.Noun}{(p.N == 1 ? "" : "s")}").ToList();
+        return parts.Count == 0 ? null : string.Join(" and ", parts);
+    }
+
     private static string Contents(RemoteCluster cluster)
     {
         var parts = new[] { (cluster.Skills.Count, "skill"), (cluster.Agents.Count, "agent"), (cluster.Projects.Count, "project") }

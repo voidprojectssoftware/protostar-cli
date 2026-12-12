@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Memory;
@@ -313,11 +314,50 @@ public sealed class SyncStatusTests : IDisposable
         Assert.Equal((SignInState.NotChecked, true, 0), (status.SignIn, status.FromEnvironment, signIn.Calls));
     }
 
+    // ── the cluster ──────────────────────────────────────────────────────────────
+
+    private static readonly DateTimeOffset TakenOn = DateTimeOffset.Parse("2026-11-20T10:00:00Z");
+
+    private static ClusterStanding Laptop(string? problem = null) => new(Guid.NewGuid(), "laptop", TakenOn, problem);
+
+    private static Task<SyncStatus> Status(ClusterStanding? cluster, params CaptureRecord[] records) =>
+        Service(records: records, cluster: cluster).CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+    [Fact]
+    public async Task A_deleted_cluster_is_one_problem_however_many_backups_failed_for_it()
+    {
+        var failed = Failed(CaptureKind.Agents, TakenOn.AddHours(1)) with { Reason = CaptureFailure.NoCluster };
+
+        var status = await Status(Laptop("deleted"), failed, failed with { Kind = CaptureKind.Memory });
+
+        Assert.Equal([SyncProblem.ClusterUnusable], status.Problems);
+        Assert.Equal("deleted", SyncStatusPresenter.ToJson(status)["cluster"]!["problem"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_failure_from_before_the_cluster_was_taken_on_is_settled_but_a_sessions_is_not()
+    {
+        var before = TakenOn.AddHours(-1);
+
+        var status = await Status(Laptop(), Failed(CaptureKind.Skills, before), Failed(CaptureKind.Sessions, before));
+
+        Assert.Equal([SyncProblem.SessionsFailing], status.Problems);
+    }
+
+    [Fact]
+    public async Task Back_to_everything_a_failure_for_want_of_the_cluster_is_settled()
+    {
+        var status = await Status(null, Failed(CaptureKind.Skills, TakenOn) with { Reason = CaptureFailure.NoCluster });
+
+        Assert.Empty(status.Problems);
+        Assert.False(SyncStatusPresenter.ToJson(status).ContainsKey("cluster"));
+    }
+
     private static SyncStatusService Service(
         bool signedIn = true, FakeSignIn? signIn = null, HookChange hooks = HookChange.Removed, FakeLedger? ledger = null,
-        IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0, IEnvironmentToken? token = null) =>
+        IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0, IEnvironmentToken? token = null, ClusterStanding? cluster = null) =>
         new(new FakeTokens(signedIn), token ?? EnvironmentTokens.None, signIn ?? new FakeSignIn(), new FakeHooks(hooks), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
-            () => records ?? []);
+            new FakeClusterChoice { Standing = cluster }, () => records ?? []);
 
     private sealed class FakeTokens(bool signedIn) : ITokenStore
     {

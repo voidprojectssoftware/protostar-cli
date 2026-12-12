@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -92,6 +93,9 @@ internal sealed class SkillPushService : ISkillPushService
             return SkillPushRunResult.Fail(SkillPushRunFailure.SkillNotFound, missing, registry);
         if (request.As is not null && AsProblem(request.Names, selected, request.As) is { } asProblem)
             return SkillPushRunResult.Fail(SkillPushRunFailure.InvalidAs, asProblem, registry);
+
+        if (request.Cluster is { } keepsTo)
+            selected = [.. selected.Where(s => !keepsTo.LeavesAlone(LocalItem.Of(s)))];
 
         // --as renames the copy here once the registry has it, so a name another skill of the scope already uses, here or
         // in the registry, would leave two skills answering to it. Every harness's skills count, as they share the registry.
@@ -194,6 +198,22 @@ internal sealed class SkillPushService : ISkillPushService
             pending.Add((i, files, hash!));
         }
 
+        if (request.Cluster is { } cluster)
+        {
+            // What the ledger settled needs no request, so a hook whose skill did not change still makes none.
+            var open = Enumerable.Range(0, selected.Count)
+                .Where(i => entries[i]?.Outcome is not ({ Status: SkillPushStatus.Unchanged } or { Remembered: true })).ToList();
+            var (outside, problem) = await cluster.OutsideAsync([.. open.Select(i => LocalItem.Of(selected[i]))], cancellationToken);
+            if (problem is not null)
+                return SkillPushRunResult.Fail(Failure(problem.Failure), problem.InOneLine, registry);
+            foreach (var i in open.Where(i => outside.Contains(LocalItem.Of(selected[i]))))
+            {
+                entries[i] = null;
+                pending.RemoveAll(p => p.Index == i);
+                unconfirmed.RemoveAll(p => p.Index == i);
+            }
+        }
+
         // A copy no sync record vouches for may still be a byte-identical copy of a skill since deleted or renamed (cli#128).
         // Checked, by the command and the hook alike, only for such a copy, which was about to be uploaded anyway, and only
         // when the registry sends the hashes: an unchanged or ledgered skill still costs the hook nothing, and an older
@@ -202,7 +222,7 @@ internal sealed class SkillPushService : ISkillPushService
         var match = unsynced && await SendsRemovedHashesAsync(registry, cancellationToken);
         var mustList = verify && (unconfirmed.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null)) || match;
         if (pending.Count == 0 && !mustList)
-            return new SkillPushRunResult(SkillPushRunFailure.None, null, registry, entries.Select(e => e!).ToList());
+            return new SkillPushRunResult(SkillPushRunFailure.None, null, registry, entries.OfType<SkillPushEntry>().ToList());
 
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } session })
@@ -355,8 +375,17 @@ internal sealed class SkillPushService : ISkillPushService
             }
         }
 
-        return new SkillPushRunResult(SkillPushRunFailure.None, null, registry, entries.Select(e => e!).ToList(), warning);
+        return new SkillPushRunResult(SkillPushRunFailure.None, null, registry, entries.OfType<SkillPushEntry>().ToList(), warning);
     }
+
+    private static SkillPushRunFailure Failure(SessionSyncFailure failure) => failure switch
+    {
+        SessionSyncFailure.NotLoggedIn => SkillPushRunFailure.NotLoggedIn,
+        SessionSyncFailure.SessionExpired => SkillPushRunFailure.SessionExpired,
+        SessionSyncFailure.RegistryUnreachable => SkillPushRunFailure.RegistryUnreachable,
+        SessionSyncFailure.Incompatible => SkillPushRunFailure.Incompatible,
+        _ => SkillPushRunFailure.NoCluster,
+    };
 
     /// <summary>What a push says when the registry lists capabilities without <c>stale-skill-push</c>.</summary>
     internal const string NoStaleProtection =
