@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Setup;
 
@@ -24,6 +25,9 @@ internal enum SyncStop
 
     /// <summary>The <c>--registry</c> URL was not valid; see <see cref="SyncResult.Detail"/>.</summary>
     InvalidRegistry,
+
+    /// <summary>No harness was found on this machine, so there is nowhere to bring anything.</summary>
+    NoHarness,
 
     /// <summary>There is no usable session for the registry; <c>protostar setup</c> signs in.</summary>
     NotSignedIn,
@@ -65,11 +69,13 @@ internal sealed class SyncService : ISyncService
 {
     private readonly ISignInService _signIn;
     private readonly ISyncSteps _steps;
+    private readonly IHarnessCatalog _catalog;
 
-    public SyncService(ISignInService signIn, ISyncSteps steps)
+    public SyncService(ISignInService signIn, ISyncSteps steps, IHarnessCatalog catalog)
     {
         _signIn = signIn;
         _steps = steps;
+        _catalog = catalog;
     }
 
     /// <inheritdoc />
@@ -92,6 +98,10 @@ internal sealed class SyncService : ISyncService
             var stop = check.Verification == SessionVerification.Unreachable ? SyncStop.RegistryUnreachable : SyncStop.NotSignedIn;
             return new SyncResult(registry, stop, check.Problem, []);
         }
+
+        // Every step would be skipped, which is not success: a Dockerfile or entrypoint has only the exit code to go by.
+        if (!_catalog.All.Any(h => h.TryLocate(scope.HarnessHome, out _)))
+            return new SyncResult(registry, SyncStop.NoHarness, null, []);
 
         // Not tried at all, rather than refused once per step: the summary says it once.
         var pullOnly = check.Token is { ReadOnly: true };

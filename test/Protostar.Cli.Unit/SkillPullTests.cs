@@ -41,7 +41,7 @@ public sealed class SkillPullServiceTests : IDisposable
 
     private ISkillPullService Build(FakeRegistryApi api, StoredToken? session = null, bool noSession = false, SessionLookup? lookup = null)
     {
-        var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper());
+        var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
         var catalog = new HarnessCatalog([harness]);
         return new SkillPullService(catalog, new Tokens(lookup ?? SessionLookups.Of(noSession ? null : session ?? Session())), api, new RegistryCapabilities(api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine());
     }
@@ -1154,7 +1154,7 @@ public sealed class SkillPullServiceTests : IDisposable
         Directory.CreateDirectory(config);
         PublishProject(home, "deploy", 1);
 
-        var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper());
+        var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
         var sut = new SkillPullService(new HarnessCatalog([harness]), new Tokens(SessionLookups.Of(Session())), _api, new RegistryCapabilities(_api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine());
         var pull = await sut.PullAsync(new SkillPullRequest([], null, config, Registry, ProjectStart: home), CancellationToken.None);
 

@@ -22,5 +22,9 @@ internal interface IHarness
     /// harness's own environment variables and defaults. Returns <c>false</c> when the harness is
     /// not detected (and was not explicitly pointed at via an override).
     /// </summary>
+    /// <remarks>
+    /// Present does not mean the folder exists: a harness that is installed but has never run, or a root someone named,
+    /// counts before its folder is there. Readers treat a missing folder as empty, and only a write creates it.
+    /// </remarks>
     bool TryLocate(string? rootOverride, out HarnessLocation location);
 }

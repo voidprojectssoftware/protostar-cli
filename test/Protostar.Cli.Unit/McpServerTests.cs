@@ -30,7 +30,7 @@ public sealed class McpServerTests
     private HistoryTools Sut()
     {
         var api = new RegistryApi(_registry);
-        var catalog = new Catalog(new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper()));
+        var catalog = new Catalog(new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand()));
         var tokens = new Tokens(() => SessionLookups.Of(_token));
         var capabilities = new RegistryCapabilities(api);
         var reader = new SessionReader(catalog, tokens, capabilities, api);

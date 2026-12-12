@@ -12,7 +12,7 @@ namespace Protostar.Cli.Unit;
 /// <summary>How Claude Code's transcript lines read as a conversation, for <c>sessions show</c>.</summary>
 public sealed class ClaudeCodeConversationTests
 {
-    private static readonly ClaudeCodeHarness Harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper());
+    private static readonly ClaudeCodeHarness Harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
 
     private static List<ConversationEntry> Read(string line) => [.. Harness.ReadConversationLine(line)];
 
@@ -115,7 +115,7 @@ public sealed class SessionReaderTests
     private StoredToken? _token = new() { Registry = Registry, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) };
 
     private ISessionReader Sut() => new SessionReader(
-        new Catalog(new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper())),
+        new Catalog(new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())),
         new Tokens(() => SessionLookups.Of(_token)), new RegistryCapabilities(_meta), _api);
 
     private Task<SessionOpenResult> Open(string id) => Sut().OpenAsync(Registry, null, id, CancellationToken.None);

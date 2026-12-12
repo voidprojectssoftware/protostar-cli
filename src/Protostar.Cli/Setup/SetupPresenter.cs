@@ -47,7 +47,7 @@ internal static class SetupPresenter
         (registry is { Length: > 0 } ? $" --registry {Quote(registry)}" : string.Empty) +
         (harnessHome is { Length: > 0 } ? $" --harness-home {Quote(harnessHome)}" : string.Empty);
 
-    /// <summary>Prints the closing line and returns the exit code: 0 when no step failed, otherwise 1.</summary>
+    /// <summary>Prints the closing line and returns the exit code: 0 when no step failed and there is a harness, otherwise 1.</summary>
     /// <remarks>A skill that needs a decision leaves the exit code at 0, like a skipped step, but the line never says the machine is already set up while one does.</remarks>
     public static int Render(SetupResult result)
     {
@@ -62,7 +62,7 @@ internal static class SetupPresenter
         if (clean)
             Mark.Print(lines);
         else
-            Theme.Line(lines[0]);
+            Array.ForEach(lines, Theme.Line);
         return result.Succeeded ? 0 : 1;
     }
 
@@ -86,6 +86,9 @@ internal static class SetupPresenter
                 : beside);
         }
 
+        if (failed == 0 && result.NoHarness)
+            return (false, NoHarness("this machine is not set up", "protostar setup"));
+
         return (false,
         [
             failed > 0 ? $"{Theme.Failed}[{Theme.Fail}]Setup finished with {failed} failed step{(failed == 1 ? "" : "s")}.[/] Fix it and run `protostar setup` again; finished steps are not repeated.{alsoDecisions}"
@@ -93,6 +96,13 @@ internal static class SetupPresenter
             : $"{Theme.Decision}[{Theme.Warn}]Set up, but {needDecision}.[/] The {where} above {says} how to settle {(decisions == 1 ? "it" : "each one")}.",
         ]);
     }
+
+    /// <summary>How <c>setup</c> and <c>sync</c> end when there is no harness: one closing line, then the command to run again on a line of its own.</summary>
+    internal static string[] NoHarness(string consequence, string command) =>
+    [
+        $"{Theme.Failed}[{Theme.Fail}]No supported harness was found on this machine, so {consequence}.[/] Install Claude Code, or name its folder with --harness-home or CLAUDE_CONFIG_DIR, then run:",
+        $"  [{Theme.Accent}]{command}[/]",
+    ];
 
     // A skip that is how things are meant to be, so it neither warns nor makes a run "partly set up": configuration on every
     // run until it exists, and the backup with a read-only access token.

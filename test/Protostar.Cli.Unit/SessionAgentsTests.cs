@@ -16,7 +16,7 @@ public sealed class SessionAgentsTests
     private const string Key = "7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d";
     private static readonly Uri Registry = new("https://registry.test");
     private static readonly Guid Project = Guid.Parse("c508803e-edf0-4ec8-ae08-234abf9f3748");
-    private static readonly ClaudeCodeHarness Harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper());
+    private static readonly ClaudeCodeHarness Harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
 
     private readonly FakeRegistry _registry = new();
 

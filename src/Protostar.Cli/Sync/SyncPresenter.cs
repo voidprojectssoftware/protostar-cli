@@ -32,6 +32,9 @@ internal static class SyncPresenter
             case SyncStop.InvalidRegistry:
                 AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(result.Detail ?? "Invalid registry URL.")}[/]");
                 return 1;
+            case SyncStop.NoHarness:
+                Array.ForEach(SetupPresenter.NoHarness("nothing was synced", "protostar sync"), Theme.Line);
+                return 1;
             case SyncStop.NotSignedIn when result.Detail is { } problem:
                 Theme.Line($"[{Theme.Fail}]{Markup.Escape(problem)}[/] Nothing was synced.");
                 return 1;

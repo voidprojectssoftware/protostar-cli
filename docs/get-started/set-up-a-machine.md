@@ -136,7 +136,9 @@ $ protostar setup
 ```
 
 Setup exits `0` when no step failed (a skipped step, or a skill that needs a
-decision, is not a failure) and `1` otherwise. Steps that need the registry are skipped when sign-in fails, and the
+decision, is not a failure) and `1` otherwise. It also exits `1` when there is no
+[harness to set up](../reference/configuration.md#when-a-harness-counts-as-installed): install Claude Code, then run
+it again. Steps that need the registry are skipped when sign-in fails, and the
 rest still run, so one run tells you everything that needs attention.
 
 ## Options

@@ -22,7 +22,7 @@ public sealed class MemoryBrowseTests : IDisposable
     private static readonly Guid Laptop = Guid.Parse("cccccccc-0000-0000-0000-000000000003");
 
     private readonly string _root = Directory.CreateTempSubdirectory("pstar-browse-").FullName;
-    private readonly ClaudeCodeHarness _harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper());
+    private readonly ClaudeCodeHarness _harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
     private readonly FakeRegistry _registry = new();
     private readonly FakeLedger _ledger = new();
     private readonly FakeMachine _machine = new();
