@@ -1,6 +1,7 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -367,7 +368,7 @@ internal sealed class ClusterChoice : IClusterChoice
 
     // Sessions run in the home folder make it a project, but nobody thinks of it as a checkout.
     private static bool IsHome(string folder) =>
-        Normalize(folder) == Normalize(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify));
+        HomeFolder.Find() is { } home && Normalize(folder) == Normalize(home);
 
     // ── the registry ──────────────────────────────────────────────────────────────
 

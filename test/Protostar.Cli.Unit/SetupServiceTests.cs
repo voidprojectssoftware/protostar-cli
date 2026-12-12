@@ -353,6 +353,15 @@ public sealed class SetupServiceTests
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoHarness), (result.Steps[2].Outcome, result.Steps[2].Skip));
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoHarness), (result.Steps[4].Outcome, result.Steps[4].Skip));
         Assert.Equal(1, SetupPresenter.Render(result));
+        Assert.DoesNotContain("capture hooks", StepText(SetupStep.Sessions, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task With_hooks_installed_the_sessions_step_says_they_carry_on()
+    {
+        await Run(yes: true);
+
+        Assert.Contains("The capture hooks back up new activity from here on.", StepText(SetupStep.Sessions, summaryFollows: false));
     }
 
     [Fact]

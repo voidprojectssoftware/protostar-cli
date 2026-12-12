@@ -87,3 +87,22 @@ Feature: Authenticate to the registry
       | --name ci --expires never  | at most 365d.                         |
       | --name ci --expires 366d   | at most 365d                         |
       | --name ci --expires 0d     | such as 30d, 12h or 45m              |
+
+  Scenario Outline: a relative PROTOSTAR_CONFIG_DIR stops `<command>` instead of using the current folder
+    Given PROTOSTAR_CONFIG_DIR is "not-a-full-path"
+    When I run protostar with "<command> --registry https://unused.invalid"
+    Then the exit code is not 0
+    And the output, with line breaks joined, contains "PROTOSTAR_CONFIG_DIR is 'not-a-full-path', which is not an absolute path."
+    And the output does not contain "   at "
+
+    Examples:
+      | command                 |
+      | auth login --no-browser |
+      | auth status             |
+      | sync                    |
+
+  Scenario: a hook with nowhere to keep its log still succeeds
+    Given PROTOSTAR_CONFIG_DIR is "not-a-full-path"
+    When I run protostar with "capture --hook SessionEnd"
+    Then the exit code is 0
+    And the output does not contain "   at "

@@ -199,6 +199,9 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>What was pending before any backup, for <see cref="SetupStep.Sessions"/>.</summary>
     public SessionBacklog? Backlog { get; init; }
 
+    /// <summary>Whether this run left no working capture hooks, for <see cref="SetupStep.Sessions"/>, which otherwise says they carry on from here.</summary>
+    public bool NoHooks { get; init; }
+
     /// <summary>The backup, for <see cref="SetupStep.Sessions"/> when one ran.</summary>
     public SessionSyncResult? Backup { get; init; }
 

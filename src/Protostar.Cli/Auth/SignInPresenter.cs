@@ -86,7 +86,7 @@ internal static class SignInPresenter
                 yield return $"[{Theme.Fail}]Sign-in failed:[/] {detail}";
                 break;
             case SignInFailure.SaveFailed:
-                yield return $"[{Theme.Fail}]Signed in, but could not save the session to[/] [{Theme.Muted}]{Markup.Escape(ProtostarPaths.ConfigDir())}[/].";
+                yield return $"[{Theme.Fail}]Signed in, but could not save the session to[/] [{Theme.Muted}]{Markup.Escape(ProtostarPaths.ConfigDir())}[/]. Set {ProtostarPaths.ConfigDirEnvVar} to the full path of a folder you can write to.";
                 break;
         }
     }

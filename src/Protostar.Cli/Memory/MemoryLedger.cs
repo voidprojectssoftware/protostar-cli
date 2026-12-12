@@ -86,6 +86,10 @@ internal sealed class MemoryLedger : IMemoryLedger
         {
             return null;
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw ProtostarPaths.Unwritable(ex);
+        }
     }
 
     private sealed record Stored(string Folder, Dictionary<string, MemoryLedgerEntry> Files);

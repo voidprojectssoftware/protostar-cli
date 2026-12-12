@@ -67,7 +67,8 @@ internal sealed class SetupService : ISetupService
                 : SetupSkip.NotSignedIn;
 
         interaction.StepStarted(SetupStep.Hooks);
-        Finish(InstallHooks(request.HarnessHome));
+        var hooks = InstallHooks(request.HarnessHome);
+        Finish(hooks);
 
         var pullOnly = signIn.SessionCheck?.Token is { ReadOnly: true };
         var scope = new SyncScope(request.Registry, request.HarnessHome, request.ProjectStart, pullOnly);
@@ -110,7 +111,10 @@ internal sealed class SetupService : ISetupService
         Finish(RegisterMcp(request.HarnessHome));
 
         interaction.StepStarted(SetupStep.Sessions);
-        Finish(await BackUpSessionsAsync(request, pullOnly ? SetupSkip.ReadOnlyToken : whyNotSignedIn, interaction, cancellationToken));
+        Finish(await BackUpSessionsAsync(request, pullOnly ? SetupSkip.ReadOnlyToken : whyNotSignedIn, interaction, cancellationToken) with
+        {
+            NoHooks = hooks.Outcome is SetupOutcome.Skipped or SetupOutcome.Failed,
+        });
 
         return new SetupResult(registry, null, steps);
     }

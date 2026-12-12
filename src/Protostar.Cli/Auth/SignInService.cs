@@ -74,6 +74,9 @@ internal sealed class SignInService : ISignInService
     /// <inheritdoc />
     public async Task<SignInResult> SignInAsync(Uri registry, SignInOptions options, CancellationToken cancellationToken)
     {
+        // Fails here when there is no folder to keep the session in, rather than after the browser.
+        _ = ProtostarPaths.ConfigDir();
+
         using (var client = new RegistryClient(registry))
         {
             RegistryMeta? meta;

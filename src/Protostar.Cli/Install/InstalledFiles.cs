@@ -1,3 +1,4 @@
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Update;
 
 namespace Protostar.Cli.Install;
@@ -123,8 +124,7 @@ internal static class InstalledFiles
     {
         if (IsLink(folder) || Path.GetPathRoot(folder) is { } root && Same(root, folder))
             return false;
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return !(home.Length > 0 && Same(home, folder)) && !Same(Directory.GetCurrentDirectory(), folder);
+        return !(HomeFolder.Find() is { } home && Same(home, folder)) && !Same(Directory.GetCurrentDirectory(), folder);
     }
 
     private static bool Same(string a, string b) =>

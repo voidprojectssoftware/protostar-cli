@@ -1,3 +1,5 @@
+using Protostar.Cli.Infrastructure;
+
 namespace Protostar.Cli.Install;
 
 /// <summary>Where protostar installs to, per OS.</summary>
@@ -5,18 +7,21 @@ internal static class InstallLocations
 {
     public static string ExecutableName => OperatingSystem.IsWindows() ? "protostar.exe" : "protostar";
 
-    /// <summary>Default per-user install directory (no admin rights needed).</summary>
-    public static string DefaultDir()
+    /// <summary>What to say when <see cref="DefaultDir"/> has no answer.</summary>
+    public const string NoDefaultDir = "This user has no home folder, so there is no default install folder. Name one with --dir.";
+
+    /// <summary>Default per-user install directory (no admin rights needed), an absolute path; <c>null</c> when the user has no home folder.</summary>
+    public static string? DefaultDir()
     {
         if (OperatingSystem.IsWindows())
         {
-            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            return Path.Combine(localAppData, "Programs", "protostar");
+            // DoNotVerify: a folder that does not exist would otherwise come back empty, and the path would be relative.
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+            return localAppData.Length == 0 ? null : Path.Combine(localAppData, "Programs", "protostar");
         }
 
         // XDG-ish: ~/.local/bin is conventional and often already on PATH.
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return Path.Combine(home, ".local", "bin");
+        return HomeFolder.Find() is { } home ? Path.Combine(home, ".local", "bin") : null;
     }
 }
 

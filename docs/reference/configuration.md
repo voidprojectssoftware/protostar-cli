@@ -14,7 +14,7 @@ behavior.
 |---|---|---|
 | `PROTOSTAR_REGISTRY_URL` | The registry every command (hooks included) talks to | the saved default, then `https://localhost:7443` |
 | `PROTOSTAR_TOKEN` | An [access token](#access-tokens) to use instead of any stored sign-in, for a machine without a browser | none |
-| `PROTOSTAR_CONFIG_DIR` | Where your session/credentials are stored | `~/.protostar` |
+| `PROTOSTAR_CONFIG_DIR` | Where your session/credentials are stored. A full path: [a relative one is refused](#the-protostar-folder) | `~/.protostar` |
 | `PROTOSTAR_NO_UPDATE_CHECK` | Set to any value, such as `1`, to turn off the daily notice that a newer protostar exists. `protostar update` still works | off |
 | `PROTOSTAR_HARNESS_ROOT` | The harness config root `install-hooks` writes to | the harness default (e.g. `~/.claude`) |
 | `CLAUDE_CONFIG_DIR` | Claude Code's own config root, honored when set | `~/.claude` |
@@ -104,6 +104,20 @@ it. With none of these, protostar never creates `~/.claude`, and `setup` and `sy
 | `~/.protostar/update-check.json` | When protostar last looked for a newer version, and the newest one it found. |
 | `<harness>/settings.json` | Your harness settings. `install-hooks` surgically adds or removes only its own `hooks` entries here and leaves the rest untouched. For Claude Code this is `~/.claude/settings.json`. |
 | The install directory | Where the `protostar` binary lives. Defaults to `%LOCALAPPDATA%\Programs\protostar` on Windows and `~/.local/bin` on Linux/macOS, added to `PATH`; override with `protostar install --dir`. |
+
+### The protostar folder
+
+protostar keeps its files in `~/.protostar`, even when your home folder does not exist yet: both are created when there is
+something to write. They are never put in the current folder, which may be a checkout they could be committed from. So a
+command that needs the folder stops and names `PROTOSTAR_CONFIG_DIR` when:
+
+- you have no home folder: `HOME` is not set and the system does not know your user, as in some containers;
+- `PROTOSTAR_CONFIG_DIR` is a relative path.
+
+With no home folder, set `HOME`: .NET cannot check the registry's HTTPS certificate without it, so `PROTOSTAR_CONFIG_DIR`
+alone is not enough for an `https://` registry. The folder `HOME` names need not exist.
+
+Hooks never fail your harness for this. `protostar status` shows the same message.
 
 :::tip Keep separate sessions
 Because `PROTOSTAR_CONFIG_DIR` relocates the whole credential store and the saved

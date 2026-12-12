@@ -40,7 +40,13 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
 
     protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var dir = Path.GetFullPath(settings.Dir ?? InstallLocations.DefaultDir());
+        if ((settings.Dir ?? InstallLocations.DefaultDir()) is not { } chosen)
+        {
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{InstallLocations.NoDefaultDir}[/]");
+            return 1;
+        }
+
+        var dir = Path.GetFullPath(chosen);
         var dest = Path.Combine(dir, InstallLocations.ExecutableName);
 
         // Remove the capture hooks first: they point at the binary we are about to delete, so

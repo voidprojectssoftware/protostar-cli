@@ -52,7 +52,12 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
             return 1;
         }
 
-        var dir = settings.Dir ?? InstallLocations.DefaultDir();
+        if ((settings.Dir ?? InstallLocations.DefaultDir()) is not { } dir)
+        {
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{InstallLocations.NoDefaultDir}[/]");
+            return 1;
+        }
+
         var dest = Path.Combine(dir, InstallLocations.ExecutableName);
 
         if (PathsEqual(source, dest))
