@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.4.0...v0.5.0) (2026-12-12)
+
+
+### Features
+
+* **auth:** access tokens sign in a machine without a browser ([#158](https://github.com/voidprojectssoftware/protostar-cli/issues/158)) ([#171](https://github.com/voidprojectssoftware/protostar-cli/issues/171)) ([437bff3](https://github.com/voidprojectssoftware/protostar-cli/commit/437bff349500713dfbf7d054832e6bb27b2aa72a))
+* **cli:** memory list and memory show browse memory across projects ([#163](https://github.com/voidprojectssoftware/protostar-cli/issues/163)) ([#169](https://github.com/voidprojectssoftware/protostar-cli/issues/169)) ([e349c32](https://github.com/voidprojectssoftware/protostar-cli/commit/e349c321459edd383051a7a38d68ca9a92556578))
+* **cli:** one theme, the Void Projects mark and shorter output ([#155](https://github.com/voidprojectssoftware/protostar-cli/issues/155)) ([#170](https://github.com/voidprojectssoftware/protostar-cli/issues/170)) ([8858835](https://github.com/voidprojectssoftware/protostar-cli/commit/8858835bb85e747d57e9e762f0c69245193783fc))
+* **cli:** protostar cluster groups skills, agents and projects under a name ([#159](https://github.com/voidprojectssoftware/protostar-cli/issues/159)) ([#173](https://github.com/voidprojectssoftware/protostar-cli/issues/173)) ([6005d74](https://github.com/voidprojectssoftware/protostar-cli/commit/6005d74cc9b9dc1425d7a30b65bffa51c8aad16f))
+* **cli:** protostar sync pushes then pulls skills, agents and memory ([#152](https://github.com/voidprojectssoftware/protostar-cli/issues/152)) ([#157](https://github.com/voidprojectssoftware/protostar-cli/issues/157)) ([62fa04f](https://github.com/voidprojectssoftware/protostar-cli/commit/62fa04f22c3a9a9705dc44f185154ac5fc157677))
+
+
+### Bug Fixes
+
+* **cli:** sync and setup work where Claude Code is installed but has never run ([#172](https://github.com/voidprojectssoftware/protostar-cli/issues/172)) ([#174](https://github.com/voidprojectssoftware/protostar-cli/issues/174)) ([e5d3f1a](https://github.com/voidprojectssoftware/protostar-cli/commit/e5d3f1a4af87a46320a1082507f327f8317d45f5))
+
 ## [0.4.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.3.0...v0.4.0) (2026-12-10)
 
 
