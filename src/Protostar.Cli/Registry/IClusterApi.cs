@@ -1,0 +1,88 @@
+using System.Text.Json.Serialization;
+
+namespace Protostar.Cli.Registry;
+
+/// <summary>The registry's cluster endpoints (registry ADR 0005), as the CLI uses them.</summary>
+/// <remarks>Never throws for an unreachable registry or a refused request; see <see cref="ClusterReply{T}"/>.</remarks>
+internal interface IClusterApi
+{
+    /// <summary><c>GET /v1/clusters</c>: the user's clusters with their members, by name.</summary>
+    Task<ClusterReply<IReadOnlyList<RemoteCluster>>> ListClustersAsync(Uri registry, string accessToken, CancellationToken cancellationToken);
+
+    /// <summary><c>GET /v1/clusters/{name}</c>.</summary>
+    Task<ClusterReply<RemoteCluster>> GetClusterAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken);
+
+    /// <summary><c>POST /v1/clusters</c>: creates an empty cluster.</summary>
+    Task<ClusterReply<RemoteCluster>> CreateClusterAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken);
+
+    /// <summary><c>POST /v1/clusters/{name}/rename</c>.</summary>
+    Task<ClusterReply<RemoteCluster>> RenameClusterAsync(Uri registry, string accessToken, string name, string newName, CancellationToken cancellationToken);
+
+    /// <summary><c>DELETE /v1/clusters/{name}</c>: deletes the cluster and none of its members.</summary>
+    Task<ClusterReply<bool>> DeleteClusterAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken);
+
+    /// <summary><c>POST /v1/clusters/{name}/members</c>: adds every item, or none.</summary>
+    Task<ClusterReply<ClusterChange>> AddClusterMembersAsync(
+        Uri registry, string accessToken, string name, IReadOnlyList<ClusterItem> items, CancellationToken cancellationToken);
+
+    /// <summary><c>POST /v1/clusters/{name}/members/remove</c>: removes every item, or none.</summary>
+    Task<ClusterReply<ClusterChange>> RemoveClusterMembersAsync(
+        Uri registry, string accessToken, string name, IReadOnlyList<ClusterItem> items, CancellationToken cancellationToken);
+}
+
+/// <summary>The registry's answer to a cluster request: a value, a refusal, or neither when it could not be reached.</summary>
+internal sealed record ClusterReply<T>(T? Value, ClusterRefusal? Refusal, bool Ok);
+
+/// <summary>Why the registry refused a cluster request.</summary>
+/// <param name="Type">The problem type, one of the constants here, when it gave one.</param>
+/// <param name="Title">The reason, for people.</param>
+/// <param name="Item">For an item's refusal, the item as it was sent.</param>
+/// <param name="Candidates">For an item's refusal, what may have been meant.</param>
+internal sealed record ClusterRefusal(string? Type, string Title, ClusterItem? Item = null, IReadOnlyList<ClusterCandidate>? Candidates = null)
+{
+    public const string UnknownCluster = "https://protostar.dev/problems/unknown-cluster";
+    public const string ItemAmbiguous = "https://protostar.dev/problems/cluster-item-ambiguous";
+}
+
+/// <summary>What a member of a cluster can be.</summary>
+internal enum ClusterItemKind
+{
+    Skill,
+    Agent,
+    Project,
+}
+
+/// <summary>An item by name, and by kind when it is known.</summary>
+internal sealed record ClusterItem(ClusterItemKind? Kind, string Name);
+
+/// <summary>An item a refused request may have meant.</summary>
+/// <param name="NameIsUnique">Whether its kind and name are enough to name it; when not, its id is needed.</param>
+internal sealed record ClusterCandidate(ClusterItemKind Kind, Guid Id, string Name, bool NameIsUnique);
+
+/// <summary>A cluster and its members under their current names. Also the <c>--json</c> record.</summary>
+internal sealed record RemoteCluster
+{
+    [JsonPropertyName("id")] public Guid Id { get; init; }
+
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+
+    [JsonPropertyName("createdAt")] public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>The personal skills in it.</summary>
+    [JsonPropertyName("skills")] public IReadOnlyList<RemoteClusterMember> Skills { get; init; } = [];
+
+    /// <summary>The personal agents in it.</summary>
+    [JsonPropertyName("agents")] public IReadOnlyList<RemoteClusterMember> Agents { get; init; } = [];
+
+    /// <summary>The projects in it, each with everything that belongs to it.</summary>
+    [JsonPropertyName("projects")] public IReadOnlyList<RemoteClusterMember> Projects { get; init; } = [];
+}
+
+/// <summary>A member of a cluster: the skill's, agent's or project's id and current name.</summary>
+internal sealed record RemoteClusterMember([property: JsonPropertyName("id")] Guid Id, [property: JsonPropertyName("name")] string Name);
+
+/// <summary>What adding or removing items did.</summary>
+/// <param name="Cluster">The cluster afterwards.</param>
+/// <param name="Changed">The items added or removed.</param>
+/// <param name="Unchanged">The items that were in it already, or were not in it to remove.</param>
+internal sealed record ClusterChange(RemoteCluster Cluster, IReadOnlyList<ClusterItem> Changed, IReadOnlyList<ClusterItem> Unchanged);
