@@ -219,6 +219,46 @@ Install protostar to a per-user directory and add it to `PATH`.
 See [Installation](../get-started/installation.md) and
 [Update, move, or uninstall](../guides/manage-your-installation.md).
 
+## `protostar update`
+
+Replace this protostar with the newest release, and say which version it went from
+and to. When it is already the newest, it says so and exits `0`.
+
+| Option | Description |
+|---|---|
+| `--check` | Only say whether there is a newer version. Changes nothing and exits `0` either way. |
+| `--channel <stable\|edge>` | Take the release from this [channel](../guides/choose-a-channel.md), even an older one. Without it, the channel is the one this version came from, and an update never goes back. |
+
+The release comes from this project's GitHub releases. Before it replaces anything,
+protostar checks its size and sha256 digest and runs it once. When an update fails or
+you stop it with Ctrl+C, the version you had stays and the exit code is `1`.
+
+- It replaces the binary that is running, wherever that is. A symbolic link to it stays.
+- A coding agent that is open keeps using the old `protostar mcp` until it restarts.
+- A command or hook that is just starting at the moment of the swap can stop with an
+  error. Run the command again. The next hook backs up what that one missed.
+- It refuses when you cannot write to the folder, for a development build, and on a
+  platform with no release binary (such as Linux on ARM), and says what to do instead.
+
+Versions up to 0.5.0 do not have this command: run the
+[install script](../get-started/installation.md) once more.
+
+### The notice
+
+When a newer version exists, protostar says so in one line after a command's output:
+
+```console
+protostar 0.7.0 is available, this is 0.6.0. Run protostar update
+```
+
+It looks at most once a day, while a command that talks to your registry runs, and
+does not make the command wait: if the answer is not there when the command ends, that
+day has no notice unless an earlier look already found the version. The notice goes to
+standard error, and only when both output streams are a terminal. There is none for
+hooks, `protostar mcp`, `--json`, with `CI` set, in development builds, or with
+[`PROTOSTAR_NO_UPDATE_CHECK`](./configuration.md#environment-variables) set. The
+request to GitHub says nothing about you or your registry.
+
 ## `protostar uninstall`
 
 Remove an installed protostar binary. Does not remove harness hooks — use

@@ -97,7 +97,8 @@ $ protostar install --dir <DIR>  # install to a custom location
 $ protostar install --no-modify-path   # skip the PATH edit (you manage it)
 ```
 
-To remove it later, see [Manage your installation](../guides/manage-your-installation.md).
+To update it later, run `protostar update`. Versions up to 0.5.0 do not have that command and need
+the install script once more. To remove it, see [Manage your installation](../guides/manage-your-installation.md).
 
 ## A note on versions
 

@@ -16,6 +16,18 @@ the very latest changes.
 If you do nothing, you are on **stable** — that is what the
 [install one-liner](../get-started/installation.md) gives you.
 
+## Switch channel
+
+With protostar installed, name the channel once. Later updates stay on it:
+
+```console
+$ protostar update --channel edge
+$ protostar update --channel stable
+```
+
+This installs that channel's newest release even when it is older than the version you
+have. Versions up to 0.5.0 have no `update` command and need the install script below.
+
 ## Install or switch to edge
 
 <details open>
@@ -82,6 +94,5 @@ independently and never step on each other. The full mechanics are in
 
 ## Updating
 
-To update within your channel, just re-run the matching install command above.
-For more on keeping current and cleaning up, see
+`protostar update` takes the newest release of the channel you are on. For more on keeping current and cleaning up, see
 [Manage your installation](./manage-your-installation.md).

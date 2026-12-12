@@ -3,6 +3,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Install;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -89,6 +90,7 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
         if (settings.Session is { } session)
         {
             BackgroundPush.DetachFromTerminal();
+            LoadedProgram.LoadAll();
             var throttle = settings.Throttle is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
             var one = new SessionSyncRequest(settings.Registry, settings.Harness, settings.HarnessHome, session, null, throttle);
             var exit = CapturePresenter.RenderBackgroundPush(await _sessions.SyncAsync(one, null, cancellation), Console.Out, CaptureLog.Append, CaptureRecords.Append);

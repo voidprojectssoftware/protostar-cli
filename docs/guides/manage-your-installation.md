@@ -10,8 +10,27 @@ binary lives, and removing it cleanly.
 
 ## Update protostar
 
-There is no separate "update" command — you re-run the installer for your
-[channel](./choose-a-channel.md), and it replaces the binary in place.
+```console
+$ protostar update --check   # only look
+$ protostar update           # install the newest release over this one
+```
+
+It takes the newest release of your [channel](./choose-a-channel.md), checks it, and
+replaces the binary where it is, so your hooks and the MCP server registration keep
+working. If anything goes wrong, the version you had stays. See the
+[command reference](../reference/commands.md#protostar-update).
+
+On a terminal, protostar also says once a day when a newer version exists. It never
+installs one by itself. Set `PROTOSTAR_NO_UPDATE_CHECK=1` to turn the notice off.
+
+:::note From 0.5.0 or older
+Versions up to 0.5.0 have no `update` command. Run the install script once more, and
+use `protostar update` from then on.
+:::
+
+### With the install script
+
+The install script replaces the binary too:
 
 <details open>
 <summary><strong>Windows (PowerShell)</strong></summary>
@@ -31,8 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/
 
 </details>
 
-On **edge**, re-run the `--channel edge` form to pull the newest rolling build.
-Confirm with `protostar --version`.
+On **edge**, use its [`--channel edge` form](./choose-a-channel.md#install-or-switch-to-edge).
 
 ## Install to a custom directory
 

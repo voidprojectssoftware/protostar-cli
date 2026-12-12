@@ -73,9 +73,9 @@ curl -k https://localhost:7443/v1/meta
 ### Sign-in says the registry's API major is unsupported
 
 The CLI and registry version independently and agree on an **API contract**. This
-message means the registry only speaks a major your CLI doesn't.
-[Update protostar](../guides/manage-your-installation.md) (or point at a compatible
-registry). The model is explained in [Registry concepts](/registry/concepts).
+message means the registry only speaks a major your CLI doesn't, and says which of
+the two to update. For the CLI that is
+[`protostar update`](../guides/manage-your-installation.md#update-protostar). The model is explained in [Registry concepts](/registry/concepts).
 
 ### "The registry refused the access token"
 

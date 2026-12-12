@@ -37,6 +37,11 @@ jobs:
       - name: Test
         run: dotnet test -c Release --no-build --verbosity normal
 
+      # Issue #178: publishes two versions as a release does and updates one to the other from a local fake GitHub:
+      # the swap on this OS, with `protostar mcp` running, and every way it can fail.
+      - name: Update from one published version to another
+        run: node scripts/check-update.mjs
+
       # Issue #90: the Windows one-liner broke under Windows PowerShell 5.1. Run this branch's
       # installer the way the documented one-liner does (a script block built from the script's text),
       # under powershell.exe 5.1 rather than pwsh, for both channels. It downloads the real release

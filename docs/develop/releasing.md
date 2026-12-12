@@ -49,6 +49,22 @@ for how to install each):
   versioned by MinVer (`0.X.Y-alpha.0.N`). Because the `edge` tag does not start
   with `v`, MinVer ignores it, so the two channels never collide.
 
+## What `protostar update` relies on
+
+Every installed copy reads these, so changing one strands the copies already out
+([ADR 0003](https://github.com/voidprojectssoftware/protostar-cli/blob/main/docs/architecture/decisions/0003-updating-the-cli-from-the-cli.md)):
+
+- the file names, `protostar-<platform>[.exe]`
+- `-p:ReleaseBuild=true` in the publish step, which marks a binary as one that may
+  replace itself
+- the `Version:` line in the edge release's notes
+
+`node scripts/check-update.mjs` runs an update between two published builds from a local
+stand-in for GitHub. CI runs it on Linux and Windows.
+
+When a release adds or changes a capture hook, say in its notes to run
+`protostar install-hooks` after updating: an update does not touch harness settings.
+
 While we are pre-1.0, stable releases stay in the `0.x` range
 (`bump-minor-pre-major` keeps a breaking change from jumping to `1.0.0`); cutting
 `1.0.0` will be a deliberate choice.
