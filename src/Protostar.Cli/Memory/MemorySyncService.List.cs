@@ -1,0 +1,218 @@
+using Protostar.Cli.Auth;
+using Protostar.Cli.Projects;
+using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
+
+namespace Protostar.Cli.Memory;
+
+/// <summary>What to list.</summary>
+/// <param name="Registry">The <c>--registry</c> option, or <c>null</c> for the environment or default.</param>
+/// <param name="HarnessHome">Override the harness config root.</param>
+/// <param name="Project">A project id or text in its name, <c>.</c> for the project of <paramref name="Directory"/>, or <c>null</c> for every project.</param>
+/// <param name="LocalOnly">List only this machine's files, without contacting the registry.</param>
+/// <param name="Directory">The folder the command runs in: what <c>.</c> stands for, and whose checkout accounts for its memory folder when no transcript does.</param>
+internal sealed record MemoryListRequest(string? Registry, string? HarnessHome, string? Project, bool LocalOnly, string Directory);
+
+/// <summary>How a memory file on this machine stands against what this machine last synced.</summary>
+/// <remarks>Never says how it compares with another machine's version.</remarks>
+internal enum MemoryLocalState
+{
+    /// <summary>As last synced.</summary>
+    BackedUp,
+
+    /// <summary>Not backed up yet.</summary>
+    New,
+
+    /// <summary>Changed here since the version it was last synced at.</summary>
+    Changed,
+
+    /// <summary>Deleted here, and the registry has not been told yet.</summary>
+    DeletedHere,
+
+    /// <summary>Over <see cref="MemorySyncService.MaxFileBytes"/>, so never backed up.</summary>
+    TooLarge,
+
+    /// <summary>Another machine's version left beside this machine's by a pull; never backed up.</summary>
+    ConflictCopy,
+
+    /// <summary>This machine recorded it as synced, but the registry does not hold that version (its database was rebuilt, say).</summary>
+    Missing,
+}
+
+/// <summary>One machine's copy of a memory file.</summary>
+/// <param name="MachineName"><c>null</c> once the machine is no longer registered.</param>
+/// <param name="Folder">The checkout the copy belongs to on that machine.</param>
+/// <param name="Version">The registry version the machine last sent or, for a file on this machine, last synced; <c>null</c> when it never was.</param>
+/// <param name="DeletedAt">When the registry was told the file was deleted there; <c>null</c> while it is present.</param>
+/// <param name="ThisMachine">Whether it is the machine the command runs on.</param>
+/// <param name="State">The file's state on disk; <c>null</c> for another machine's copy, and for this machine's when no file of it is here.</param>
+internal sealed record MemoryCopy(
+    Guid MachineId, string? MachineName, string Folder, int? Version, DateTimeOffset? DeletedAt, bool ThisMachine, MemoryLocalState? State);
+
+/// <summary>One memory file of a project.</summary>
+/// <param name="Versions">How many versions the registry keeps, numbered from 1; <c>null</c> when it has none of the file or was not asked.</param>
+/// <param name="UpdatedAt">When the registry last recorded a change to it, on any machine; <c>null</c> as for <paramref name="Versions"/>.</param>
+internal sealed record MemoryListedFile(string Path, int? Versions, DateTimeOffset? UpdatedAt, IReadOnlyList<MemoryCopy> Copies);
+
+/// <summary>A project's memory files, by path.</summary>
+/// <param name="ProjectId"><c>null</c> when the registry has no such project yet or was not asked.</param>
+/// <param name="Name">The registry's name, or the folder's own when the registry was not asked.</param>
+internal sealed record MemoryListedProject(Guid? ProjectId, string Name, IReadOnlyList<MemoryListedFile> Files);
+
+/// <summary>The result of listing memory.</summary>
+/// <param name="Failure">Why the registry's files are missing, or <see cref="SessionSyncFailure.None"/>; this machine's are listed either way.</param>
+/// <param name="Skipped">Memory folders on this machine that could not be matched to a project of their own, whatever the filter.</param>
+/// <param name="FolderProject">For <c>--project .</c>, the name of the folder's project.</param>
+internal sealed record MemoryListResult(
+    SessionSyncFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<MemoryListedProject> Projects, IReadOnlyList<SkippedMemoryFolder> Skipped,
+    string? FolderProject = null);
+
+/// <summary>The <c>memory list</c> half of <see cref="MemorySyncService"/>.</summary>
+/// <remarks>
+/// <para>
+/// Two sources, merged by project and path: the registry's files with the machines that sent each, and this machine's
+/// files as <c>memory status</c> plans them. Where the registry's copies include this machine's own folder, the file
+/// on disk replaces that copy, because it is the newer word on what this machine holds. Nothing here reads, compares
+/// or ranks what two machines' versions say: it reports which version each has.
+/// </para>
+/// <para>
+/// The registry keeps a copy only for a machine that sent the file, so another machine that pulled a file and never
+/// changed it is not listed. This machine's own pulled files are, from its ledger.
+/// </para>
+/// <para>
+/// The registry's answer is used whole or not at all: when any request fails, only this machine's files are listed,
+/// under their folders' names, so a partial answer never reads as the full list.
+/// </para>
+/// </remarks>
+internal sealed partial class MemorySyncService
+{
+    /// <inheritdoc />
+    public async Task<MemoryListResult> ListAsync(MemoryListRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryResolveRegistry(request.Registry, out var registry, out var detail))
+            return new MemoryListResult(SessionSyncFailure.InvalidRegistry, detail, null, [], []);
+
+        var (folders, skipped) = Find(request.HarnessHome, null, request.Directory);
+        var here = request.Project == "." ? _projects.Resolve(Path.GetFullPath(request.Directory)) : null;
+
+        var (failure, reason, answer) = request.LocalOnly
+            ? (SessionSyncFailure.None, null, null)
+            : await AskAsync(registry, folders, here, request.Project, cancellationToken);
+
+        var projects = new Dictionary<string, (Guid? Id, string Name, Dictionary<string, MemoryListedFile> Files)>(StringComparer.Ordinal);
+        foreach (var remote in answer?.Files ?? [])
+            projects[remote.ProjectId.ToString()] = (remote.ProjectId, remote.ProjectName, remote.Files.ToDictionary(f => f.Path, Listed, StringComparer.Ordinal));
+
+        foreach (var folder in folders)
+        {
+            var known = answer?.Folders[folder.Directory];
+            var (id, name) = (known?.ProjectId, known?.Name ?? FolderName(folder.Directory));
+            var isHere = here is not null && (DirectoryOf(here) == folder.Directory || id is not null && id == answer?.Here?.ProjectId);
+            if (here is null ? !Matches(id, name, request.Project) : !isHere)
+                continue;
+
+            var key = id?.ToString() ?? folder.Directory;
+            if (!projects.TryGetValue(key, out var project))
+                projects[key] = project = (id, name, new Dictionary<string, MemoryListedFile>(StringComparer.Ordinal));
+            AddLocal(project.Files, folder, Plan(registry, folder), asked: answer is not null);
+        }
+
+        return new MemoryListResult(
+            failure, reason, registry,
+            [.. projects.Values
+                .Where(p => p.Files.Count > 0)
+                .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(p => new MemoryListedProject(p.Id, p.Name, [.. p.Files.Values.OrderBy(f => f.Path, StringComparer.Ordinal)]))],
+            skipped,
+            here is null ? null : answer?.Here?.Name ?? FolderName(DirectoryOf(here)));
+    }
+
+    /// <summary>What the registry said, complete.</summary>
+    /// <param name="Files">The files of each project with memory that the filter lets through.</param>
+    /// <param name="Folders">The project of each local memory folder, by its checkout.</param>
+    /// <param name="Here">The project <c>--project .</c> names; <c>null</c> for any other filter.</param>
+    private sealed record RegistryAnswer(IReadOnlyList<RemoteMemoryProjectFiles> Files, IReadOnlyDictionary<string, RemoteProject> Folders, RemoteProject? Here);
+
+    private async Task<(SessionSyncFailure Failure, string? Detail, RegistryAnswer? Answer)> AskAsync(
+        Uri registry, IReadOnlyList<MemoryFolder> folders, ProjectFacts? here, string? filter, CancellationToken cancellationToken)
+    {
+        var connected = await ConnectReadOnlyAsync(registry, cancellationToken);
+        if (connected.Session is not { } session)
+            return (connected.Failure, connected.Detail, null);
+
+        RemoteProject? hereProject = null;
+        if (here is not null)
+        {
+            var resolved = await _projectApi.ResolveProjectAsync(registry, session.AccessToken, session.MachineId, here, cancellationToken);
+            if (!resolved.Ok)
+                return (SessionSyncFailure.RegistryUnreachable, resolved.Error, null);
+            hereProject = resolved.Value!;
+        }
+
+        var byFolder = new Dictionary<string, RemoteProject>(StringComparer.Ordinal);
+        foreach (var folder in folders)
+        {
+            var resolved = await _projectApi.ResolveProjectAsync(registry, session.AccessToken, session.MachineId, folder.Facts, cancellationToken);
+            if (!resolved.Ok)
+                return (SessionSyncFailure.RegistryUnreachable, resolved.Error, null);
+            byFolder[folder.Directory] = resolved.Value!;
+        }
+
+        var listed = await _api.ListMemoryProjectsAsync(registry, session.AccessToken, cancellationToken);
+        if (!listed.Ok)
+        {
+            var tooOld = listed.Error == ApiCompatibility.TooOld(RegistryCapability.Memory);
+            return (tooOld ? SessionSyncFailure.Incompatible : SessionSyncFailure.RegistryUnreachable, listed.Error, null);
+        }
+
+        var files = new List<RemoteMemoryProjectFiles>();
+        foreach (var project in listed.Value!.Where(p => here is null ? Matches(p.ProjectId, p.ProjectName, filter) : p.ProjectId == hereProject!.ProjectId))
+        {
+            var answered = await _api.ListMemoryFilesAsync(registry, session.AccessToken, project.ProjectId, cancellationToken);
+            if (!answered.Ok)
+                return (SessionSyncFailure.RegistryUnreachable, answered.Error, null);
+            files.Add(answered.Value!);
+        }
+
+        return (SessionSyncFailure.None, null, new RegistryAnswer(files, byFolder, hereProject));
+    }
+
+    private MemoryListedFile Listed(RemoteMemoryListedFile file)
+    {
+        var machine = _machine.Get();
+        return new MemoryListedFile(
+            file.Path, file.Versions.Count, file.UpdatedAt,
+            [.. file.Copies.Select(c => new MemoryCopy(c.MachineId, c.MachineName, c.Folder, c.Version, c.DeletedAt, c.MachineId == machine.Id, null))]);
+    }
+
+    // Adds a local folder's files to its project's, each in place of the registry's record of the same folder's copy.
+    private void AddLocal(Dictionary<string, MemoryListedFile> files, MemoryFolder folder, UploadPlan plan, bool asked)
+    {
+        var machine = _machine.Get();
+        foreach (var (path, state) in LocalFiles(plan))
+        {
+            var file = files.GetValueOrDefault(path) ?? new MemoryListedFile(path, null, null, []);
+            int? version = state is MemoryLocalState.BackedUp or MemoryLocalState.Changed or MemoryLocalState.DeletedHere ? plan.Entries[path].Version : null;
+            // Versions are numbered from 1 without gaps, so a number past the count is one the registry does not hold.
+            var missing = asked && state == MemoryLocalState.BackedUp && !(version <= file.Versions);
+            var copy = new MemoryCopy(machine.Id, machine.Name, folder.Directory, version, null, true, missing ? MemoryLocalState.Missing : state);
+            files[path] = file with { Copies = [.. file.Copies.Where(c => !(c.ThisMachine && c.Folder == folder.Directory)), copy] };
+        }
+    }
+
+    private static IEnumerable<(string Path, MemoryLocalState State)> LocalFiles(UploadPlan plan) =>
+        plan.UpToDate.Select(p => (p, MemoryLocalState.BackedUp))
+            .Concat(plan.Send.Select(s => (s.Path, s.IsNew ? MemoryLocalState.New : MemoryLocalState.Changed)))
+            .Concat(plan.Delete.Select(p => (p, MemoryLocalState.DeletedHere)))
+            .Concat(plan.Oversized.Select(o => (o.Path, MemoryLocalState.TooLarge)))
+            .Concat(plan.Conflicts.Select(p => (p, MemoryLocalState.ConflictCopy)));
+
+    // The registry's rule for --project: an id matches exactly, anything else is text in the name, ignoring case.
+    private static bool Matches(Guid? id, string name, string? filter) =>
+        string.IsNullOrWhiteSpace(filter)
+        || (Guid.TryParse(filter, out var wanted) ? id == wanted : name.Contains(filter, StringComparison.OrdinalIgnoreCase));
+
+    private static string DirectoryOf(ProjectFacts facts) => facts.MainWorktree ?? facts.Directory;
+
+    private static string FolderName(string directory) => Path.GetFileName(Path.TrimEndingDirectorySeparator(directory));
+}

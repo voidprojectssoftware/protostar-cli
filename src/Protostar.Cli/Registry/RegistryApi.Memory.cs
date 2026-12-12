@@ -41,6 +41,16 @@ internal sealed partial class RegistryApi : IMemoryApi
     }
 
     /// <inheritdoc />
+    public async Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Get, registry, $"/v1/memory/{projectId}", accessToken);
+        return await SendAsync(
+            request,
+            async response => await response.Content.ReadFromJsonAsync<RemoteMemoryProjectFiles>(TranscriptJson.Options) ?? throw new System.Text.Json.JsonException("Empty response."),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<ApiResult<RemoteMemoryContent>> GetMemoryContentAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken)
     {
         using var request = Request(HttpMethod.Get, registry, $"/v1/memory/{projectId}/content", accessToken);
@@ -56,9 +66,9 @@ internal sealed partial class RegistryApi : IMemoryApi
 
     /// <inheritdoc />
     public async Task<ApiResult<RemoteMemoryContent>> GetRedactedMemoryContentAsync(
-        Uri registry, string accessToken, Guid projectId, string? path, CancellationToken cancellationToken)
+        Uri registry, string accessToken, Guid projectId, string? path, int? version, CancellationToken cancellationToken)
     {
-        var query = "redacted=true" + (path is null ? "" : "&path=" + Uri.EscapeDataString(path));
+        var query = "redacted=true" + (path is null ? "" : "&path=" + Uri.EscapeDataString(path)) + (version is null ? "" : $"&version={version}");
         using var request = Request(HttpMethod.Get, registry, $"/v1/memory/{projectId}/content?{query}", accessToken);
         return await SendAsync(
             request,

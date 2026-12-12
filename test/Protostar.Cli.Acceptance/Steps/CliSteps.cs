@@ -160,6 +160,23 @@ public sealed partial class CliSteps : IDisposable
         File.WriteAllText(Path.Combine(project, key + ".jsonl"), "{\"type\":\"user\"}\n{\"type\":\"assistant\"}\n");
     }
 
+    [Given("a memory file {string} in the harness that no transcript accounts for")]
+    public void GivenAnUnmatchedMemoryFile(string file)
+    {
+        var memory = Path.Combine(_harness.ConfigDir, "projects", "-fixture-project", "memory");
+        Directory.CreateDirectory(memory);
+        File.WriteAllText(Path.Combine(memory, file), "A note.\n");
+    }
+
+    [Then("standard output is a JSON array naming the skipped memory folder")]
+    public void ThenStandardOutputNamesTheSkippedFolder()
+    {
+        var record = Assert.Single(JsonNode.Parse(Result.StandardOutput)!.AsArray())!;
+        Assert.Equal("skippedFolder", record["type"]!.GetValue<string>());
+        Assert.Equal("-fixture-project", record["folder"]!.GetValue<string>());
+        Assert.False(string.IsNullOrWhiteSpace(record["reason"]!.GetValue<string>()));
+    }
+
     // The --json contract (docs/reference/json-output.md): data alone on stdout, at most one error object on stderr.
     [Then("standard output is a JSON array whose records have ids {string}")]
     public void ThenStandardOutputIsAJsonArrayWithIds(string ids)

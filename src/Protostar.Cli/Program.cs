@@ -48,6 +48,7 @@ services.AddSingleton<IProjectService, ProjectService>();
 services.AddSingleton<IMemoryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IMemoryLedger, MemoryLedger>();
 services.AddSingleton<IMemorySyncService, MemorySyncService>();
+services.AddSingleton<IMemoryReader, MemoryReader>();
 services.AddSingleton<ISkillLedger, SkillLedger>();
 services.AddSingleton<ISkillPushService, SkillPushService>();
 services.AddSingleton<ISkillPullService, SkillPullService>();
@@ -173,11 +174,15 @@ app.Configure(config =>
 
     config.AddBranch(Named("memory"), memory =>
     {
-        memory.SetDescription("Back up the memory your agents keep about each project, bring it to this machine, and see what is not backed up.");
+        memory.SetDescription("Back up the memory your agents keep about each project, browse it across projects and machines, and bring it to this machine.");
         memory.AddCommand<MemoryPushCommand>("push")
             .WithDescription("Back up the agent memory on this machine to the registry: only what changed, and deletions as markers.");
         memory.AddCommand<MemoryStatusCommand>("status")
             .WithDescription("Show which memory files are not backed up. Works offline; exits 1 while anything is pending.");
+        memory.AddCommand<MemoryListCommand>("list")
+            .WithDescription("List the memory files of every project, and which machines hold each at which version.");
+        memory.AddCommand<MemoryShowCommand>("show")
+            .WithDescription("Print a memory file from the registry, with secrets redacted. The project need not be checked out here.");
         memory.AddCommand<MemoryPullCommand>("pull")
             .WithDescription("Bring the registry's memory to the checkouts of each project on this machine, never over a local file.");
     });

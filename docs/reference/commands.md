@@ -900,8 +900,8 @@ $ protostar sessions list --json -n 1
 
 ## `protostar memory`
 
-Back up the memory your agents keep about each project, and bring it to the same
-project on another machine. Claude Code keeps it in
+Back up the memory your agents keep about each project, browse it across projects
+and machines, and bring it to the same project on another machine. Claude Code keeps it in
 `<config root>/projects/<folder>/memory/`, one markdown file per note plus a
 `MEMORY.md` index. Each memory folder is filed under the
 [project](../guides/projects.md) of the checkout it belongs to, found from the
@@ -909,7 +909,8 @@ working directory a session transcript in the same folder records (the folder's
 name is never decoded), so memory and sessions share a project. `protostar memory`
 on its own prints its help.
 
-Every subcommand takes:
+Every subcommand takes these, except that `show` reads only the registry and has no
+`--harness-home`:
 
 | Option | Description |
 |---|---|
@@ -971,6 +972,77 @@ worth keeping into the file it is beside, then delete the copy.
 
 The exit code is `0` when nothing is pending and no conflict is left, and `1`
 otherwise.
+
+### `protostar memory list`
+
+List the memory files of every project, and which machines hold each one at which
+version. No project needs to be checked out here, and nothing is changed. It
+compares no content: two machines at different versions are shown side by side, and
+what to do about it is up to you.
+
+```console
+$ protostar memory list
+╭──────────────────────────┬───────────┬──────────┬────────────────────────────╮
+│ Project                  │ File      │ Versions │ Machines                   │
+├──────────────────────────┼───────────┼──────────┼────────────────────────────┤
+│ github.com/example/alpha │ MEMORY.md │        1 │ laptop (this machine) v1   │
+│ github.com/example/alpha │ dns.md    │        2 │ desktop v2                 │
+│                          │           │          │ laptop (this machine) v1   │
+│                          │           │          │ changed since, not backed  │
+│                          │           │          │ up                         │
+│ github.com/example/beta  │ MEMORY.md │        1 │ desktop v1                 │
+╰──────────────────────────┴───────────┴──────────┴────────────────────────────╯
+Skipped memory folder -tmp-scratch: No transcript records the folder it belongs
+to, so its project is unknown.
+```
+
+**Versions** is how many versions the registry keeps, numbered from 1. Read any of
+them with [`memory show --version`](#protostar-memory-show-path). **Machines** shows
+the version each machine last sent. The registry records only machines that sent a
+file, so another machine that pulled one and never changed it is not shown. For this
+machine the files on disk are used, pulled ones included, with a note when one is not
+backed up, changed since it was synced, deleted, too large, a conflict copy from a
+pull, or missing from the registry.
+
+When the registry cannot be reached, or you are not signed in, it lists the files on
+this machine under their folder's name, says why the rest are missing, and exits `1`.
+A memory folder here that cannot be matched to a project is named with the reason,
+whatever the filter.
+
+| Option | Description |
+|---|---|
+| `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (which may match several projects), or `.` for the project this folder belongs to. |
+| `--local` | Only the files on this machine, without contacting the registry. Exits `0`. |
+| `--json` | Print one JSON record per file instead of the table. See [JSON output](json-output.md#memory-list). |
+
+### `protostar memory show <PATH>`
+
+Print a memory file as the registry has it now. `PATH` is its path in the project's
+memory folder, as `memory list` shows it. The project does not need to be checked out
+here.
+
+```console
+$ protostar memory show dns.md --project alpha
+dns.md
+github.com/example/alpha · v2 · from desktop
+
+# DNS
+
+Records go in through the API, with token [redacted:github-token].
+```
+
+The registry redacts the secrets it recognises. One that cannot redact memory is
+refused, and nothing is read from it (see
+[Troubleshooting](troubleshooting.md#registry-too-old)). To get the stored bytes, use
+[`memory pull`](#protostar-memory-pull).
+
+| Option | Description |
+|---|---|
+| `-p, --project <ID\|NAME\|.>` | The project: its id, text in its name, or `.` for the project this folder belongs to (the default). A name that matches several projects with memory lists them and exits `1`. |
+| `--version <N>` | Show version N instead of the current one. |
+| `--json` | Print one JSON object instead of the text. See [JSON output](json-output.md#memory-show). |
+
+The exit code is `0` when the file was printed, and `1` otherwise.
 
 ### `protostar memory pull`
 

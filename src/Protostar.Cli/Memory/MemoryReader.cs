@@ -1,0 +1,148 @@
+using Protostar.Cli.Auth;
+using Protostar.Cli.Projects;
+using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
+
+namespace Protostar.Cli.Memory;
+
+/// <summary>Reads a project's memory from the registry with secrets redacted, for <c>protostar memory show</c> and the MCP server.</summary>
+internal interface IMemoryReader
+{
+    /// <summary>The memory files <paramref name="request"/> names, or why there are none to give.</summary>
+    /// <remarks>
+    /// Read-only, and nothing on this machine is read but the git facts of the folder <c>.</c> stands for. A registry
+    /// that does not list the <c>memory-redacted-read</c> capability is refused before any memory is asked for: it
+    /// would ignore <c>redacted=true</c> and serve the stored bytes, secrets included.
+    /// </remarks>
+    Task<MemoryReadResult> ReadAsync(MemoryReadRequest request, CancellationToken cancellationToken);
+}
+
+/// <summary>Which memory to read.</summary>
+/// <param name="Registry">The <c>--registry</c> option, or <c>null</c> for the environment or default.</param>
+/// <param name="Project">The project's id, or text in its name, matched against the projects that have memory; or <c>.</c>, with <paramref name="Directory"/>.</param>
+/// <param name="Path">Only this file, by its path in the memory folder; <c>null</c> for every file.</param>
+/// <param name="Version">That version of <paramref name="Path"/>, which it needs; <c>null</c> for the current one.</param>
+/// <param name="Directory">The folder <c>.</c> stands for; <c>null</c> when the caller has none, and <c>.</c> is then text like any other.</param>
+internal sealed record MemoryReadRequest(string? Registry, string Project, string? Path, int? Version = null, string? Directory = null);
+
+/// <summary>Whether <see cref="IMemoryReader.ReadAsync"/> found what it was asked for.</summary>
+internal enum MemoryReadOutcome
+{
+    Found,
+
+    /// <summary>No project with memory matches, or it has no such file or version.</summary>
+    NotFound,
+
+    /// <summary>The name matches more than one project; <see cref="MemoryReadResult.Candidates"/> lists them.</summary>
+    Ambiguous,
+
+    /// <summary>The registry could not be asked; <see cref="MemoryReadResult.Failure"/> says why.</summary>
+    Failed,
+}
+
+/// <summary>The result of reading a project's memory.</summary>
+/// <param name="Detail">For <see cref="MemoryReadOutcome.Failed"/> or <see cref="MemoryReadOutcome.NotFound"/>, the reason in words.</param>
+/// <param name="Candidates">For <see cref="MemoryReadOutcome.Ambiguous"/> and a project not found, the projects that have memory to choose from.</param>
+internal sealed record MemoryReadResult(
+    MemoryReadOutcome Outcome, SessionSyncFailure Failure, string? Detail, Uri? Registry, RemoteMemoryContent? Content,
+    IReadOnlyList<RemoteMemoryProject> Candidates)
+{
+    public static MemoryReadResult Fail(SessionSyncFailure failure, string? detail, Uri? registry) =>
+        new(MemoryReadOutcome.Failed, failure, detail, registry, null, []);
+
+    public static MemoryReadResult NotFound(string detail, Uri registry, IReadOnlyList<RemoteMemoryProject>? candidates = null) =>
+        new(MemoryReadOutcome.NotFound, SessionSyncFailure.None, detail, registry, null, candidates ?? []);
+}
+
+/// <summary>Production <see cref="IMemoryReader"/>.</summary>
+internal sealed class MemoryReader : IMemoryReader
+{
+    private readonly IAccessTokenProvider _tokens;
+    private readonly IRegistryCapabilities _capabilities;
+    private readonly IMemoryApi _api;
+    private readonly IProjectFactsResolver _facts;
+    private readonly IProjectApi _projects;
+    private readonly IMachineIdentity _machine;
+
+    public MemoryReader(
+        IAccessTokenProvider tokens, IRegistryCapabilities capabilities, IMemoryApi api, IProjectFactsResolver facts, IProjectApi projects, IMachineIdentity machine)
+    {
+        _tokens = tokens;
+        _capabilities = capabilities;
+        _api = api;
+        _facts = facts;
+        _projects = projects;
+        _machine = machine;
+    }
+
+    /// <inheritdoc />
+    public async Task<MemoryReadResult> ReadAsync(MemoryReadRequest request, CancellationToken cancellationToken)
+    {
+        Uri registry;
+        try
+        {
+            registry = RegistryEndpoint.Resolve(request.Registry);
+        }
+        catch (FormatException ex)
+        {
+            return MemoryReadResult.Fail(SessionSyncFailure.InvalidRegistry, ex.Message, null);
+        }
+
+        var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
+        if (lookup is not { State: SessionState.Current, Session: { } stored })
+            return MemoryReadResult.Fail(SessionSyncService.SessionFailure(lookup.State), null, registry);
+
+        // Strict: a registry too old to list capabilities is refused too, since it cannot say that it redacts.
+        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.MemoryRedactedRead);
+        if (!check.Ok)
+            return MemoryReadResult.Fail(SessionSyncService.CheckFailure(check), check.Detail, registry);
+
+        var (projectId, stopped) = request is { Project: ".", Directory: { } directory }
+            ? await FolderProjectAsync(registry, stored.AccessToken, directory, cancellationToken)
+            : await NamedProjectAsync(registry, stored.AccessToken, request.Project, cancellationToken);
+        if (stopped is not null)
+            return stopped;
+
+        var content = await _api.GetRedactedMemoryContentAsync(registry, stored.AccessToken, projectId, request.Path, request.Version, cancellationToken);
+        if (content.Ok)
+            return new MemoryReadResult(MemoryReadOutcome.Found, SessionSyncFailure.None, null, registry, content.Value, []);
+        // Refused: the path is not one a memory file could have, so there is no such file.
+        return content.MemoryUnknown || content.Refused
+            ? MemoryReadResult.NotFound(content.Error!, registry)
+            : MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, content.Error, registry);
+    }
+
+    private async Task<(Guid ProjectId, MemoryReadResult? Stopped)> FolderProjectAsync(Uri registry, string token, string directory, CancellationToken cancellationToken)
+    {
+        var resolved = await _projects.ResolveProjectAsync(registry, token, _machine.Get().Id, _facts.Resolve(Path.GetFullPath(directory)), cancellationToken);
+        if (!resolved.Ok)
+            return (default, MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, resolved.Error, registry));
+        return resolved.Value!.ProjectId is { } id
+            ? (id, null)
+            : (default, MemoryReadResult.NotFound($"This folder's project, {resolved.Value.Name}, has nothing in the registry. Name another with --project.", registry));
+    }
+
+    private async Task<(Guid ProjectId, MemoryReadResult? Stopped)> NamedProjectAsync(Uri registry, string token, string project, CancellationToken cancellationToken)
+    {
+        var projects = await _api.ListMemoryProjectsAsync(registry, token, cancellationToken);
+        if (!projects.Ok)
+            return (default, MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, projects.Error, registry));
+
+        // The registry's rule for a project filter: an id matches exactly, anything else is text in the name, ignoring case.
+        var matches = Guid.TryParse(project, out var id)
+            ? projects.Value!.Where(p => p.ProjectId == id).ToList()
+            : projects.Value!.Where(p => p.ProjectName.Contains(project, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count == 0)
+            return (default, MemoryReadResult.NotFound($"No project with memory matches '{project}'.", registry, projects.Value!));
+        if (matches.Count > 1)
+        {
+            // A name that is exactly one project's whole name picks it, so a project whose name another contains stays reachable.
+            var exact = matches.Where(p => string.Equals(p.ProjectName, project, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (exact.Count != 1)
+                return (default, new MemoryReadResult(MemoryReadOutcome.Ambiguous, SessionSyncFailure.None, null, registry, null, matches));
+            matches = exact;
+        }
+
+        return (matches[0].ProjectId, null);
+    }
+}

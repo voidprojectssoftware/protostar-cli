@@ -16,11 +16,15 @@ internal interface IMemoryApi
     /// <summary><c>GET /v1/memory</c>: the signed-in user's projects that have memory.</summary>
     Task<ApiResult<IReadOnlyList<RemoteMemoryProject>>> ListMemoryProjectsAsync(Uri registry, string accessToken, CancellationToken cancellationToken);
 
+    /// <summary><c>GET /v1/memory/{projectId}</c>: every memory file of the project, with its versions and each machine's copy. No content.</summary>
+    Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken);
+
     /// <summary><c>GET /v1/memory/{projectId}/content</c>: every memory file of the project with its current version's bytes.</summary>
     /// <remarks>A registry from before memory pull answers with an error that says to update it.</remarks>
     Task<ApiResult<RemoteMemoryContent>> GetMemoryContentAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory/{projectId}/content?redacted=true</c>: the project's memory files, or the one at <paramref name="path"/>, with secrets redacted.</summary>
+    /// <param name="version">That version of <paramref name="path"/>, which it needs; <c>null</c> for the current one.</param>
     /// <remarks>
     /// For reading memory as an agent should (registry#13); a pull needs the stored bytes and uses
     /// <see cref="GetMemoryContentAsync"/>. Callers check the <c>memory-redacted-read</c> capability first, because a
@@ -28,7 +32,7 @@ internal interface IMemoryApi
     /// with <see cref="ApiResult{T}.MemoryUnknown"/> set.
     /// </remarks>
     Task<ApiResult<RemoteMemoryContent>> GetRedactedMemoryContentAsync(
-        Uri registry, string accessToken, Guid projectId, string? path, CancellationToken cancellationToken);
+        Uri registry, string accessToken, Guid projectId, string? path, int? version, CancellationToken cancellationToken);
 }
 
 /// <summary>A project that has memory in the registry.</summary>
@@ -39,6 +43,35 @@ internal sealed record RemoteMemoryProject
 
     /// <summary>How many memory files it has, deleted ones included.</summary>
     [JsonPropertyName("files")] public int Files { get; init; }
+}
+
+/// <summary>A project's memory files without their content, as the registry lists them.</summary>
+internal sealed record RemoteMemoryProjectFiles
+{
+    [JsonPropertyName("projectId")] public Guid ProjectId { get; init; }
+    [JsonPropertyName("projectName")] public string ProjectName { get; init; } = "";
+    [JsonPropertyName("files")] public IReadOnlyList<RemoteMemoryListedFile> Files { get; init; } = [];
+}
+
+/// <summary>One memory file as the registry lists it: what it keeps of it, and which machines sent it.</summary>
+internal sealed record RemoteMemoryListedFile
+{
+    [JsonPropertyName("path")] public string Path { get; init; } = "";
+
+    /// <summary>Every version the registry keeps, oldest first.</summary>
+    [JsonPropertyName("versions")] public IReadOnlyList<RemoteMemoryVersion> Versions { get; init; } = [];
+
+    /// <summary>One per machine and folder that has sent the file. A machine that only pulled it has none.</summary>
+    [JsonPropertyName("copies")] public IReadOnlyList<RemoteMemoryCopy> Copies { get; init; } = [];
+
+    /// <summary>When a version was added or a copy changed.</summary>
+    [JsonPropertyName("updatedAt")] public DateTimeOffset UpdatedAt { get; init; }
+}
+
+/// <summary>One version of a memory file, as the registry lists it.</summary>
+internal sealed record RemoteMemoryVersion
+{
+    [JsonPropertyName("version")] public int Version { get; init; }
 }
 
 /// <summary>A project's memory files with their content, as the registry answers it.</summary>
@@ -73,6 +106,9 @@ internal sealed record RemoteMemoryFile
     /// <remarks>Empty from a registry older than protostar-cli#47.</remarks>
     [JsonPropertyName("history")] public IReadOnlyList<RemoteMemoryVersionBase> History { get; init; } = [];
 
+    /// <summary>Whether this is the file's current version, rather than an earlier one asked for by number.</summary>
+    [JsonPropertyName("current")] public bool Current { get; init; }
+
     /// <summary>Whether no machine's copy still has the file.</summary>
     [JsonPropertyName("deletedEverywhere")] public bool DeletedEverywhere { get; init; }
 
@@ -98,6 +134,12 @@ internal sealed record RemoteMemoryCopy
     [JsonPropertyName("machineName")] public string? MachineName { get; init; }
 
     [JsonPropertyName("folder")] public string Folder { get; init; } = "";
+
+    /// <summary>The version the copy last sent.</summary>
+    [JsonPropertyName("version")] public int Version { get; init; }
+
+    /// <summary>When the file was found deleted there; <c>null</c> while it is present.</summary>
+    [JsonPropertyName("deletedAt")] public DateTimeOffset? DeletedAt { get; init; }
 }
 
 /// <summary>One memory file to back up.</summary>

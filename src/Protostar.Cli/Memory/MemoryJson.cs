@@ -1,0 +1,46 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Protostar.Cli.Registry;
+
+namespace Protostar.Cli.Memory;
+
+/// <summary>The records <c>memory list</c> and <c>memory show</c> print with <c>--json</c>, under the contract of <see cref="Sessions.SessionsJson"/>.</summary>
+internal static class MemoryJson
+{
+    /// <summary>A project name matches more than one project with memory; the error's <c>projects</c> lists them.</summary>
+    public const string AmbiguousProject = "ambiguous_project";
+
+    /// <summary>The <c>projects</c> an error lists to choose from.</summary>
+    public static JsonObject Projects(IReadOnlyList<RemoteMemoryProject> projects) => new()
+    {
+        ["projects"] = new JsonArray([.. projects.Select(p => (JsonNode)new JsonObject { ["projectId"] = p.ProjectId, ["project"] = p.ProjectName, ["files"] = p.Files })]),
+    };
+
+    /// <summary>A <c>memory list</c> record: one file of one project, with each machine's copy.</summary>
+    public static JsonNode FileRecord(MemoryListedProject project, MemoryListedFile file) => JsonSerializer.SerializeToNode(
+        new FileRow(
+            "file", project.ProjectId, project.Name, file.Path, file.Versions, file.UpdatedAt,
+            [.. file.Copies.Select(c => new CopyRow(c.MachineId, c.MachineName, c.ThisMachine ? true : null, c.Folder, c.Version, c.DeletedAt, c.State))]),
+        TranscriptJson.Options)!;
+
+    /// <summary>A <c>memory list</c> record for a local memory folder that could not be matched to a project.</summary>
+    public static JsonNode SkippedRecord(SkippedMemoryFolder skipped) =>
+        new JsonObject { ["type"] = "skippedFolder", ["folder"] = skipped.Folder, ["reason"] = skipped.Reason };
+
+    /// <summary>The <c>memory show</c> record: one version of one file, with its redacted text.</summary>
+    public static JsonNode ShowRecord(RemoteMemoryContent project, RemoteMemoryFile file) => JsonSerializer.SerializeToNode(
+        new ShowRow(
+            project.ProjectId, project.ProjectName, file.Path, file.Version, file.Current, file.MachineId, file.MachineName,
+            file.DeletedEverywhere ? true : null, Encoding.UTF8.GetString(file.Content)),
+        TranscriptJson.Options)!;
+
+    private sealed record FileRow(
+        string Type, Guid? ProjectId, string Project, string Path, int? Versions, DateTimeOffset? UpdatedAt, IReadOnlyList<CopyRow> Copies);
+
+    private sealed record CopyRow(
+        Guid MachineId, string? MachineName, bool? ThisMachine, string Folder, int? Version, DateTimeOffset? DeletedAt, MemoryLocalState? State);
+
+    private sealed record ShowRow(
+        Guid ProjectId, string Project, string Path, int Version, bool Current, Guid MachineId, string? MachineName, bool? DeletedEverywhere, string Content);
+}
