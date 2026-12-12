@@ -769,6 +769,83 @@ still backs a dismissed copy up as a separate agent.
 | `--personal-only` | Only personal agents. |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
+## `protostar cluster`
+
+Group some of your skills, agents and projects under a name. A cluster holds references: a member that is renamed
+stays in, and one that is deleted from the registry drops out. A new item that takes a deleted one's name does not join,
+and neither does one restored with `push --force`. A cluster cannot contain another cluster.
+
+Clusters live in the registry, so these commands change nothing on this machine. They need a registry that lists the
+`clusters` capability. All of them take `--registry <URL>`, as elsewhere. With a read-only access token, only `list` and
+`show` work.
+
+### `protostar cluster list`
+
+List your clusters and how many skills, agents and projects each holds. `--json` prints
+[one record per cluster](json-output.md#cluster-list-and-cluster-show), with its members.
+
+### `protostar cluster show <NAME>`
+
+Show what is in a cluster, under each item's current name:
+
+```console
+$ protostar cluster show laptop
+laptop holds 2 skills, 1 project.
+╭─────────┬─────────────────────────╮
+│ Kind    │ Name                    │
+├─────────┼─────────────────────────┤
+│ skill   │ code-review             │
+│ skill   │ notes                   │
+│ project │ github.com/example/demo │
+╰─────────┴─────────────────────────╯
+```
+
+`--json` prints the same [record](json-output.md#cluster-list-and-cluster-show).
+
+### `protostar cluster create <NAME>`
+
+Create an empty cluster. A name is up to 64 letters, digits, `.`, `_` and `-`, starting with a letter or digit. `all` is
+not allowed, since it would be confused with everything you have.
+
+### `protostar cluster add <NAME> <ITEM...>`
+
+Add items to a cluster. An item is one of your personal skills, one of your personal agents, or a project:
+
+| `ITEM` | Means |
+|---|---|
+| `NAME` | Whatever has that name, when only one skill, agent or project does. |
+| `skill:NAME` | The personal skill. |
+| `agent:NAME` | The personal agent. |
+| `project:NAME` | The project, by its full name as `protostar project` shows it, or by its id. |
+| `project:.` | The project of the current folder. |
+
+A name that fits more than one item is never guessed. Nothing is added, and the command to run for each is printed:
+
+```console
+$ protostar cluster add laptop notes reviewer
+'reviewer' fits more than one item: the skill reviewer, the agent reviewer. Say which. Nothing changed.
+Run the one you mean:
+  protostar cluster add laptop notes skill:reviewer
+  protostar cluster add laptop notes agent:reviewer
+```
+
+A project brings its own skills, agents and memory, so one of its skills or agents cannot be added by itself. The command
+says which project to add. Either every item is added or none is. Adding one that is already in the cluster is not an error.
+
+### `protostar cluster remove <NAME> <ITEM...>`
+
+Take items out of a cluster, named as for `add`. The items are not deleted. A name is looked up among the cluster's members
+only, and one that is not a member is reported but is not an error.
+
+### `protostar cluster rename <OLD> <NEW>`
+
+Rename a cluster. What is in it stays.
+
+### `protostar cluster delete <NAME>`
+
+Delete a cluster, never what is in it. It says how many members stay and asks first. `-y` or `--yes` answers yes, and is
+needed when input is not a terminal.
+
 ## `protostar sessions`
 
 Back up your harness's session transcripts to the registry, see what is backed
