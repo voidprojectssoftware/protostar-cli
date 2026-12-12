@@ -53,6 +53,17 @@ public sealed class SkillPushServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_read_only_access_token_pushes_nothing()
+    {
+        var (sut, api) = Build([Skill("alpha")], lookup: SessionLookups.ReadOnlyToken(Registry));
+
+        var result = await sut.PushAsync(new SkillPushRequest([], null, null, null, Registry), CancellationToken.None);
+
+        Assert.Equal(SkillPushRunFailure.ReadOnlyToken, result.Failure);
+        Assert.Empty(api.Pushed);
+    }
+
+    [Fact]
     public async Task A_successful_push_is_recorded_and_the_next_run_skips_the_network()
     {
         var (sut, api) = Build([Skill("alpha")], Session());

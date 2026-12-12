@@ -65,7 +65,8 @@ internal sealed class SetupService : ISetupService
 
         Finish(InstallHooks(request.HarnessHome));
 
-        var scope = new SyncScope(request.Registry, request.HarnessHome, request.ProjectStart);
+        var pullOnly = signIn.SessionCheck?.Token is { ReadOnly: true };
+        var scope = new SyncScope(request.Registry, request.HarnessHome, request.ProjectStart, pullOnly);
 
         Finish(whyNotSignedIn == SetupSkip.None
             ? await _sync.SkillsAsync(scope, cancellationToken)
@@ -83,7 +84,7 @@ internal sealed class SetupService : ISetupService
 
         Finish(RegisterMcp(request.HarnessHome));
 
-        Finish(await BackUpSessionsAsync(request, whyNotSignedIn, interaction, cancellationToken));
+        Finish(await BackUpSessionsAsync(request, pullOnly ? SetupSkip.ReadOnlyToken : whyNotSignedIn, interaction, cancellationToken));
 
         return new SetupResult(registry, null, steps);
     }
@@ -104,6 +105,9 @@ internal sealed class SetupService : ISetupService
                     };
             case SessionVerification.Unreachable:
                 // Signing in again would fail the same way; say the registry is down rather than open a browser.
+                return new SetupStepResult(SetupStep.SignIn, SetupOutcome.Failed) { SessionCheck = check };
+            case SessionVerification.Rejected when check.FromEnvironment:
+                // The access token would still be used after a browser sign-in, and a container has no browser.
                 return new SetupStepResult(SetupStep.SignIn, SetupOutcome.Failed) { SessionCheck = check };
         }
 
@@ -149,7 +153,7 @@ internal sealed class SetupService : ISetupService
     }
 
     private async Task<SetupStepResult> BackUpSessionsAsync(
-        SetupRequest request, SetupSkip whyNotSignedIn, SetupInteraction interaction, CancellationToken cancellationToken)
+        SetupRequest request, SetupSkip whyNot, SetupInteraction interaction, CancellationToken cancellationToken)
     {
         var status = _sessions.Status(request.Registry, null, request.HarnessHome);
         if (status.Failure != SessionSyncFailure.None)
@@ -161,8 +165,8 @@ internal sealed class SetupService : ISetupService
 
         if (backlog.Transcripts == 0)
             return Step(SetupOutcome.AlreadyDone);
-        if (whyNotSignedIn != SetupSkip.None)
-            return Step(SetupOutcome.Skipped, whyNotSignedIn);
+        if (whyNot != SetupSkip.None)
+            return Step(SetupOutcome.Skipped, whyNot);
 
         // A first backup can be many gigabytes, so it never starts without a yes: the flag, or an answer on a terminal.
         if (!request.Yes)

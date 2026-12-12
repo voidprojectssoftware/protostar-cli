@@ -90,7 +90,7 @@ internal sealed class MemoryReader : IMemoryReader
 
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } stored })
-            return MemoryReadResult.Fail(SessionSyncService.SessionFailure(lookup.State), null, registry);
+            return MemoryReadResult.Fail(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry);
 
         // Strict: a registry too old to list capabilities is refused too, since it cannot say that it redacts.
         var check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.MemoryRedactedRead);

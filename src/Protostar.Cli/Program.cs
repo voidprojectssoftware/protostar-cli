@@ -30,9 +30,12 @@ services.AddSingleton<ISkillService, SkillService>();
 services.AddSingleton<IHookInstallService, HookInstallService>();
 services.AddSingleton<ITokenStore, TokenStore>();
 services.AddSingleton<IDefaultRegistryStore, DefaultRegistryStore>();
+services.AddSingleton<IEnvironmentToken, EnvironmentToken>();
 services.AddSingleton<IAccessTokenProvider, AccessTokenProvider>();
+services.AddSingleton<IAccessTokenManager, AccessTokenManager>();
 services.AddSingleton<RegistryApi>();
 services.AddSingleton<IRegistryApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IAccessTokenApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ITranscriptApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IRegistryCapabilities, RegistryCapabilities>();
 services.AddSingleton<ISessionLedger, SessionLedger>();
@@ -209,7 +212,17 @@ app.Configure(config =>
         auth.AddCommand<LogoutCommand>("logout")
             .WithDescription("Remove the stored session for the registry.");
         auth.AddCommand<StatusCommand>("status")
-            .WithDescription("Show whether you are signed in to the registry.");
+            .WithDescription("Show whether you are signed in to the registry, or which access token is in use.");
+        auth.AddBranch("token", token =>
+        {
+            token.SetDescription("Create, list and revoke access tokens, which sign in a machine without a browser, such as a container.");
+            token.AddCommand<TokenCreateCommand>("create")
+                .WithDescription("Create an access token and show its value once. Set PROTOSTAR_TOKEN to it where it is used.");
+            token.AddCommand<TokenListCommand>("list")
+                .WithDescription("List your access tokens, expired ones included. Never their values.");
+            token.AddCommand<TokenRevokeCommand>("revoke")
+                .WithDescription("Revoke an access token by name. Whatever still uses it is refused from then on.");
+        });
     });
 });
 

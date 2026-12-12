@@ -1032,6 +1032,19 @@ public sealed class SessionSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_read_only_access_token_pushes_nothing_registers_no_machine_and_marks_no_failure()
+    {
+        WriteSession("""{"n":1}""");
+        _session = SessionLookups.ReadOnlyToken(Registry);
+
+        var result = await HookPush(SessionFile);
+
+        Assert.Equal(SessionSyncFailure.ReadOnlyToken, result.Failure);
+        Assert.Equal(0, _registry.MachineRegistrations);
+        Assert.Null(Mark(SessionId));
+    }
+
+    [Fact]
     public async Task A_manual_push_that_cannot_reach_the_registry_marks_nothing()
     {
         WriteSession("""{"n":1}""");

@@ -13,6 +13,7 @@ behavior.
 | Variable | Affects | Default |
 |---|---|---|
 | `PROTOSTAR_REGISTRY_URL` | The registry every command (hooks included) talks to | the saved default, then `https://localhost:7443` |
+| `PROTOSTAR_TOKEN` | An [access token](#access-tokens) to use instead of any stored sign-in, for a machine without a browser | none |
 | `PROTOSTAR_CONFIG_DIR` | Where your session/credentials are stored | `~/.protostar` |
 | `PROTOSTAR_HARNESS_ROOT` | The harness config root `install-hooks` writes to | the harness default (e.g. `~/.claude`) |
 | `CLAUDE_CONFIG_DIR` | Claude Code's own config root, honored when set | `~/.claude` |
@@ -50,6 +51,22 @@ $ protostar auth status
 Logged in to https://registry.example as alice.
 Registry from /home/alice/.protostar/config.json (saved by setup or auth login).
 ```
+
+### Access tokens
+
+Set `PROTOSTAR_TOKEN` to a value from
+[`protostar auth token create`](commands.md#protostar-auth-token-create) and every command, the MCP server and the
+capture hooks use it, with nothing stored.
+
+- It wins over a stored sign-in. It is never written to disk, never refreshed and never printed. When it stops
+  working the command says so and does not fall back to the sign-in.
+- The machine is the token's: its name and id replace those in `machine.json`, so every container with the token is one
+  machine.
+- With a read-only token `protostar sync` pulls, uploads nothing and says so once. The push commands say why they do
+  nothing and exit `1`. The hooks do nothing and report no failure.
+- It is only sent over HTTPS, or to a registry on this computer.
+
+[Run it in a container](/registry/self-hosting/containers) walks through it.
 
 ### Harness root resolution order
 

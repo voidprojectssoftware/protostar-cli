@@ -32,6 +32,8 @@ internal sealed partial class SessionSyncService
             return new SessionListResult(status.Failure, status.Detail, status.Registry, []);
         var registry = status.Registry!;
         var limit = Math.Clamp(query.Limit, 1, 200);
+        // First, because with an access token the machine is the token's, known once the registry has described it.
+        var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         var machine = _machine.Get();
 
         // Another machine's list has none of this machine's sessions, pending or not.
@@ -41,10 +43,9 @@ internal sealed partial class SessionSyncService
         string? detail = null;
         string? token = null;
         IReadOnlyList<RemoteTranscript> remote = [];
-        var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } stored })
         {
-            failure = SessionFailure(lookup.State);
+            (failure, detail) = (SessionFailure(lookup.State), lookup.Problem);
         }
         else if (await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Sessions) is { Ok: false } check)
         {

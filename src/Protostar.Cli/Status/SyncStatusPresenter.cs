@@ -36,7 +36,9 @@ internal static class SyncStatusPresenter
         if (status.FailedSessions.Count > 0)
             grid.AddRow("[grey]Retrying[/]", $"[yellow]{SessionsPresenter.Count(status.FailedSessions.Count, "session")} whose backup failed[/], " +
                 $"oldest {SessionsPresenter.Ago(status.FailedSessions[0].FailedAt)}; the next hook that reaches the registry retries them.");
-        grid.AddRow("[grey]Pending[/]", status.PendingBytes == 0
+        grid.AddRow("[grey]Pending[/]", status.Token is { ReadOnly: true } && status.PendingBytes > 0
+            ? $"{SessionsPresenter.Bytes(status.PendingBytes)} in {SessionsPresenter.Count(status.PendingTranscripts, "transcript")} [grey](not backed up: the access token is read-only)[/]"
+            : status.PendingBytes == 0
             ? "nothing; every transcript is backed up"
             : $"{SessionsPresenter.Bytes(status.PendingBytes)} in {SessionsPresenter.Count(status.PendingTranscripts, "transcript")} [grey](goes with the next hook, or run `protostar sessions push`)[/]");
         AnsiConsole.Write(grid);
@@ -44,7 +46,9 @@ internal static class SyncStatusPresenter
 
         if (problems.Count == 0)
         {
-            AnsiConsole.MarkupLine("[green]This machine is syncing.[/]");
+            AnsiConsole.MarkupLine(status.Token is { ReadOnly: true }
+                ? "[green]This machine can pull.[/] Its access token is read-only, so nothing is backed up from here."
+                : "[green]This machine is syncing.[/]");
             return 0;
         }
 
@@ -68,7 +72,14 @@ internal static class SyncStatusPresenter
         ["ok"] = status.Problems.Count == 0,
         ["registry"] = status.Registry.GetLeftPart(UriPartial.Authority),
         ["registrySource"] = Node(status.Source),
-        ["signIn"] = Node(new { state = status.SignIn, login = status.Login }),
+        ["signIn"] = Node(new
+        {
+            state = status.SignIn,
+            login = status.Login,
+            accessToken = status.FromEnvironment
+                ? new { name = status.Token?.Name, readOnly = status.Token?.ReadOnly, expiresAt = status.Token?.ExpiresAt, problem = status.TokenProblem }
+                : null,
+        }),
         ["hooks"] = Node(status.Hooks.Select(h => new { harness = h.Harness, settingsPath = h.SettingsPath, installed = h.Installed, error = h.Error })),
         ["backups"] = Node(status.Backups.Select(b => new
         {
@@ -92,6 +103,17 @@ internal static class SyncStatusPresenter
     private static string SignIn(SyncStatus status)
     {
         var who = status.Login is { Length: > 0 } login ? $" as [aqua]{Markup.Escape(login)}[/]" : string.Empty;
+        if (status.FromEnvironment)
+        {
+            return status.SignIn switch
+            {
+                SignInState.SignedIn => $"[green]using the {Markup.Escape(AccessTokenPresenter.Describe(status.Token!))}[/]{who}",
+                SignInState.NotChecked => $"using the access token in {AuthConstants.TokenEnvVar} [grey](not checked with the registry: --offline)[/]",
+                SignInState.Rejected => $"[red]the access token in {AuthConstants.TokenEnvVar} does not work[/]",
+                _ => $"[yellow]using the access token in {AuthConstants.TokenEnvVar}, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
+            };
+        }
+
         return status.SignIn switch
         {
             SignInState.SignedIn => $"[green]signed in[/]{who}",
@@ -108,6 +130,7 @@ internal static class SyncStatusPresenter
             return "[red]no harness found that takes capture hooks[/]";
         return string.Join("\n", status.Hooks.Select(h =>
             h.Error is not null ? $"{Markup.Escape(h.Harness)}: [red]settings unreadable[/] [grey]({Markup.Escape(h.Error)})[/]"
+            : !h.Installed && status.Token is { ReadOnly: true } ? $"{Markup.Escape(h.Harness)}: not installed [grey](not needed with a read-only access token)[/]"
             : h.Installed ? $"{Markup.Escape(h.Harness)}: [green]installed[/] [grey]({Markup.Escape(h.SettingsPath)})[/]"
             : $"{Markup.Escape(h.Harness)}: [red]not installed[/] [grey]({Markup.Escape(h.SettingsPath)})[/]"));
     }
@@ -137,6 +160,7 @@ internal static class SyncStatusPresenter
     private static string Advice(SyncProblem problem, SyncStatus status) => problem switch
     {
         SyncProblem.NotSignedIn => $"Not signed in to {status.Registry.GetLeftPart(UriPartial.Authority)}, so nothing backs up. Run `protostar auth login`.",
+        SyncProblem.SessionRejected when status.FromEnvironment => status.TokenProblem ?? $"The access token in {AuthConstants.TokenEnvVar} does not work.",
         SyncProblem.SessionRejected => "The registry refused the stored sign-in. Run `protostar auth login`.",
         SyncProblem.RegistryUnreachable => "The registry did not answer. Backups wait until it does; check the URL and your connection, or run `protostar status --offline`.",
         SyncProblem.NoHarness => "No harness was found to install capture hooks into. Pass --harness-home if it lives elsewhere.",
@@ -150,6 +174,7 @@ internal static class SyncStatusPresenter
 
     private static string Hint(SyncStatus status, CaptureKind kind) => status.Backups.First(b => b.Kind == kind).LastReason switch
     {
+        CaptureFailure.NotSignedIn or CaptureFailure.SessionExpired when status.FromEnvironment => $": {status.Backups.First(b => b.Kind == kind).LastError}",
         CaptureFailure.NotSignedIn or CaptureFailure.SessionExpired => ": not signed in. Run `protostar auth login`.",
         CaptureFailure.RegistryUnreachable => ": the registry could not be reached. They resume on their own once it can.",
         CaptureFailure.Incompatible => ": the registry does not offer what they need (the newest failure says what). Update the registry; they resume on their own once it does.",

@@ -1,3 +1,5 @@
+using Protostar.Cli.Registry;
+
 namespace Protostar.Cli.Auth;
 
 /// <summary>Signs in to a registry through the browser, and checks whether the stored session still works.</summary>
@@ -46,7 +48,17 @@ internal enum SessionVerification
 /// <param name="Session">The stored session; <c>null</c> for <see cref="SessionVerification.NoSession"/>.</param>
 /// <param name="Verification">What the registry said.</param>
 /// <param name="Login">The registry's login for the user when verified, otherwise the stored one; <c>null</c> when unknown.</param>
-internal sealed record SessionCheck(Uri Registry, StoredToken? Session, SessionVerification Verification, string? Login);
+internal sealed record SessionCheck(Uri Registry, StoredToken? Session, SessionVerification Verification, string? Login)
+{
+    /// <summary>Whether the access token in <c>PROTOSTAR_TOKEN</c> was checked rather than a stored session.</summary>
+    public bool FromEnvironment { get; init; }
+
+    /// <summary>What that access token is, when it was verified.</summary>
+    public AccessTokenInfo? Token { get; init; }
+
+    /// <summary>Why that access token cannot be used, for people.</summary>
+    public string? Problem { get; init; }
+}
 
 /// <summary>Why a sign-in did not complete.</summary>
 internal enum SignInFailure

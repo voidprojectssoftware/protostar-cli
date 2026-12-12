@@ -51,7 +51,7 @@ internal sealed class AgentChangeService : IAgentChangeService
                 SessionState.RegistryUnreachable => AgentPullRunFailure.RegistryUnreachable,
                 _ => AgentPullRunFailure.SessionExpired,
             };
-            return AgentTargetResult.Fail(failure, null, registry);
+            return AgentTargetResult.Fail(failure, lookup.Problem, registry);
         }
 
         // Rename and delete are part of the `agents` capability; a project agent needs the registry's projects too.

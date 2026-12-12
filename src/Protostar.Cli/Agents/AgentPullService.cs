@@ -687,7 +687,7 @@ internal sealed class AgentPullService : IAgentPullService
                 SessionState.RegistryUnreachable => AgentPullRunFailure.RegistryUnreachable,
                 _ => AgentPullRunFailure.SessionExpired,
             };
-            return Context.Fail(failure, null, registry);
+            return Context.Fail(failure, lookup.Problem, registry);
         }
 
         var check = projectStart is null

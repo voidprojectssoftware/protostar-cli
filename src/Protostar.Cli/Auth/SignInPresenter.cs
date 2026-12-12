@@ -29,6 +29,15 @@ internal static class SignInPresenter
         var login = Markup.Escape(check.Login ?? "(unknown)");
         switch (check.Verification)
         {
+            case SessionVerification.Verified when check.Token is { } token:
+                AnsiConsole.MarkupLine($"[green]Using the {Markup.Escape(AccessTokenPresenter.Describe(token))}[/] for [grey]{authority}[/] as [aqua]{login}[/].");
+                AnsiConsole.MarkupLine($"[grey]It comes from {AuthConstants.TokenEnvVar}, which is used instead of any stored sign-in.[/]");
+                break;
+            case var verification when check.FromEnvironment:
+                AnsiConsole.MarkupLine(verification == SessionVerification.Unreachable
+                    ? $"[yellow]Using the access token in {AuthConstants.TokenEnvVar}[/] for [grey]{authority}[/] [grey](could not verify it; the registry may be unreachable).[/]"
+                    : $"[red]The access token in {AuthConstants.TokenEnvVar} does not work[/] for [grey]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
+                break;
             case SessionVerification.NoSession:
                 AnsiConsole.MarkupLine($"Not logged in to [grey]{authority}[/].");
                 break;

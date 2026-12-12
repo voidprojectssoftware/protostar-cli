@@ -23,6 +23,9 @@ public static class CliRunner
     /// <summary>The throwaway <c>PROTOSTAR_CONFIG_DIR</c> every run shares, where credentials are stored.</summary>
     public static string ConfigDir => LazyConfigDir.Value;
 
+    /// <summary>What <c>PROTOSTAR_TOKEN</c> is for the scenario's runs; unset by default, whatever the developer's shell has.</summary>
+    public static readonly AsyncLocal<string?> AccessToken = new();
+
     /// <summary>Absolute path to the protostar binary under test.</summary>
     public static string BinaryPath => LazyBinary.Value;
 
@@ -76,6 +79,7 @@ public static class CliRunner
         return await shell
             .WithEnvironmentVariables(env => env
                 .Set("PROTOSTAR_CONFIG_DIR", LazyConfigDir.Value)
+                .Set("PROTOSTAR_TOKEN", AccessToken.Value)
                 .Set("PROTOSTAR_HARNESS_ROOT", harnessRoot)
                 .Build())
             .WithStandardInputPipe(PipeSource.FromString(stdin))
@@ -87,6 +91,7 @@ public static class CliRunner
     // (which would register the MCP server in their own ~/.claude.json) and prints the command instead.
     private static void Isolated(CliWrap.Builders.EnvironmentVariablesBuilder env) => env
         .Set("PROTOSTAR_CONFIG_DIR", LazyConfigDir.Value)
+        .Set("PROTOSTAR_TOKEN", AccessToken.Value)
         .Set("PROTOSTAR_CLAUDE", Path.Combine(LazyConfigDir.Value, "no-claude-here"));
 
     private static string ResolveBinary()

@@ -35,10 +35,13 @@ internal enum SyncStop
 /// <summary>The result of a sync.</summary>
 /// <param name="Registry">The registry synced with; <c>null</c> when the URL was invalid.</param>
 /// <param name="Stop">Why no step ran, or <see cref="SyncStop.None"/>.</param>
-/// <param name="Detail">The invalid URL's reason, for <see cref="SyncStop.InvalidRegistry"/>.</param>
+/// <param name="Detail">The invalid URL's reason, for <see cref="SyncStop.InvalidRegistry"/>, or why the access token in use does not work, for <see cref="SyncStop.NotSignedIn"/>.</param>
 /// <param name="Steps">The skills, agents and memory steps, in order; empty when <paramref name="Stop"/> is set.</param>
 internal sealed record SyncResult(Uri? Registry, SyncStop Stop, string? Detail, IReadOnlyList<SetupStepResult> Steps)
 {
+    /// <summary>Whether nothing was pushed because the access token in use is read-only.</summary>
+    public bool PullOnly { get; init; }
+
     /// <summary>True when the steps ran, none failed, nothing was refused and nothing is left for the user to decide.</summary>
     /// <remarks>Not the same as level with the registry: something may have been left out, which is neither a failure nor a decision.</remarks>
     public bool Succeeded => Stop == SyncStop.None && NotBackedUp.Count == 0 &&
@@ -87,9 +90,12 @@ internal sealed class SyncService : ISyncService
         if (check.Verification != SessionVerification.Verified)
         {
             var stop = check.Verification == SessionVerification.Unreachable ? SyncStop.RegistryUnreachable : SyncStop.NotSignedIn;
-            return new SyncResult(registry, stop, null, []);
+            return new SyncResult(registry, stop, check.Problem, []);
         }
 
+        // Not tried at all, rather than refused once per step: the summary says it once.
+        var pullOnly = check.Token is { ReadOnly: true };
+        scope = scope with { PullOnly = pullOnly };
         var steps = new List<SetupStepResult>();
         foreach (var step in new Func<SyncScope, CancellationToken, Task<SetupStepResult>>[] { _steps.SkillsAsync, _steps.AgentsAsync, _steps.MemoryAsync })
         {
@@ -97,6 +103,6 @@ internal sealed class SyncService : ISyncService
             steps.Add(result);
             stepFinished(result);
         }
-        return new SyncResult(registry, SyncStop.None, null, steps);
+        return new SyncResult(registry, SyncStop.None, null, steps) { PullOnly = pullOnly };
     }
 }

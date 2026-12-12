@@ -277,10 +277,46 @@ public sealed class SyncStatusTests : IDisposable
         Assert.False(sessions.TryGetProperty("lastSuccessAt", out _));
     }
 
+    [Fact]
+    public async Task A_read_only_access_token_is_named_and_missing_hooks_or_old_failures_are_not_problems()
+    {
+        var info = new AccessTokenInfo { Name = "viewer", ReadOnly = true, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) };
+        var signIn = new FakeSignIn { Check = new SessionCheck(new Uri(Registry), null, SessionVerification.Verified, "dev") { FromEnvironment = true, Token = info } };
+
+        var status = await Service(signedIn: false, signIn, HookChange.Unchanged, records: [Failed(CaptureKind.Skills, DateTimeOffset.UtcNow)], token: EnvironmentTokens.Set())
+            .CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        Assert.Empty(status.Problems);
+        var token = SyncStatusPresenter.ToJson(status)["signIn"]!["accessToken"]!;
+        Assert.Equal("viewer", token["name"]!.GetValue<string>());
+        Assert.True(token["readOnly"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public async Task A_refused_access_token_is_a_problem_and_no_stored_sign_in_is_used_instead()
+    {
+        var signIn = new FakeSignIn { Check = new SessionCheck(new Uri(Registry), null, SessionVerification.Rejected, null) { FromEnvironment = true, Problem = "revoked" } };
+
+        var status = await Service(signedIn: true, signIn, token: EnvironmentTokens.Set()).CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        Assert.Equal([SyncProblem.SessionRejected], status.Problems);
+        Assert.Equal("revoked", status.TokenProblem);
+    }
+
+    [Fact]
+    public async Task Offline_an_access_token_is_reported_without_asking_the_registry()
+    {
+        var signIn = new FakeSignIn();
+
+        var status = await Service(signedIn: false, signIn, token: EnvironmentTokens.Set()).CheckAsync(new SyncStatusRequest(Registry, null, Offline: true), CancellationToken.None);
+
+        Assert.Equal((SignInState.NotChecked, true, 0), (status.SignIn, status.FromEnvironment, signIn.Calls));
+    }
+
     private static SyncStatusService Service(
         bool signedIn = true, FakeSignIn? signIn = null, HookChange hooks = HookChange.Removed, FakeLedger? ledger = null,
-        IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0) =>
-        new(new FakeTokens(signedIn), signIn ?? new FakeSignIn(), new FakeHooks(hooks), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
+        IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0, IEnvironmentToken? token = null) =>
+        new(new FakeTokens(signedIn), token ?? EnvironmentTokens.None, signIn ?? new FakeSignIn(), new FakeHooks(hooks), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
             () => records ?? []);
 
     private sealed class FakeTokens(bool signedIn) : ITokenStore
@@ -301,12 +337,15 @@ public sealed class SyncStatusTests : IDisposable
 
         public bool Hangs { get; init; }
 
+        /// <summary>What to answer instead of a verified session.</summary>
+        public SessionCheck? Check { get; init; }
+
         public async Task<SessionCheck> CheckAsync(Uri registry, CancellationToken cancellationToken)
         {
             Calls++;
             if (Hangs)
                 await Task.Delay(Timeout.Infinite, cancellationToken);
-            return new SessionCheck(registry, null, SessionVerification.Verified, "dev");
+            return Check ?? new SessionCheck(registry, null, SessionVerification.Verified, "dev");
         }
 
         public Task<SignInResult> SignInAsync(Uri registry, SignInOptions options, CancellationToken cancellationToken) =>

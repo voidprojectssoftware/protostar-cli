@@ -213,8 +213,10 @@ internal sealed class SkillPushService : ISkillPushService
                 SessionState.RegistryUnreachable => SkillPushRunFailure.RegistryUnreachable,
                 _ => SkillPushRunFailure.SessionExpired,
             };
-            return SkillPushRunResult.Fail(failure, null, registry);
+            return SkillPushRunResult.Fail(failure, lookup.Problem, registry);
         }
+        if (lookup.ReadOnly)
+            return SkillPushRunResult.Fail(SkillPushRunFailure.ReadOnlyToken, AccessTokenPresenter.ReadOnly, registry);
 
         if (request.As is { } asNew && pending.Count > 0)
         {

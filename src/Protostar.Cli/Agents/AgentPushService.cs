@@ -250,8 +250,10 @@ internal sealed class AgentPushService : IAgentPushService
                 SessionState.RegistryUnreachable => AgentPushRunFailure.RegistryUnreachable,
                 _ => AgentPushRunFailure.SessionExpired,
             };
-            return AgentPushRunResult.Fail(noSession, null, registry);
+            return AgentPushRunResult.Fail(noSession, lookup.Problem, registry);
         }
+        if (lookup.ReadOnly)
+            return AgentPushRunResult.Fail(AgentPushRunFailure.ReadOnlyToken, AccessTokenPresenter.ReadOnly, registry);
 
         // An older registry has no /v1/agents: say so before anything is sent, rather than failing on a 404.
         var projectAgents = pending.Concat(unconfirmed).Concat(renamedHere).Any(p => selected[p.Index].Scope == AgentScope.Project);

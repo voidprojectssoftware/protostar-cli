@@ -1,0 +1,80 @@
+using System.Globalization;
+using System.Text.Json;
+using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
+using Spectre.Console;
+
+namespace Protostar.Cli.Auth;
+
+/// <summary>The console face of <see cref="IAccessTokenManager"/>, and the words for an access token in use.</summary>
+internal static class AccessTokenPresenter
+{
+    /// <summary>Why a push does nothing with a read-only token.</summary>
+    public const string ReadOnly = "The access token in use is read-only, so nothing is backed up from here.";
+
+    /// <summary>Prints the new token's value, alone on standard output, and everything about it on standard error.</summary>
+    /// <remarks>So <c>$(protostar auth token create --name ci)</c> is the value and nothing else.</remarks>
+    public static int RenderCreated(TokenResult<CreatedAccessToken> result)
+    {
+        if (result.Value is not { } created)
+            return Failed(result.Error);
+
+        var token = created.AccessToken;
+        Console.Error.WriteLine(
+            $"Created the {(token.ReadOnly ? "read-only " : "")}access token '{token.Name}' for {RegistryEndpoint.CredentialKey(result.Registry!)}. It works until {Day(token.ExpiresAt)}.");
+        Console.Error.WriteLine($"This is the only time its value is shown. Set {AuthConstants.TokenEnvVar} to it where it is used:");
+        Console.Out.WriteLine(created.Value);
+        return 0;
+    }
+
+    public static int RenderList(TokenResult<IReadOnlyList<AccessTokenInfo>> result, bool json)
+    {
+        if (result.Value is not { } tokens)
+            return json ? SessionsJson.Error(result.Code!, result.Error!) : Failed(result.Error);
+
+        if (json)
+        {
+            SessionsJson.WriteArray(tokens.Select(t => JsonSerializer.SerializeToNode(t, TranscriptJson.Options)!));
+            return 0;
+        }
+
+        if (tokens.Count == 0)
+        {
+            AnsiConsole.MarkupLine("No access tokens. Create one with [blue]protostar auth token create --name NAME[/].");
+            return 0;
+        }
+
+        var table = new Table().AddColumns("Name", "Access", "Created", "Expires");
+        foreach (var t in tokens)
+        {
+            table.AddRow(
+                Markup.Escape(t.Name),
+                t.ReadOnly ? "read-only" : "read and write",
+                Day(t.CreatedAt),
+                t.ExpiresAt <= DateTimeOffset.UtcNow ? $"[red]expired {Day(t.ExpiresAt)}[/]" : Day(t.ExpiresAt));
+        }
+
+        AnsiConsole.Write(table);
+        return 0;
+    }
+
+    public static int RenderRevoked(TokenResult<AccessTokenInfo> result)
+    {
+        if (result.Value is not { } token)
+            return Failed(result.Error);
+        AnsiConsole.MarkupLine($"[green]Revoked[/] the access token [aqua]{Markup.Escape(token.Name)}[/]. Whatever still uses it is refused from now on.");
+        return 0;
+    }
+
+    /// <summary>"access token 'ci' (read-only, until 2027-03-12)", as plain text.</summary>
+    public static string Describe(AccessTokenInfo token) => $"access token '{token.Name}' ({(token.ReadOnly ? "read-only, " : "")}until {Day(token.ExpiresAt)})";
+
+    private static string Day(DateTimeOffset at) => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    // On standard error, so a script that captures the value never captures a message as if it were one.
+    private static int Failed(string? error)
+    {
+        Console.Error.WriteLine(error);
+        return 1;
+    }
+}

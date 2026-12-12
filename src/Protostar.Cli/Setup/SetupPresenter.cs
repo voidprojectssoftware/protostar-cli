@@ -127,7 +127,7 @@ internal static class SetupPresenter
             AnsiConsole.MarkupLine($"  {line}");
 
         // Written raw, like the sign-in URL, so a long command is never wrapped and stays copy-pasteable.
-        if (step.Step == SetupStep.Sessions && step.Outcome == SetupOutcome.Skipped)
+        if (step is { Step: SetupStep.Sessions, Outcome: SetupOutcome.Skipped, Skip: not SetupSkip.ReadOnlyToken })
         {
             AnsiConsole.MarkupLine("  Back them up with:");
             Console.WriteLine($"    {pushCommand}");
@@ -141,8 +141,8 @@ internal static class SetupPresenter
     /// <remarks>The closing summary of <c>protostar sync</c>; the Skills and Agents steps list the same items under their own heading.</remarks>
     internal static List<string> DecisionLines(SetupStepResult step) =>
     [
-        .. step.SkillDecisions.SelectMany(d => SkillDecision(d, showHarness: false).Select((l, i) => i == 0 ? $"Skill {l}" : l)),
-        .. step.AgentDecisions.SelectMany(d => AgentDecision(d).Select((l, i) => i == 0 ? $"Agent {l}" : l)),
+        .. step.SkillDecisions.SelectMany(d => SkillDecision(d, showHarness: false, step.SkillPush is not null).Select((l, i) => i == 0 ? $"Skill {l}" : l)),
+        .. step.AgentDecisions.SelectMany(d => AgentDecision(d, step.AgentPush is not null).Select((l, i) => i == 0 ? $"Agent {l}" : l)),
         .. step.MemoryDecisions.SelectMany(MemoryDecision),
     ];
 
@@ -153,19 +153,23 @@ internal static class SetupPresenter
     ];
 
     // A skill that needs a decision, then its way out when its description does not already give one.
-    private static IEnumerable<string> SkillDecision(SkillPullEntry decision, bool showHarness)
+    // canPush is false with a read-only access token, when advice to push would only lead to a refusal.
+    private static IEnumerable<string> SkillDecision(SkillPullEntry decision, bool showHarness, bool canPush)
     {
         yield return SkillLine(decision, showHarness);
-        if (WayOut(decision) is { } wayOut)
+        if ((canPush ? WayOut(decision) : PullOnlyWayOut("skills", decision.Name, decision.Status is SkillPullStatus.ChangedBoth or SkillPullStatus.LocalChanges)) is { } wayOut)
             yield return $"  {wayOut}";
     }
 
+    private static string? PullOnlyWayOut(string kind, string name, bool edited) => !edited ? null
+        : $"It cannot be backed up with a read-only access token. Take the registry's: [blue]protostar {kind} pull {Markup.Escape(name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name)} --force[/].";
+
     // The agents' copy of SkillDecision.
-    private static IEnumerable<string> AgentDecision(AgentPullEntry decision)
+    private static IEnumerable<string> AgentDecision(AgentPullEntry decision, bool canPush)
     {
         yield return AgentLine(decision);
         var name = Markup.Escape(decision.Name.Any(char.IsWhiteSpace) ? $"\"{decision.Name}\"" : decision.Name);
-        var wayOut = decision.Status switch
+        var wayOut = !canPush ? PullOnlyWayOut("agents", decision.Name, decision.Status is AgentPullStatus.ChangedBoth or AgentPullStatus.LocalChanges) : decision.Status switch
         {
             AgentPullStatus.ChangedBoth => $"Keep yours: [blue]protostar agents push {name} --force[/]; theirs: [blue]protostar agents pull {name} --force[/].",
             AgentPullStatus.LocalChanges => $"Back it up: [blue]protostar agents push {name}[/]; or overwrite it: [blue]protostar agents pull {name} --force[/].",
@@ -185,6 +189,11 @@ internal static class SetupPresenter
                 return [.. SignInPresenter.Problem(signIn)];
             return [$"Signed in to [grey]{authority}[/]{As(signIn.Login)}."];
         }
+
+        if (check.Token is { } token)
+            return [$"Using the {Markup.Escape(AccessTokenPresenter.Describe(token))} for [grey]{authority}[/]{As(check.Login)}."];
+        if (check is { Verification: SessionVerification.Rejected, Problem: { } problem })
+            return [$"[red]{Markup.Escape(problem)}[/]"];
 
         return check.Verification == SessionVerification.Unreachable
             ? [$"[red]Could not reach the registry at[/] [grey]{authority}[/] to check your session."]
@@ -213,11 +222,11 @@ internal static class SetupPresenter
         if (step.Skip == SetupSkip.RegistryUnreachable)
             return [RegistryUnreachable];
 
-        // The push ran first; its line comes first, then the pull's.
-        var (pushed, pushLines) = Pushed(step.SkillPush!, catalog);
+        // The push ran first; its line comes first, then the pull's. With a read-only access token there was none.
+        var (pushed, pushLines) = step.SkillPush is { } push ? Pushed(push, catalog) : ("", []);
         var result = step.Skills!;
         if (SkillPullPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } failure)
-            return [$"{pushed} Pull: [red]{Markup.Escape(failure)}[/]", .. pushLines];
+            return [$"{pushed} Pull: [red]{Markup.Escape(failure)}[/]".TrimStart(), .. pushLines];
 
         int Of(SkillPullStatus status) => result.Entries.Count(e => e.Status == status);
         var summary = result.Entries.Count == 0
@@ -239,12 +248,12 @@ internal static class SetupPresenter
         string Line(SkillPullEntry e) => SkillLine(e, showHarness);
         var decisions = step.SkillDecisions;
         var changed = result.Entries.Where(e => e.Status is not (SkillPullStatus.UpToDate or SkillPullStatus.OtherProject) && !decisions.Contains(e)).ToList();
-        var lines = new List<string> { $"{pushed} {summary}" };
+        var lines = new List<string> { $"{pushed} {summary}".TrimStart() };
         lines.AddRange(pushLines);
         lines.AddRange(changed.Take(MaxSkillLines).Select(Line));
         if (changed.Count > MaxSkillLines)
             lines.Add($"[grey]... and {changed.Count - MaxSkillLines} more. `protostar skills remote` lists them all.[/]");
-        lines.AddRange(decisions.SelectMany(d => SkillDecision(d, showHarness)));
+        lines.AddRange(decisions.SelectMany(d => SkillDecision(d, showHarness, step.SkillPush is not null)));
         return lines;
     }
 
@@ -308,8 +317,9 @@ internal static class SetupPresenter
         if (step.Skip == SetupSkip.RegistryUnreachable)
             return [RegistryUnreachable];
 
-        var push = step.AgentPush!;
-        var pushed = AgentPushPresenter.FailureMessage(push, catalog) is { } pushFailure
+        var push = step.AgentPush;
+        var pushed = push is null ? ""
+            : AgentPushPresenter.FailureMessage(push, catalog) is { } pushFailure
             ? $"Push: [red]{Markup.Escape(pushFailure)}[/]"
             : push.Entries.Count == 0
                 ? "Pushed: no agents on this machine."
@@ -319,24 +329,24 @@ internal static class SetupPresenter
                       ? $", [yellow]{held} not pushed because they changed in the registry too, or were deleted or renamed there[/]" : "") +
                   (push.Entries.Count(e => e.Outcome.Status is AgentPushStatus.Refused or AgentPushStatus.Conflict or AgentPushStatus.Failed) is > 0 and var problems
                       ? $", [red]{problems} not backed up[/]" : "") + ".";
-        var pushLines = push.Entries
+        var pushLines = (push?.Entries ?? [])
             .Where(e => e.Outcome.Status is AgentPushStatus.Created or AgentPushStatus.Refused or AgentPushStatus.Conflict or AgentPushStatus.Failed)
             .Select(e => Markup.Escape(e.Outcome.ProjectName is { } project ? $"{e.Agent.Name} ({project})" : e.Agent.Name ?? e.Agent.RelativePath) + ": " + AgentPushPresenter.Describe(e.Outcome));
 
         var pull = step.AgentPull!;
         if (AgentPullPresenter.FailureMessage(pull.Failure, pull.Detail, pull.Registry, catalog) is { } failure)
-            return [$"{pushed} Pull: {(step.Skip == SetupSkip.RegistryTooOld ? "[yellow]" : "[red]")}{Markup.Escape(failure)}[/]", .. pushLines];
+            return [$"{pushed} Pull: {(step.Skip == SetupSkip.RegistryTooOld ? "[yellow]" : "[red]")}{Markup.Escape(failure)}[/]".TrimStart(), .. pushLines];
 
         var summary = pull.Entries.Count == 0 ? "Pulled: no agents in the registry yet." : $"Pulled: {AgentPullPresenter.Summary(pull)}.";
         string Line(AgentPullEntry e) => AgentLine(e);
         var decisions = step.AgentDecisions;
         var changed = pull.Entries.Where(e => e.Status is not (AgentPullStatus.UpToDate or AgentPullStatus.OtherProject) && !decisions.Contains(e)).ToList();
-        var lines = new List<string> { $"{pushed} {summary}" };
+        var lines = new List<string> { $"{pushed} {summary}".TrimStart() };
         lines.AddRange(pushLines);
         lines.AddRange(changed.Take(MaxSkillLines).Select(Line));
         if (changed.Count > MaxSkillLines)
             lines.Add($"[grey]... and {changed.Count - MaxSkillLines} more. `protostar agents remote` lists them all.[/]");
-        lines.AddRange(decisions.SelectMany(AgentDecision));
+        lines.AddRange(decisions.SelectMany(d => AgentDecision(d, step.AgentPush is not null)));
         return lines;
     }
 
@@ -348,8 +358,9 @@ internal static class SetupPresenter
             return [RegistryUnreachable];
 
         // The push ran first; its line comes first, then the pull's.
-        var push = step.MemoryPush!;
-        var pushed = SessionsPresenter.FailureMessage(push.Failure, push.Detail, push.Registry, catalog) is { } pushFailure
+        var push = step.MemoryPush;
+        var pushed = push is null ? ""
+            : SessionsPresenter.FailureMessage(push.Failure, push.Detail, push.Registry, catalog) is { } pushFailure
             ? $"Push: [red]{Markup.Escape(pushFailure)}[/]"
             : push.Folders.Count == 0
                 ? (push.Skipped.Count == 0 ? "Pushed: no memory on this machine." : $"Pushed: nothing, [yellow]{Count(push.Skipped.Count, "memory folder")} skipped[/].")
@@ -358,18 +369,18 @@ internal static class SetupPresenter
                   $", {push.Folders.Sum(f => f.UpToDate)} already backed up" +
                   (push.Folders.Count(f => f.Error is not null) is > 0 and var failed ? $", [red]{Count(failed, "project")} not backed up[/]" : "") +
                   (push.Skipped.Count > 0 ? $", [yellow]{Count(push.Skipped.Count, "memory folder")} skipped[/]" : "") + ".";
-        var pushLines = push.Folders.Where(f => f.Error is not null)
+        var pushLines = (push?.Folders ?? []).Where(f => f.Error is not null)
             .Select(f => $"[aqua]{Markup.Escape(f.ProjectName ?? f.Directory)}[/]: [red]{Markup.Escape(f.Error!)}[/]")
-            .Concat(MemoryPresenter.ProblemLines(push))
+            .Concat(push is null ? [] : MemoryPresenter.ProblemLines(push))
             .Concat(step.MemoryDecisions.Where(c => !c.FromThisPull).SelectMany(MemoryDecision));
 
         var pull = step.MemoryPull!;
         if (SessionsPresenter.FailureMessage(pull.Failure, pull.Detail, pull.Registry, catalog) is { } failure)
-            return [$"{pushed} Pull: [red]{Markup.Escape(failure)}[/]", .. pushLines];
+            return [$"{pushed} Pull: [red]{Markup.Escape(failure)}[/]".TrimStart(), .. pushLines];
 
         // The pull's own lines are indented for `memory pull`; setup indents continuation lines itself.
         var pulled = MemoryPresenter.PullLines(pull).Select(l => l.StartsWith("  ", StringComparison.Ordinal) ? l[2..] : l).ToList();
-        return [$"{pushed} {pulled[0]}", .. pushLines, .. pulled.Skip(1)];
+        return [$"{pushed} {pulled[0]}".TrimStart(), .. pushLines, .. pulled.Skip(1)];
     }
 
     private static List<string> Mcp(SetupStepResult step)
@@ -409,6 +420,7 @@ internal static class SetupPresenter
         {
             SetupSkip.NotSignedIn => "Needs sign-in.",
             SetupSkip.RegistryUnreachable => RegistryUnreachable,
+            SetupSkip.ReadOnlyToken => AccessTokenPresenter.ReadOnly,
             SetupSkip.Declined => "You chose not to back them up now.",
             _ => "No terminal to ask on, and --yes was not given.",
         };

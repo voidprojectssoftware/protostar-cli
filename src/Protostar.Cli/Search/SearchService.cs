@@ -95,7 +95,7 @@ internal sealed class SearchService : ISearchService
                 SessionState.RegistryUnreachable => SessionSyncFailure.RegistryUnreachable,
                 _ => SessionSyncFailure.SessionExpired,
             };
-            return new SearchResult(failure, null, registry, []);
+            return new SearchResult(failure, lookup.Problem, registry, []);
         }
 
         var check = await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Search);
