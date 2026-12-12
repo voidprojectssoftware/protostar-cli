@@ -2,18 +2,20 @@ using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
+using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Setup;
 using Protostar.Cli.Skills;
+using Protostar.Cli.Sync;
 using Xunit;
 
 namespace Protostar.Cli.Unit;
 
 /// <summary>
-/// Contract tests for <see cref="ISetupService"/>: every service it composes is faked, so these check only how
-/// setup orders the steps, classifies each one, and decides about the session backup.
+/// Contract tests for <see cref="ISetupService"/> and <see cref="ISyncService"/>: every service they compose is faked, so
+/// these check only how they order the steps, classify each one, and decide about the session backup.
 /// </summary>
 public sealed class SetupServiceTests
 {
@@ -28,6 +30,7 @@ public sealed class SetupServiceTests
     private readonly FakeDefaultRegistry _defaultRegistry = new();
     private readonly FakeAgentPush _agentPush = new();
     private readonly FakeAgentPull _agentPull = new();
+    private readonly FakeMcp _mcp = new();
     private readonly List<string> _calls = [];
     private readonly List<SetupStepResult> _reported = [];
     private bool _answer;
@@ -35,7 +38,7 @@ public sealed class SetupServiceTests
 
     public SetupServiceTests()
     {
-        _signIn.Calls = _hooks.Calls = _push.Calls = _skills.Calls = _memory.Calls = _sessions.Calls = _agentPush.Calls = _agentPull.Calls = _calls;
+        _signIn.Calls = _hooks.Calls = _push.Calls = _skills.Calls = _memory.Calls = _sessions.Calls = _agentPush.Calls = _agentPull.Calls = _mcp.Calls = _calls;
     }
 
     [Fact]
@@ -46,10 +49,10 @@ public sealed class SetupServiceTests
         var result = await Run(yes: true);
 
         Assert.Equal(
-            [SetupStep.SignIn, SetupStep.Hooks, SetupStep.Skills, SetupStep.Agents, SetupStep.Memory, SetupStep.Configuration, SetupStep.Sessions],
+            [SetupStep.SignIn, SetupStep.Hooks, SetupStep.Skills, SetupStep.Agents, SetupStep.Memory, SetupStep.Configuration, SetupStep.Mcp, SetupStep.Sessions],
             result.Steps.Select(s => s.Step));
         Assert.Equal(
-            [SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Skipped, SetupOutcome.Done],
+            [SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Skipped, SetupOutcome.Done, SetupOutcome.Done],
             result.Steps.Select(s => s.Outcome));
         Assert.Equal(SetupSkip.NotAvailableYet, result.Steps[5].Skip);
         Assert.Equal(result.Steps, _reported);
@@ -185,6 +188,7 @@ public sealed class SetupServiceTests
         _skills.Status = SkillPullStatus.UpToDate;
         _agentPull.Status = AgentPullStatus.UpToDate;
         _memory.Written = 0;
+        _mcp.Outcome = McpRegistrationOutcome.AlreadyRegistered;
         _sessions.Pending(("s1", TranscriptKind.Session, null, 0));
 
         var result = await Run(yes: true);
@@ -232,7 +236,7 @@ public sealed class SetupServiceTests
         Assert.Equal(SetupOutcome.Done, result.Steps[1].Outcome);
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryUnreachable), (result.Steps[2].Outcome, result.Steps[2].Skip));
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryUnreachable), (result.Steps[4].Outcome, result.Steps[4].Skip));
-        Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryUnreachable), (result.Steps[6].Outcome, result.Steps[6].Skip));
+        Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryUnreachable), (result.Steps[7].Outcome, result.Steps[7].Skip));
         Assert.DoesNotContain("memory pull", _calls);
         Assert.DoesNotContain("pull", _calls);
         Assert.DoesNotContain("push", _calls);
@@ -274,7 +278,7 @@ public sealed class SetupServiceTests
 
         Assert.Equal(SetupOutcome.Failed, result.Steps[0].Outcome);
         Assert.Equal(SetupSkip.RegistryUnreachable, result.Steps[2].Skip);
-        Assert.Equal(SetupSkip.RegistryUnreachable, result.Steps[6].Skip);
+        Assert.Equal(SetupSkip.RegistryUnreachable, result.Steps[7].Skip);
         Assert.False(result.Succeeded);
     }
 
@@ -285,7 +289,7 @@ public sealed class SetupServiceTests
 
         var result = await Run(yes: false, canAsk: false);
 
-        var sessions = result.Steps[6];
+        var sessions = result.Steps[7];
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoTerminal), (sessions.Outcome, sessions.Skip));
         Assert.Equal(0, _asked);
         Assert.DoesNotContain("sync", _calls);
@@ -304,7 +308,7 @@ public sealed class SetupServiceTests
         var result = await Run(yes: false, canAsk: true);
 
         Assert.Equal(1, _asked);
-        Assert.Equal((outcome, skip), (result.Steps[6].Outcome, result.Steps[6].Skip));
+        Assert.Equal((outcome, skip), (result.Steps[7].Outcome, result.Steps[7].Skip));
         Assert.Equal(answer, _calls.Contains("sync"));
     }
 
@@ -319,7 +323,7 @@ public sealed class SetupServiceTests
 
         var result = await Run(yes: false, canAsk: false);
 
-        Assert.Equal(new SessionBacklog(2, 3, 125), result.Steps[6].Backlog);
+        Assert.Equal(new SessionBacklog(2, 3, 125), result.Steps[7].Backlog);
     }
 
     [Fact]
@@ -330,7 +334,7 @@ public sealed class SetupServiceTests
 
         var result = await Run(yes: true);
 
-        Assert.Equal(SetupOutcome.Failed, result.Steps[6].Outcome);
+        Assert.Equal(SetupOutcome.Failed, result.Steps[7].Outcome);
         Assert.False(result.Succeeded);
     }
 
@@ -360,16 +364,67 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
-    public async Task A_memory_pull_that_wrote_nothing_and_left_a_conflict_is_already_done_not_a_decision()
+    public async Task A_memory_conflict_the_pull_left_needs_a_decision_without_failing_setup()
     {
         _memory.Written = 0;
         _memory.Kept = true;
 
         var result = await Run(yes: true);
 
-        Assert.Equal(SetupOutcome.AlreadyDone, result.Steps[4].Outcome);
-        Assert.Equal(MemoryPullNoteKind.Conflicted, Assert.Single(Assert.Single(result.Steps[4].MemoryPull!.Folders).Notes).Kind);
+        Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[4].Outcome);
+        Assert.Equal("notes.md", Assert.Single(result.Steps[4].MemoryDecisions).Note.Path);
+        Assert.Equal(1, result.MemoryDecisions);
         Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Memory_is_pushed_before_it_is_pulled_and_an_upload_alone_makes_the_step_done()
+    {
+        _memory.Written = 0;
+        _memory.Uploaded = 2;
+
+        var result = await Run(yes: true);
+
+        Assert.True(_calls.IndexOf("memory push") < _calls.IndexOf("memory pull"), string.Join(", ", _calls));
+        Assert.Equal(SetupOutcome.Done, result.Steps[4].Outcome);
+    }
+
+    [Fact]
+    public async Task A_memory_push_that_could_not_run_fails_the_step_but_the_pull_still_runs()
+    {
+        _memory.PushFailure = SessionSyncFailure.RegistryUnreachable;
+
+        var result = await Run(yes: true);
+
+        Assert.Equal(SetupOutcome.Failed, result.Steps[4].Outcome);
+        Assert.Contains("memory pull", _calls);
+    }
+
+    [Theory]
+    [InlineData(nameof(McpRegistrationOutcome.Registered), nameof(SetupOutcome.Done), nameof(SetupSkip.None))]
+    [InlineData(nameof(McpRegistrationOutcome.AlreadyRegistered), nameof(SetupOutcome.AlreadyDone), nameof(SetupSkip.None))]
+    [InlineData(nameof(McpRegistrationOutcome.NoClaudeCommand), nameof(SetupOutcome.Skipped), nameof(SetupSkip.NoClaudeCommand))]
+    [InlineData(nameof(McpRegistrationOutcome.Failed), nameof(SetupOutcome.Failed), nameof(SetupSkip.None))]
+    public async Task The_mcp_step_reports_the_registration(string registration, string expectedOutcome, string expectedSkip)
+    {
+        _mcp.Outcome = Enum.Parse<McpRegistrationOutcome>(registration);
+        var (outcome, skip) = (Enum.Parse<SetupOutcome>(expectedOutcome), Enum.Parse<SetupSkip>(expectedSkip));
+
+        var result = await Run(yes: true);
+
+        var step = Assert.Single(result.Steps, s => s.Step == SetupStep.Mcp);
+        Assert.Equal((outcome, skip), (step.Outcome, step.Skip));
+        Assert.Equal("/harness", _mcp.HarnessHome);
+    }
+
+    [Fact]
+    public async Task The_mcp_server_is_registered_even_when_the_registry_is_down()
+    {
+        _signIn.Verification = SessionVerification.Unreachable;
+
+        await Run(yes: true);
+
+        Assert.Contains("mcp", _calls);
     }
 
     [Fact]
@@ -454,7 +509,7 @@ public sealed class SetupServiceTests
     [Fact]
     public async Task An_invalid_registry_stops_before_any_step()
     {
-        var service = new SetupService(_signIn, _hooks, _push, _skills, _memory, _sessions, _defaultRegistry, _agentPush, _agentPull);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp);
         var request = new SetupRequest("not a url", null, new SignInOptions(null, false, TimeSpan.FromMinutes(5)), true, false, null);
 
         var result = await service.RunAsync(request, Interaction(), CancellationToken.None);
@@ -465,14 +520,89 @@ public sealed class SetupServiceTests
         Assert.False(result.Succeeded);
     }
 
+    // ── protostar sync: the same steps, without sign-in, hooks, MCP or sessions ───────
+
+    [Fact]
+    public async Task Sync_without_a_session_stops_before_any_step_and_never_signs_in()
+    {
+        var result = await Sync();
+
+        Assert.Equal(SyncStop.NotSignedIn, result.Stop);
+        Assert.Empty(result.Steps);
+        Assert.Equal(["check"], _calls);
+        Assert.False(result.Level);
+    }
+
+    [Fact]
+    public async Task Sync_against_an_unreachable_registry_says_so()
+    {
+        _signIn.Verification = SessionVerification.Unreachable;
+
+        var result = await Sync();
+
+        Assert.Equal(SyncStop.RegistryUnreachable, result.Stop);
+        Assert.Equal(["check"], _calls);
+    }
+
+    [Fact]
+    public async Task Sync_pushes_then_pulls_skills_agents_and_memory_and_nothing_else()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+
+        var result = await Sync(projectStart: "/src/demo-app");
+
+        Assert.Equal(["check", "push", "pull", "agents push", "agents pull", "memory push", "memory pull"], _calls);
+        Assert.Equal([SetupStep.Skills, SetupStep.Agents, SetupStep.Memory], result.Steps.Select(s => s.Step));
+        Assert.Equal(result.Steps, _reported);
+        Assert.Equal("/src/demo-app", Assert.Single(_push.Requests).ProjectStart);
+        Assert.Empty(_defaultRegistry.Saved);
+        Assert.True(result.Level);
+    }
+
+    [Fact]
+    public async Task Sync_runs_every_step_when_one_fails_and_is_not_level()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _push.Failure = SkillPushRunFailure.RegistryUnreachable;
+
+        var result = await Sync();
+
+        Assert.Equal(SetupOutcome.Failed, result.Steps[0].Outcome);
+        Assert.Contains("memory pull", _calls);
+        Assert.False(result.Level);
+    }
+
+    [Fact]
+    public async Task Sync_with_a_decision_open_is_not_level()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _skills.Status = SkillPullStatus.ChangedBoth;
+
+        var result = await Sync();
+
+        Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[0].Outcome);
+        Assert.Equal(SetupOutcome.Done, result.Steps[1].Outcome);
+        Assert.False(result.Level);
+    }
+
+    private async Task<SyncResult> Sync(string? projectStart = null)
+    {
+        _calls.Clear();
+        _reported.Clear();
+        var service = new SyncService(_signIn, Steps());
+        return await service.RunAsync(new SyncScope(Registry, "/harness", projectStart), _reported.Add, CancellationToken.None);
+    }
+
     private async Task<SetupResult> Run(bool yes, bool canAsk = false, string? projectStart = null)
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SetupService(_signIn, _hooks, _push, _skills, _memory, _sessions, _defaultRegistry, _agentPush, _agentPull);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp);
         var request = new SetupRequest(Registry, "/harness", new SignInOptions("dev", true, TimeSpan.FromMinutes(5)), yes, canAsk, projectStart);
         return await service.RunAsync(request, Interaction(), CancellationToken.None);
     }
+
+    private SyncSteps Steps() => new(_push, _skills, _agentPush, _agentPull, _memory);
 
     private SetupInteraction Interaction() => new(
         _reported.Add,
@@ -675,11 +805,20 @@ public sealed class SetupServiceTests
         public List<string> Calls { get; set; } = [];
         public List<MemoryPullRequest> Requests { get; } = [];
         public int Written { get; set; } = 1;
+        public int Uploaded { get; set; }
+        public SessionSyncFailure PushFailure { get; set; }
         public bool Kept { get; set; }
         public bool NoHarness { get; set; }
         public string? Error { get; set; }
 
-        public Task<MemoryPushResult> PushAsync(MemoryPushRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<MemoryPushResult> PushAsync(MemoryPushRequest request, CancellationToken cancellationToken)
+        {
+            Calls.Add("memory push");
+            var folder = new MemoryFolderOutcome("-src-repo", "/src/repo", "repo", Uploaded, 0, 1, [], null);
+            return Task.FromResult(PushFailure != SessionSyncFailure.None
+                ? MemoryPushResult.Fail(PushFailure, null, new Uri(Registry))
+                : new MemoryPushResult(SessionSyncFailure.None, null, new Uri(Registry), "this-machine", NoHarness ? [] : [folder], []));
+        }
 
         public MemoryStatusResult Status(string? registry, string? harnessHome) => throw new NotSupportedException();
 
@@ -690,6 +829,20 @@ public sealed class SetupServiceTests
             var notes = Kept ? new[] { new MemoryPullNote("notes.md", MemoryPullNoteKind.Conflicted, ["laptop"], "notes.from-laptop.md") } : [];
             var folder = new MemoryPullFolder("repo", "/src/repo", "/harness/projects/-src-repo/memory", Written, 0, 1, notes, Error);
             return Task.FromResult(new MemoryPullResult(SessionSyncFailure.None, null, new Uri(Registry), 1, NoHarness ? [] : [folder], []) { NoHarness = NoHarness });
+        }
+    }
+
+    private sealed class FakeMcp : IMcpRegistrar
+    {
+        public List<string> Calls { get; set; } = [];
+        public McpRegistrationOutcome Outcome { get; set; } = McpRegistrationOutcome.Registered;
+        public string? HarnessHome { get; private set; }
+
+        public McpRegistrationResult Register(string? harnessHome)
+        {
+            Calls.Add("mcp");
+            HarnessHome = harnessHome;
+            return new McpRegistrationResult(Outcome, "claude mcp add --scope user protostar -- /bin/protostar mcp");
         }
     }
 }

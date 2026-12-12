@@ -1,47 +1,38 @@
-using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
-using Protostar.Cli.Memory;
-using Protostar.Cli.Registry;
+using Protostar.Cli.Mcp;
 using Protostar.Cli.Sessions;
-using Protostar.Cli.Skills;
+using Protostar.Cli.Sync;
 
 namespace Protostar.Cli.Setup;
 
-/// <summary>Production <see cref="ISetupService"/>: composes the sign-in, hook, skill push and pull, memory, and session services.</summary>
+/// <summary>Production <see cref="ISetupService"/>: composes the sign-in, hook, sync step, MCP registration and session services.</summary>
 /// <remarks>
 /// Each step only classifies the result of the services it calls: <see cref="SetupOutcome.Done"/> when that result
 /// shows a change, <see cref="SetupOutcome.AlreadyDone"/> when it shows none. Hooks are installed into every detected
-/// harness without prompting, as <c>install-hooks --yes</c> does. Skills are pushed and then pulled with the same rules
-/// as <c>skills push</c> and <c>skills pull</c> (never <c>--force</c>), so a refused push or a conflict is reported and
-/// left for the user to resolve, never overwritten.
+/// harness without prompting, as <c>install-hooks --yes</c> does. Skills, agents and memory are pushed and then pulled by
+/// <see cref="ISyncSteps"/>, the same steps <c>protostar sync</c> runs, with the modules' own rules (never <c>--force</c>),
+/// so a refused push or a conflict is reported and left for the user to resolve, never overwritten.
 /// </remarks>
 internal sealed class SetupService : ISetupService
 {
     private readonly ISignInService _signIn;
     private readonly IHookInstallService _hooks;
-    private readonly ISkillPushService _push;
-    private readonly ISkillPullService _skills;
+    private readonly ISyncSteps _sync;
     private readonly ISessionSyncService _sessions;
-    private readonly IMemorySyncService _memory;
     private readonly IDefaultRegistryStore _defaultRegistry;
-    private readonly IAgentPushService _agentPush;
-    private readonly IAgentPullService _agentPull;
+    private readonly IMcpRegistrar _mcp;
 
-    public SetupService(ISignInService signIn, IHookInstallService hooks, ISkillPushService push, ISkillPullService skills,
-        IMemorySyncService memory, ISessionSyncService sessions, IDefaultRegistryStore defaultRegistry, IAgentPushService agentPush,
-        IAgentPullService agentPull)
+    public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
+        IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp)
     {
-        _agentPush = agentPush;
-        _agentPull = agentPull;
-        _memory = memory;
-        _push = push;
         _signIn = signIn;
-        _defaultRegistry = defaultRegistry;
         _hooks = hooks;
-        _skills = skills;
+        _sync = sync;
         _sessions = sessions;
+        _defaultRegistry = defaultRegistry;
+        _mcp = mcp;
     }
 
     /// <inheritdoc />
@@ -74,19 +65,23 @@ internal sealed class SetupService : ISetupService
 
         Finish(InstallHooks(request.HarnessHome));
 
+        var scope = new SyncScope(request.Registry, request.HarnessHome, request.ProjectStart);
+
         Finish(whyNotSignedIn == SetupSkip.None
-            ? await SyncSkillsAsync(request, cancellationToken)
+            ? await _sync.SkillsAsync(scope, cancellationToken)
             : new SetupStepResult(SetupStep.Skills, SetupOutcome.Skipped, whyNotSignedIn));
 
         Finish(whyNotSignedIn == SetupSkip.None
-            ? await SyncAgentsAsync(request, cancellationToken)
+            ? await _sync.AgentsAsync(scope, cancellationToken)
             : new SetupStepResult(SetupStep.Agents, SetupOutcome.Skipped, whyNotSignedIn));
 
         Finish(whyNotSignedIn == SetupSkip.None
-            ? await PullMemoryAsync(request, cancellationToken)
+            ? await _sync.MemoryAsync(scope, cancellationToken)
             : new SetupStepResult(SetupStep.Memory, SetupOutcome.Skipped, whyNotSignedIn));
 
         Finish(new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, SetupSkip.NotAvailableYet));
+
+        Finish(RegisterMcp(request.HarnessHome));
 
         Finish(await BackUpSessionsAsync(request, whyNotSignedIn, interaction, cancellationToken));
 
@@ -137,82 +132,20 @@ internal sealed class SetupService : ISetupService
         };
     }
 
-    // Push before pull, so a skill changed here is backed up before the pull compares it: otherwise the pull would
-    // keep it as "local changes" and leave it un-backed-up. A push the registry refused as stale is recorded by the push
-    // service, so the pull that follows shows the copy as changed here and in the registry and keeps it. That, a
-    // conflict, and a copy of a skill deleted or renamed in the registry that the pull keeps (it renames an unedited one
-    // to follow a rename) need the user's decision: the step says so, but they are not failures, since running setup
-    // again would not change them.
-    private async Task<SetupStepResult> SyncSkillsAsync(SetupRequest request, CancellationToken cancellationToken)
+
+    // Needs no registry, so it runs signed in or not. A missing `claude` is a skip, not a failure: the step prints the
+    // command, and running setup again on this machine would not change it.
+    private SetupStepResult RegisterMcp(string? harnessHome)
     {
-        var push = await _push.PushAsync(
-            new SkillPushRequest([], null, request.HarnessHome, request.ProjectStart, request.Registry), cancellationToken);
-        var pull = await _skills.PullAsync(
-            new SkillPullRequest([], null, request.HarnessHome, request.Registry, Force: false, request.ProjectStart), cancellationToken);
-
-        var outcome = pull switch
+        var result = _mcp.Register(harnessHome);
+        var (outcome, skip) = result.Outcome switch
         {
-            { Failure: SkillPullRunFailure.NoHarness } => SetupOutcome.Skipped,
-            _ when pull.Failure != SkillPullRunFailure.None || pull.Entries.Any(e => e.Status == SkillPullStatus.Failed) => SetupOutcome.Failed,
-            _ when push.Failure != SkillPushRunFailure.None || push.Entries.Any(e => e.Outcome.Status == SkillPushStatus.Failed) => SetupOutcome.Failed,
-            _ when push.Entries.Any(e => e.Outcome.Status == SkillPushStatus.Created) ||
-                pull.Entries.Any(e => e.Status is SkillPullStatus.Installed or SkillPullStatus.Updated or SkillPullStatus.FollowedRename) => SetupOutcome.Done,
-            _ => SetupOutcome.AlreadyDone,
+            McpRegistrationOutcome.Registered => (SetupOutcome.Done, SetupSkip.None),
+            McpRegistrationOutcome.AlreadyRegistered => (SetupOutcome.AlreadyDone, SetupSkip.None),
+            McpRegistrationOutcome.NoClaudeCommand => (SetupOutcome.Skipped, SetupSkip.NoClaudeCommand),
+            _ => (SetupOutcome.Failed, SetupSkip.None),
         };
-        var step = new SetupStepResult(SetupStep.Skills, outcome, outcome == SetupOutcome.Skipped ? SetupSkip.NoHarness : SetupSkip.None)
-        {
-            SkillPush = push,
-            Skills = pull,
-        };
-        return outcome is (SetupOutcome.Done or SetupOutcome.AlreadyDone) && step.SkillDecisions.Count > 0
-            ? step with { Outcome = SetupOutcome.NeedsDecision }
-            : step;
-    }
-
-    // The agents' copy of SyncSkillsAsync: personal agents, and the agents of the project the folder is in, by the same rules
-    // (ADR 0003; cli#143). Other projects' agents are counted as left for their checkouts, and a project agent's recorded base is
-    // checked against the folder's project before it is sent, as `agents push` does (#138). A registry without agents or agent
-    // downloads is skipped, not failed: running setup again would not change it, only updating the registry would.
-    private async Task<SetupStepResult> SyncAgentsAsync(SetupRequest request, CancellationToken cancellationToken)
-    {
-        var push = await _agentPush.PushAsync(new AgentPushRequest([], null, request.HarnessHome, request.ProjectStart, request.Registry), cancellationToken);
-        var pull = await _agentPull.PullAsync(
-            new AgentPullRequest([], null, request.HarnessHome, request.Registry, Force: false, request.ProjectStart), cancellationToken);
-
-        var outcome = pull switch
-        {
-            { Failure: AgentPullRunFailure.NoHarness or AgentPullRunFailure.RegistryTooOld } => SetupOutcome.Skipped,
-            _ when pull.Failure != AgentPullRunFailure.None || pull.Entries.Any(e => e.Status == AgentPullStatus.Failed) => SetupOutcome.Failed,
-            _ when push.Failure != AgentPushRunFailure.None || push.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Failed) => SetupOutcome.Failed,
-            _ when push.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Created) ||
-                pull.Entries.Any(e => e.Status is AgentPullStatus.Installed or AgentPullStatus.Updated or AgentPullStatus.FollowedRename) => SetupOutcome.Done,
-            _ => SetupOutcome.AlreadyDone,
-        };
-        var skip = pull.Failure switch
-        {
-            AgentPullRunFailure.NoHarness => SetupSkip.NoHarness,
-            AgentPullRunFailure.RegistryTooOld => SetupSkip.RegistryTooOld,
-            _ => SetupSkip.None,
-        };
-        var step = new SetupStepResult(SetupStep.Agents, outcome, skip) { AgentPush = push, AgentPull = pull };
-        return outcome is (SetupOutcome.Done or SetupOutcome.AlreadyDone) && step.AgentDecisions.Count > 0
-            ? step with { Outcome = SetupOutcome.NeedsDecision }
-            : step;
-    }
-
-    // Pull only: local memory reaches the registry through `memory push` and the hooks. A conflict is reported in the
-    // step's lines, not as a decision: it is settled by merging the copy by hand, which no prompt here can do.
-    private async Task<SetupStepResult> PullMemoryAsync(SetupRequest request, CancellationToken cancellationToken)
-    {
-        var pull = await _memory.PullAsync(new MemoryPullRequest(request.Registry, request.HarnessHome, []), cancellationToken);
-        var outcome = pull switch
-        {
-            { NoHarness: true } => SetupOutcome.Skipped,
-            { Complete: false } => SetupOutcome.Failed,
-            { Written: > 0 } or { Updated: > 0 } => SetupOutcome.Done,
-            _ => SetupOutcome.AlreadyDone,
-        };
-        return new SetupStepResult(SetupStep.Memory, outcome, outcome == SetupOutcome.Skipped ? SetupSkip.NoHarness : SetupSkip.None) { MemoryPull = pull };
+        return new SetupStepResult(SetupStep.Mcp, outcome, skip) { McpRegistration = result };
     }
 
     private async Task<SetupStepResult> BackUpSessionsAsync(

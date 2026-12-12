@@ -18,6 +18,8 @@ Feature: Setting up a machine in one command
     And the output contains "Hooks: done"
     And the output contains "Skills: skipped. Needs the registry, which could not be reached."
     And the output contains "Configuration: skipped"
+    And the output contains "MCP server: skipped. The `claude` command was not found"
+    And the output contains "claude mcp add --scope user protostar --"
     And the harness settings contain "capture --hook"
 
   Scenario Outline: An unreachable registry fails sign-in step by step when already signed in (<token> token)
