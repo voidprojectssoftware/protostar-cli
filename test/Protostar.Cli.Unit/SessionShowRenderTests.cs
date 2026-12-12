@@ -13,7 +13,7 @@ namespace Protostar.Cli.Unit;
 /// <summary>How <c>sessions show</c> draws a conversation: what <see cref="ConversationWriter"/> writes, and how fast.</summary>
 public sealed class SessionShowRenderTests
 {
-    private static readonly ClaudeCodeHarness Harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper());
+    private static readonly ClaudeCodeHarness Harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
 
     private static IAnsiConsole Terminal(TextWriter output, int width)
     {

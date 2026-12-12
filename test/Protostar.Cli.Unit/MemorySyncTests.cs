@@ -17,7 +17,7 @@ public sealed class MemorySyncTests : IDisposable
 {
     private const string Registry = "https://registry.test";
     private readonly string _root = Directory.CreateTempSubdirectory("pstar-memory-").FullName;
-    private readonly ClaudeCodeHarness _harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper());
+    private readonly ClaudeCodeHarness _harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
     private readonly FakeRegistry _registry = new();
     private readonly FakeLedger _ledger = new();
     private readonly FakeProjects _projects = new();

@@ -40,7 +40,7 @@ public sealed class SessionSyncServiceTests : IDisposable
     private void AppendRaw(string text) => File.AppendAllText(SessionFile, text);
 
     private ISessionSyncService Sut() => new SessionSyncService(
-        new FakeCatalog(new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper())),
+        new FakeCatalog(new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())),
         new FakeTokens(() => _session ?? SessionLookups.Of(_token)), new RegistryCapabilities(_registry), _registry, _ledger, _machine, _projects, _registry, TimeProvider.System);
 
     private SessionSyncRequest Request(TimeSpan? budget = null, TimeSpan? throttle = null, string? sessionPath = null) =>
@@ -332,7 +332,7 @@ public sealed class SessionSyncServiceTests : IDisposable
     [Fact]
     public void A_harness_home_override_pins_the_root()
     {
-        var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper());
+        var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
 
         Assert.True(harness.TryLocate(_root, out var location));
 
@@ -345,7 +345,7 @@ public sealed class SessionSyncServiceTests : IDisposable
         // Regression: the locator used to add ~/.claude/projects to every search, so a test or fixture run
         // read (and the in-memory fake registry buffered) the real transcripts on the machine.
         WriteSession("""{"n":1}""");
-        var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper());
+        var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
 
         var found = harness.LocateTranscripts(new HarnessLocation(_root, Path.Combine(_root, "settings.json"), Pinned: true));
 

@@ -105,11 +105,11 @@ internal sealed partial class ClaudeCodeHarness : ISessionCapability
         return null;
     }
 
-    private static IEnumerable<string> ProjectRoots(HarnessLocation location)
+    private IEnumerable<string> ProjectRoots(HarnessLocation location)
     {
         var roots = new List<string> { Path.Combine(location.ConfigDir, "projects") };
         if (!location.Pinned)
-            roots.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects"));
+            roots.Add(Path.Combine(_home, ".claude", "projects"));
         return roots
             .Select(Path.GetFullPath)
             .Distinct(StringComparer.Ordinal)

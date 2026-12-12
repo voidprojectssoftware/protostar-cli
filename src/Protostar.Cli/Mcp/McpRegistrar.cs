@@ -43,11 +43,12 @@ internal interface IMcpRegistrar
     McpRegistrationResult Register(string? harnessHome);
 }
 
-/// <summary>Runs the <c>claude</c> command.</summary>
+/// <summary>Finds and runs the <c>claude</c> command.</summary>
 /// <remarks>An interface so <see cref="McpRegistrar"/> is tested without starting a real Claude Code.</remarks>
 internal interface IClaudeCommand
 {
     /// <summary>The <c>claude</c> executable: <c>$PROTOSTAR_CLAUDE</c> when set, else the first on PATH; <c>null</c> when there is none.</summary>
+    /// <remarks>Only looks, never runs it: <c>ClaudeCodeHarness</c> takes a command found here as a sign that Claude Code is installed.</remarks>
     string? Find();
 
     /// <summary>Runs it with <paramref name="arguments"/> and returns its exit code and combined output.</summary>

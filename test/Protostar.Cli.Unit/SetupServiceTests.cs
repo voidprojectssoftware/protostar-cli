@@ -339,7 +339,7 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
-    public async Task No_harness_skips_hooks_skills_and_memory()
+    public async Task No_harness_skips_hooks_skills_and_memory_and_setup_does_not_succeed()
     {
         _hooks.NoHarness = true;
         _skills.Failure = SkillPullRunFailure.NoHarness;
@@ -350,7 +350,7 @@ public sealed class SetupServiceTests
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoHarness), (result.Steps[1].Outcome, result.Steps[1].Skip));
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoHarness), (result.Steps[2].Outcome, result.Steps[2].Skip));
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoHarness), (result.Steps[4].Outcome, result.Steps[4].Skip));
-        Assert.True(result.Succeeded);
+        Assert.Equal(1, SetupPresenter.Render(result));
     }
 
     [Fact]
@@ -576,6 +576,19 @@ public sealed class SetupServiceTests
         Assert.Contains("skills pull", summary);
         Assert.Contains("agents pull", summary);
         Assert.DoesNotContain("push", summary);
+    }
+
+    [Fact]
+    public async Task Sync_with_no_harness_stops_before_any_step_and_exits_1()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _harnesses = [];
+
+        var result = await Sync();
+
+        Assert.Equal(SyncStop.NoHarness, result.Stop);
+        Assert.Equal(["check"], _calls);
+        Assert.Equal(1, SyncPresenter.Render(result));
     }
 
     [Fact]
@@ -858,7 +871,7 @@ public sealed class SetupServiceTests
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SyncService(_signIn, Steps());
+        var service = new SyncService(_signIn, Steps(), new HarnessCatalog(_harnesses));
         return await service.RunAsync(new SyncScope(Registry, "/harness", projectStart), _reported.Add, CancellationToken.None);
     }
 
@@ -897,6 +910,9 @@ public sealed class SetupServiceTests
     }
 
     private static readonly IHarness Harness = new FakeHarness();
+
+    // What sync finds on this machine.
+    private IHarness[] _harnesses = [Harness];
 
     private sealed class FakeSignIn : ISignInService
     {

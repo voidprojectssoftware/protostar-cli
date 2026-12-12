@@ -219,8 +219,12 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
 /// <param name="InvalidRegistry">Why the registry URL was rejected before any step ran; <c>null</c> otherwise.</param>
 internal sealed record SetupResult(Uri? Registry, string? InvalidRegistry, IReadOnlyList<SetupStepResult> Steps)
 {
-    /// <summary>True when the run went ahead and no step failed. A skipped step is not a failure.</summary>
-    public bool Succeeded => InvalidRegistry is null && Steps.All(s => s.Outcome != SetupOutcome.Failed);
+    /// <summary>True when the run went ahead, no step failed and there was a harness to set up. Any other skipped step is not a failure.</summary>
+    public bool Succeeded => InvalidRegistry is null && !NoHarness && Steps.All(s => s.Outcome != SetupOutcome.Failed);
+
+    /// <summary>True when there was no harness to set up, so at most the sign-in was done.</summary>
+    /// <remarks>Read from the hooks step, the one step that looks for a harness whether or not sign-in worked.</remarks>
+    public bool NoHarness => Steps.Any(s => s is { Step: SetupStep.Hooks, Skip: SetupSkip.NoHarness });
 
     /// <summary>True when the run changed nothing and left nothing open: every step was already done or skipped.</summary>
     public bool NothingChanged => Succeeded && Steps.All(s => s.Outcome is SetupOutcome.AlreadyDone or SetupOutcome.Skipped);

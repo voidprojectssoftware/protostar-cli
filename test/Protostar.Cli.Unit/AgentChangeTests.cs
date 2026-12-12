@@ -40,7 +40,7 @@ public sealed class AgentChangeTests : IDisposable
 
     private static readonly StoredToken Token = new() { Registry = RegistryUrl, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) };
 
-    private static HarnessCatalog Catalog => new([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper())]);
+    private static HarnessCatalog Catalog => new([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())]);
 
     private AgentChangeService Changes(Machine m) => new(new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), _projects, new FakeMachine());
 

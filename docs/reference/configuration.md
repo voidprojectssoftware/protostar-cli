@@ -17,7 +17,7 @@ behavior.
 | `PROTOSTAR_CONFIG_DIR` | Where your session/credentials are stored | `~/.protostar` |
 | `PROTOSTAR_HARNESS_ROOT` | The harness config root `install-hooks` writes to | the harness default (e.g. `~/.claude`) |
 | `CLAUDE_CONFIG_DIR` | Claude Code's own config root, honored when set | `~/.claude` |
-| `PROTOSTAR_CLAUDE` | The `claude` command `setup` runs to register the MCP server. A path that does not exist means "no `claude`": setup prints the command instead | the first `claude` on `PATH` |
+| `PROTOSTAR_CLAUDE` | The `claude` command: `setup` runs it to register the MCP server, and finding it is [one sign that Claude Code is installed](#when-a-harness-counts-as-installed). A path that does not exist means "no `claude`": setup prints the command instead | the first `claude` on `PATH` |
 
 A `--flag` always wins over the matching environment variable. For example,
 `--registry` overrides `PROTOSTAR_REGISTRY_URL`, and `--harness-home` overrides
@@ -76,6 +76,17 @@ When `install-hooks` decides which directory to write to, it checks, in order:
 2. `PROTOSTAR_HARNESS_ROOT` (applies to any harness)
 3. The harness's own variable (e.g. `CLAUDE_CONFIG_DIR` for Claude Code)
 4. The harness default (e.g. `~/.claude`)
+
+### When a harness counts as installed
+
+Claude Code counts as installed when any of these is true:
+
+- `~/.claude` exists;
+- the `claude` command is on `PATH` (looking for it does not run it);
+- `--harness-home`, `PROTOSTAR_HARNESS_ROOT` or `CLAUDE_CONFIG_DIR` names a folder, even one that does not exist yet.
+
+So it works in a container where Claude Code has never run: the folder is created when there is something to write in
+it. With none of these, protostar never creates `~/.claude`, and `setup` and `sync` exit `1` and say what to do.
 
 ## Files protostar reads and writes
 

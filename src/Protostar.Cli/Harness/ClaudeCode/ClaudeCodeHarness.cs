@@ -1,3 +1,5 @@
+using Protostar.Cli.Mcp;
+
 namespace Protostar.Cli.Harness.ClaudeCode;
 
 /// <summary>
@@ -10,11 +12,23 @@ internal sealed partial class ClaudeCodeHarness : IHarness
 {
     private readonly IClaudeCodeSkillParser _parser;
     private readonly IClaudeCodeSkillMapper _mapper;
+    private readonly IClaudeCommand _claude;
+    private readonly string _home;
 
-    public ClaudeCodeHarness(IClaudeCodeSkillParser parser, IClaudeCodeSkillMapper mapper)
+    // DoNotVerify: a home folder that does not exist would otherwise come back empty, and `.claude` would land in the
+    // current folder, usually someone's checkout.
+    public ClaudeCodeHarness(IClaudeCodeSkillParser parser, IClaudeCodeSkillMapper mapper, IClaudeCommand claude)
+        : this(parser, mapper, claude, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify))
+    {
+    }
+
+    /// <summary>For tests: looks for <c>.claude</c> in <paramref name="home"/>, since Windows does not take the home folder from the environment.</summary>
+    internal ClaudeCodeHarness(IClaudeCodeSkillParser parser, IClaudeCodeSkillMapper mapper, IClaudeCommand claude, string home)
     {
         _parser = parser;
         _mapper = mapper;
+        _claude = claude;
+        _home = home;
     }
 
     public string Id => "claude-code";
@@ -25,12 +39,13 @@ internal sealed partial class ClaudeCodeHarness : IHarness
         var (configDir, explicitSource, pinned) = ResolveConfigDir(rootOverride);
         location = new HarnessLocation(configDir, Path.Combine(configDir, "settings.json"), pinned);
 
-        return explicitSource || Directory.Exists(configDir);
+        // Claude Code creates its folder on first run, so in a fresh container the command is the only sign of it.
+        return explicitSource || Directory.Exists(configDir) || _claude.Find() is not null;
     }
 
     // Resolution order: --harness-home > PROTOSTAR_HARNESS_ROOT > CLAUDE_CONFIG_DIR > ~/.claude.
     // Only the first two pin the root: CLAUDE_CONFIG_DIR is the harness's own setting, not a protostar override.
-    private static (string dir, bool explicitSource, bool pinned) ResolveConfigDir(string? rootOverride)
+    private (string dir, bool explicitSource, bool pinned) ResolveConfigDir(string? rootOverride)
     {
         if (!string.IsNullOrWhiteSpace(rootOverride))
             return (rootOverride, true, true);
@@ -43,7 +58,6 @@ internal sealed partial class ClaudeCodeHarness : IHarness
         if (!string.IsNullOrWhiteSpace(claude))
             return (claude, true, false);
 
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return (Path.Combine(home, ".claude"), false, false);
+        return (Path.Combine(_home, ".claude"), false, false);
     }
 }

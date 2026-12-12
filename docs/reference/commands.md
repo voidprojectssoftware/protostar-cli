@@ -37,7 +37,8 @@ and [`memory pull`](#protostar-memory-pull) do, and always for the checkout you
 run it in, even one just cloned), register the MCP server with
 Claude Code (see below), and offer to back up existing sessions. Prints one line
 per step (done, already done, needs a decision, skipped, or failed) and is safe
-to run again. Exits `0` unless a step failed.
+to run again. Exits `1` when a step failed or there is
+[no harness to set up](./configuration.md#when-a-harness-counts-as-installed), otherwise `0`.
 
 The MCP step runs `claude mcp add --scope user protostar -- <path to protostar> mcp`
 once, through Claude Code's own command rather than by editing `~/.claude.json`.
@@ -81,8 +82,9 @@ is a success, and the output says once that nothing was uploaded.
 
 `sync` does not sign in, install hooks, register the MCP server or back up
 sessions: run [`protostar setup`](#protostar-setup) once on a new machine for
-those. Without a session it says so and syncs nothing. Exits `1` when anything
-failed, was refused or needs a decision, otherwise `0`.
+those. Without a session, or with
+[no harness on this machine](./configuration.md#when-a-harness-counts-as-installed), it says so and syncs nothing.
+Exits `1` then, and when anything failed, was refused or needs a decision, otherwise `0`.
 
 ```console
 $ protostar sync
