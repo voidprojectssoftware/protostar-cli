@@ -16,6 +16,7 @@ behavior.
 | `PROTOSTAR_CONFIG_DIR` | Where your session/credentials are stored | `~/.protostar` |
 | `PROTOSTAR_HARNESS_ROOT` | The harness config root `install-hooks` writes to | the harness default (e.g. `~/.claude`) |
 | `CLAUDE_CONFIG_DIR` | Claude Code's own config root, honored when set | `~/.claude` |
+| `PROTOSTAR_CLAUDE` | The `claude` command `setup` runs to register the MCP server. A path that does not exist means "no `claude`": setup prints the command instead | the first `claude` on `PATH` |
 
 A `--flag` always wins over the matching environment variable. For example,
 `--registry` overrides `PROTOSTAR_REGISTRY_URL`, and `--harness-home` overrides

@@ -169,7 +169,7 @@ app.Configure(config =>
         .WithExample("search", "DNS", "--kind", "memory", "--project", ".");
 
     config.AddCommand<McpCommand>(Named("mcp"))
-        .WithDescription("Serve your backed-up sessions and memory to coding agents as read-only MCP tools, on stdio. Register it with `claude mcp add protostar -- protostar mcp`.");
+        .WithDescription("Serve your backed-up sessions and memory to coding agents as read-only MCP tools, on stdio. `protostar setup` registers it with Claude Code; by hand: `claude mcp add --scope user protostar -- protostar mcp`.");
 
     config.AddBranch(Named("memory"), memory =>
     {
