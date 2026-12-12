@@ -132,6 +132,13 @@ internal enum SetupSkip
 /// <param name="Bytes">Bytes still to upload across them.</param>
 internal sealed record SessionBacklog(int Sessions, int Transcripts, long Bytes);
 
+/// <summary>A conflict copy still to be merged into the memory file it is beside.</summary>
+/// <param name="Directory">The checkout the memory belongs to.</param>
+/// <param name="MemoryFolder">The harness memory folder holding both files.</param>
+/// <param name="Copy">The copy's path within <paramref name="MemoryFolder"/>.</param>
+/// <param name="FromThisPull">Whether this run's pull wrote it, so the pull's own lines already describe it.</param>
+internal sealed record MemoryConflict(string Directory, string MemoryFolder, string Copy, bool FromThisPull);
+
 /// <summary>One step's outcome, with the result of the service it called.</summary>
 /// <remarks>Only the payloads that belong to <see cref="Step"/> are set; the presenter reads them to describe the step.</remarks>
 internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, SetupSkip Skip = SetupSkip.None)
@@ -190,10 +197,15 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
         AgentPull?.Entries.Where(e => !e.Dismissed && e.Status is AgentPullStatus.ChangedBoth or AgentPullStatus.RemovedInRegistry
             or AgentPullStatus.LocalChanges or AgentPullStatus.Conflict).ToList() ?? [];
 
-    /// <summary>The memory files this pull left as conflicts: this machine's kept, another machine's written beside it to merge by hand.</summary>
-    /// <remarks>Reported by the pull that writes the conflict copy; <c>protostar memory status</c> lists the copies still there.</remarks>
-    public IReadOnlyList<(MemoryPullFolder Folder, MemoryPullNote Note)> MemoryDecisions =>
-        MemoryPull?.Folders.SelectMany(f => f.Notes.Where(n => n.Kind == MemoryPullNoteKind.Conflicted).Select(n => (f, n))).ToList() ?? [];
+    /// <summary>Every open memory conflict: this machine's file kept, another machine's version beside it to merge by hand.</summary>
+    /// <remarks>Those this pull made, then those an earlier one left and the push found still there, so a conflict stays open until its copy is gone.</remarks>
+    public IReadOnlyList<MemoryConflict> MemoryDecisions =>
+    [
+        .. (MemoryPull?.Folders ?? [])
+            .SelectMany(f => f.Notes.Where(n => n.Kind == MemoryPullNoteKind.Conflicted).Select(n => new MemoryConflict(f.Directory, f.MemoryFolder, n.Detail!, FromThisPull: true)))
+            .Concat((MemoryPush?.Folders ?? []).SelectMany(f => f.Conflicts.Select(c => new MemoryConflict(f.Directory, f.MemoryFolder, c, FromThisPull: false))))
+            .DistinctBy(c => (c.Directory, c.Copy)),
+    ];
 
     /// <summary>How many items in this step only the user can settle.</summary>
     public int Decisions => SkillDecisions.Count + AgentDecisions.Count + MemoryDecisions.Count;

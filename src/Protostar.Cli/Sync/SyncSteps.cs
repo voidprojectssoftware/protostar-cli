@@ -9,7 +9,10 @@ namespace Protostar.Cli.Sync;
 /// <summary>Where a push-then-pull run applies.</summary>
 /// <param name="Registry">The <c>--registry</c> option; <c>null</c> falls back to the environment, the saved default, then the built-in one.</param>
 /// <param name="HarnessHome">Override the harness config root.</param>
-/// <param name="ProjectStart">The folder whose project skills and agents are pushed and pulled; <c>null</c> syncs global skills and personal agents only.</param>
+/// <param name="ProjectStart">
+/// The folder whose project skills and agents are pushed and pulled, and whose checkout gets its memory even before the
+/// harness has opened it; <c>null</c> syncs global skills, personal agents and the memory of recorded checkouts only.
+/// </param>
 internal sealed record SyncScope(string? Registry, string? HarnessHome, string? ProjectStart);
 
 /// <summary>Pushes then pulls skills, agents and memory, one module at a time, for <c>setup</c> and <c>sync</c>.</summary>
@@ -114,8 +117,8 @@ internal sealed class SyncSteps : ISyncSteps
     /// <inheritdoc />
     public async Task<SetupStepResult> MemoryAsync(SyncScope scope, CancellationToken cancellationToken)
     {
-        var push = await _memory.PushAsync(new MemoryPushRequest(scope.Registry, scope.HarnessHome), cancellationToken);
-        var pull = await _memory.PullAsync(new MemoryPullRequest(scope.Registry, scope.HarnessHome, []), cancellationToken);
+        var push = await _memory.PushAsync(new MemoryPushRequest(scope.Registry, scope.HarnessHome, Start: scope.ProjectStart), cancellationToken);
+        var pull = await _memory.PullAsync(new MemoryPullRequest(scope.Registry, scope.HarnessHome, [], scope.ProjectStart), cancellationToken);
         var outcome = pull switch
         {
             { NoHarness: true } => SetupOutcome.Skipped,

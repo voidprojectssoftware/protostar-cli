@@ -107,10 +107,14 @@ public sealed partial class CliSteps : IDisposable
         File.WriteAllText(Path.Combine(_harness.ConfigDir, "agents", file), "---\ndescription: test agent\n---\nBody.\n");
     }
 
+    // Features run in parallel and all add to the one credentials file: unlocked, one scenario's write drops another's session.
+    private static readonly Lock Credentials = new();
+
     // Shared by every scenario through the one config dir, so each scenario that stores a session uses its own registry.
     [Given(@"a stored session for ""(\S+)"" whose access token is (current|expired)")]
     public void GivenAStoredSession(string registry, string state)
     {
+        using var held = Credentials.EnterScope();
         var path = Path.Combine(CliRunner.ConfigDir, "credentials.json");
         var file = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path))!.AsObject() : new JsonObject();
         var registries = file["Registries"] as JsonObject ?? (JsonObject)(file["Registries"] = new JsonObject());
@@ -122,7 +126,9 @@ public sealed partial class CliSteps : IDisposable
             ["ExpiresAtUtc"] = DateTimeOffset.UtcNow.AddHours(state == "expired" ? -1 : 1).ToString("O"),
             ["Login"] = "octocat",
         };
-        File.WriteAllText(path, file.ToJsonString());
+        // Moved into place whole, so a protostar another scenario is running never reads a half-written file.
+        File.WriteAllText(path + ".new", file.ToJsonString());
+        File.Move(path + ".new", path, overwrite: true);
     }
 
     // A registry whose /v1/meta lists only the given capabilities (comma-separated), with a current session stored for it.

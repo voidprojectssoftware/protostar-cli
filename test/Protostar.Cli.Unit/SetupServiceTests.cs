@@ -372,7 +372,7 @@ public sealed class SetupServiceTests
         var result = await Run(yes: true);
 
         Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[4].Outcome);
-        Assert.Equal("notes.md", Assert.Single(result.Steps[4].MemoryDecisions).Note.Path);
+        Assert.Equal("notes.from-laptop.md", Assert.Single(result.Steps[4].MemoryDecisions).Copy);
         Assert.Equal(1, result.MemoryDecisions);
         Assert.True(result.Succeeded);
     }
@@ -530,7 +530,7 @@ public sealed class SetupServiceTests
         Assert.Equal(SyncStop.NotSignedIn, result.Stop);
         Assert.Empty(result.Steps);
         Assert.Equal(["check"], _calls);
-        Assert.False(result.Level);
+        Assert.False(result.Succeeded);
     }
 
     [Fact]
@@ -556,11 +556,11 @@ public sealed class SetupServiceTests
         Assert.Equal(result.Steps, _reported);
         Assert.Equal("/src/demo-app", Assert.Single(_push.Requests).ProjectStart);
         Assert.Empty(_defaultRegistry.Saved);
-        Assert.True(result.Level);
+        Assert.True(result.Succeeded);
     }
 
     [Fact]
-    public async Task Sync_runs_every_step_when_one_fails_and_is_not_level()
+    public async Task Sync_runs_every_step_when_one_fails_and_does_not_succeed()
     {
         _signIn.Verification = SessionVerification.Verified;
         _push.Failure = SkillPushRunFailure.RegistryUnreachable;
@@ -569,11 +569,11 @@ public sealed class SetupServiceTests
 
         Assert.Equal(SetupOutcome.Failed, result.Steps[0].Outcome);
         Assert.Contains("memory pull", _calls);
-        Assert.False(result.Level);
+        Assert.False(result.Succeeded);
     }
 
     [Fact]
-    public async Task Sync_with_a_decision_open_is_not_level()
+    public async Task Sync_with_a_decision_open_does_not_succeed()
     {
         _signIn.Verification = SessionVerification.Verified;
         _skills.Status = SkillPullStatus.ChangedBoth;
@@ -582,7 +582,115 @@ public sealed class SetupServiceTests
 
         Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[0].Outcome);
         Assert.Equal(SetupOutcome.Done, result.Steps[1].Outcome);
-        Assert.False(result.Level);
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Setup_and_sync_both_hand_the_working_folder_to_the_memory_push_and_pull()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+
+        await Sync(projectStart: "/src/demo-app");
+        await Run(yes: true, projectStart: "/src/demo-app");
+
+        Assert.Equal(["/src/demo-app", "/src/demo-app"], _memory.PushRequests.Select(r => r.Start));
+        Assert.Equal(["/src/demo-app", "/src/demo-app"], _memory.Requests.Select(r => r.Start));
+        Assert.All(_memory.Requests, r => Assert.Empty(r.Scan));
+    }
+
+    [Fact]
+    public async Task Sync_with_nothing_to_do_says_level()
+    {
+        var summary = await QuietSummary();
+
+        Assert.Contains("Nothing to do", summary);
+        Assert.Contains("level with the registry", summary);
+    }
+
+    [Fact]
+    public async Task A_skipped_memory_folder_is_named_with_its_reason_and_level_is_not_claimed()
+    {
+        _memory.Skipped.Add(new SkippedMemoryFolder("-src-lost", "No transcript records the folder it belongs to."));
+
+        var summary = await QuietSummary();
+
+        Assert.Contains("-src-lost: No transcript records the folder it belongs to.", summary);
+        AssertNotLevel(summary);
+        Assert.True((await Sync()).Succeeded);
+    }
+
+    [Fact]
+    public async Task Registry_memory_with_no_checkout_here_is_named_and_level_is_not_claimed()
+    {
+        _memory.NotHere.Add(new MemoryPullAbsent(Guid.NewGuid(), "other-app", 3));
+
+        var summary = await QuietSummary();
+
+        Assert.Contains("other-app", summary);
+        AssertNotLevel(summary);
+        Assert.True((await Sync()).Succeeded);
+    }
+
+    [Fact]
+    public async Task A_skill_left_for_another_projects_checkout_is_counted_and_level_is_not_claimed()
+    {
+        _skills.Others.Add(SkillPullStatus.OtherProject);
+
+        var summary = await QuietSummary();
+
+        Assert.Contains("1 skill of other projects", summary);
+        AssertNotLevel(summary);
+    }
+
+    [Fact]
+    public async Task A_refused_skill_is_named_and_sync_does_not_succeed()
+    {
+        _push.Status = SkillPushStatus.Refused;
+
+        var summary = await QuietSummary();
+
+        Assert.Contains("Not backed up (1)", summary);
+        Assert.Contains("Skill greet", summary);
+        AssertNotLevel(summary);
+        Assert.False((await Sync()).Succeeded);
+    }
+
+    [Fact]
+    public async Task A_conflict_copy_an_earlier_pull_left_is_still_a_decision()
+    {
+        _memory.OpenConflicts.Add("notes.from-laptop.md");
+
+        var summary = await QuietSummary();
+
+        Assert.Contains("Needs a decision (1)", summary);
+        Assert.Contains("notes.from-laptop.md", summary);
+        AssertNotLevel(summary);
+        Assert.False((await Sync()).Succeeded);
+    }
+
+    [Fact]
+    public async Task A_conflict_both_the_push_and_the_pull_saw_counts_once()
+    {
+        _memory.Kept = true;
+        _memory.OpenConflicts.Add("notes.from-laptop.md");
+
+        Assert.Contains("Needs a decision (1)", await QuietSummary());
+    }
+
+    // The summary of a sync in which nothing moved, apart from what the test set up.
+    private async Task<string> QuietSummary()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _skills.Status = SkillPullStatus.UpToDate;
+        _agentPull.Status = AgentPullStatus.UpToDate;
+        _memory.Written = 0;
+        return Spectre.Console.Markup.Remove(string.Join('\n', SyncPresenter.Summary(await Sync())));
+    }
+
+    private static void AssertNotLevel(string summary)
+    {
+        Assert.DoesNotContain("level with the registry", summary);
+        Assert.DoesNotContain("Nothing to do", summary);
     }
 
     private async Task<SyncResult> Sync(string? projectStart = null)
@@ -807,6 +915,10 @@ public sealed class SetupServiceTests
         public int Written { get; set; } = 1;
         public int Uploaded { get; set; }
         public SessionSyncFailure PushFailure { get; set; }
+        public List<SkippedMemoryFolder> Skipped { get; } = [];
+        public List<MemoryPullAbsent> NotHere { get; } = [];
+        public List<string> OpenConflicts { get; } = [];
+        public List<MemoryPushRequest> PushRequests { get; } = [];
         public bool Kept { get; set; }
         public bool NoHarness { get; set; }
         public string? Error { get; set; }
@@ -814,10 +926,11 @@ public sealed class SetupServiceTests
         public Task<MemoryPushResult> PushAsync(MemoryPushRequest request, CancellationToken cancellationToken)
         {
             Calls.Add("memory push");
-            var folder = new MemoryFolderOutcome("-src-repo", "/src/repo", "repo", Uploaded, 0, 1, [], null);
+            PushRequests.Add(request);
+            var folder = new MemoryFolderOutcome("-src-repo", "/src/repo", "repo", Uploaded, 0, 1, [], null) { MemoryFolder = "/harness/projects/-src-repo/memory", Conflicts = OpenConflicts };
             return Task.FromResult(PushFailure != SessionSyncFailure.None
                 ? MemoryPushResult.Fail(PushFailure, null, new Uri(Registry))
-                : new MemoryPushResult(SessionSyncFailure.None, null, new Uri(Registry), "this-machine", NoHarness ? [] : [folder], []));
+                : new MemoryPushResult(SessionSyncFailure.None, null, new Uri(Registry), "this-machine", NoHarness ? [] : [folder], Skipped));
         }
 
         public MemoryStatusResult Status(string? registry, string? harnessHome) => throw new NotSupportedException();
@@ -828,7 +941,7 @@ public sealed class SetupServiceTests
             Requests.Add(request);
             var notes = Kept ? new[] { new MemoryPullNote("notes.md", MemoryPullNoteKind.Conflicted, ["laptop"], "notes.from-laptop.md") } : [];
             var folder = new MemoryPullFolder("repo", "/src/repo", "/harness/projects/-src-repo/memory", Written, 0, 1, notes, Error);
-            return Task.FromResult(new MemoryPullResult(SessionSyncFailure.None, null, new Uri(Registry), 1, NoHarness ? [] : [folder], []) { NoHarness = NoHarness });
+            return Task.FromResult(new MemoryPullResult(SessionSyncFailure.None, null, new Uri(Registry), 1, NoHarness ? [] : [folder], NotHere) { NoHarness = NoHarness });
         }
     }
 

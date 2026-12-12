@@ -28,7 +28,11 @@ internal interface IMemorySyncService
 /// Back up only the memory of the project this session transcript ran in, as a hook names it; <c>null</c> for every
 /// project folder. Found from the transcript alone, so a hook needs no <paramref name="HarnessHome"/>.
 /// </param>
-internal sealed record MemoryPushRequest(string? Registry, string? HarnessHome, string? SessionPath = null);
+/// <param name="Start">
+/// The folder the command runs in, or <c>null</c>. The git checkout containing it is backed up even when no transcript
+/// records it, as on a machine where the repo was just cloned. Only that checkout: its subfolders are not searched.
+/// </param>
+internal sealed record MemoryPushRequest(string? Registry, string? HarnessHome, string? SessionPath = null, string? Start = null);
 
 /// <summary>A memory folder that was not backed up, and why.</summary>
 /// <param name="Folder">The harness's project folder name, for example <c>-home-me-src-repo</c>.</param>
@@ -75,7 +79,14 @@ internal sealed record MemoryStatusResult(
 /// <param name="Oversized">Files too large to back up.</param>
 /// <param name="Error">Why the folder was not (fully) backed up; <c>null</c> on success.</param>
 internal sealed record MemoryFolderOutcome(
-    string Folder, string Directory, string? ProjectName, int Uploaded, int Deleted, int UpToDate, IReadOnlyList<OversizedMemoryFile> Oversized, string? Error);
+    string Folder, string Directory, string? ProjectName, int Uploaded, int Deleted, int UpToDate, IReadOnlyList<OversizedMemoryFile> Oversized, string? Error)
+{
+    /// <summary>The harness memory folder backed up.</summary>
+    public string MemoryFolder { get; init; } = "";
+
+    /// <summary>Conflict copies an earlier pull left here, as in <see cref="MemoryFolderStatus"/>; never backed up.</summary>
+    public IReadOnlyList<string> Conflicts { get; init; } = [];
+}
 
 /// <summary>The result of a memory push.</summary>
 /// <param name="Machine">This machine's name, which the registry labels the backups with.</param>
@@ -163,7 +174,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         if (!TryResolveRegistry(request.Registry, out var registry, out var detail))
             return MemoryPushResult.Fail(SessionSyncFailure.InvalidRegistry, detail);
 
-        var (folders, skipped) = Find(request.HarnessHome, request.SessionPath);
+        var (folders, skipped) = Find(request.HarnessHome, request.SessionPath, request.Start);
         Session? session = null;
         var outcomes = new List<MemoryFolderOutcome>();
         foreach (var folder in folders)
@@ -184,7 +195,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 // Refresh write times the ledger had wrong, so the next run need not read these files again.
                 if (plan.Refreshed)
                     _ledger.Save(registry, folder.Memory.MemoryPath!, plan.Entries);
-                outcomes.Add(Outcome(folder, null, 0, 0, plan.UpToDate.Count, plan.Oversized, null));
+                outcomes.Add(Outcome(folder, null, 0, 0, plan.UpToDate.Count, plan.Oversized, null) with { Conflicts = plan.Conflicts });
                 continue;
             }
 
@@ -197,7 +208,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 session = connected.Session!;
             }
 
-            outcomes.Add(await UploadAsync(registry, session, folder, plan, cancellationToken));
+            outcomes.Add(await UploadAsync(registry, session, folder, plan, cancellationToken) with { Conflicts = plan.Conflicts });
         }
 
         return new MemoryPushResult(SessionSyncFailure.None, null, registry, _machine.Get().Name, outcomes, skipped);
@@ -209,7 +220,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         if (!TryResolveRegistry(registryOption, out var registry, out var detail))
             return new MemoryStatusResult(SessionSyncFailure.InvalidRegistry, detail, null, [], []);
 
-        var (folders, skipped) = Find(harnessHome, null);
+        var (folders, skipped) = Find(harnessHome, null, null);
         var statuses = folders.Select(folder =>
         {
             var plan = Plan(registry, folder);
@@ -231,7 +242,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         public string Directory => Facts.MainWorktree ?? Facts.Directory;
     }
 
-    private (List<MemoryFolder> Folders, List<SkippedMemoryFolder> Skipped) Find(string? harnessHome, string? sessionPath)
+    private (List<MemoryFolder> Folders, List<SkippedMemoryFolder> Skipped) Find(string? harnessHome, string? sessionPath, string? start)
     {
         var found = new List<MemoryFolder>();
         var skipped = new List<SkippedMemoryFolder>();
@@ -242,7 +253,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             if (sessionPath is not null)
                 found.AddRange(FindForSession(memory, sessionPath));
             else if (harness.TryLocate(harnessHome, out var location))
-                FindAll(memory, location, found, skipped);
+                FindAll(memory, location, start, found, skipped);
         }
 
         // Worktrees share their main worktree's memory folder; a second memory folder of the same checkout is not sent.
@@ -260,7 +271,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         return ([.. chosen.OrderBy(f => f.Memory.Name, StringComparer.Ordinal)], skipped);
     }
 
-    private void FindAll(IMemoryCapability memory, HarnessLocation location, List<MemoryFolder> found, List<SkippedMemoryFolder> skipped)
+    private void FindAll(IMemoryCapability memory, HarnessLocation location, string? start, List<MemoryFolder> found, List<SkippedMemoryFolder> skipped)
     {
         var all = memory.LocateProjectFolders(location);
         foreach (var folder in all.Where(f => f.MemoryPath is not null))
@@ -276,12 +287,20 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 .Take(BorrowLimit)
                 .Select(f => memory.ReadWorkingDirectory(f) is { } d ? _projects.Resolve(d) : null)
                 .FirstOrDefault(facts => facts is not null && memory.ProjectFolderName(facts.MainWorktree ?? facts.Directory) == folder.Name);
+            // A pull into a fresh checkout makes a memory folder no transcript accounts for yet; the checkout we are in does,
+            // by the same forward encoding a borrowed transcript needs.
+            if (borrowed is null && StartCheckout(start) is { } here && memory.ProjectFolderName(here.MainWorktree ?? here.Directory) == folder.Name)
+                borrowed = here;
             if (borrowed is not null)
                 found.Add(new MemoryFolder(folder, borrowed));
             else
                 skipped.Add(new SkippedMemoryFolder(folder.Name, "No transcript records the folder it belongs to, so its project is unknown."));
         }
     }
+
+    // The facts of the git checkout containing `start`; null outside git, where a folder is no project's checkout.
+    private ProjectFacts? StartCheckout(string? start) =>
+        start is not null && _projects.Resolve(start) is { IsGit: true } facts ? facts : null;
 
     // The session's own project folder, and its checkout's main worktree folder beside it, whichever have memory.
     private IEnumerable<MemoryFolder> FindForSession(IMemoryCapability memory, string sessionPath)
@@ -542,7 +561,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
     private static MemoryFolderOutcome Outcome(
         MemoryFolder folder, string? projectName, int uploaded, int deleted, int upToDate, IReadOnlyList<OversizedMemoryFile> oversized, string? error) =>
-        new(folder.Memory.Name, folder.Directory, projectName, uploaded, deleted, upToDate, oversized, error);
+        new(folder.Memory.Name, folder.Directory, projectName, uploaded, deleted, upToDate, oversized, error) { MemoryFolder = folder.Memory.MemoryPath! };
 
     private static bool TryResolveRegistry(string? option, out Uri registry, out string? detail)
     {

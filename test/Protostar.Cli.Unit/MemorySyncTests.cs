@@ -311,6 +311,78 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Equal(project, _registry.ContentAsked.Single());
     }
 
+    // A checkout no transcript records, as after a clone: `sub` is a folder inside it, and `child` another checkout below it.
+    private (string Here, string Sub, string Child) FreshCheckout()
+    {
+        var here = Checkout("fresh");
+        var sub = Checkout(Path.Combine("fresh", "src"));
+        var child = Checkout(Path.Combine("fresh", "vendored"));
+        Directory.CreateDirectory(Path.Combine(child, ".git"));
+        _projects.Worktree(here, main: here);
+        _projects.Worktree(sub, main: here);
+        _projects.Worktree(child, main: child);
+        return (here, sub, child);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pull_reaches_the_checkout_it_starts_in_with_no_transcript_and_not_the_checkouts_below_it(bool fromSubfolder)
+    {
+        var (here, sub, child) = FreshCheckout();
+        _registry.RemoteProject("fresh", here, ("MEMORY.md", "index"));
+        _registry.RemoteProject("vendored", child, ("MEMORY.md", "not asked for"));
+
+        var result = await Sut().PullAsync(new MemoryPullRequest(Registry, _root, [], fromSubfolder ? sub : here), CancellationToken.None);
+
+        Assert.Equal("index", File.ReadAllText(MemoryFile(here, "MEMORY.md")));
+        Assert.Equal(here, Assert.Single(result.Folders).Directory);
+        Assert.Equal("vendored", Assert.Single(result.NotHere).ProjectName);
+        Assert.False(Directory.Exists(Folder(child)));
+    }
+
+    [Fact]
+    public async Task Pull_started_outside_git_adds_no_checkout()
+    {
+        var home = Checkout("home");
+        _registry.RemoteProject("home", home, ("MEMORY.md", "index"));
+
+        var result = await Sut().PullAsync(new MemoryPullRequest(Registry, _root, [], home), CancellationToken.None);
+
+        Assert.Empty(result.Folders);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Push_backs_up_the_memory_of_the_checkout_it_starts_in_with_no_transcript(bool fromSubfolder)
+    {
+        var (here, sub, _) = FreshCheckout();
+        Memory(Project(here, cwd: null), "MEMORY.md", "index");
+        Memory(Project("/src/lost", cwd: null), "MEMORY.md", "lost");
+
+        var result = await Sut().PushAsync(new MemoryPushRequest(Registry, _root, Start: fromSubfolder ? sub : here), CancellationToken.None);
+
+        Assert.Equal(here, Assert.Single(result.Folders).Directory);
+        Assert.Equal(1, result.Folders[0].Uploaded);
+        Assert.Equal(_harness.ProjectFolderName("/src/lost"), Assert.Single(result.Skipped).Folder);
+    }
+
+    [Fact]
+    public async Task A_push_reports_the_conflict_copies_an_earlier_pull_left()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "mine"));
+        await Pull();
+        _registry.Change(project, "port.md", "theirs", "laptop", parallel: true);
+        await Pull();
+
+        var push = await Push();
+
+        Assert.Equal(["port.from-laptop.md"], Assert.Single(push.Folders).Conflicts);
+    }
+
     [Fact]
     public async Task A_push_after_a_pull_sends_nothing_back()
     {

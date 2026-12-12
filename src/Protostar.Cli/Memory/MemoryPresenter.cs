@@ -38,7 +38,8 @@ internal static class MemoryPresenter
             AnsiConsole.Write(table);
         }
 
-        RenderProblems(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped);
+        foreach (var line in ProblemLines(result))
+            AnsiConsole.MarkupLine(line);
 
         var authority = Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority));
         var machine = Markup.Escape(result.Machine ?? "this machine");
@@ -85,7 +86,8 @@ internal static class MemoryPresenter
             AnsiConsole.Write(table);
         }
 
-        RenderProblems(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped);
+        foreach (var line in ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped))
+            AnsiConsole.MarkupLine(line);
 
         var files = result.Folders.Sum(f => f.Pending + f.UpToDate);
         var conflicts = conflicted.Sum(f => f.Conflicts.Count);
@@ -162,16 +164,20 @@ internal static class MemoryPresenter
 
     private static string Machines(MemoryPullNote note) => Markup.Escape(string.Join(", ", note.Machines));
 
-    private static void RenderProblems(IEnumerable<(string Folder, OversizedMemoryFile File)> oversized, IReadOnlyList<SkippedMemoryFolder> skipped)
+    /// <summary>One line per memory file or folder the push left out, and why. Shared with the Memory step of <c>setup</c> and <c>sync</c>.</summary>
+    public static IEnumerable<string> ProblemLines(MemoryPushResult result) =>
+        ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped);
+
+    private static IEnumerable<string> ProblemLines(IEnumerable<(string Folder, OversizedMemoryFile File)> oversized, IReadOnlyList<SkippedMemoryFolder> skipped)
     {
         foreach (var (folder, file) in oversized)
         {
-            AnsiConsole.MarkupLine(
+            yield return
                 $"[yellow]Skipped[/] {Markup.Escape(folder)}/memory/{Markup.Escape(file.Path)}: {SessionsPresenter.Bytes(file.Size)}, " +
-                $"over the {MemorySyncService.MaxFileBytes / 1024} KiB limit for a memory file.");
+                $"over the {MemorySyncService.MaxFileBytes / 1024} KiB limit for a memory file.";
         }
 
         foreach (var s in skipped)
-            AnsiConsole.MarkupLine($"[yellow]Skipped[/] memory folder {Markup.Escape(s.Folder)}: {Markup.Escape(s.Reason)}");
+            yield return $"[yellow]Skipped[/] memory folder {Markup.Escape(s.Folder)}: {Markup.Escape(s.Reason)}";
     }
 }

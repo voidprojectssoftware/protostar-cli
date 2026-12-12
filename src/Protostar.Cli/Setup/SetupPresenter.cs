@@ -143,11 +143,13 @@ internal static class SetupPresenter
     [
         .. step.SkillDecisions.SelectMany(d => SkillDecision(d, showHarness: false).Select((l, i) => i == 0 ? $"Skill {l}" : l)),
         .. step.AgentDecisions.SelectMany(d => AgentDecision(d).Select((l, i) => i == 0 ? $"Agent {l}" : l)),
-        .. step.MemoryDecisions.SelectMany(d => new[]
-        {
-            $"Memory file [aqua]{Markup.Escape(d.Folder.ProjectName)}[/] {Markup.Escape(d.Note.Path)}: changed here and on {Markup.Escape(string.Join(", ", d.Note.Machines))}.",
-            $"  Merge [blue]{Markup.Escape(Path.Combine(d.Folder.MemoryFolder, d.Note.Detail ?? ""))}[/] into it by hand, then delete the copy; [blue]protostar memory status[/] lists what is left.",
-        }),
+        .. step.MemoryDecisions.SelectMany(MemoryDecision),
+    ];
+
+    private static IEnumerable<string> MemoryDecision(MemoryConflict conflict) =>
+    [
+        $"Memory conflict in [aqua]{Markup.Escape(conflict.Directory)}[/]: {Markup.Escape(conflict.Copy)} is another machine's version of a file kept here.",
+        $"  Merge [blue]{Markup.Escape(Path.Combine(conflict.MemoryFolder, conflict.Copy))}[/] into the file it is beside, then delete the copy.",
     ];
 
     // A skill that needs a decision, then its way out when its description does not already give one.
@@ -350,13 +352,16 @@ internal static class SetupPresenter
         var pushed = SessionsPresenter.FailureMessage(push.Failure, push.Detail, push.Registry, catalog) is { } pushFailure
             ? $"Push: [red]{Markup.Escape(pushFailure)}[/]"
             : push.Folders.Count == 0
-                ? "Pushed: no memory on this machine."
+                ? (push.Skipped.Count == 0 ? "Pushed: no memory on this machine." : $"Pushed: nothing, [yellow]{Count(push.Skipped.Count, "memory folder")} skipped[/].")
                 : $"Pushed: {Count(push.Folders.Sum(f => f.Uploaded), "file")} backed up" +
                   (push.Folders.Sum(f => f.Deleted) is > 0 and var deleted ? $", {Count(deleted, "deletion")} recorded" : "") +
                   $", {push.Folders.Sum(f => f.UpToDate)} already backed up" +
-                  (push.Folders.Count(f => f.Error is not null) is > 0 and var failed ? $", [red]{Count(failed, "project")} not backed up[/]" : "") + ".";
+                  (push.Folders.Count(f => f.Error is not null) is > 0 and var failed ? $", [red]{Count(failed, "project")} not backed up[/]" : "") +
+                  (push.Skipped.Count > 0 ? $", [yellow]{Count(push.Skipped.Count, "memory folder")} skipped[/]" : "") + ".";
         var pushLines = push.Folders.Where(f => f.Error is not null)
-            .Select(f => $"[aqua]{Markup.Escape(f.ProjectName ?? f.Directory)}[/]: [red]{Markup.Escape(f.Error!)}[/]");
+            .Select(f => $"[aqua]{Markup.Escape(f.ProjectName ?? f.Directory)}[/]: [red]{Markup.Escape(f.Error!)}[/]")
+            .Concat(MemoryPresenter.ProblemLines(push))
+            .Concat(step.MemoryDecisions.Where(c => !c.FromThisPull).SelectMany(MemoryDecision));
 
         var pull = step.MemoryPull!;
         if (SessionsPresenter.FailureMessage(pull.Failure, pull.Detail, pull.Registry, catalog) is { } failure)

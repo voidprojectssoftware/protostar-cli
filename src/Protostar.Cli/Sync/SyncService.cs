@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Registry;
 using Protostar.Cli.Setup;
 
 namespace Protostar.Cli.Sync;
@@ -38,8 +39,22 @@ internal enum SyncStop
 /// <param name="Steps">The skills, agents and memory steps, in order; empty when <paramref name="Stop"/> is set.</param>
 internal sealed record SyncResult(Uri? Registry, SyncStop Stop, string? Detail, IReadOnlyList<SetupStepResult> Steps)
 {
-    /// <summary>True when every step ran, none failed and nothing is left for the user to decide.</summary>
-    public bool Level => Stop == SyncStop.None && Steps.All(s => s.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone or SetupOutcome.Skipped);
+    /// <summary>True when the steps ran, none failed, nothing was refused and nothing is left for the user to decide.</summary>
+    /// <remarks>Not the same as level with the registry: something may have been left out, which is neither a failure nor a decision.</remarks>
+    public bool Succeeded => Stop == SyncStop.None && NotBackedUp.Count == 0 &&
+        Steps.All(s => s.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone or SetupOutcome.Skipped);
+
+    /// <summary>Skills and agents the push refused or could not tell from a same-name twin, unless the pull already made a decision of them.</summary>
+    /// <remarks>Their step is not failed, as in <c>setup</c>, but their own push commands exit 1 for them, so a sync does too.</remarks>
+    public IReadOnlyList<string> NotBackedUp =>
+    [
+        .. Steps.SelectMany(s => (s.SkillPush?.Entries ?? [])
+            .Where(e => e.Outcome.Status is SkillPushStatus.Refused or SkillPushStatus.Conflict && s.SkillDecisions.All(d => d.Name != e.Skill.Name))
+            .Select(e => $"Skill {e.Skill.Name}: {e.Outcome.Message}")),
+        .. Steps.SelectMany(s => (s.AgentPush?.Entries ?? [])
+            .Where(e => e.Outcome.Status is AgentPushStatus.Refused or AgentPushStatus.Conflict && s.AgentDecisions.All(d => d.Name != e.Agent.Name))
+            .Select(e => $"Agent {e.Agent.Name ?? e.Agent.RelativePath}: {e.Outcome.Message}")),
+    ];
 }
 
 /// <summary>Production <see cref="ISyncService"/>.</summary>

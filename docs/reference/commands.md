@@ -33,7 +33,8 @@ $ protostar --version, -v   # print the version (e.g. 0.1.0)
 Set up this machine in one step: sign in, install capture hooks, back up this
 machine's skills and then pull the registry's, do the same for your personal
 custom agents and for your agents' memory (as [`memory push`](#protostar-memory-push)
-and [`memory pull`](#protostar-memory-pull) do), register the MCP server with
+and [`memory pull`](#protostar-memory-pull) do, and always for the checkout you
+run it in, even one just cloned), register the MCP server with
 Claude Code (see below), and offer to back up existing sessions. Prints one line
 per step (done, already done, needs a decision, skipped, or failed) and is safe
 to run again. Exits `0` unless a step failed.
@@ -65,10 +66,20 @@ went up, what came down, and what needs your decision with the command that
 settles each one. A module that fails (the registry dropping mid-run, a refusal)
 does not stop the others; the summary names it.
 
+The git checkout you run it in always gets its project's memory, from the root or
+any folder inside it, even when you have just cloned it and never opened it in
+your harness. Other checkouts are found from the sessions your harness recorded.
+
+What a run could not cover is listed under "Left out" with the reason, and the
+closing line then does not say the machine is level: a memory folder whose project
+is unknown, a memory file over the size limit, or memory, skills and agents of
+projects with no checkout found here. None of that changes the exit code. A memory
+conflict stays a decision until you merge the copy and delete it.
+
 `sync` does not sign in, install hooks, register the MCP server or back up
 sessions: run [`protostar setup`](#protostar-setup) once on a new machine for
 those. Without a session it says so and syncs nothing. Exits `1` when anything
-failed or needs a decision, otherwise `0`.
+failed, was refused or needs a decision, otherwise `0`.
 
 ```console
 $ protostar sync
