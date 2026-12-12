@@ -26,7 +26,7 @@ internal static class ClusterPresenter
 
         if (clusters.Count == 0)
         {
-            AnsiConsole.MarkupLine("No clusters. Create one with `protostar cluster create NAME`.");
+            Theme.Line($"No clusters. Create one with {Command("protostar cluster create NAME")}.");
             return 0;
         }
 
@@ -49,7 +49,7 @@ internal static class ClusterPresenter
             return 0;
         }
 
-        AnsiConsole.MarkupLine($"[bold]{Markup.Escape(cluster.Name)}[/] holds {Contents(cluster)}.");
+        AnsiConsole.MarkupLine($"{Name(cluster.Name)} holds {Contents(cluster)}.");
         if (Size(cluster) == 0)
         {
             AddHint(cluster);
@@ -68,7 +68,7 @@ internal static class ClusterPresenter
     {
         if (Failed(run, catalog) is { } failed)
             return failed;
-        AnsiConsole.MarkupLine($"Created the cluster [bold]{Markup.Escape(run.Value!.Name)}[/]. It is empty.");
+        AnsiConsole.MarkupLine($"{Theme.Done}Created the cluster {Name(run.Value!.Name)}. It is empty.");
         AddHint(run.Value);
         return 0;
     }
@@ -77,7 +77,7 @@ internal static class ClusterPresenter
     {
         if (Failed(run, catalog) is { } failed)
             return failed;
-        AnsiConsole.MarkupLine($"Renamed the cluster {Markup.Escape(name)} to [bold]{Markup.Escape(run.Value!.Name)}[/]. It holds {Contents(run.Value)}.");
+        AnsiConsole.MarkupLine($"{Theme.Done}Renamed the cluster {Name(name)} to {Name(run.Value!.Name)}. It holds {Contents(run.Value)}.");
         return 0;
     }
 
@@ -91,16 +91,16 @@ internal static class ClusterPresenter
             return failed;
 
         var cluster = found.Value!;
-        AnsiConsole.MarkupLine($"This deletes the cluster [bold]{Markup.Escape(cluster.Name)}[/]. {Staying(cluster)}");
+        AnsiConsole.MarkupLine($"This deletes the cluster {Name(cluster.Name)}. {Staying(cluster)}");
         if (yes)
             return null;
         if (inputRedirected)
         {
-            AnsiConsole.MarkupLine("[red]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
-        if (AnsiConsole.Confirm($"Delete the cluster {Markup.Escape(cluster.Name)}?", defaultValue: false))
+        if (AnsiConsole.Confirm($"Delete the cluster {Name(cluster.Name)}?", defaultValue: false))
             return null;
         AnsiConsole.MarkupLine("Not deleted.");
         return 0;
@@ -110,7 +110,7 @@ internal static class ClusterPresenter
     {
         if (Failed(run, catalog) is { } failed)
             return failed;
-        AnsiConsole.MarkupLine($"Deleted the cluster {Markup.Escape(name)}.");
+        AnsiConsole.MarkupLine($"{Theme.Done}Deleted the cluster {Name(name)}.");
         return 0;
     }
 
@@ -130,23 +130,23 @@ internal static class ClusterPresenter
         var change = run.Value!;
         Items(changed, change.Changed);
         Items(unchanged, change.Unchanged);
-        AnsiConsole.MarkupLine($"[bold]{Markup.Escape(change.Cluster.Name)}[/] now holds {Contents(change.Cluster)}.");
+        AnsiConsole.MarkupLine($"{Theme.Done}{Name(change.Cluster.Name)} now holds {Contents(change.Cluster)}.");
         return 0;
     }
 
     // Each candidate becomes the whole command that means it, so the user can copy the line they want.
     private static int RenderRefusedItem(ClusterRefusal refusal, ClusterMembersCommandLine typed)
     {
-        AnsiConsole.MarkupLine($"[red]{Markup.Escape(refusal.Title)} Nothing changed.[/]");
+        AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(refusal.Title)} Nothing changed.[/]");
         var candidates = refusal.Candidates ?? [];
         if (candidates.Count == 0)
             return 1;
 
         AnsiConsole.MarkupLine(candidates.Count == 1 ? "Run this instead:" : "Run the one you mean:");
         foreach (var candidate in candidates)
-            Console.Out.WriteLine($"  {typed.With(refusal.Item!, candidate)}");
+            Theme.Line($"  [{Theme.Accent}]{Markup.Escape(typed.With(refusal.Item!, candidate))}[/]");
         if (candidates.Any(c => !c.NameIsUnique))
-            AnsiConsole.MarkupLine("Those projects have the same name. `protostar project` in a checkout shows its project's id.");
+            Theme.Line($"Those projects have the same name. {Command("protostar project")} in a checkout shows its project's id.");
         return 1;
     }
 
@@ -169,14 +169,18 @@ internal static class ClusterPresenter
                 message);
         }
 
-        AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+        AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(message)}[/]");
         if (run.Refusal?.Type == ClusterRefusal.UnknownCluster)
-            AnsiConsole.MarkupLine("`protostar cluster list` shows the ones you have.");
+            Theme.Line($"{Command("protostar cluster list")} shows the ones you have.");
         return 1;
     }
 
     private static void AddHint(RemoteCluster cluster) =>
-        Console.Out.WriteLine($"Add to it with `protostar cluster add {cluster.Name} ITEM...`.");
+        Theme.Line($"Add to it with {Command($"protostar cluster add {cluster.Name} ITEM...")}.");
+
+    private static string Name(string cluster) => $"[{Theme.Accent}]{Markup.Escape(cluster)}[/]";
+
+    private static string Command(string command) => $"[{Theme.Accent}]`{Markup.Escape(command)}`[/]";
 
     private static string Staying(RemoteCluster cluster) => Size(cluster) switch
     {
