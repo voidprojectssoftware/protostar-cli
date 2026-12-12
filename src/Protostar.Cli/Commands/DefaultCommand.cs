@@ -1,4 +1,3 @@
-using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
@@ -14,10 +13,11 @@ internal sealed class DefaultCommand : Command<DefaultCommand.Settings>
 
     protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        AnsiConsole.MarkupLine($"[aqua]protostar[/] [grey]v{CliInfo.Version}[/]");
-        AnsiConsole.MarkupLine("[grey]Live, continuous refinement of agent skills.[/]");
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine("Run [yellow]protostar --help[/] to see available commands.");
+        Mark.Print(
+            $"[{Theme.Accent}]protostar[/] [{Theme.Muted}]v{CliInfo.Version}[/]",
+            $"[{Theme.Muted}]Live, continuous refinement of agent skills.[/]",
+            "",
+            $"Run [{Theme.Accent}]protostar --help[/] to see available commands.");
         return 0;
     }
 }

@@ -45,14 +45,14 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         }
         catch (FormatException ex)
         {
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(ex.Message)}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(ex.Message)}[/]");
             return 1;
         }
 
         // A sign-in would be stored and then ignored, so say so rather than open a browser.
         if (_environment.IsSet)
         {
-            AnsiConsole.MarkupLine($"[red]{AuthConstants.TokenEnvVar} is set[/], and its access token is used instead of any sign-in. Unset it to sign in with a browser.");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{AuthConstants.TokenEnvVar} is set[/], and its access token is used instead of any sign-in. Unset it to sign in with a browser.");
             return 1;
         }
 

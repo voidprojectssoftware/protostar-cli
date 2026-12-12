@@ -15,7 +15,7 @@ internal static class AgentPullPresenter
         var authority = Authority(result.Registry);
         if (result.Agents.Count == 0)
         {
-            AnsiConsole.MarkupLine($"[grey]No agents in {Markup.Escape(authority)} and none here.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No agents in {Markup.Escape(authority)} and none here.[/]");
             return 0;
         }
 
@@ -35,10 +35,10 @@ internal static class AgentPullPresenter
                 cells.Add(Markup.Escape(agent.Harness.Id));
             cells.Add(Scope(agent.Project));
             cells.Add(Markup.Escape(agent.Name));
-            cells.Add(agent.Remote is { } remote ? $"v{remote.Version}" : "[grey]-[/]");
+            cells.Add(agent.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             cells.Add(Describe(agent, result.Version));
             // The registry's path relative to the agents folder; for a copy only here, its own file.
-            cells.Add($"[grey]{Markup.Escape(agent.Remote?.Path ?? (agent.LocalPath is { } local ? Path.GetFileName(local) : ""))}[/]");
+            cells.Add($"[{Theme.Muted}]{Markup.Escape(agent.Remote?.Path ?? (agent.LocalPath is { } local ? Path.GetFileName(local) : ""))}[/]");
             table.AddRow(cells.ToArray());
         }
         AnsiConsole.Write(table);
@@ -57,16 +57,16 @@ internal static class AgentPullPresenter
         var changedBoth = result.Agents.Count(a => a.State == AgentSyncState.ChangedBoth);
         var elsewhere = result.Agents.Count(a => a.State == AgentSyncState.OtherProject);
         AnsiConsole.MarkupLine(pullable > 0
-            ? $"{pullable} can be pulled from [grey]{Markup.Escape(authority)}[/]. Run `protostar agents pull` to get {(pullable == 1 ? "it" : "them")}."
+            ? $"{pullable} can be pulled from [{Theme.Muted}]{Markup.Escape(authority)}[/]. Run `protostar agents pull` to get {(pullable == 1 ? "it" : "them")}."
             : conflicts > 0 || changedBoth > 0
-                ? $"Nothing else can be pulled from [grey]{Markup.Escape(authority)}[/]."
-                : $"Everything in [grey]{Markup.Escape(authority)}[/] is on this machine.");
+                ? $"Nothing else can be pulled from [{Theme.Muted}]{Markup.Escape(authority)}[/]."
+                : $"Everything in [{Theme.Muted}]{Markup.Escape(authority)}[/] is on this machine.");
         if (conflicts > 0)
-            AnsiConsole.MarkupLine($"[red]{conflicts} cannot be pulled until the conflict is resolved[/] [grey](--force does not override a conflict)[/].");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{conflicts} cannot be pulled until the conflict is resolved[/] [{Theme.Muted}](--force does not override a conflict)[/].");
         if (elsewhere > 0)
             AnsiConsole.MarkupLine(elsewhere == 1
-                ? "[grey]1 belongs to another project and is only pulled from a checkout of that project.[/]"
-                : $"[grey]{elsewhere} belong to other projects and are only pulled from a checkout of their project.[/]");
+                ? $"[{Theme.Muted}]1 belongs to another project and is only pulled from a checkout of that project.[/]"
+                : $"[{Theme.Muted}]{elsewhere} belong to other projects and are only pulled from a checkout of their project.[/]");
         foreach (var both in result.Agents.Where(a => a.State == AgentSyncState.ChangedBoth))
             AgentPushPresenter.ResolutionHelp(both.Name, both.Remote?.Version);
         return 0;
@@ -81,7 +81,7 @@ internal static class AgentPullPresenter
         var authority = Authority(result.Registry);
         if (result.Entries.Count == 0)
         {
-            AnsiConsole.MarkupLine($"[grey]No agents in {Markup.Escape(authority)}. Nothing to pull.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No agents in {Markup.Escape(authority)}. Nothing to pull.[/]");
             return 0;
         }
 
@@ -101,14 +101,26 @@ internal static class AgentPullPresenter
             cells.Add(Scope(entry.Project));
             cells.Add(Markup.Escape(entry.Name));
             cells.Add(Describe(entry));
-            cells.Add($"[grey]{Markup.Escape(entry.Path)}[/]");
+            cells.Add($"[{Theme.Muted}]{Markup.Escape(entry.Path)}[/]");
             table.AddRow(cells.ToArray());
         }
         AnsiConsole.Write(table);
 
-        AnsiConsole.MarkupLine($"From [grey]{Markup.Escape(authority)}[/]: {Summary(result)}.");
+        int Of(AgentPullStatus status) => result.Entries.Count(e => e.Status == status && !e.Dismissed);
+        AnsiConsole.MarkupLine($"From [{Theme.Muted}]{Markup.Escape(authority)}[/]: " + Theme.Counts(
+            (Of(AgentPullStatus.Installed), "installed", null),
+            (Of(AgentPullStatus.Updated), "updated", null),
+            (Of(AgentPullStatus.UpToDate), "already up to date", null),
+            (Of(AgentPullStatus.LocalChanges), "kept because of local changes", Theme.Warn),
+            (Of(AgentPullStatus.ChangedBoth), "kept because they changed here and in the registry", Theme.Warn),
+            (Of(AgentPullStatus.Conflict), "skipped as conflicts", Theme.Fail),
+            (Of(AgentPullStatus.Failed), "failed", Theme.Fail),
+            (Of(AgentPullStatus.OtherProject), "left for other projects' checkouts", Theme.Muted),
+            (Of(AgentPullStatus.FollowedRename), "renamed here to follow the registry", null),
+            (Of(AgentPullStatus.RemovedInRegistry), "kept although deleted or renamed in the registry", Theme.Warn),
+            (result.Entries.Count(e => e.Dismissed), "dismissed (kept here unsynced)", Theme.Muted)) + ".");
         if (result.Entries.Any(e => e.Status == AgentPullStatus.LocalChanges))
-            AnsiConsole.MarkupLine("[grey]Back up local changes with `protostar agents push`, or overwrite them with `protostar agents pull NAME --force`.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Back up local changes with `protostar agents push`, or overwrite them with `protostar agents pull NAME --force`.[/]");
         foreach (var entry in result.Entries.Where(e => e.Status == AgentPullStatus.ChangedBoth))
             AgentPushPresenter.ResolutionHelp(entry.Name, result.Version is null ? entry.Version : null);
 
@@ -122,24 +134,8 @@ internal static class AgentPullPresenter
             return code;
 
         foreach (var entry in result.Entries)
-            AnsiConsole.MarkupLine($"Dismissed [bold]{Markup.Escape(entry.Name)}[/] at [grey]{Markup.Escape(entry.Path)}[/]: {Markup.Escape(entry.Message ?? string.Empty)}");
+            AnsiConsole.MarkupLine($"Dismissed [bold]{Markup.Escape(entry.Name)}[/] at [{Theme.Muted}]{Markup.Escape(entry.Path)}[/]: {Markup.Escape(entry.Message ?? string.Empty)}");
         return 0;
-    }
-
-    /// <summary>The counts of a pull as one clause ("1 installed, 0 updated, ..."), shared with <c>setup</c>.</summary>
-    internal static string Summary(AgentPullRunResult result)
-    {
-        int Of(AgentPullStatus status) => result.Entries.Count(e => e.Status == status);
-        return $"{Of(AgentPullStatus.Installed)} installed, {Of(AgentPullStatus.Updated)} updated, {Of(AgentPullStatus.UpToDate)} already up to date" +
-            (Of(AgentPullStatus.LocalChanges) is > 0 and var held ? $", [yellow]{held} kept because of local changes[/]" : "") +
-            (Of(AgentPullStatus.ChangedBoth) is > 0 and var both ? $", [yellow]{both} kept because they changed here and in the registry[/]" : "") +
-            (Of(AgentPullStatus.Conflict) is > 0 and var conflicts ? $", [red]{conflicts} skipped as conflicts[/]" : "") +
-            (Of(AgentPullStatus.Failed) is > 0 and var failed ? $", [red]{failed} failed[/]" : "") +
-            (Of(AgentPullStatus.OtherProject) is > 0 and var elsewhere ? $", [grey]{elsewhere} left for other projects' checkouts[/]" : "") +
-            (Of(AgentPullStatus.FollowedRename) is > 0 and var followed ? $", {followed} renamed here to follow the registry" : "") +
-            (result.Entries.Count(e => e is { Status: AgentPullStatus.RemovedInRegistry, Dismissed: false }) is > 0 and var gone
-                ? $", [yellow]{gone} kept although deleted or renamed in the registry[/]" : "") +
-            (result.Entries.Count(e => e.Dismissed) is > 0 and var dismissed ? $", [grey]{dismissed} dismissed (kept here unsynced)[/]" : "");
     }
 
     // The states whose text does not already carry the note get it after, when there is one.
@@ -150,22 +146,22 @@ internal static class AgentPullPresenter
 
     private static string State(AgentComparison agent, int? version) => agent.State switch
     {
-        AgentSyncState.UpToDate when version is { } pinned => $"[green]matches v{pinned}[/]",
-        AgentSyncState.UpToDate => "[green]up to date[/]",
-        AgentSyncState.NotInstalled => "[blue]not installed[/]",
+        AgentSyncState.UpToDate when version is { } pinned => $"[{Theme.Ok}]matches v{pinned}[/]",
+        AgentSyncState.UpToDate => $"[{Theme.Ok}]up to date[/]",
+        AgentSyncState.NotInstalled => $"[{Theme.Accent}]not installed[/]",
         AgentSyncState.UpdateAvailable when version is { } pinned => agent.LocalVersion is { } have
-            ? $"[yellow]can be replaced with v{pinned} (have v{have}, unedited)[/]"
-            : $"[yellow]can be replaced with v{pinned} (unedited)[/]",
-        AgentSyncState.UpdateAvailable => agent.LocalVersion is { } v ? $"[yellow]update available (have v{v})[/]" : "[yellow]update available[/]",
-        AgentSyncState.LocalChanges => "[red]local changes[/]",
+            ? $"[{Theme.Warn}]can be replaced with v{pinned} (have v{have}, unedited)[/]"
+            : $"[{Theme.Warn}]can be replaced with v{pinned} (unedited)[/]",
+        AgentSyncState.UpdateAvailable => agent.LocalVersion is { } v ? $"[{Theme.Warn}]update available (have v{v})[/]" : $"[{Theme.Warn}]update available[/]",
+        AgentSyncState.LocalChanges => $"[{Theme.Fail}]local changes[/]",
         AgentSyncState.ChangedBoth => agent.LocalVersion is { } based and > 0
-            ? $"[red]changed here and in the registry[/] (this copy is based on v{based})"
-            : "[red]changed here and in the registry[/]",
-        AgentSyncState.Conflict => $"[red]conflict:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
-        AgentSyncState.OtherProject => $"[grey]other project:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
-        AgentSyncState.RemovedInRegistry when agent.Remote is not null => $"[yellow]a new agent took this name:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
-        AgentSyncState.RemovedInRegistry => $"[yellow]gone from the registry:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
-        _ => "[grey]only here (not backed up)[/]",
+            ? $"[{Theme.Fail}]changed here and in the registry[/] (this copy is based on v{based})"
+            : $"[{Theme.Fail}]changed here and in the registry[/]",
+        AgentSyncState.Conflict => $"[{Theme.Fail}]conflict:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
+        AgentSyncState.OtherProject => $"[{Theme.Muted}]other project:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
+        AgentSyncState.RemovedInRegistry when agent.Remote is not null => $"[{Theme.Warn}]a new agent took this name:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
+        AgentSyncState.RemovedInRegistry => $"[{Theme.Warn}]gone from the registry:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
+        _ => $"[{Theme.Muted}]only here (not backed up)[/]",
     };
 
     /// <summary>Markup for what a pull did with one agent, with its message. Also used by <c>setup</c>.</summary>
@@ -173,17 +169,17 @@ internal static class AgentPullPresenter
     {
         var text = entry.Status switch
         {
-            AgentPullStatus.Installed => $"[green]installed v{entry.Version}[/]",
-            AgentPullStatus.Updated => $"[green]updated to v{entry.Version}[/]",
-            AgentPullStatus.UpToDate => $"[grey]up to date (v{entry.Version})[/]",
-            AgentPullStatus.LocalChanges => "[yellow]kept: has local changes[/]",
-            AgentPullStatus.ChangedBoth => "[yellow]kept: changed here and in the registry[/]",
-            AgentPullStatus.Conflict => "[red]conflict:[/]",
-            AgentPullStatus.OtherProject => "[grey]not here:[/]",
-            AgentPullStatus.FollowedRename => "[green]followed the rename:[/]",
-            AgentPullStatus.RemovedInRegistry when entry.Dismissed => "[grey]kept, removed from the registry:[/]",
-            AgentPullStatus.RemovedInRegistry => "[yellow]kept, removed from the registry:[/]",
-            _ => "[red]failed[/]",
+            AgentPullStatus.Installed => $"[{Theme.Ok}]installed v{entry.Version}[/]",
+            AgentPullStatus.Updated => $"[{Theme.Ok}]updated to v{entry.Version}[/]",
+            AgentPullStatus.UpToDate => $"[{Theme.Muted}]up to date (v{entry.Version})[/]",
+            AgentPullStatus.LocalChanges => $"[{Theme.Warn}]kept: has local changes[/]",
+            AgentPullStatus.ChangedBoth => $"[{Theme.Warn}]kept: changed here and in the registry[/]",
+            AgentPullStatus.Conflict => $"[{Theme.Fail}]conflict:[/]",
+            AgentPullStatus.OtherProject => $"[{Theme.Muted}]not here:[/]",
+            AgentPullStatus.FollowedRename => $"[{Theme.Ok}]followed the rename:[/]",
+            AgentPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry:[/]",
+            AgentPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry:[/]",
+            _ => $"[{Theme.Fail}]failed[/]",
         };
         return entry.Message is { } message ? $"{text} {Markup.Escape(message)}" : text;
     }
@@ -214,7 +210,7 @@ internal static class AgentPullPresenter
     {
         if (FailureMessage(failure, detail, registry, catalog) is not { } message)
             return null;
-        AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         return 1;
     }
 

@@ -32,22 +32,22 @@ internal static class SessionShowPresenter
                 var notFound = $"No session matches '{id}'. Run `protostar sessions list` to see your sessions and their ids.";
                 if (json)
                     return SessionsJson.Error(SessionsJson.NotFound, notFound);
-                AnsiConsole.MarkupLine($"[red]{Markup.Escape(notFound)}[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(notFound)}[/]");
                 return 1;
             case SessionOpenOutcome.Ambiguous:
                 var ambiguous = $"'{id}' matches {SessionsPresenter.Count(result.Candidates.Count, "session")}" +
                     (result.Candidates.Count >= SessionReader.MaxCandidates ? " or more" : "") + ". Give more of the id.";
                 if (json)
                     return SessionsJson.Error(SessionsJson.AmbiguousId, ambiguous, extra: new JsonObject { ["candidates"] = new JsonArray([.. result.Candidates.Select(SessionsJson.Candidate)]) });
-                AnsiConsole.MarkupLine($"[red]{Markup.Escape(ambiguous)}[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(ambiguous)}[/]");
                 foreach (var c in result.Candidates)
-                    AnsiConsole.MarkupLine($"  {Markup.Escape(c.Key)}  [grey]{Markup.Escape(When(c.LastActivityAt))}[/]  {Markup.Escape(Truncate(c.Title ?? "(untitled)", 48))}");
+                    AnsiConsole.MarkupLine($"  {Markup.Escape(c.Key)}  [{Theme.Muted}]{Markup.Escape(When(c.LastActivityAt))}[/]  {Markup.Escape(Truncate(c.Title ?? "(untitled)", 48))}");
                 return 1;
             default:
                 var message = SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog)!;
                 if (json)
                     return SessionsJson.Error(SessionsJson.Code(result.Failure)!, message);
-                AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
                 return 1;
         }
     }
@@ -112,7 +112,7 @@ internal static class SessionShowPresenter
             if (json)
                 return SessionsJson.Error(SessionsJson.RegistryUnreachable, ex.Message);
             writer!.Flush();
-            AnsiConsole.MarkupLine($"[red]{Markup.Escape(ex.Message)}[/] [grey]What came before it is shown above.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(ex.Message)}[/] [{Theme.Muted}]What came before it is shown above.[/]");
             return 1;
         }
         finally
@@ -129,7 +129,7 @@ internal static class SessionShowPresenter
     // ConversationWriter); the output is what the equivalent Spectre markup renders.
     private sealed class ConversationView
     {
-        private static readonly Span Bar = new("│", "grey");
+        private static readonly Span Bar = new("│", Theme.Muted);
         private static readonly Span Space = new(" ");
 
         private readonly ConversationWriter _out;
@@ -146,8 +146,8 @@ internal static class SessionShowPresenter
                 t.StartedAt is { } started ? $"{When(started)} to {When(t.LastActivityAt)}" : null,
                 t.Kind == "subagent" ? $"subagent of {t.ParentKey}" : null,
             };
-            _out.Line(new Span(string.Join(" · ", facts.OfType<string>()), "grey"));
-            _out.Line(new Span(t.Key, "grey"));
+            _out.Line(new Span(string.Join(" · ", facts.OfType<string>()), Theme.Muted));
+            _out.Line(new Span(t.Key, Theme.Muted));
         }
 
         // The skills the session used, aligned in columns, with what each mark means.
@@ -155,7 +155,7 @@ internal static class SessionShowPresenter
         {
             if (used.Count == 0)
             {
-                _out.Line(new Span("Skills used: none", "grey"));
+                _out.Line(new Span("Skills used: none", Theme.Muted));
                 return;
             }
 
@@ -167,18 +167,18 @@ internal static class SessionShowPresenter
             {
                 var notes = new List<Span>();
                 if (u.Skill.Deleted)
-                    notes.Add(new Span("deleted from the registry", "yellow"));
+                    notes.Add(new Span("deleted from the registry", Theme.Warn));
                 else if (u.FromPlugin)
-                    notes.Add(new Span("plugin", "grey"));
+                    notes.Add(new Span("plugin", Theme.Muted));
                 else if (u.Skill.SkillId is null)
-                    notes.Add(new Span("not in the registry", "grey"));
+                    notes.Add(new Span("not in the registry", Theme.Muted));
                 if (u.InstalledHere == false)
-                    notes.Add(new Span("not installed here", "yellow"));
+                    notes.Add(new Span("not installed here", Theme.Warn));
 
                 Span[] line =
                 [
                     new("  " + Truncate(Label(u.Skill.Name, u.Skill.CurrentName), MaxSkillName).PadRight(nameWidth) + "  "),
-                    new(Uses(u.Skill).PadLeft(usesWidth), "grey"),
+                    new(Uses(u.Skill).PadLeft(usesWidth), Theme.Muted),
                     new("  " + Version(u.Skill).PadRight(versionWidth)),
                 ];
                 for (var i = 0; i < notes.Count; i++)
@@ -187,7 +187,7 @@ internal static class SessionShowPresenter
             }
 
             if (used.Any(u => u.Skill.VersionInferred))
-                _out.Line(new Span("  ? the version in use then, inferred from when the skill's versions were pushed", "grey"));
+                _out.Line(new Span("  ? the version in use then, inferred from when the skill's versions were pushed", Theme.Muted));
         }
 
         // The user's custom agents the session delegated to, aligned as the skills are. Built-in and plugin agent types
@@ -196,7 +196,7 @@ internal static class SessionShowPresenter
         {
             if (used.Count == 0)
             {
-                _out.Line(new Span("Agents used: none of yours", "grey"));
+                _out.Line(new Span("Agents used: none of yours", Theme.Muted));
                 return;
             }
 
@@ -206,18 +206,18 @@ internal static class SessionShowPresenter
             var versionWidth = used.Max(a => Version(a.Version, a.VersionInferred).Length);
             foreach (var a in used)
             {
-                var note = a.Deleted ? new Span("deleted from the registry", "yellow")
-                    : a.ProjectId is null ? new Span("personal", "grey")
-                    : new Span("project", "grey");
+                var note = a.Deleted ? new Span("deleted from the registry", Theme.Warn)
+                    : a.ProjectId is null ? new Span("personal", Theme.Muted)
+                    : new Span("project", Theme.Muted);
                 _out.Line(
                     new Span("  " + Truncate(Label(a.Name, a.CurrentName), MaxSkillName).PadRight(nameWidth) + "  "),
-                    new Span(Uses(a.Uses).PadLeft(usesWidth), "grey"),
+                    new Span(Uses(a.Uses).PadLeft(usesWidth), Theme.Muted),
                     new Span("  " + Version(a.Version, a.VersionInferred).PadRight(versionWidth) + "  "),
                     note);
             }
 
             if (used.Any(a => a.VersionInferred))
-                _out.Line(new Span("  ? the version in use then, inferred from when the agent's versions were pushed", "grey"));
+                _out.Line(new Span("  ? the version in use then, inferred from when the agent's versions were pushed", Theme.Muted));
         }
 
         // The name a skill or agent goes by now, with the one the session used when it was renamed since
@@ -240,40 +240,40 @@ internal static class SessionShowPresenter
             {
                 case PromptEntry prompt:
                     // Inside a subagent the prompt is the task its caller gave it, not something the user typed.
-                    Speak(nested, new Span(nested ? "Task" : "You", "bold blue"), "you", prompt.At);
+                    Speak(nested, new Span(nested ? "Task" : "You", $"bold {Theme.Accent}"), "you", prompt.At);
                     Lines(nested, "  ", prompt.Text, null);
                     break;
                 case ReplyEntry reply:
-                    Speak(nested, new Span("Assistant", "bold green"), "assistant", reply.At);
+                    Speak(nested, new Span("Assistant", $"bold {Theme.Ok}"), "assistant", reply.At);
                     Lines(nested, "  ", reply.Text, null);
                     break;
                 case ToolCallEntry call:
-                    Speak(nested, new Span("Assistant", "bold green"), "assistant", call.At);
+                    Speak(nested, new Span("Assistant", $"bold {Theme.Ok}"), "assistant", call.At);
                     var what = call.Subagent is { } subagent
                         ? $"subagent{(subagent.AgentType is { } type ? " " + type : "")}: {subagent.Description ?? call.Summary}"
                         : call.Summary;
-                    Line(nested, new Span("  "), new Span("▸", "grey"), Space, new Span(call.Name, "bold"), new Span(" " + Truncate(what, SummaryWidth - call.Name.Length)));
+                    Line(nested, new Span("  "), new Span("▸", Theme.Muted), Space, new Span(call.Name, "bold"), new Span(" " + Truncate(what, SummaryWidth - call.Name.Length)));
                     if (full && call.Input.ValueKind != JsonValueKind.Undefined)
-                        Lines(nested, "      ", JsonSerializer.Serialize(call.Input, Indented), "grey");
+                        Lines(nested, "      ", JsonSerializer.Serialize(call.Input, Indented), Theme.Muted);
                     break;
                 case ToolResultEntry result:
                     if (result.IsError)
-                        Line(nested, new Span("    "), new Span("◂ ", "grey"), new Span("error", "red"));
+                        Line(nested, new Span("    "), new Span("◂ ", Theme.Muted), new Span("error", Theme.Fail));
                     else
-                        Line(nested, new Span("    "), new Span("◂ result", "grey"));
-                    Lines(nested, "      ", result.Text, result.IsError ? "red" : "grey");
+                        Line(nested, new Span("    "), new Span("◂ result", Theme.Muted));
+                    Lines(nested, "      ", result.Text, result.IsError ? Theme.Fail : Theme.Muted);
                     break;
                 case SubagentStartEntry start:
                     var kind = start.AgentType is { } t ? $" {t}" : "";
                     var about = start.Description is { } d ? $": {d}" : "";
                     if (start.Linked)
-                        _out.Line(new Span("┌", "grey"), Space, new Span($"Subagent{kind}", "bold"), new Span(about + " "), new Span(start.SubagentId, "grey"));
+                        _out.Line(new Span("┌", Theme.Muted), Space, new Span($"Subagent{kind}", "bold"), new Span(about + " "), new Span(start.SubagentId, Theme.Muted));
                     else
-                        _out.Line(new Span("┌", "grey"), Space, new Span($"Subagent{kind}", "bold"), new Span(about + " "), new Span("(not linked to a call)", "grey"), Space, new Span(start.SubagentId, "grey"));
+                        _out.Line(new Span("┌", Theme.Muted), Space, new Span($"Subagent{kind}", "bold"), new Span(about + " "), new Span("(not linked to a call)", Theme.Muted), Space, new Span(start.SubagentId, Theme.Muted));
                     _speaker = null;
                     break;
                 case SubagentEndEntry:
-                    _out.Line(new Span("└", "grey"));
+                    _out.Line(new Span("└", Theme.Muted));
                     _speaker = null;
                     break;
             }
@@ -289,7 +289,7 @@ internal static class SessionShowPresenter
             else
                 _out.Line();
             if (at is { } when)
-                Line(nested, heading, Space, new Span(when.ToLocalTime().ToString("HH:mm"), "grey"));
+                Line(nested, heading, Space, new Span(when.ToLocalTime().ToString("HH:mm"), Theme.Muted));
             else
                 Line(nested, heading);
         }

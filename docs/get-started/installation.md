@@ -76,7 +76,8 @@ Live, continuous refinement of agent skills.
 Run protostar --help to see available commands.
 ```
 
-If you see a version number, you are done. Next, set the machine up in one
+On a terminal both come with the Void Projects mark, drawn differently every time; a script that
+reads `protostar --version` gets the version alone. If you see a version number, you are done. Next, set the machine up in one
 command: [Set up a machine](./set-up-a-machine.md).
 
 :::info 📷 Screenshot slot — `img/install-verify.png`

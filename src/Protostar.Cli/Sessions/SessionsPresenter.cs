@@ -120,13 +120,13 @@ internal static class SessionsPresenter
             {
                 table.AddRow(
                     Markup.Escape(Short(t.Transcript.Key)),
-                    t.Transcript.Kind == TranscriptKind.Session ? "session" : "[grey]subagent[/]",
+                    t.Transcript.Kind == TranscriptKind.Session ? "session" : $"[{Theme.Muted}]subagent[/]",
                     Bytes(t.BytesUploaded),
                     Describe(t));
             }
             AnsiConsole.Write(table);
             if (notable.Count > MaxRows)
-                AnsiConsole.MarkupLine($"[grey]... and {notable.Count - MaxRows} more.[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Muted}]... and {notable.Count - MaxRows} more.[/]");
         }
 
         if (VerifySummary(result.Transcripts.Select(t => t.Verified)) is { } verifiedLine)
@@ -141,25 +141,25 @@ internal static class SessionsPresenter
         var authority = Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority));
 
         if (count == 0)
-            AnsiConsole.MarkupLine("[grey]No session transcripts found on this machine.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No session transcripts found on this machine.[/]");
         else if (uploaded == 0 && unfinished == 0 && failed == 0)
-            AnsiConsole.MarkupLine($"All {count} transcripts were already backed up to [grey]{authority}[/].");
+            AnsiConsole.MarkupLine($"All {count} transcripts were already backed up to [{Theme.Muted}]{authority}[/].");
         else
             AnsiConsole.MarkupLine(
                 $"{count} transcripts: {uploaded} backed up ({Bytes(sent)} sent), {upToDate} already up to date" +
-                (unfinished > 0 ? $", [yellow]{unfinished} not finished[/]" : "") +
-                (failed > 0 ? $", [red]{failed} failed[/]" : "") + $". Registry: [grey]{authority}[/].");
+                (unfinished > 0 ? $", [{Theme.Warn}]{unfinished} not finished[/]" : "") +
+                (failed > 0 ? $", [{Theme.Fail}]{failed} failed[/]" : "") + $". Registry: [{Theme.Muted}]{authority}[/].");
 
         if (result.Complete)
         {
             if (uploaded > 0)
-                AnsiConsole.MarkupLine("[green]Everything backed up.[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Ok}]Everything backed up.[/]");
             return 0;
         }
 
         if (!result.Stopped)
             return 1;
-        AnsiConsole.MarkupLine("[yellow]Stopped part way.[/] Nothing is lost: run `protostar sessions push` again to carry on.");
+        AnsiConsole.MarkupLine($"[{Theme.Warn}]Stopped part way.[/] Nothing is lost: run `protostar sessions push` again to carry on.");
         return 130;
     }
 
@@ -200,25 +200,25 @@ internal static class SessionsPresenter
             {
                 var state = State(t) switch
                 {
-                    TranscriptState.Diverged => "[yellow]registry differs, push leaves it alone[/]",
-                    TranscriptState.BackedUp => t.Verified?.Check == BackupCheck.Confirmed ? "[green]backed up, verified[/]" : "[green]backed up[/]",
-                    TranscriptState.BackupFailed => "[yellow]failed to back up, will retry[/]",
-                    TranscriptState.Rewritten => "[yellow]rewritten, re-upload[/]",
-                    TranscriptState.Missing => "[red]missing from the registry[/]",
-                    TranscriptState.Short => $"[yellow]registry holds only {Bytes(t.BytesBackedUp)}[/]",
+                    TranscriptState.Diverged => $"[{Theme.Warn}]registry differs, push leaves it alone[/]",
+                    TranscriptState.BackedUp => t.Verified?.Check == BackupCheck.Confirmed ? $"[{Theme.Ok}]backed up, verified[/]" : $"[{Theme.Ok}]backed up[/]",
+                    TranscriptState.BackupFailed => $"[{Theme.Warn}]failed to back up, will retry[/]",
+                    TranscriptState.Rewritten => $"[{Theme.Warn}]rewritten, re-upload[/]",
+                    TranscriptState.Missing => $"[{Theme.Fail}]missing from the registry[/]",
+                    TranscriptState.Short => $"[{Theme.Warn}]registry holds only {Bytes(t.BytesBackedUp)}[/]",
                     TranscriptState.NeverBackedUp => "never backed up",
                     _ => "new content",
                 };
                 table.AddRow(
                     Markup.Escape(Short(t.Transcript.Key)),
-                    t.Transcript.Kind == TranscriptKind.Session ? "session" : "[grey]subagent[/]",
+                    t.Transcript.Kind == TranscriptKind.Session ? "session" : $"[{Theme.Muted}]subagent[/]",
                     Bytes(t.BytesPending),
                     Markup.Escape(Ago(t.LastModifiedAt)),
                     state);
             }
             AnsiConsole.Write(table);
             if (rows.Count > MaxRows)
-                AnsiConsole.MarkupLine($"[grey]... and {rows.Count - MaxRows} more.[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Muted}]... and {rows.Count - MaxRows} more.[/]");
         }
 
         var total = result.Transcripts.Count;
@@ -226,8 +226,8 @@ internal static class SessionsPresenter
         var sessions = result.Transcripts.Count(t => t.Transcript.Kind == TranscriptKind.Session);
         var summary = $"{Count(total, "transcript")} on this machine ({Count(sessions, "session")}, {Count(total - sessions, "subagent")}). " +
             (pending.Count == 0
-                ? "[green]All backed up.[/]"
-                : $"[yellow]{pending.Count} pending, {Bytes(pending.Sum(t => t.BytesPending))} not uploaded yet.[/]") +
+                ? $"[{Theme.Ok}]All backed up.[/]"
+                : $"[{Theme.Warn}]{pending.Count} pending, {Bytes(pending.Sum(t => t.BytesPending))} not uploaded yet.[/]") +
             (lastSync is { } last ? $" Last backup: {Markup.Escape(Ago(last))}." : " Never backed up.");
         AnsiConsole.MarkupLine(summary);
         if (VerifySummary(result.Transcripts.Select(t => t.Verified)) is { } verifiedLine)
@@ -260,8 +260,8 @@ internal static class SessionsPresenter
         if (result.Sessions.Count == 0 && !partial)
         {
             AnsiConsole.MarkupLine(filters is null
-                ? "[grey]No sessions backed up yet. Run `protostar sessions push`.[/]"
-                : $"[grey]No sessions match {Markup.Escape(filters)}. Leave the filter out to see every session.[/]");
+                ? $"[{Theme.Muted}]No sessions backed up yet. Run `protostar sessions push`.[/]"
+                : $"[{Theme.Muted}]No sessions match {Markup.Escape(filters)}. Leave the filter out to see every session.[/]");
             return 0;
         }
 
@@ -284,37 +284,37 @@ internal static class SessionsPresenter
                 table.AddRow(
                     Markup.Escape(row.When?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-"),
                     // Only the registry knows a title; for a session it has none of, the file says where it is.
-                    fromFile ? $"[grey]{Markup.Escape(TruncateStart(row.Pending!.Path, 48))}[/]"
+                    fromFile ? $"[{Theme.Muted}]{Markup.Escape(TruncateStart(row.Pending!.Path, 48))}[/]"
                         : Markup.Escape(Truncate(s.Title ?? "(untitled)", 48)),
-                    Markup.Escape(s.Project ?? "-") + (s.ProjectSubpath is { } sub ? $" [grey]{Markup.Escape(sub)}[/]" : ""),
+                    Markup.Escape(s.Project ?? "-") + (s.ProjectSubpath is { } sub ? $" [{Theme.Muted}]{Markup.Escape(sub)}[/]" : ""),
                     Markup.Escape(s.MachineName ?? "-"),
                     Markup.Escape(s.Harness),
                     fromFile ? "-" : s.UserMessages.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Bytes(s.Length),
                     row.Pending switch
                     {
-                        null => "[green]backed up[/]",
-                        { InRegistry: true } p => $"[yellow]{Bytes(p.Bytes)} pending[/]",
-                        _ => "[yellow]not backed up[/]",
+                        null => $"[{Theme.Ok}]backed up[/]",
+                        { InRegistry: true } p => $"[{Theme.Warn}]{Bytes(p.Bytes)} pending[/]",
+                        _ => $"[{Theme.Warn}]not backed up[/]",
                     },
-                    Markup.Escape(Short(s.Key)) + (s.SubagentCount > 0 ? $" [grey]+{s.SubagentCount}[/]" : ""));
+                    Markup.Escape(Short(s.Key)) + (s.SubagentCount > 0 ? $" [{Theme.Muted}]+{s.SubagentCount}[/]" : ""));
             }
             AnsiConsole.Write(table);
         }
 
         var pending = result.Sessions.Count(r => r.Pending is not null);
         if (pending > 0)
-            AnsiConsole.MarkupLine($"[yellow]{Count(pending, "session")} on this machine not fully backed up.[/] Run `protostar sessions push`.");
+            AnsiConsole.MarkupLine($"[{Theme.Warn}]{Count(pending, "session")} on this machine not fully backed up.[/] Run `protostar sessions push`.");
 
         if (!partial)
             return 0;
         AnsiConsole.MarkupLine(
-            $"[red]{Markup.Escape(FailureMessage(result.Failure, result.Detail, result.Registry, catalog)!)}[/] " +
+            $"[{Theme.Fail}]{Markup.Escape(FailureMessage(result.Failure, result.Detail, result.Registry, catalog)!)}[/] " +
             (result.Sessions.Count == 0
                 ? filters is null
-                    ? "[grey]No pending sessions on this machine to show.[/]"
-                    : $"[grey]No pending sessions on this machine match {Markup.Escape(filters)}.[/]"
-                : "[grey]Showing only sessions on this machine that are not backed up yet.[/]"));
+                    ? $"[{Theme.Muted}]No pending sessions on this machine to show.[/]"
+                    : $"[{Theme.Muted}]No pending sessions on this machine match {Markup.Escape(filters)}.[/]"
+                : $"[{Theme.Muted}]Showing only sessions on this machine that are not backed up yet.[/]"));
         return 1;
     }
 
@@ -340,7 +340,7 @@ internal static class SessionsPresenter
             return null;
         if (json)
             return SessionsJson.Error(SessionsJson.Code(failure)!, message);
-        AnsiConsole.MarkupLine($"[red]{Markup.Escape(message)}[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         return 1;
     }
 
@@ -386,21 +386,21 @@ internal static class SessionsPresenter
         int Of(BackupCheck check) => found.Count(c => c.Check == check);
         var (missing, shorter, diverged) = (Of(BackupCheck.Missing), Of(BackupCheck.Short), Of(BackupCheck.Diverged));
         return $"Verified {Count(found.Count, "transcript")} against the registry: {Of(BackupCheck.Confirmed)} confirmed" +
-            (missing > 0 ? $", [red]{missing} missing[/]" : ", 0 missing") +
-            (shorter > 0 ? $", [yellow]{shorter} short[/]" : ", 0 short") +
-            (diverged > 0 ? $", [yellow]{diverged} differ (left alone)[/]" : "") + ".";
+            (missing > 0 ? $", [{Theme.Fail}]{missing} missing[/]" : ", 0 missing") +
+            (shorter > 0 ? $", [{Theme.Warn}]{shorter} short[/]" : ", 0 short") +
+            (diverged > 0 ? $", [{Theme.Warn}]{diverged} differ (left alone)[/]" : "") + ".";
     }
 
     internal static string Describe(TranscriptSyncOutcome t) => t.Status switch
     {
-        TranscriptSyncStatus.Uploaded when t.Verified?.Check == BackupCheck.Missing => "[green]restored[/] [grey](the registry had lost it)[/]",
+        TranscriptSyncStatus.Uploaded when t.Verified?.Check == BackupCheck.Missing => $"[{Theme.Ok}]restored[/] [{Theme.Muted}](the registry had lost it)[/]",
         TranscriptSyncStatus.Uploaded when t.Verified?.Check == BackupCheck.Short =>
-            $"[green]restored[/] [grey](resumed from the registry's {Bytes(t.Verified.Length ?? 0)})[/]",
-        TranscriptSyncStatus.Uploaded => t.Rewritten ? "[green]backed up[/] [grey](file was rewritten; new revision)[/]" : "[green]backed up[/]",
-        TranscriptSyncStatus.Partial => $"[yellow]partly backed up[/], {Bytes(t.BytesPending)} to go",
-        TranscriptSyncStatus.Skipped => $"[grey]skipped:[/] {Markup.Escape(t.Message ?? "")}",
-        TranscriptSyncStatus.Failed => $"[red]failed:[/] {Markup.Escape(t.Message ?? "")}",
-        _ => "[grey]up to date[/]",
+            $"[{Theme.Ok}]restored[/] [{Theme.Muted}](resumed from the registry's {Bytes(t.Verified.Length ?? 0)})[/]",
+        TranscriptSyncStatus.Uploaded => t.Rewritten ? $"[{Theme.Ok}]backed up[/] [{Theme.Muted}](file was rewritten; new revision)[/]" : $"[{Theme.Ok}]backed up[/]",
+        TranscriptSyncStatus.Partial => $"[{Theme.Warn}]partly backed up[/], {Bytes(t.BytesPending)} to go",
+        TranscriptSyncStatus.Skipped => $"[{Theme.Muted}]skipped:[/] {Markup.Escape(t.Message ?? "")}",
+        TranscriptSyncStatus.Failed => $"[{Theme.Fail}]failed:[/] {Markup.Escape(t.Message ?? "")}",
+        _ => $"[{Theme.Muted}]up to date[/]",
     };
 
     internal static string Bytes(long bytes) => bytes switch

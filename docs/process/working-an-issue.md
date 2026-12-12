@@ -9,7 +9,8 @@ Read, in this order:
 
 1. `AGENTS.md` for the conventions and how to build and test
 2. `docs/process/review.md` for the three review lenses
-3. The issue itself, including its parent epic (epics E1 to E7 are issues #31 to #37 in
+3. `docs/process/cli-style.md`, when the change touches what the CLI prints
+4. The issue itself, including its parent epic (epics E1 to E7 are issues #31 to #37 in
    voidprojectssoftware/protostar-cli; stories span both protostar-cli and protostar-registry)
 
 If the issue conflicts with something you find in the code, say so on the issue rather than quietly

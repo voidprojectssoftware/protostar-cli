@@ -1,0 +1,75 @@
+# CLI style
+
+How `protostar` output looks and reads. Read it before adding or changing anything a person sees in a
+terminal. The colours and symbols live in `src/Protostar.Cli/Theme.cs`, the mark in `Mark.cs`. Use those,
+never a literal colour name.
+
+The aim is output you can scan: what happened, what needs you, what to type. Decoration that does none of
+those is bloat.
+
+## Palette
+
+| `Theme` | Colour | Use it for |
+|---|---|---|
+| `Accent` | Brand violet `#875fd7`; plain magenta where there are only 16 colours | Names (projects, harnesses, people) and commands to copy |
+| `Ok` | The terminal's green | Done, up to date |
+| `Warn` | Amber `#af5f00`; plain yellow with 16 colours | Skipped, kept, needs a decision |
+| `Fail` | The terminal's red | Failed, refused |
+| `Muted` | The terminal's grey | Paths, URLs, notes in parentheses |
+
+The website's violet (`#b79cf5`) is too pale to read on a white terminal. This one is the same hue, darker, at
+about 4.5:1 on both black and white, as is the amber. Colour is never the only signal: the words must say
+the same thing without it.
+
+## Symbols
+
+One at the start of a step line and of a closing line, nowhere else.
+
+| `Theme` | Symbol | ASCII | Means |
+|---|---|---|---|
+| `Done` | `✓` | `+` | Done, or nothing to do |
+| `Decision` | `?` | `?` | Only you can choose |
+| `Warning` | `!` | `!` | Skipped or left out |
+| `Failed` | `✗` | `x` | Failed |
+| `NothingYet` | `-` | `-` | Not available yet, or not meant to happen here, such as a backup with a read-only access token |
+
+They appear only on a terminal with colour on. Piped output, hook runs and `NO_COLOR` get none, and `--json`
+and `mcp` have neither symbols nor colour. The ASCII column is used when the terminal's encoding is not
+Unicode, on the Linux console, and on Windows outside Windows Terminal and editors that set
+`TERM_PROGRAM`, because conhost's fonts lack the glyphs.
+
+## The mark
+
+`Mark.Print` draws the Void Projects constellation from a new random seed, sixteen columns by eight rows, with a
+few short lines of text beside it: seven to nine stars, one of them brighter, joined by thin violet lines, and a
+few faint stars where there is room. It has no frame; do not add one.
+
+It appears in three places: bare `protostar`, `protostar --version`, and the end of a `setup` in which nothing
+failed, needs a decision or was skipped (other than what `NothingYet` marks). Do not add a fourth. It follows the
+rules for symbols, and a terminal narrower than 72 columns gets the text alone. `--version` anywhere but a terminal
+prints the bare version and nothing else, because scripts read it.
+
+Tests draw it with a fixed seed through `Mark.Draw`.
+
+## Layout
+
+- **A step is one line:** `Skills: done. Pushed: 1 backed up. Pulled: 2 installed.` Items that changed
+  follow, one per line, indented two spaces.
+- **Leave out zeros.** `Theme.Counts` does. When nothing moved, say so in a few words: `Nothing to push or pull.`
+- **Say each thing once.** When a summary follows, as in `sync`, the steps say what moved and the summary says
+  what is left to the user. Name a few items, then count the rest and give the command that lists them.
+- **Every decision keeps its command,** one per line, with what it does after it.
+- **Commands and paths are never wrapped.** Print a line that has one with `Theme.Line`. Plain sentences may use
+  `AnsiConsole.MarkupLine`, which wraps at words.
+- **End with one closing line** that says where things stand.
+- Tables are for lists of items with the same fields. Use `TableBorder.Rounded`, which Spectre degrades itself.
+
+## Words
+
+- Short, plain sentences, in the present or past tense. Say "this machine", "the registry", "checkout".
+- Put a command that sits inside a sentence in backticks.
+- Something the user chose, such as a read-only access token, is not a warning. Say what it means once, and still
+  say the run succeeded.
+- "Already done", not "up to date, no changes were necessary".
+- The space vocabulary is for things that need a name anyway: **registry**, **cluster**, **constellation**
+  for the mark. Never rename an established command, or make a message harder to understand, for the theme.

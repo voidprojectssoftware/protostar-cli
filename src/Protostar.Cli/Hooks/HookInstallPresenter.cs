@@ -18,7 +18,7 @@ internal static class HookInstallPresenter
         var prompt = new MultiSelectionPrompt<string>()
             .Title("Install protostar capture hooks into which harness(es)?")
             .NotRequired()
-            .InstructionsText("[grey](space to toggle, enter to confirm)[/]");
+            .InstructionsText($"[{Theme.Muted}](space to toggle, enter to confirm)[/]");
         foreach (var target in detected)
             prompt.AddChoice(target.Harness.DisplayName).Select();
 
@@ -37,7 +37,7 @@ internal static class HookInstallPresenter
 
         if (result.Results.Count == 0)
         {
-            AnsiConsole.MarkupLine("[grey]No supported harnesses detected. Nothing to do.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No supported harnesses detected. Nothing to do.[/]");
             return 0;
         }
 
@@ -47,14 +47,14 @@ internal static class HookInstallPresenter
             if (entry.Failed)
             {
                 failed = true;
-                AnsiConsole.MarkupLine($"[red]{Markup.Escape(entry.Harness.DisplayName)}: {Markup.Escape(entry.Error!)}[/]");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(entry.Harness.DisplayName)}: {Markup.Escape(entry.Error!)}[/]");
                 continue;
             }
 
-            var tag = dryRun ? "[grey](dry-run)[/] " : string.Empty;
+            var tag = dryRun ? $"[{Theme.Muted}](dry-run)[/] " : string.Empty;
             AnsiConsole.MarkupLine(
-                $"{tag}[aqua]{Markup.Escape(entry.Harness.DisplayName)}[/]: " +
-                $"{Markup.Escape(entry.Change!.Detail)} [grey]({Markup.Escape(entry.Change.SettingsPath)})[/]");
+                $"{tag}[{Theme.Accent}]{Markup.Escape(entry.Harness.DisplayName)}[/]: " +
+                $"{Markup.Escape(entry.Change!.Detail)} [{Theme.Muted}]({Markup.Escape(entry.Change.SettingsPath)})[/]");
         }
 
         return failed ? 1 : 0;
@@ -64,10 +64,10 @@ internal static class HookInstallPresenter
     internal static string? FailureMessage(HookRunResult result, IHarnessCatalog catalog) => result.Failure switch
     {
         HookRunFailure.UnknownHarness =>
-            $"[red]Unknown harness '{Markup.Escape(result.OffendingHarnessId!)}'.[/] Known: {catalog.KnownIds}",
+            $"[{Theme.Fail}]Unknown harness '{Markup.Escape(result.OffendingHarnessId!)}'.[/] Known: {catalog.KnownIds}",
         HookRunFailure.Unsupported =>
-            $"[red]Harness '{Markup.Escape(result.OffendingHarnessId!)}' does not support capture hooks.[/]",
-        HookRunFailure.MissingExecutable => "[red]Could not determine the protostar binary for the hook command.[/]",
+            $"[{Theme.Fail}]Harness '{Markup.Escape(result.OffendingHarnessId!)}' does not support capture hooks.[/]",
+        HookRunFailure.MissingExecutable => $"[{Theme.Fail}]Could not determine the protostar binary for the hook command.[/]",
         _ => null,
     };
 }

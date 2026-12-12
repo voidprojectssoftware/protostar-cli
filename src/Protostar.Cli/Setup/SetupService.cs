@@ -164,7 +164,7 @@ internal sealed class SetupService : ISetupService
             new(SetupStep.Sessions, outcome, skip) { SessionStatus = status, Backlog = backlog };
 
         if (backlog.Transcripts == 0)
-            return Step(SetupOutcome.AlreadyDone);
+            return Step(SetupOutcome.AlreadyDone, whyNot == SetupSkip.ReadOnlyToken ? whyNot : SetupSkip.None);
         if (whyNot != SetupSkip.None)
             return Step(SetupOutcome.Skipped, whyNot);
 
