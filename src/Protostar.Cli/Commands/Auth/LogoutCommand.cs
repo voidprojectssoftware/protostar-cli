@@ -15,7 +15,13 @@ internal sealed class LogoutCommand : Command<LogoutCommand.Settings>
 {
     private readonly ITokenStore _tokens;
 
-    public LogoutCommand(ITokenStore tokens) => _tokens = tokens;
+    private readonly IEnvironmentToken _environment;
+
+    public LogoutCommand(ITokenStore tokens, IEnvironmentToken environment)
+    {
+        _tokens = tokens;
+        _environment = environment;
+    }
 
     public sealed class Settings : AuthSettings;
 
@@ -33,6 +39,8 @@ internal sealed class LogoutCommand : Command<LogoutCommand.Settings>
         }
 
         var authority = registry.GetLeftPart(UriPartial.Authority);
+        if (_environment.IsSet)
+            AnsiConsole.MarkupLine($"[yellow]{AuthConstants.TokenEnvVar} is set[/], and its access token stays in use until you unset it.");
 
         if (_tokens.Load(registry) is null)
         {

@@ -91,7 +91,11 @@ $ protostar auth login --provider github
 
 ## Headless machines
 
-On a box with no browser (a server, a container, SSH), use `--no-browser`.
+For a container, or any machine nobody signs in on, use an
+[access token](../reference/configuration.md#access-tokens) instead: `protostar auth token create` on this machine,
+then `PROTOSTAR_TOKEN` on that one.
+
+On a box you are at with no browser (a server, SSH), use `--no-browser`.
 Protostar prints the sign-in URL instead of trying to open one — open it on
 another device, finish there, and the CLI completes when the callback returns:
 

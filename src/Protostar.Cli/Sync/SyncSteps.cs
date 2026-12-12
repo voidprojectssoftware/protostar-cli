@@ -13,7 +13,8 @@ namespace Protostar.Cli.Sync;
 /// The folder whose project skills and agents are pushed and pulled, and whose checkout gets its memory even before the
 /// harness has opened it; <c>null</c> syncs global skills, personal agents and the memory of recorded checkouts only.
 /// </param>
-internal sealed record SyncScope(string? Registry, string? HarnessHome, string? ProjectStart);
+/// <param name="PullOnly">Do not push: the access token in use is read-only. The steps' push results are then <c>null</c>.</param>
+internal sealed record SyncScope(string? Registry, string? HarnessHome, string? ProjectStart, bool PullOnly = false);
 
 /// <summary>Pushes then pulls skills, agents and memory, one module at a time, for <c>setup</c> and <c>sync</c>.</summary>
 /// <remarks>
@@ -61,7 +62,7 @@ internal sealed class SyncSteps : ISyncSteps
     /// <inheritdoc />
     public async Task<SetupStepResult> SkillsAsync(SyncScope scope, CancellationToken cancellationToken)
     {
-        var push = await _skillPush.PushAsync(
+        var push = scope.PullOnly ? null : await _skillPush.PushAsync(
             new SkillPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry), cancellationToken);
         var pull = await _skillPull.PullAsync(
             new SkillPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart), cancellationToken);
@@ -70,8 +71,8 @@ internal sealed class SyncSteps : ISyncSteps
         {
             { Failure: SkillPullRunFailure.NoHarness } => SetupOutcome.Skipped,
             _ when pull.Failure != SkillPullRunFailure.None || pull.Entries.Any(e => e.Status == SkillPullStatus.Failed) => SetupOutcome.Failed,
-            _ when push.Failure != SkillPushRunFailure.None || push.Entries.Any(e => e.Outcome.Status == SkillPushStatus.Failed) => SetupOutcome.Failed,
-            _ when push.Entries.Any(e => e.Outcome.Status == SkillPushStatus.Created) ||
+            _ when push is not null && (push.Failure != SkillPushRunFailure.None || push.Entries.Any(e => e.Outcome.Status == SkillPushStatus.Failed)) => SetupOutcome.Failed,
+            _ when push?.Entries.Any(e => e.Outcome.Status == SkillPushStatus.Created) == true ||
                 pull.Entries.Any(e => e.Status is SkillPullStatus.Installed or SkillPullStatus.Updated or SkillPullStatus.FollowedRename) => SetupOutcome.Done,
             _ => SetupOutcome.AlreadyDone,
         };
@@ -89,7 +90,7 @@ internal sealed class SyncSteps : ISyncSteps
     /// <inheritdoc />
     public async Task<SetupStepResult> AgentsAsync(SyncScope scope, CancellationToken cancellationToken)
     {
-        var push = await _agentPush.PushAsync(new AgentPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry), cancellationToken);
+        var push = scope.PullOnly ? null : await _agentPush.PushAsync(new AgentPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry), cancellationToken);
         var pull = await _agentPull.PullAsync(
             new AgentPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart), cancellationToken);
 
@@ -97,8 +98,8 @@ internal sealed class SyncSteps : ISyncSteps
         {
             { Failure: AgentPullRunFailure.NoHarness or AgentPullRunFailure.RegistryTooOld } => SetupOutcome.Skipped,
             _ when pull.Failure != AgentPullRunFailure.None || pull.Entries.Any(e => e.Status == AgentPullStatus.Failed) => SetupOutcome.Failed,
-            _ when push.Failure != AgentPushRunFailure.None || push.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Failed) => SetupOutcome.Failed,
-            _ when push.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Created) ||
+            _ when push is not null && (push.Failure != AgentPushRunFailure.None || push.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Failed)) => SetupOutcome.Failed,
+            _ when push?.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Created) == true ||
                 pull.Entries.Any(e => e.Status is AgentPullStatus.Installed or AgentPullStatus.Updated or AgentPullStatus.FollowedRename) => SetupOutcome.Done,
             _ => SetupOutcome.AlreadyDone,
         };
@@ -117,14 +118,14 @@ internal sealed class SyncSteps : ISyncSteps
     /// <inheritdoc />
     public async Task<SetupStepResult> MemoryAsync(SyncScope scope, CancellationToken cancellationToken)
     {
-        var push = await _memory.PushAsync(new MemoryPushRequest(scope.Registry, scope.HarnessHome, Start: scope.ProjectStart), cancellationToken);
+        var push = scope.PullOnly ? null : await _memory.PushAsync(new MemoryPushRequest(scope.Registry, scope.HarnessHome, Start: scope.ProjectStart), cancellationToken);
         var pull = await _memory.PullAsync(new MemoryPullRequest(scope.Registry, scope.HarnessHome, [], scope.ProjectStart), cancellationToken);
         var outcome = pull switch
         {
             { NoHarness: true } => SetupOutcome.Skipped,
             { Complete: false } => SetupOutcome.Failed,
-            _ when !push.Complete => SetupOutcome.Failed,
-            _ when push.Folders.Any(f => f.Uploaded + f.Deleted > 0) || pull.Written > 0 || pull.Updated > 0 => SetupOutcome.Done,
+            _ when push is { Complete: false } => SetupOutcome.Failed,
+            _ when push?.Folders.Any(f => f.Uploaded + f.Deleted > 0) == true || pull.Written > 0 || pull.Updated > 0 => SetupOutcome.Done,
             _ => SetupOutcome.AlreadyDone,
         };
         var step = new SetupStepResult(SetupStep.Memory, outcome, outcome == SetupOutcome.Skipped ? SetupSkip.NoHarness : SetupSkip.None)

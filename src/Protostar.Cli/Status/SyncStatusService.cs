@@ -2,6 +2,7 @@ using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
+using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Status;
@@ -116,6 +117,15 @@ internal sealed record SyncStatus(
     Uri Registry, RegistrySource Source, SignInState SignIn, string? Login, IReadOnlyList<HookStatus> Hooks,
     IReadOnlyList<BackupStatus> Backups, IReadOnlyList<FailedBackup> FailedSessions, long PendingBytes, int PendingTranscripts)
 {
+    /// <summary>Whether the access token in <c>PROTOSTAR_TOKEN</c> is used instead of a stored sign-in.</summary>
+    public bool FromEnvironment { get; init; }
+
+    /// <summary>What that access token is, when the registry was asked and accepted it.</summary>
+    public AccessTokenInfo? Token { get; init; }
+
+    /// <summary>Why that access token cannot be used, for people.</summary>
+    public string? TokenProblem { get; init; }
+
     /// <summary>What needs attention; empty when this machine is syncing.</summary>
     /// <remarks>Pending bytes alone are not a problem: a live session always has some until its next push.</remarks>
     public IReadOnlyList<SyncProblem> Problems
@@ -131,6 +141,9 @@ internal sealed record SyncStatus(
                     _ => (SyncProblem?)null,
                 } is { } signIn)
                 problems.Add(signIn);
+            // The rest is about backing up, which a machine with a read-only access token is not meant to do.
+            if (Token is { ReadOnly: true })
+                return problems;
             if (Hooks.Count == 0)
                 problems.Add(SyncProblem.NoHarness);
             else if (Hooks.Any(h => !h.Installed))
@@ -161,23 +174,26 @@ internal sealed class SyncStatusService : ISyncStatusService
     internal static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
 
     private readonly ITokenStore _tokens;
+    private readonly IEnvironmentToken _environment;
     private readonly ISignInService _signIn;
     private readonly IHookInstallService _hooks;
     private readonly ISessionSyncService _sessions;
     private readonly ISessionLedger _ledger;
     private readonly Func<IReadOnlyList<CaptureRecord>> _records;
 
-    public SyncStatusService(ITokenStore tokens, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger)
-        : this(tokens, signIn, hooks, sessions, ledger, () => CaptureRecords.Read(CaptureRecords.DefaultPath()))
+    public SyncStatusService(
+        ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger)
+        : this(tokens, environment, signIn, hooks, sessions, ledger, () => CaptureRecords.Read(CaptureRecords.DefaultPath()))
     {
     }
 
     /// <summary>For tests: reads the capture records from <paramref name="records"/>.</summary>
     internal SyncStatusService(
-        ITokenStore tokens, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
+        ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
         Func<IReadOnlyList<CaptureRecord>> records)
     {
         _tokens = tokens;
+        _environment = environment;
         _signIn = signIn;
         _hooks = hooks;
         _sessions = sessions;
@@ -190,7 +206,7 @@ internal sealed class SyncStatusService : ISyncStatusService
     public async Task<SyncStatus> CheckAsync(SyncStatusRequest request, CancellationToken cancellationToken)
     {
         var (registry, source) = RegistryEndpoint.ResolveWithSource(request.Registry);
-        var (signIn, login) = await SignInAsync(registry, request.Offline, cancellationToken);
+        var (signIn, login, check) = await SignInAsync(registry, request.Offline, cancellationToken);
 
         var hooks = _hooks.Uninstall(new HookInstallOptions { RootOverride = request.HarnessHome, DryRun = true }).Results
             .Select(r => new HookStatus(r.Harness.Id, r.Change?.SettingsPath ?? string.Empty, r.Change?.Change == HookChange.Removed, r.Error))
@@ -204,16 +220,22 @@ internal sealed class SyncStatusService : ISyncStatusService
 
         return new SyncStatus(
             registry, source, signIn, login, hooks, backups, _ledger.FailedBackups(registry),
-            pending.Sum(t => t.BytesPending), pending.Count);
+            pending.Sum(t => t.BytesPending), pending.Count)
+        {
+            FromEnvironment = _environment.IsSet,
+            Token = check?.Token,
+            TokenProblem = check?.Problem,
+        };
     }
 
-    // The credential store answers signed out without the network; only a stored sign-in is checked, and briefly.
-    private async Task<(SignInState, string?)> SignInAsync(Uri registry, bool offline, CancellationToken cancellationToken)
+    // The credential store answers signed out without the network; only a stored sign-in or an access token is checked, and briefly.
+    private async Task<(SignInState, string? Login, SessionCheck?)> SignInAsync(Uri registry, bool offline, CancellationToken cancellationToken)
     {
-        if (_tokens.Load(registry) is not { } stored)
-            return (SignInState.SignedOut, null);
+        var stored = _environment.IsSet ? null : _tokens.Load(registry);
+        if (!_environment.IsSet && stored is null)
+            return (SignInState.SignedOut, null, null);
         if (offline)
-            return (SignInState.NotChecked, stored.Login);
+            return (SignInState.NotChecked, stored?.Login, null);
 
         using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         probe.CancelAfter(ProbeTimeout);
@@ -222,15 +244,15 @@ internal sealed class SyncStatusService : ISyncStatusService
             var check = await _signIn.CheckAsync(registry, probe.Token);
             return check.Verification switch
             {
-                SessionVerification.Verified => (SignInState.SignedIn, check.Login),
-                SessionVerification.Rejected => (SignInState.Rejected, check.Login),
-                SessionVerification.NoSession => (SignInState.SignedOut, null),
-                _ => (SignInState.Unreachable, check.Login),
+                SessionVerification.Verified => (SignInState.SignedIn, check.Login, check),
+                SessionVerification.Rejected => (SignInState.Rejected, check.Login, check),
+                SessionVerification.NoSession => (SignInState.SignedOut, null, check),
+                _ => (SignInState.Unreachable, check.Login, check),
             };
         }
         catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException && !cancellationToken.IsCancellationRequested)
         {
-            return (SignInState.Unreachable, stored.Login);
+            return (SignInState.Unreachable, stored?.Login, null);
         }
     }
 

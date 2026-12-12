@@ -76,6 +76,9 @@ internal enum SessionSyncFailure
     SessionExpired,
     RegistryUnreachable,
     Incompatible,
+
+    /// <summary>The access token in use is read-only, so there is no push.</summary>
+    ReadOnlyToken,
 }
 
 /// <summary>What happened to one transcript.</summary>
@@ -372,7 +375,9 @@ internal sealed partial class SessionSyncService : ISessionSyncService
 
                     if (connected.Failure != SessionSyncFailure.None)
                     {
-                        MarkIfHook(registry, request, located.Select(p => p.Transcript));
+                        // Nothing to retry: this machine is not meant to back anything up.
+                        if (connected.Failure != SessionSyncFailure.ReadOnlyToken)
+                            MarkIfHook(registry, request, located.Select(p => p.Transcript));
                         return SessionSyncResult.Fail(connected.Failure, connected.Detail, registry);
                     }
                     session = connected.Session!;
@@ -752,14 +757,17 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     private static TranscriptSyncOutcome Failed(LocalTranscript transcript, UploadPlan plan, long sent, string message) =>
         new(transcript, TranscriptSyncStatus.Failed, sent, Math.Max(0, plan.Size - (plan.Rewritten ? 0 : plan.Entry?.Length ?? 0) - sent), plan.Rewritten, message);
 
-    // registerMachine: false for a caller that only reads (status --verify), which then never changes the registry.
+    // registerMachine: false for a caller that only reads (status --verify), which then never changes the registry and may
+    // use a read-only token.
     // Every caller needs session backups; `also` names what else it uses.
     private async Task<(SessionSyncFailure Failure, string? Detail, Session? Session)> ConnectAsync(
         Uri registry, CancellationToken cancellationToken, bool registerMachine = true, params string[] also)
     {
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } stored })
-            return (SessionFailure(lookup.State), null, null);
+            return (SessionFailure(lookup.State), lookup.Problem, null);
+        if (registerMachine && lookup.ReadOnly)
+            return (SessionSyncFailure.ReadOnlyToken, null, null);
 
         var check = await _capabilities.RequireAsync(registry, cancellationToken, [RegistryCapability.Sessions, .. also]);
         if (!check.Ok)

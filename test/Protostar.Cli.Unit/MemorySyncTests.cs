@@ -21,12 +21,14 @@ public sealed class MemorySyncTests : IDisposable
     private readonly FakeRegistry _registry = new();
     private readonly FakeLedger _ledger = new();
     private readonly FakeProjects _projects = new();
+    // Overrides _token when set.
+    private SessionLookup? _session;
     private StoredToken? _token = new() { Registry = Registry, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) };
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     private IMemorySyncService Sut() => new MemorySyncService(
-        new FakeCatalog(_harness), new FakeTokens(() => SessionLookups.Of(_token)), new RegistryCapabilities(_registry), _registry, _registry, _ledger, new FakeMachine(), _projects, _registry);
+        new FakeCatalog(_harness), new FakeTokens(() => _session ?? SessionLookups.Of(_token)), new RegistryCapabilities(_registry), _registry, _registry, _ledger, new FakeMachine(), _projects, _registry);
 
     private Task<MemoryPushResult> Push(string? sessionPath = null) =>
         Sut().PushAsync(new MemoryPushRequest(Registry, _root, sessionPath), CancellationToken.None);
@@ -880,6 +882,24 @@ public sealed class MemorySyncTests : IDisposable
         Assert.NotNull(Assert.Single(result.Folders).Error);
         Assert.Empty(Directory.GetFiles(elsewhere));
         Assert.False(result.Complete);
+    }
+
+    [Fact]
+    public async Task With_a_read_only_access_token_memory_is_pulled_but_never_pushed_and_no_machine_is_registered()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("MEMORY.md", "x"));
+        _session = SessionLookups.ReadOnlyToken(Registry);
+
+        var pulled = await Pull();
+        File.WriteAllText(MemoryFile(here, "mine.md"), "edited here");
+        var pushed = await Push();
+
+        Assert.Equal(SessionSyncFailure.None, pulled.Failure);
+        Assert.Equal("x", File.ReadAllText(MemoryFile(here, "MEMORY.md")));
+        Assert.Equal(SessionSyncFailure.ReadOnlyToken, pushed.Failure);
+        Assert.Equal(0, _registry.MachineRegistrations);
     }
 
     [Fact]

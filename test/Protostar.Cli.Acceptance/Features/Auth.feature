@@ -32,3 +32,58 @@ Feature: Authenticate to the registry
       | token   |
       | current |
       | expired |
+
+  # Access tokens, for a machine without a browser (protostar-cli#158). What one does against a real registry is in the
+  # registry's AccessTokens.feature and the unit tests; these need none.
+
+  Scenario Outline: a value that is no access token is refused without being printed, even by <command>
+    Given PROTOSTAR_TOKEN is "<value>"
+    When I run protostar with "<command> --registry https://unused.invalid"
+    Then the output contains "PROTOSTAR_TOKEN does not hold a protostar access token"
+    And the output does not contain "hunter2"
+
+    Examples:
+      | command       | value                  |
+      | auth status   | hunter2                |
+      | sync          | protostar_pat_hunter2! |
+      | status        | Bearer hunter2         |
+      | sessions list | hunter2                |
+
+  Scenario: a registry from before access tokens is named as too old
+    Given PROTOSTAR_TOKEN is "protostar_pat_hunter2"
+    And I am signed in to a registry whose capabilities are "skills,sessions"
+    When I run protostar with "sync --registry {registry}"
+    Then the exit code is 1
+    And the output contains "This registry is too old for access tokens."
+    And the output does not contain "hunter2"
+
+  Scenario: the token is not sent over plain HTTP to another machine
+    Given PROTOSTAR_TOKEN is "protostar_pat_hunter2"
+    When I run protostar with "auth status --registry http://registry.invalid"
+    Then the output contains "because plain HTTP"
+    And the output does not contain "hunter2"
+
+  Scenario: login says the token is used instead of a sign-in
+    Given PROTOSTAR_TOKEN is "protostar_pat_hunter2"
+    When I run protostar with "auth login --registry https://unused.invalid"
+    Then the exit code is 1
+    And the output contains "PROTOSTAR_TOKEN is set"
+    And the output does not contain "hunter2"
+
+  Scenario: an access token cannot make another
+    Given PROTOSTAR_TOKEN is "protostar_pat_hunter2"
+    When I run protostar with "auth token create --name ci --registry https://unused.invalid"
+    Then the exit code is 1
+    And the output contains "An access token cannot manage access tokens"
+
+  Scenario Outline: token create refuses <arguments>
+    When I run protostar with "auth token create <arguments>"
+    Then the exit code is not 0
+    And the output contains "<message>"
+
+    Examples:
+      | arguments                  | message                              |
+      | --read-only                | --name is required                   |
+      | --name ci --expires never  | at most 365d.                         |
+      | --name ci --expires 366d   | at most 365d                         |
+      | --name ci --expires 0d     | such as 30d, 12h or 45m              |

@@ -783,7 +783,7 @@ internal sealed class SkillPullService : ISkillPullService
 
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } session })
-            return Context.Fail(SkillPullService.Failure(lookup.State), null, registry);
+            return Context.Fail(SkillPullService.Failure(lookup.State), lookup.Problem, registry);
 
         // Project skills are only looked for from a folder; without one a registry without them is fine.
         var check = projectStart is null

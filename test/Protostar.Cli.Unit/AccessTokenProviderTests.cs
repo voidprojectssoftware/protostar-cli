@@ -26,7 +26,7 @@ public sealed class AccessTokenProviderTests
     {
         var store = new MemoryTokenStore(Token(expired: true));
 
-        var lookup = await new AccessTokenProvider(store).GetSessionAsync(Down, CancellationToken.None);
+        var lookup = await new AccessTokenProvider(store, EnvironmentTokens.None).GetSessionAsync(Down, CancellationToken.None);
 
         Assert.Equal(SessionState.RegistryUnreachable, lookup.State);
         Assert.Equal("access", lookup.Session!.AccessToken);
@@ -36,7 +36,7 @@ public sealed class AccessTokenProviderTests
     [Fact]
     public async Task A_current_session_is_returned_without_asking_the_registry()
     {
-        var lookup = await new AccessTokenProvider(new MemoryTokenStore(Token(expired: false))).GetSessionAsync(Down, CancellationToken.None);
+        var lookup = await new AccessTokenProvider(new MemoryTokenStore(Token(expired: false)), EnvironmentTokens.None).GetSessionAsync(Down, CancellationToken.None);
 
         Assert.Equal(SessionState.Current, lookup.State);
     }
@@ -46,7 +46,7 @@ public sealed class AccessTokenProviderTests
     {
         var store = new MemoryTokenStore(Token(expired: true) with { RefreshToken = null });
 
-        var lookup = await new AccessTokenProvider(store).GetSessionAsync(Down, CancellationToken.None);
+        var lookup = await new AccessTokenProvider(store, EnvironmentTokens.None).GetSessionAsync(Down, CancellationToken.None);
 
         Assert.Equal(SessionState.Expired, lookup.State);
     }
@@ -57,7 +57,7 @@ public sealed class AccessTokenProviderTests
     public async Task Checking_a_stored_session_while_the_registry_is_down_says_unreachable(bool expired)
     {
         var store = new MemoryTokenStore(Token(expired));
-        var signIn = new SignInService(store, new AccessTokenProvider(store), new NoDefaultRegistry());
+        var signIn = new SignInService(store, new AccessTokenProvider(store, EnvironmentTokens.None), new NoDefaultRegistry());
 
         var check = await signIn.CheckAsync(Down, CancellationToken.None);
 

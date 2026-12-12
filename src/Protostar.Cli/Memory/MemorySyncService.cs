@@ -206,7 +206,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             // The network is needed from here on: connect once, lazily, so a push with nothing new stays offline.
             if (session is null)
             {
-                var connected = await ConnectAsync(registry, cancellationToken);
+                var connected = await ConnectAsync(registry, push: true, cancellationToken);
                 if (connected.Failure != SessionSyncFailure.None)
                     return MemoryPushResult.Fail(connected.Failure, connected.Detail, registry);
                 session = connected.Session!;
@@ -399,7 +399,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
     // ── uploading ─────────────────────────────────────────────────────────────────
 
-    private sealed record Session(string AccessToken, Guid MachineId);
+    private sealed record Session(string AccessToken, Guid MachineId, bool ReadOnlyToken);
 
     // Sends the folder's pending files in batches; the ledger takes each batch's answer before the next is sent, so a
     // run stopped part way loses nothing and the next run sends only what is left.
@@ -532,10 +532,15 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
     // Push needs memory backups; pull also names memory-content. Base versions are optional: pull without history falls back to version numbers.
     private async Task<(SessionSyncFailure Failure, string? Detail, Session? Session)> ConnectAsync(
-        Uri registry, CancellationToken cancellationToken, params string[] also)
+        Uri registry, bool push, CancellationToken cancellationToken, params string[] also)
     {
         var connected = await ConnectReadOnlyAsync(registry, cancellationToken, also);
-        if (connected.Session is not { } session || _machine.IsRegisteredWith(registry))
+        if (connected.Session is not { } session)
+            return connected;
+        if (push && session.ReadOnlyToken)
+            return (SessionSyncFailure.ReadOnlyToken, null, null);
+        // Registering is a write, so a read-only token's machine is never registered; a pull needs only its id.
+        if (session.ReadOnlyToken || _machine.IsRegisteredWith(registry))
             return connected;
 
         var machine = _machine.Get();
@@ -558,14 +563,14 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 SessionState.None => SessionSyncFailure.NotLoggedIn,
                 SessionState.RegistryUnreachable => SessionSyncFailure.RegistryUnreachable,
                 _ => SessionSyncFailure.SessionExpired,
-            }, null, null);
+            }, lookup.Problem, null);
         }
 
         var check = await _capabilities.RequireAsync(registry, cancellationToken, [RegistryCapability.Memory, .. also]);
         if (!check.Ok)
             return (SessionSyncService.CheckFailure(check), check.Detail, null);
 
-        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, _machine.Get().Id));
+        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, _machine.Get().Id, lookup.ReadOnly));
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────────

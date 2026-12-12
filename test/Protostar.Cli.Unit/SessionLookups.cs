@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Unit;
 
@@ -9,6 +10,14 @@ internal static class SessionLookups
     public static SessionLookup Of(StoredToken? token) => token is null
         ? new SessionLookup(SessionState.None, null)
         : new SessionLookup(token.IsExpired ? SessionState.Expired : SessionState.Current, token);
+
+    /// <summary>A read-only access token from <c>PROTOSTAR_TOKEN</c>.</summary>
+    public static SessionLookup ReadOnlyToken(string registry) => new(
+        SessionState.Current, new StoredToken { Registry = registry, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) })
+    {
+        FromEnvironment = true,
+        Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true, MachineId = Guid.NewGuid() },
+    };
 
     /// <summary>An expired session the registry could not be reached to refresh.</summary>
     public static SessionLookup Unreachable(string registry) => new(

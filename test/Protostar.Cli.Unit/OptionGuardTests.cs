@@ -22,6 +22,16 @@ public sealed class OptionGuardTests
     }
 
     [Fact]
+    public void Keeps_a_branch_inside_a_branch_before_its_subcommand()
+    {
+        var error = OptionGuard.Check(["auth", "token", "--name", "ci", "create"], "create");
+
+        Assert.EndsWith("protostar auth token create --name ci", error);
+        Assert.Equal("auth token create", OptionGuard.CommandPath(["auth", "token", "create", "--nam", "ci"], "create"));
+        Assert.Null(OptionGuard.Check(["auth", "token", "create", "--name", "ci"], "create"));
+    }
+
+    [Fact]
     public void Moves_an_option_value_along_with_its_option()
     {
         var error = OptionGuard.Check(["project", "--dir", "/tmp/x", "link", "demo"], "link");

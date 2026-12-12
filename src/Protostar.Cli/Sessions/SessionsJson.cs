@@ -29,7 +29,7 @@ internal static class SessionsJson
     /// <summary>No stored sign-in for the registry.</summary>
     public const string NotSignedIn = "not_signed_in";
 
-    /// <summary>The stored sign-in expired and could not be refreshed.</summary>
+    /// <summary>The stored sign-in expired and could not be refreshed, or the access token in <c>PROTOSTAR_TOKEN</c> cannot be used; the message says why.</summary>
     public const string SessionExpired = "session_expired";
 
     /// <summary>The registry could not be reached, or refused or failed the request.</summary>
@@ -37,6 +37,9 @@ internal static class SessionsJson
 
     /// <summary>The registry speaks an API version this CLI does not.</summary>
     public const string RegistryIncompatible = "registry_incompatible";
+
+    /// <summary>The access token in use is read-only, so there is no push.</summary>
+    public const string ReadOnlyToken = "read_only_token";
 
     /// <summary><c>sessions push</c> ran but some transcripts failed or were left part way; the records say which.</summary>
     public const string Incomplete = "incomplete";
@@ -63,6 +66,7 @@ internal static class SessionsJson
         SessionSyncFailure.NotLoggedIn => NotSignedIn,
         SessionSyncFailure.SessionExpired => SessionExpired,
         SessionSyncFailure.Incompatible => RegistryIncompatible,
+        SessionSyncFailure.ReadOnlyToken => ReadOnlyToken,
         _ => RegistryUnreachable,
     };
 

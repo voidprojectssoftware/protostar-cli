@@ -124,6 +124,9 @@ internal enum SetupSkip
 
     /// <summary>The <c>claude</c> command was not found, so the command that registers the MCP server is printed instead.</summary>
     NoClaudeCommand,
+
+    /// <summary>The access token in use is read-only, so nothing can be backed up.</summary>
+    ReadOnlyToken,
 }
 
 /// <summary>Sessions on this machine the registry does not have yet.</summary>
@@ -152,19 +155,19 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The hook install, for <see cref="SetupStep.Hooks"/>.</summary>
     public HookRunResult? Hooks { get; init; }
 
-    /// <summary>The push of this machine's skills, for <see cref="SetupStep.Skills"/> when signed in; it runs before <see cref="Skills"/>.</summary>
+    /// <summary>The push of this machine's skills, for <see cref="SetupStep.Skills"/> when signed in with more than a read-only access token; it runs before <see cref="Skills"/>.</summary>
     public SkillPushRunResult? SkillPush { get; init; }
 
     /// <summary>The skill pull, for <see cref="SetupStep.Skills"/>.</summary>
     public SkillPullRunResult? Skills { get; init; }
 
-    /// <summary>The push of this machine's agents (personal, and the folder's project's), for <see cref="SetupStep.Agents"/> when signed in; it runs before <see cref="AgentPull"/>.</summary>
+    /// <summary>The push of this machine's agents (personal, and the folder's project's), for <see cref="SetupStep.Agents"/> when signed in with more than a read-only access token; it runs before <see cref="AgentPull"/>.</summary>
     public AgentPushRunResult? AgentPush { get; init; }
 
     /// <summary>The agent pull, for <see cref="SetupStep.Agents"/>.</summary>
     public AgentPullRunResult? AgentPull { get; init; }
 
-    /// <summary>The push of this machine's memory, for <see cref="SetupStep.Memory"/> when signed in; it runs before <see cref="MemoryPull"/>.</summary>
+    /// <summary>The push of this machine's memory, for <see cref="SetupStep.Memory"/> when signed in with more than a read-only access token; it runs before <see cref="MemoryPull"/>.</summary>
     public MemoryPushResult? MemoryPush { get; init; }
 
     /// <summary>The memory pull, for <see cref="SetupStep.Memory"/> when signed in.</summary>

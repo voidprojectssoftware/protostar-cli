@@ -19,7 +19,7 @@ public sealed class SessionsJsonTests
         var codes = Enum.GetValues<SessionSyncFailure>().Where(f => f != SessionSyncFailure.None).Select(SessionsJson.Code).ToList();
 
         Assert.Equal(
-            ["invalid_registry", "unknown_harness", "not_signed_in", "session_expired", "registry_unreachable", "registry_incompatible"],
+            ["invalid_registry", "unknown_harness", "not_signed_in", "session_expired", "registry_unreachable", "registry_incompatible", "read_only_token"],
             codes);
         Assert.Null(SessionsJson.Code(SessionSyncFailure.None));
     }

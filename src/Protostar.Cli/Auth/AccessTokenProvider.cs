@@ -8,11 +8,20 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
 {
     private readonly ITokenStore _tokens;
 
-    public AccessTokenProvider(ITokenStore tokens) => _tokens = tokens;
+    private readonly IEnvironmentToken _environment;
+
+    public AccessTokenProvider(ITokenStore tokens, IEnvironmentToken environment)
+    {
+        _tokens = tokens;
+        _environment = environment;
+    }
 
     /// <inheritdoc />
     public async Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken)
     {
+        if (_environment.IsSet)
+            return await _environment.GetSessionAsync(registry, cancellationToken);
+
         var stored = _tokens.Load(registry);
         if (stored is null)
             return new SessionLookup(SessionState.None, null);

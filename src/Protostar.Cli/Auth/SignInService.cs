@@ -25,6 +25,23 @@ internal sealed class SignInService : ISignInService
     public async Task<SessionCheck> CheckAsync(Uri registry, CancellationToken cancellationToken)
     {
         var lookup = await _sessions.GetSessionAsync(registry, cancellationToken);
+        if (lookup.FromEnvironment)
+        {
+            // The lookup asked the registry about the token; userinfo is for browser sign-ins and refuses one.
+            var verification = lookup.State switch
+            {
+                SessionState.Current => SessionVerification.Verified,
+                SessionState.RegistryUnreachable => SessionVerification.Unreachable,
+                _ => SessionVerification.Rejected,
+            };
+            return new SessionCheck(registry, lookup.Session, verification, lookup.Session?.Login)
+            {
+                FromEnvironment = true,
+                Token = lookup.Token,
+                Problem = lookup.Problem,
+            };
+        }
+
         if (lookup.Session is not { } stored)
             return new SessionCheck(registry, null, SessionVerification.NoSession, null);
         if (lookup.State == SessionState.RegistryUnreachable)

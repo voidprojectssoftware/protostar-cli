@@ -107,6 +107,9 @@ internal enum SkillPushRunFailure
 
     /// <summary>The registry answered, but would not list the skills needed to confirm what the ledger says; see the detail.</summary>
     ListFailed,
+
+    /// <summary>The access token in use is read-only, so there is no push.</summary>
+    ReadOnlyToken,
 }
 
 /// <summary>One skill and what happened to it.</summary>

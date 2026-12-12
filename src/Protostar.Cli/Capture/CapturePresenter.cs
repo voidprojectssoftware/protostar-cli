@@ -1,4 +1,5 @@
 using Protostar.Cli.Agents;
+using Protostar.Cli.Auth;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -24,6 +25,9 @@ internal static class CapturePresenter
         var line = Describe(hookEvent, result);
         output.WriteLine(line);
 
+        // Expected at every hook with a read-only access token, so neither logged nor recorded as a failure.
+        if (result.Push is { Failure: SkillPushRunFailure.ReadOnlyToken })
+            return 0;
         if (NeedsAttention(result))
             log($"{DateTimeOffset.UtcNow:O} {line}");
         if (Record(result, line) is { } kept)
@@ -146,6 +150,8 @@ internal static class CapturePresenter
     {
         var line = $"protostar agents push (background): {DescribeAgents(result)}";
         output.WriteLine(line);
+        if (result.Failure == AgentPushRunFailure.ReadOnlyToken)
+            return 0;
 
         var attention = result.Failure != AgentPushRunFailure.None ||
             result.Entries.Any(e => e.Outcome.Status is AgentPushStatus.Failed ||
@@ -249,6 +255,8 @@ internal static class CapturePresenter
     {
         var line = $"protostar sessions push (background): {DescribeSessions(result)}{DescribeRetries(result.Retried)}";
         output.WriteLine(line);
+        if (result.Failure == SessionSyncFailure.ReadOnlyToken)
+            return 0;
 
         if (result.Failure != SessionSyncFailure.None ||
             result.Transcripts.Concat(result.Retried ?? []).Any(t => t.Status == TranscriptSyncStatus.Failed))
@@ -295,6 +303,8 @@ internal static class CapturePresenter
                 ? $"memory of {failed.Directory} not backed up: {failed.Error}"
                 : $"{result.Folders.Sum(f => f.Uploaded)} memory files backed up, {result.Folders.Sum(f => f.Deleted)} deletions recorded.");
         output.WriteLine(line);
+        if (result.Failure == SessionSyncFailure.ReadOnlyToken)
+            return;
         if (!result.Complete)
             log($"{DateTimeOffset.UtcNow:O} {line}");
         if (Record(result, line) is { } kept)
@@ -306,6 +316,7 @@ internal static class CapturePresenter
         SessionSyncFailure.NotLoggedIn => "not signed in. Run `protostar auth login`.",
         SessionSyncFailure.SessionExpired => "the session expired. Run `protostar auth login`.",
         SessionSyncFailure.RegistryUnreachable => "the registry could not be reached. The next hook backup that reaches it tries again.",
+        SessionSyncFailure.ReadOnlyToken => AccessTokenPresenter.ReadOnly,
         _ => failure.ToString(),
     };
 
@@ -329,6 +340,8 @@ internal static class CapturePresenter
             return sync.Failure switch
             {
                 SessionSyncFailure.NotLoggedIn => "session not backed up: not signed in. Run `protostar auth login`.",
+                SessionSyncFailure.SessionExpired when sync.Detail is { } problem => $"session not backed up: {problem}",
+                SessionSyncFailure.ReadOnlyToken => $"session not backed up: {AccessTokenPresenter.ReadOnly}",
                 SessionSyncFailure.SessionExpired => "session not backed up: the session expired. Run `protostar auth login`.",
                 SessionSyncFailure.RegistryUnreachable => "session not backed up: the registry could not be reached. The next hook backup that reaches it retries this session, or run `protostar sessions push`.",
                 _ => $"session not backed up: {sync.Detail ?? sync.Failure.ToString()}",
@@ -369,7 +382,7 @@ internal static class CapturePresenter
     private static string Reason(SkillPushRunResult push) => push.Failure switch
     {
         SkillPushRunFailure.NotLoggedIn => "not signed in. Run `protostar auth login`.",
-        SkillPushRunFailure.SessionExpired => "the session expired. Run `protostar auth login`.",
+        SkillPushRunFailure.SessionExpired => push.Detail ?? "the session expired. Run `protostar auth login`.",
         SkillPushRunFailure.RegistryUnreachable => $"the registry at {push.Registry?.GetLeftPart(UriPartial.Authority)} is unreachable.",
         _ => $"{push.Detail ?? push.Failure.ToString()}",
     };

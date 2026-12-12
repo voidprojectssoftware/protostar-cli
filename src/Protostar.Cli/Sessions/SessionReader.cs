@@ -145,7 +145,7 @@ internal sealed class SessionReader : ISessionReader
 
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } stored })
-            return SessionOpenResult.Fail(SessionSyncService.SessionFailure(lookup.State), null, registry);
+            return SessionOpenResult.Fail(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry);
         var token = stored.AccessToken;
 
         // Sessions as leniently as every command; redaction strictly, as the MCP tools do: a registry that cannot list

@@ -240,7 +240,7 @@ internal sealed class AgentHistoryService : IAgentHistoryService
 
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } stored })
-            return new Connection(SessionSyncService.SessionFailure(lookup.State), null, registry, null);
+            return new Connection(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry, null);
 
         var check = await (Strict(capability)
             ? _capabilities.RequireListedAsync(registry, cancellationToken, capability)

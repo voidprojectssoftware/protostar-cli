@@ -1,7 +1,10 @@
+using Protostar.Cli.Registry;
+
 namespace Protostar.Cli.Auth;
 
 /// <summary>
-/// Supplies the stored registry session, refreshed first when its access token has expired.
+/// Supplies the registry session to use: the access token in <c>PROTOSTAR_TOKEN</c> when it is set, otherwise the stored
+/// session, refreshed first when its access token has expired.
 /// </summary>
 /// <remarks>
 /// The one place that knows how to turn a stored session into a usable bearer token, so every command
@@ -40,4 +43,18 @@ internal enum SessionState
 /// <summary>The stored session for a registry, after any refresh.</summary>
 /// <param name="State">Whether the session can be used.</param>
 /// <param name="Session">The session, set for every state but <see cref="SessionState.None"/>; its token is only usable when <see cref="State"/> is <see cref="SessionState.Current"/>.</param>
-internal sealed record SessionLookup(SessionState State, StoredToken? Session);
+/// <remarks>With an access token in <c>PROTOSTAR_TOKEN</c> there is no stored session to keep, so <see cref="Session"/> is set only when <see cref="State"/> is <see cref="SessionState.Current"/>.</remarks>
+internal sealed record SessionLookup(SessionState State, StoredToken? Session)
+{
+    /// <summary>Whether this is the access token in <c>PROTOSTAR_TOKEN</c> rather than a stored session.</summary>
+    public bool FromEnvironment { get; init; }
+
+    /// <summary>What that access token is, when it can be used.</summary>
+    public AccessTokenInfo? Token { get; init; }
+
+    /// <summary>Why that access token cannot be used, for people; <c>null</c> for a stored session, whose commands have their own words.</summary>
+    public string? Problem { get; init; }
+
+    /// <summary>Whether the registry refuses everything that would change something, so a push must not try.</summary>
+    public bool ReadOnly => Token is { ReadOnly: true };
+}

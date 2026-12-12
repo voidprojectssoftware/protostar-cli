@@ -46,7 +46,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
 
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } session })
-            return SkillTargetResult.Fail(SkillPullService.Failure(lookup.State), null, registry);
+            return SkillTargetResult.Fail(SkillPullService.Failure(lookup.State), lookup.Problem, registry);
 
         // A project skill needs the registry's projects too; the global skill does not.
         var check = request.ProjectStart is null

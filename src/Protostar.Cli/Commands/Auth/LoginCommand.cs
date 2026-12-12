@@ -13,7 +13,13 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
 {
     private readonly ISignInService _signIn;
 
-    public LoginCommand(ISignInService signIn) => _signIn = signIn;
+    private readonly IEnvironmentToken _environment;
+
+    public LoginCommand(ISignInService signIn, IEnvironmentToken environment)
+    {
+        _signIn = signIn;
+        _environment = environment;
+    }
 
     public sealed class Settings : AuthSettings
     {
@@ -40,6 +46,13 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         catch (FormatException ex)
         {
             AnsiConsole.MarkupLine($"[red]{Markup.Escape(ex.Message)}[/]");
+            return 1;
+        }
+
+        // A sign-in would be stored and then ignored, so say so rather than open a browser.
+        if (_environment.IsSet)
+        {
+            AnsiConsole.MarkupLine($"[red]{AuthConstants.TokenEnvVar} is set[/], and its access token is used instead of any sign-in. Unset it to sign in with a browser.");
             return 1;
         }
 

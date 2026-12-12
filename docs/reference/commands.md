@@ -116,7 +116,7 @@ Exits `0` when the machine is syncing and `1` when something needs attention: no
 signed in, the sign-in refused, the registry not answering, no harness or hooks
 missing, the newest background backup of a kind failed, or sessions waiting to be
 retried. Pending bytes alone are not a problem, since a live session always has
-some until its next push.
+some until its next push. With a read-only access token nothing is meant to back up, so only the sign-in counts.
 
 ```console
 $ protostar status
@@ -142,7 +142,7 @@ Needs attention:
 With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
 (`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`; and
-`login`), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
+`login`; with `PROTOSTAR_TOKEN` set also `accessToken`, with `name`, `readOnly`, `expiresAt` and `problem`), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
 per `kind`: `skills`, `sessions`, `memory`, `agents`, with `failing`, `lastSuccessAt`,
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
@@ -1441,7 +1441,8 @@ Authenticate to the protostar registry.
 
 ### `protostar auth login`
 
-Sign in via your browser and store the session.
+Sign in via your browser and store the session. Refused while `PROTOSTAR_TOKEN` is set, since the access token would
+be used instead of the sign-in.
 
 | Option | Description |
 |---|---|
@@ -1455,9 +1456,40 @@ Sign in via your browser and store the session.
 Show whether you are signed in to the registry, and where that registry came from
 (`--registry`, `PROTOSTAR_REGISTRY_URL`, the saved default, or the built-in default).
 
+With `PROTOSTAR_TOKEN` set, it names the access token in use instead, when it expires and whether it is read-only, or
+says why the registry does not accept it. The token's value is never printed.
+
 ### `protostar auth logout`
 
 Remove the stored session for the registry. The saved default registry is kept.
+
+### `protostar auth token create`
+
+Create an access token for a machine without a browser, such as a container. The value is printed alone on standard
+output, this once; everything about it goes to standard error, so `$(protostar auth token create --name ci)` is the
+value. Set [`PROTOSTAR_TOKEN`](configuration.md#access-tokens) to it where it is used.
+
+| Option | Description |
+|---|---|
+| `--name <NAME>` | Required. Letters, digits, `.`, `_` and `-`, at most 64. Everything that uses the token reports as one machine with this name. Only one working token can have a name. |
+| `--read-only` | A token that can pull but never change anything: the registry refuses every write with it. |
+| `--expires <TIME>` | How long it works, such as `30d`, `12h` or `45m` (default `90d`, at most `365d`). There are no tokens that never expire. |
+| `--registry <URL>` | The registry to create it in. |
+
+A new token with the name of a revoked or expired one is the same machine.
+
+### `protostar auth token list`
+
+List your access tokens: name, access, when each was created and when it expires. Revoked ones are left out, expired
+ones are not. `--json` prints an array of objects with `id`, `name`, `readOnly`, `machineId`, `createdAt` and
+`expiresAt`. Never their values.
+
+### `protostar auth token revoke`
+
+`protostar auth token revoke NAME` stops a token working, from its next request on.
+
+The three `auth token` commands need a browser sign-in: they refuse to run while `PROTOSTAR_TOKEN` is set, and the
+registry refuses them with any access token. They need a registry that lists the `access-tokens` capability.
 
 See [Authenticate to a registry](../get-started/authenticate.md).
 

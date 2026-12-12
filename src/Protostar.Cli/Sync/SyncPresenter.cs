@@ -29,6 +29,9 @@ internal static class SyncPresenter
             case SyncStop.InvalidRegistry:
                 AnsiConsole.MarkupLine($"[red]{Markup.Escape(result.Detail ?? "Invalid registry URL.")}[/]");
                 return 1;
+            case SyncStop.NotSignedIn when result.Detail is { } problem:
+                AnsiConsole.MarkupLine($"[red]{Markup.Escape(problem)}[/] Nothing was synced.");
+                return 1;
             case SyncStop.NotSignedIn:
                 AnsiConsole.MarkupLine($"[red]Not signed in to[/] [grey]{authority}[/]. Run [blue]protostar setup[/] to sign in and set this machine up, then sync.");
                 return 1;
@@ -63,7 +66,7 @@ internal static class SyncPresenter
         var lines = new List<string>
         {
             $"[bold]Summary[/] [grey]({Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority))})[/]",
-            $"  Up: {up ?? "nothing"}.",
+            result.PullOnly ? "  Up: nothing was uploaded, because the access token in use is read-only." : $"  Up: {up ?? "nothing"}.",
             $"  Down: {down ?? "nothing"}.",
         };
         if (decisionCount > 0)
@@ -89,6 +92,7 @@ internal static class SyncPresenter
             : notBackedUp.Count > 0 ? "[red]Not level yet.[/] Some items could not be backed up; the summary above says why."
             : decisionCount > 0 ? "[yellow]Synced, but some items need your decision.[/] The summary above says how to settle each one."
             : leftOut.Count > 0 ? "[yellow]Synced, except for what was left out.[/] The summary above says what and why."
+            : result.PullOnly ? "[green]This machine has everything the registry has for it.[/]"
             : up is null && down is null ? "[green]Nothing to do.[/] This machine is level with the registry."
             : "[green]This machine is level with the registry.[/]");
         return lines;

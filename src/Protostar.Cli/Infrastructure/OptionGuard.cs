@@ -64,7 +64,9 @@ internal sealed class OptionGuard : ICommandInterceptor
         if (options.Count == 0)
             return null;
 
-        return Message(options, new[] { args[0], args[at] }.Concat(between).Concat(args.Skip(at + 1)));
+        // The branch may hold another (`auth token create`), whose name stays in front of the subcommand.
+        var inner = between.TakeWhile(t => !t.StartsWith('-')).ToList();
+        return Message(options, inner.Prepend(args[0]).Append(args[at]).Concat(between.Skip(inner.Count)).Concat(args.Skip(at + 1)));
     }
 
     /// <summary>
@@ -159,13 +161,14 @@ internal sealed class OptionGuard : ICommandInterceptor
         return result;
     }
 
-    /// <summary>The command as typed after <c>protostar</c> (<c>skills pull</c>), or empty for the root command.</summary>
+    /// <summary>The command as typed after <c>protostar</c> (<c>skills pull</c>, <c>auth token create</c>), or empty for the root command.</summary>
     internal static string CommandPath(IReadOnlyList<string> args, string commandName)
     {
         var first = args.Count > 0 && !args[0].StartsWith('-') ? args[0] : string.Empty;
         if (commandName == DefaultCommandName || string.Equals(first, commandName, StringComparison.OrdinalIgnoreCase))
             return first;
-        return $"{first} {commandName}";
+        var inner = args.Skip(1).Take(Math.Max(0, FindFrom(args, commandName, 1) - 1)).Where(t => !t.StartsWith('-'));
+        return string.Join(' ', inner.Prepend(first).Append(commandName));
     }
 
     /// <summary>The declared option closest to <paramref name="typed"/>, or null when none is close enough to be a typo.</summary>

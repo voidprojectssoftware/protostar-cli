@@ -250,7 +250,7 @@ internal sealed class ProjectService : IProjectService
                 SessionState.None => (uri, null, ProjectFailure.NotLoggedIn, null),
                 // Failed with no detail reads "could not reach" the registry.
                 SessionState.RegistryUnreachable => (uri, null, ProjectFailure.Failed, null),
-                _ => (uri, null, ProjectFailure.SessionExpired, null),
+                _ => (uri, null, ProjectFailure.SessionExpired, lookup.Problem),
             };
         }
 

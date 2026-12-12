@@ -534,6 +534,73 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
+    public async Task Sync_with_a_read_only_access_token_pulls_pushes_nothing_and_says_so_once()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+
+        var result = await Sync();
+
+        Assert.Equal(["check", "pull", "agents pull", "memory pull"], _calls);
+        Assert.True(result.Succeeded);
+        var summary = string.Join('\n', SyncPresenter.Summary(result));
+        Assert.Equal(2, summary.Split("read-only").Length);
+        Assert.DoesNotContain("level with the registry", summary);
+    }
+
+    [Fact]
+    public async Task Sync_with_a_read_only_access_token_never_advises_a_push()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+        _skills.Status = SkillPullStatus.LocalChanges;
+        _agentPull.Status = AgentPullStatus.ChangedBoth;
+
+        var summary = string.Join('\n', SyncPresenter.Summary(await Sync()));
+
+        Assert.Contains("skills pull", summary);
+        Assert.Contains("agents pull", summary);
+        Assert.DoesNotContain("push", summary);
+    }
+
+    [Fact]
+    public async Task Sync_with_a_refused_access_token_gives_its_reason()
+    {
+        _signIn.Verification = SessionVerification.Rejected;
+        _signIn.Problem = "The registry refused the access token.";
+
+        var result = await Sync();
+
+        Assert.Equal((SyncStop.NotSignedIn, "The registry refused the access token."), (result.Stop, result.Detail));
+        Assert.Equal(["check"], _calls);
+    }
+
+    [Fact]
+    public async Task Setup_with_a_refused_access_token_fails_without_opening_a_browser()
+    {
+        _signIn.Verification = SessionVerification.Rejected;
+        _signIn.Problem = "The registry refused the access token.";
+
+        var result = await Run(yes: true);
+
+        Assert.DoesNotContain("sign-in", _calls);
+        Assert.Equal(SetupOutcome.Failed, result.Steps[0].Outcome);
+    }
+
+    [Fact]
+    public async Task Setup_with_a_read_only_access_token_pulls_and_backs_nothing_up()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+        _sessions.Pending(("s", TranscriptKind.Session, null, 10));
+
+        var result = await Run(yes: true);
+
+        Assert.DoesNotContain(_calls, c => c.Contains("push"));
+        Assert.Equal((SetupOutcome.Skipped, SetupSkip.ReadOnlyToken), (result.Steps[^1].Outcome, result.Steps[^1].Skip));
+    }
+
+    [Fact]
     public async Task Sync_against_an_unreachable_registry_says_so()
     {
         _signIn.Verification = SessionVerification.Unreachable;
@@ -742,12 +809,16 @@ public sealed class SetupServiceTests
         public List<string> Calls { get; set; } = [];
         public SessionVerification Verification { get; set; } = SessionVerification.NoSession;
         public SignInFailure Failure { get; set; } = SignInFailure.None;
+
+        /// <summary>The access token in use, and why it cannot be used; <c>null</c> for a stored session.</summary>
+        public AccessTokenInfo? Token { get; set; }
+        public string? Problem { get; set; }
         public SignInOptions? Options { get; private set; }
 
         public Task<SessionCheck> CheckAsync(Uri registry, CancellationToken cancellationToken)
         {
             Calls.Add("check");
-            return Task.FromResult(new SessionCheck(registry, null, Verification, "dev"));
+            return Task.FromResult(new SessionCheck(registry, null, Verification, "dev") { FromEnvironment = Token is not null || Problem is not null, Token = Token, Problem = Problem });
         }
 
         public Task<SignInResult> SignInAsync(Uri registry, SignInOptions options, CancellationToken cancellationToken)

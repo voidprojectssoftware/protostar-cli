@@ -46,6 +46,9 @@ public sealed partial class CliSteps : IDisposable
     [Given("a clean install sandbox")]
     public void GivenACleanInstallSandbox() => _ = Sandbox;
 
+    [Given("PROTOSTAR_TOKEN is {string}")]
+    public void GivenTheAccessToken(string value) => CliRunner.AccessToken.Value = value;
+
     [When("I run protostar with no arguments")]
     public async Task WhenIRunWithNoArguments() =>
         _result = await CliRunner.RunAsync([]);

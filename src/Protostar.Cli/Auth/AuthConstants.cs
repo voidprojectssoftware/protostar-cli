@@ -17,6 +17,9 @@ internal static class AuthConstants
 
     public const string RegistryEnvVar = "PROTOSTAR_REGISTRY_URL";
 
+    /// <summary>Holds an access token, used instead of any stored session. See <see cref="IEnvironmentToken"/>.</summary>
+    public const string TokenEnvVar = "PROTOSTAR_TOKEN";
+
     // Dev default: the registry's pinned local Aspire port. Used when there is no --registry,
     // PROTOSTAR_REGISTRY_URL or saved default (this becomes the deployed URL once a registry is hosted).
     public const string DefaultRegistryUrl = "https://localhost:7443";

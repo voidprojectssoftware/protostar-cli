@@ -1,3 +1,4 @@
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 using Spectre.Console;
@@ -368,8 +369,9 @@ internal static class SessionsPresenter
             SessionSyncFailure.InvalidRegistry => detail,
             SessionSyncFailure.UnknownHarness => $"Harness '{detail}' does not exist or does not keep sessions. Known: {catalog.KnownIds}",
             SessionSyncFailure.NotLoggedIn => $"Not logged in to {authority}. Run `protostar auth login` first.",
-            SessionSyncFailure.SessionExpired => $"Your session for {authority} has expired. Run `protostar auth login` again.",
+            SessionSyncFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             SessionSyncFailure.Incompatible => detail,
+            SessionSyncFailure.ReadOnlyToken => AccessTokenPresenter.ReadOnly,
             _ => $"Could not reach the registry at {authority}." + (detail is null ? "" : $" {detail}"),
         };
     }

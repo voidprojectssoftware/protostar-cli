@@ -23,27 +23,48 @@ internal sealed record MachineInfo(Guid Id, string Name, string OperatingSystem)
 /// <remarks>
 /// The id survives CLI reinstalls because it lives in the config directory, not with the binary. Deleting
 /// <c>machine.json</c> makes the machine register as a new one.
+/// <para>
+/// With an access token in <c>PROTOSTAR_TOKEN</c> the machine is the token's instead: its id, under its name, so a container
+/// made anew for every run is not a new machine each time. Nothing about it is written to <c>machine.json</c>.
+/// </para>
 /// </remarks>
 internal sealed class MachineIdentity : IMachineIdentity
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
     private static string FilePath => Path.Combine(ProtostarPaths.ConfigDir(), "machine.json");
 
+    private readonly IEnvironmentToken _environment;
+    private readonly HashSet<string> _tokenRegisteredWith = new(StringComparer.Ordinal);
     private MachineFile? _cached;
+
+    public MachineIdentity(IEnvironmentToken environment) => _environment = environment;
 
     /// <inheritdoc />
     public MachineInfo Get()
     {
+        // Not known until the registry has described the token, which every command asks before it sends a machine id.
+        // An empty id matches no machine.
+        if (_environment.IsSet)
+            return new MachineInfo(_environment.Current?.MachineId ?? Guid.Empty, _environment.Current?.Name ?? "this machine", OperatingSystemName());
+
         var file = Load();
         return new MachineInfo(file.Id, file.Name, OperatingSystemName());
     }
 
     /// <inheritdoc />
-    public bool IsRegisteredWith(Uri registry) => Load().RegisteredWith.Contains(RegistryEndpoint.CredentialKey(registry));
+    public bool IsRegisteredWith(Uri registry) => _environment.IsSet
+        ? _tokenRegisteredWith.Contains(RegistryEndpoint.CredentialKey(registry))
+        : Load().RegisteredWith.Contains(RegistryEndpoint.CredentialKey(registry));
 
     /// <inheritdoc />
     public void MarkRegistered(Uri registry)
     {
+        if (_environment.IsSet)
+        {
+            _tokenRegisteredWith.Add(RegistryEndpoint.CredentialKey(registry));
+            return;
+        }
+
         var file = Load();
         if (file.RegisteredWith.Add(RegistryEndpoint.CredentialKey(registry)))
             Save(file);

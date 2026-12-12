@@ -227,7 +227,7 @@ internal static class ProjectPresenter
         return failure switch
         {
             ProjectFailure.NotLoggedIn => $"not logged in to {authority}. Run `protostar auth login` first.",
-            ProjectFailure.SessionExpired => $"your session for {authority} has expired. Run `protostar auth login` again.",
+            ProjectFailure.SessionExpired => detail ?? $"your session for {authority} has expired. Run `protostar auth login` again.",
             ProjectFailure.InvalidRegistry => detail ?? "invalid registry URL.",
             _ => detail ?? $"could not reach {authority}.",
         };

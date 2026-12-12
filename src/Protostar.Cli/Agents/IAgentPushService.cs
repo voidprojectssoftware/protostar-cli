@@ -104,6 +104,9 @@ internal enum AgentPushRunFailure
 
     /// <summary>The registry would not list the agents needed to confirm what the ledger says; see the detail.</summary>
     ListFailed,
+
+    /// <summary>The access token in use is read-only, so there is no push.</summary>
+    ReadOnlyToken,
 }
 
 /// <summary>One agent file and what happened to it.</summary>

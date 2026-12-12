@@ -77,6 +77,12 @@ message means the registry only speaks a major your CLI doesn't.
 [Update protostar](../guides/manage-your-installation.md) (or point at a compatible
 registry). The model is explained in [Registry concepts](/registry/concepts).
 
+### "The registry refused the access token"
+
+The token in `PROTOSTAR_TOKEN` was revoked, has expired, or belongs to another registry; the registry does not say
+which. On a machine that is signed in, `protostar auth token list` shows the ones that exist. Create another and set
+`PROTOSTAR_TOKEN` to it: with the same name it stays the same machine.
+
 ### "This registry is too old for …" {#registry-too-old}
 
 A shared registry can lag behind the CLI. Before a command uses a feature added
@@ -102,6 +108,7 @@ What each command needs:
 | `agents remote`, `agents pull`, the Agents step of `setup` | `agents`, `agent-content`; with project agents also `projects` |
 | `agents rename`, `agents delete` | `agents`; also `projects` unless `--personal-only` |
 | `project` | `projects` |
+| `auth token`, and every command with `PROTOSTAR_TOKEN` set | `access-tokens` |
 | `sessions push`, `list` | `sessions` |
 | `sessions show` (and `--json`) | `sessions`, `redacted-read` (`session-skills` and `session-agents` are used when listed) |
 | `sessions status --verify` | `sessions`, `transcript-lookup` |
