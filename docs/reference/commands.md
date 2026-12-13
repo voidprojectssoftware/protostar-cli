@@ -1272,8 +1272,9 @@ to, so its project is unknown.
 
 **Versions** is how many versions the registry keeps, numbered from 1. Read any of
 them with [`memory show --version`](#protostar-memory-show-path). **Machines** shows
-the version each machine last sent. The registry records only machines that sent a
-file, so another machine that pulled one and never changed it is not shown. Other machines that
+the version each machine last sent or pulled. A pull tells the registry which files it
+took, when the registry supports it (and not with a read-only access token); a machine that pulled with
+an older protostar or registry is shown only once it sends the file. Other machines that
 share a name are followed by the start of their id. On a terminal a project is named on its
 first row only; piped output names it on every row. For this
 machine the files on disk are used, pulled ones included, with a note when one is not
@@ -1429,7 +1430,12 @@ same shape (`x.from-name.md`, no dot in the name) is treated as a copy too.
 
 Files are written through a temporary file and a move, never through a symbolic
 link, and only inside the memory folder. Each file written is recorded as backed
-up, so the next `memory push` does not send it back. Projects with memory but no
+up, so the next `memory push` does not send it back. The pull then tells the
+registry which files each checkout now holds at its version (written, updated, or
+already equal; not the ones it kept its own version of), so
+[`memory list`](#protostar-memory-list) on another machine shows this one holding
+them. That needs a registry with the `memory-pulled-copies` capability, and is
+skipped with a read-only access token, which may not write. Projects with memory but no
 checkout here are named, the first few and then a count.
 
 ```console
