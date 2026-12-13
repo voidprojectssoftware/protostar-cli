@@ -13,6 +13,7 @@ internal interface ITokenStore
     /// <summary>Loads the stored session for the registry, or null if there is none.</summary>
     StoredToken? Load(Uri registry);
 
-    /// <summary>Removes the stored session for the registry; a no-op when none is stored.</summary>
-    void Delete(Uri registry);
+    /// <summary>Removes the stored session for the registry. Returns false if the store can't be written.</summary>
+    /// <remarks>True when nothing was stored, since there is then nothing left to remove.</remarks>
+    bool Delete(Uri registry);
 }

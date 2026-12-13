@@ -3,7 +3,7 @@ namespace Protostar.Cli.Auth;
 /// <summary>
 /// Reads and writes <see cref="StoredToken"/> sessions in the on-disk <see cref="CredentialFile"/>
 /// (<c>~/.protostar/credentials.json</c>), one per registry. Degrades gracefully when the file
-/// can't be written: <see cref="Save"/> returns false rather than throwing.
+/// can't be written: <see cref="Save"/> and <see cref="Delete"/> return false rather than throwing.
 /// </summary>
 internal sealed class TokenStore : ITokenStore
 {
@@ -28,17 +28,18 @@ internal sealed class TokenStore : ITokenStore
         CredentialFile.Read().Registries.TryGetValue(Key(registry), out var token) ? token : null;
 
     /// <inheritdoc />
-    public void Delete(Uri registry)
+    public bool Delete(Uri registry)
     {
         try
         {
             var file = CredentialFile.Read();
             if (file.Registries.Remove(Key(registry)))
                 file.Write();
+            return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            // Nothing persisted / unwritable: treat as already gone.
+            return false;
         }
     }
 

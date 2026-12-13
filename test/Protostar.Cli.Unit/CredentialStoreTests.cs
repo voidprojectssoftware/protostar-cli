@@ -67,9 +67,37 @@ public sealed class CredentialStoreTests : IDisposable
             ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
         });
 
-        store.Delete(registry);
+        Assert.True(store.Delete(registry));
 
         Assert.Null(store.Load(registry));
+    }
+
+    [Fact]
+    public void Delete_with_nothing_stored_succeeds()
+    {
+        Assert.True(new TokenStore().Delete(new Uri("https://localhost:7443")));
+    }
+
+    [Fact]
+    public void Delete_that_cannot_rewrite_the_file_says_so_and_keeps_the_session()
+    {
+        if (!OperatingSystem.IsWindows())
+            return; // Elsewhere an open file never stops the replace, and nothing else makes it fail without root.
+
+        var store = new TokenStore();
+        var registry = new Uri("https://localhost:7443");
+        store.Save(new StoredToken
+        {
+            Registry = "https://localhost:7443",
+            AccessToken = "t",
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
+        });
+
+        // Held open as a scanner or another protostar reading it would, without the FileShare.Delete a replace needs.
+        using (new FileStream(ProtostarPaths.CredentialsFile(), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.False(store.Delete(registry));
+
+        Assert.NotNull(store.Load(registry));
     }
 
     [Fact]

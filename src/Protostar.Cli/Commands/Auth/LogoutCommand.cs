@@ -48,7 +48,13 @@ internal sealed class LogoutCommand : Command<LogoutCommand.Settings>
             return 0;
         }
 
-        _tokens.Delete(registry);
+        if (!_tokens.Delete(registry))
+        {
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not signed out[/] of [{Theme.Muted}]{Markup.Escape(authority)}[/]: could not remove the sign-in from [{Theme.Muted}]{Markup.Escape(ProtostarPaths.CredentialsFile())}[/], so this machine is still signed in.");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Check that you can write to it and that nothing else has it open, then run `protostar auth logout` again.[/]");
+            return 1;
+        }
+
         AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed out[/] of [{Theme.Muted}]{Markup.Escape(authority)}[/].");
         // Removing it here does not stop it working anywhere else it was pasted.
         if (stored.IsAccessToken)

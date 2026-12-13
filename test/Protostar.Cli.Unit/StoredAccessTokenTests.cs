@@ -201,7 +201,7 @@ public sealed class StoredAccessTokenTests
 
         public StoredToken? Load(Uri registry) => stored;
 
-        public void Delete(Uri registry) => throw new NotSupportedException();
+        public bool Delete(Uri registry) => throw new NotSupportedException();
     }
 
     private sealed class Defaults : IDefaultRegistryStore
