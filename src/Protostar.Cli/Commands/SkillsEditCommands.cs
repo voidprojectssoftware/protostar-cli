@@ -83,7 +83,7 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
-        [Description("Take the SKILL.md from FILE, or from standard input with -, instead of opening an editor.")]
+        [Description($"Take the SKILL.md from FILE, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
         public string? From { get; init; }
 
         [CommandOption("--project <DIR>")]
@@ -149,7 +149,7 @@ internal sealed class SkillsEditCommand : AsyncCommand<SkillsEditCommand.Setting
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
-        [Description("Take the new SKILL.md from FILE, or from standard input with -, instead of opening an editor.")]
+        [Description($"Take the new SKILL.md from FILE, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
         public string? From { get; init; }
 
         [CommandOption("--harness-home <DIR>")]

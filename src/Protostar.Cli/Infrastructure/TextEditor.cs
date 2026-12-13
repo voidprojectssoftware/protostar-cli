@@ -29,7 +29,7 @@ internal sealed class TextEditor : ITextEditor
             : Environment.GetEnvironmentVariable("EDITOR") is { Length: > 0 } editor ? editor
             : null;
         if (named is null && (Console.IsInputRedirected || Console.IsOutputRedirected))
-            return "There is no terminal to open an editor in. Set EDITOR, or pass --from FILE (or --from - for standard input).";
+            return $"There is no terminal to open an editor in. Set EDITOR, or pass --from FILE (or {Draft.FromStandardInput} for standard input).";
 
         var start = named is not null ? Shell(named, path) : Default(path);
         if (start is null)
@@ -86,6 +86,9 @@ internal sealed class TextEditor : ITextEditor
 /// </remarks>
 internal static class Draft
 {
+    /// <summary>How <c>--from</c> is written to read standard input: as one word, since Spectre refuses a <c>-</c> on its own as an option with no name.</summary>
+    public const string FromStandardInput = "--from=-";
+
     /// <summary>Writes <paramref name="content"/> to a new draft named <paramref name="fileName"/> and returns its full path.</summary>
     public static string Create(string fileName, byte[] content)
     {

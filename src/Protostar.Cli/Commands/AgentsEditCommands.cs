@@ -81,7 +81,7 @@ internal sealed class AgentsCreateCommand : AsyncCommand<AgentsCreateCommand.Set
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
-        [Description("Take the file from FILE, or from standard input with -, instead of opening an editor.")]
+        [Description($"Take the file from FILE, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
         public string? From { get; init; }
 
         [CommandOption("--project <DIR>")]
@@ -147,7 +147,7 @@ internal sealed class AgentsEditCommand : AsyncCommand<AgentsEditCommand.Setting
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
-        [Description("Take the new file from FILE, or from standard input with -, instead of opening an editor.")]
+        [Description($"Take the new file from FILE, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
         public string? From { get; init; }
 
         [CommandOption("--harness-home <DIR>")]

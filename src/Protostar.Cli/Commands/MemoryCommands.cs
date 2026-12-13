@@ -173,7 +173,7 @@ internal class MemoryChangeSettings : MemorySettings
     public string Project { get; init; } = ".";
 
     [CommandOption("--from <FILE>")]
-    [Description("Take the new content from this file, or from standard input with `--from=-`, instead of opening an editor.")]
+    [Description($"Take the new content from this file, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
     public string? From { get; init; }
 
     public override ValidationResult Validate() =>
