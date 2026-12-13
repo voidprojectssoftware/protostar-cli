@@ -76,3 +76,72 @@ internal sealed partial class RegistryApi : IMemoryApi
             cancellationToken);
     }
 }
+
+/// <summary>Memory writes: <c>memory create</c> and <c>memory edit</c>.</summary>
+internal sealed partial class RegistryApi
+{
+    private const string StaleMemoryVersionType = "https://protostar.dev/problems/stale-memory-version";
+    private const string MemoryFileExistsType = "https://protostar.dev/problems/memory-file-exists";
+
+    /// <inheritdoc />
+    public async Task<ApiResult<RemoteMemoryFile>> GetMemoryFileAsync(Uri registry, string accessToken, Guid projectId, string path, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Get, registry, $"/v1/memory/{projectId}/content?path={Uri.EscapeDataString(path)}", accessToken);
+        var result = await SendAsync(
+            request,
+            async response => await response.Content.ReadFromJsonAsync<RemoteMemoryContent>(TranscriptJson.Options) ?? throw new System.Text.Json.JsonException("Empty response."),
+            cancellationToken);
+        if (!result.Ok)
+            return new ApiResult<RemoteMemoryFile>(null, result.Error, MemoryUnknown: result.MemoryUnknown, Refused: result.Refused);
+        return result.Value!.Files.SingleOrDefault(f => f.Path == path) is { } file
+            ? ApiResult<RemoteMemoryFile>.Success(file)
+            : ApiResult<RemoteMemoryFile>.UnknownMemory($"No memory file {path}.");
+    }
+
+    /// <inheritdoc />
+    public async Task<ApiResult<MemoryWriteAnswer>> WriteMemoryFileAsync(
+        Uri registry, string accessToken, Guid machineId, Guid projectId, string path, byte[] content, int? baseVersion, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Put, registry, $"/v1/memory/{projectId}/files", accessToken);
+        request.Content = JsonContent.Create(new { machineId, path, content, baseVersion }, options: TranscriptJson.Options);
+        try
+        {
+            using var response = await _http.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+            {
+                var body = await ReadAsync<WriteResponse>(response, cancellationToken);
+                return ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(MemoryWriteRefusal.None, body?.Version ?? 0, body?.Change));
+            }
+
+            var problem = await ReadAsync<ProblemResponse>(response, cancellationToken);
+            var reason = problem?.Title ?? problem?.Detail ?? Describe(response.StatusCode);
+            if (response.StatusCode == System.Net.HttpStatusCode.Conflict && problem?.CurrentVersion is { } current &&
+                problem.Type is StaleMemoryVersionType or MemoryFileExistsType)
+            {
+                var refusal = problem.Type == StaleMemoryVersionType ? MemoryWriteRefusal.Stale : MemoryWriteRefusal.Exists;
+                return ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(refusal, current, null, reason));
+            }
+
+            return response.StatusCode switch
+            {
+                System.Net.HttpStatusCode.BadRequest when problem?.Type == UnknownMachineType => ApiResult<MemoryWriteAnswer>.UnknownMachine(reason),
+                System.Net.HttpStatusCode.NotFound when problem?.Type is UnknownProjectType or UnknownMemoryFileType => ApiResult<MemoryWriteAnswer>.UnknownMemory(reason),
+                // A registry from before memory writes has no such route, and answers without a problem.
+                System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed => ApiResult<MemoryWriteAnswer>.Fail(ApiCompatibility.TooOld(RegistryCapability.MemoryWrite)),
+                System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.RequestEntityTooLarge => ApiResult<MemoryWriteAnswer>.RefusedRequest(reason),
+                _ => ApiResult<MemoryWriteAnswer>.Fail(reason),
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
+            return ApiResult<MemoryWriteAnswer>.Fail($"Could not reach the registry: {ex.Message}");
+        }
+    }
+
+    private sealed record WriteResponse
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("version")] public int Version { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("change")] public string? Change { get; init; }
+    }
+}

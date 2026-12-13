@@ -1320,6 +1320,51 @@ refused, and nothing is read from it (see
 
 The exit code is `0` when the file was printed, and `1` otherwise.
 
+### `protostar memory create <PATH>`
+
+### `protostar memory edit <PATH>`
+
+Create a memory file in the registry, or change the registry's version of one. Neither
+needs the project checked out here. Both open a text editor, as `skills edit` does:
+`$VISUAL`, then `$EDITOR`, then the system's default (nano or vi, Notepad, TextEdit),
+which is only used on a terminal. An editor that saves by writing a new file and
+renaming it over the old one works too. `create` starts from an empty note, and `edit`
+starts from the file's stored bytes, never the redacted text `memory show` prints. The
+file you edit is in a new folder under the system's temporary folder that only you can
+open; it is removed once the edit is stored or nothing changed.
+
+```console
+$ protostar memory edit notes/deploy.md
+✓ Saved notes/deploy.md in github.com/example/alpha as version 4.
+  Updated this machine's copy /home/me/.claude/projects/-home-me-src-alpha/memory/notes/deploy.md
+```
+
+- Close the editor without a change and nothing is sent. A new note left empty is not
+  created.
+- If the file changed in the registry while you edited it, nothing is stored. Your edit
+  is kept, its path is printed, and you run `memory pull` and then edit again. There is
+  no `--force`.
+- If a copy of the file on this machine has changes not backed up yet, the command stops
+  before the editor opens. Push them or drop them first.
+- Every checkout of the project on this machine gets the new version, and the ledger
+  records it, so the next `push` or `sync` has nothing to send.
+- `create` refuses a path the registry already has. A file deleted on every machine can
+  be created again. It does not add the new file to `MEMORY.md`: run
+  `memory edit MEMORY.md` for that.
+
+Without a terminal, give the content with `--from`. Both commands need a registry with
+the `memory-write` capability, and a sign-in that can write: a read-only access token is
+refused. There is no `memory delete` yet.
+
+| Option | Description |
+|---|---|
+| `-p, --project <ID\|NAME\|.>` | The project, as for `memory show`. `.` (the default) also finds a project that has no memory yet. |
+| `--from <FILE>` | Take the new content from this file, or from standard input with `--from=-` (written as one word: a separate `-` is not read as its value), and open no editor. |
+| `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
+
+The exit code is `0` when the file was stored or nothing needed sending, and `1`
+otherwise.
+
 ### `protostar memory pull`
 
 Bring the registry's memory to each project checked out on this machine, so a new

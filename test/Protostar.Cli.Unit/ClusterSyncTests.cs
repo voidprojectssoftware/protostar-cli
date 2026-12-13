@@ -507,6 +507,9 @@ public sealed class ClusterSyncTests : IDisposable
         public MemoryStatusResult Status(string? registry, string? harnessHome) => throw new NotSupportedException();
 
         public Task<MemoryListResult> ListAsync(MemoryListRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<MemoryChangeStart> StartChangeAsync(MemoryChangeRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<MemoryChangeResult> FinishChangeAsync(MemoryDraft draft, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }
 

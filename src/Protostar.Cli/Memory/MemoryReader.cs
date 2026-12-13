@@ -97,9 +97,8 @@ internal sealed class MemoryReader : IMemoryReader
         if (!check.Ok)
             return MemoryReadResult.Fail(SessionSyncService.CheckFailure(check), check.Detail, registry);
 
-        var (project, stopped) = request is { Project: ".", Directory: { } directory }
-            ? await FolderProjectAsync(registry, stored.AccessToken, directory, cancellationToken)
-            : await NamedProjectAsync(registry, stored.AccessToken, request.Project, cancellationToken);
+        var (project, stopped) = await MemoryProjects.FindAsync(
+            _api, _projects, _facts, _machine.Get().Id, registry, stored.AccessToken, request.Project, request.Directory, cancellationToken);
         if (stopped is not null)
             return stopped;
 
@@ -112,10 +111,29 @@ internal sealed class MemoryReader : IMemoryReader
             ? MemoryReadResult.NotFound(content.Error!.Replace(project.Id.ToString(), project.Name, StringComparison.OrdinalIgnoreCase), registry)
             : MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, content.Error, registry);
     }
+}
 
-    private async Task<((Guid Id, string Name) Project, MemoryReadResult? Stopped)> FolderProjectAsync(Uri registry, string token, string directory, CancellationToken cancellationToken)
+/// <summary>Finds the project a memory command names, as <c>memory show</c>, <c>create</c> and <c>edit</c> take it.</summary>
+internal static class MemoryProjects
+{
+    /// <summary>The project <paramref name="project"/> names, or the result to stop with when there is none, or more than one.</summary>
+    /// <param name="project">Its id, or text in its name, matched against the projects that have memory; or <c>.</c>, with <paramref name="directory"/>.</param>
+    /// <param name="directory">The folder <c>.</c> stands for; <c>null</c> when the caller has none, and <c>.</c> is then text like any other.</param>
+    /// <remarks>
+    /// <c>.</c> resolves the folder's checkout as sessions are filed, so it finds a project that has no memory yet; a name
+    /// or id finds only projects with memory.
+    /// </remarks>
+    public static Task<((Guid Id, string Name) Project, MemoryReadResult? Stopped)> FindAsync(
+        IMemoryApi api, IProjectApi projects, IProjectFactsResolver facts, Guid machineId, Uri registry, string token, string project, string? directory,
+        CancellationToken cancellationToken) =>
+        project == "." && directory is not null
+            ? FolderProjectAsync(projects, facts, machineId, registry, token, directory, cancellationToken)
+            : NamedProjectAsync(api, registry, token, project, cancellationToken);
+
+    private static async Task<((Guid Id, string Name) Project, MemoryReadResult? Stopped)> FolderProjectAsync(
+        IProjectApi projects, IProjectFactsResolver facts, Guid machineId, Uri registry, string token, string directory, CancellationToken cancellationToken)
     {
-        var resolved = await _projects.ResolveProjectAsync(registry, token, _machine.Get().Id, _facts.Resolve(Path.GetFullPath(directory)), cancellationToken);
+        var resolved = await projects.ResolveProjectAsync(registry, token, machineId, facts.Resolve(Path.GetFullPath(directory)), cancellationToken);
         if (!resolved.Ok)
             return (default, MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, resolved.Error, registry));
         return resolved.Value!.ProjectId is { } id
@@ -123,9 +141,9 @@ internal sealed class MemoryReader : IMemoryReader
             : (default, MemoryReadResult.NotFound($"This folder's project, {resolved.Value.Name}, has nothing in the registry. Name another with --project.", registry));
     }
 
-    private async Task<((Guid Id, string Name) Project, MemoryReadResult? Stopped)> NamedProjectAsync(Uri registry, string token, string project, CancellationToken cancellationToken)
+    private static async Task<((Guid Id, string Name) Project, MemoryReadResult? Stopped)> NamedProjectAsync(IMemoryApi api, Uri registry, string token, string project, CancellationToken cancellationToken)
     {
-        var projects = await _api.ListMemoryProjectsAsync(registry, token, cancellationToken);
+        var projects = await api.ListMemoryProjectsAsync(registry, token, cancellationToken);
         if (!projects.Ok)
             return (default, MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, projects.Error, registry));
 

@@ -160,3 +160,94 @@ internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Setting
         return MemoryBrowsePresenter.RenderShow(await Waiting.ForAsync($"Reading the memory file from {Waiting.Registry(settings.Registry)}", () => _reader.ReadAsync(request, cancellation)), request, _catalog, settings.Json);
     }
 }
+
+/// <summary>Options shared by <c>protostar memory create</c> and <c>memory edit</c>.</summary>
+internal class MemoryChangeSettings : MemorySettings
+{
+    [CommandArgument(0, "<PATH>")]
+    [Description("The file's path in the project's memory folder, as `protostar memory list` shows it.")]
+    public string Path { get; init; } = "";
+
+    [CommandOption("-p|--project <ID|NAME|.>")]
+    [Description("The project: its id, text in its name, or `.` for this folder's project (the default). It need not be checked out here.")]
+    public string Project { get; init; } = ".";
+
+    [CommandOption("--from <FILE>")]
+    [Description("Take the new content from this file, or from standard input with `--from=-`, instead of opening an editor.")]
+    public string? From { get; init; }
+
+    public override ValidationResult Validate() =>
+        string.IsNullOrWhiteSpace(Path) ? ValidationResult.Error("Give a memory file's path, such as notes.md.")
+        : string.IsNullOrWhiteSpace(Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
+        : ValidationResult.Success();
+}
+
+/// <summary>Runs <c>memory create</c> and <c>memory edit</c>: the content from <c>--from</c> or the editor, then the change.</summary>
+internal abstract class MemoryChangeCommand : AsyncCommand<MemoryChangeSettings>
+{
+    private readonly IMemorySyncService _memory;
+    private readonly ITextEditor _editor;
+    private readonly IHarnessCatalog _catalog;
+
+    protected MemoryChangeCommand(IMemorySyncService memory, ITextEditor editor, IHarnessCatalog catalog)
+    {
+        _memory = memory;
+        _editor = editor;
+        _catalog = catalog;
+    }
+
+    protected abstract bool Create { get; }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, MemoryChangeSettings settings, CancellationToken cancellation)
+    {
+        // Read first, so a --from that cannot be read costs no request.
+        byte[]? from = null;
+        if (settings.From is { } source)
+        {
+            (from, var unreadable) = Draft.ReadFrom(source);
+            if (from is null)
+                return MemoryChangePresenter.RenderEditorProblem(unreadable!, null);
+        }
+
+        var request = new MemoryChangeRequest(settings.Registry, settings.HarnessHome, settings.Project, settings.Path, Create, Environment.CurrentDirectory);
+        using var ctrlC = new CtrlCCancellation(cancellation);
+        var start = await Waiting.ForAsync(
+            Create ? $"Checking {settings.Path} on {Waiting.Registry(settings.Registry)}" : $"Downloading {settings.Path} from {Waiting.Registry(settings.Registry)}",
+            () => _memory.StartChangeAsync(request, ctrlC.Token));
+        if (start.Stopped is { } stopped)
+            return MemoryChangePresenter.Render(stopped, Create, _catalog);
+
+        // The editor shares the terminal, so it runs between the two waits, never under one.
+        var draft = start.Draft!;
+        if (from is not null)
+            File.WriteAllBytes(draft.Path, from);
+        else if (_editor.Edit(draft.Path) is { } problem)
+            return MemoryChangePresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft.Path, draft.Original));
+
+        var result = await Waiting.ForAsync(
+            $"Saving {settings.Path} to {Waiting.Registry(settings.Registry)}", () => _memory.FinishChangeAsync(draft, ctrlC.Token));
+        return MemoryChangePresenter.Render(result, Create, _catalog);
+    }
+}
+
+/// <summary><c>protostar memory create</c>: starts a memory file in the registry, from an empty note.</summary>
+internal sealed class MemoryCreateCommand : MemoryChangeCommand
+{
+    public MemoryCreateCommand(IMemorySyncService memory, ITextEditor editor, IHarnessCatalog catalog)
+        : base(memory, editor, catalog)
+    {
+    }
+
+    protected override bool Create => true;
+}
+
+/// <summary><c>protostar memory edit</c>: changes the registry's version of a memory file in an editor.</summary>
+internal sealed class MemoryEditCommand : MemoryChangeCommand
+{
+    public MemoryEditCommand(IMemorySyncService memory, ITextEditor editor, IHarnessCatalog catalog)
+        : base(memory, editor, catalog)
+    {
+    }
+
+    protected override bool Create => false;
+}
