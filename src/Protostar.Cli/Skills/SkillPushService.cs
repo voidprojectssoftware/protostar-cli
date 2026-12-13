@@ -589,16 +589,16 @@ internal sealed class SkillPushService : ISkillPushService
         var based = basis is null ? 0 : basis.Version;
         var project = ProjectOf(skill);
 
-        var outcome = await _registry.PushSkillAsync(registry, accessToken, skill.Name, files, project, based, cancellationToken);
+        var outcome = await _registry.PushSkillAsync(registry, accessToken, skill.Name, files, project, based, _machine.Get().Id, cancellationToken);
         var replacedCurrent = false;
         if (outcome.Status == SkillPushStatus.Removed && force)
         {
             gone = true;
-            outcome = await _registry.PushSkillAsync(registry, accessToken, skill.Name, files, project, 0, cancellationToken);
+            outcome = await _registry.PushSkillAsync(registry, accessToken, skill.Name, files, project, 0, _machine.Get().Id, cancellationToken);
         }
         else if (outcome is { Status: SkillPushStatus.Stale, Version: { } current } && force)
         {
-            outcome = await _registry.PushSkillAsync(registry, accessToken, skill.Name, files, project, current, cancellationToken);
+            outcome = await _registry.PushSkillAsync(registry, accessToken, skill.Name, files, project, current, _machine.Get().Id, cancellationToken);
             replacedCurrent = outcome.Status == SkillPushStatus.Created;
             if (replacedCurrent)
             {
@@ -659,7 +659,7 @@ internal sealed class SkillPushService : ISkillPushService
         Uri registry, string accessToken, DiscoveredSkill skill, IReadOnlyList<SkillUploadFile> files, string newName, CancellationToken cancellationToken)
     {
         var (renamed, _) = SkillChangeService.RenameInManifest(files, newName);
-        var outcome = await _registry.PushSkillAsync(registry, accessToken, newName, renamed, ProjectOf(skill), 0, cancellationToken);
+        var outcome = await _registry.PushSkillAsync(registry, accessToken, newName, renamed, ProjectOf(skill), 0, _machine.Get().Id, cancellationToken);
         if (outcome.Status == SkillPushStatus.Stale)
             return new SkillPushOutcome(SkillPushStatus.Refused, null, $"The registry already has a skill named '{newName}' with other content, so nothing was pushed. Choose another name.");
         if (!outcome.Succeeded)

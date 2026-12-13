@@ -1531,7 +1531,7 @@ public sealed class MemorySyncTests : IDisposable
             throw new NotSupportedException();
 
         public Task<SkillPushOutcome> PushSkillAsync(
-            Uri registry, string accessToken, string name, IReadOnlyList<SkillUploadFile> files, SkillProject? project, int? baseVersion, CancellationToken cancellationToken) =>
+            Uri registry, string accessToken, string name, IReadOnlyList<SkillUploadFile> files, SkillProject? project, int? baseVersion, Guid machineId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<RegistrySkillList> ListSkillsAsync(Uri registry, string accessToken, CancellationToken cancellationToken) =>

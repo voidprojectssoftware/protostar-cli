@@ -233,7 +233,7 @@ internal sealed class AgentEditService : IAgentEditService
             return new AgentEditResult(draft, EditOutcome.NameChanged, NewName: name);
 
         var project = target.ProjectFacts is { } facts ? new SkillProject(_machine.Get().Id, facts) : null;
-        var pushed = await _api.PushAgentAsync(target.Registry, target.AccessToken, draft.RemotePath, edited, project, draft.Version, cancellationToken);
+        var pushed = await _api.PushAgentAsync(target.Registry, target.AccessToken, draft.RemotePath, edited, project, draft.Version, _machine.Get().Id, cancellationToken);
         if (!pushed.Succeeded)
             return new AgentEditResult(draft, EditOutcome.Refused, pushed);
 

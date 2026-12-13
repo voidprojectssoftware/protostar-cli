@@ -452,16 +452,16 @@ internal sealed class AgentPushService : IAgentPushService
         var based = basis?.Version ?? 0;
         var project = ProjectOf(agent);
 
-        var outcome = await _api.PushAgentAsync(registry, accessToken, agent.RelativePath, content, project, based, cancellationToken);
+        var outcome = await _api.PushAgentAsync(registry, accessToken, agent.RelativePath, content, project, based, _machine.Get().Id, cancellationToken);
         var replaced = false;
         if (outcome.Status == AgentPushStatus.Removed && force)
         {
             gone = true;
-            outcome = await _api.PushAgentAsync(registry, accessToken, agent.RelativePath, content, project, 0, cancellationToken);
+            outcome = await _api.PushAgentAsync(registry, accessToken, agent.RelativePath, content, project, 0, _machine.Get().Id, cancellationToken);
         }
         else if (outcome is { Status: AgentPushStatus.Stale, Version: { } current } && force)
         {
-            outcome = await _api.PushAgentAsync(registry, accessToken, agent.RelativePath, content, project, current, cancellationToken);
+            outcome = await _api.PushAgentAsync(registry, accessToken, agent.RelativePath, content, project, current, _machine.Get().Id, cancellationToken);
             replaced = outcome.Status == AgentPushStatus.Created;
             if (replaced)
                 outcome = outcome with { Message = $"Replaced v{current}, which reached the registry after this copy's {Basis(based)}. v{current} stays in its history." };
@@ -525,7 +525,7 @@ internal sealed class AgentPushService : IAgentPushService
         var path = NewPath(agent, newName);
         var directory = Path.GetDirectoryName(agent.RelativePath.Replace('/', Path.DirectorySeparatorChar));
         var relative = (string.IsNullOrEmpty(directory) ? "" : directory.Replace(Path.DirectorySeparatorChar, '/') + "/") + newName + ".md";
-        var outcome = await _api.PushAgentAsync(registry, accessToken, relative, renamed, ProjectOf(agent), 0, cancellationToken);
+        var outcome = await _api.PushAgentAsync(registry, accessToken, relative, renamed, ProjectOf(agent), 0, _machine.Get().Id, cancellationToken);
         if (outcome.Status == AgentPushStatus.Stale)
             return new AgentPushOutcome(AgentPushStatus.Refused, null, $"The registry already has an agent named '{newName}' with other content, so nothing was pushed. Choose another name.");
         if (!outcome.Succeeded)

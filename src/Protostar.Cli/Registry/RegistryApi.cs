@@ -56,6 +56,7 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
         IReadOnlyList<SkillUploadFile> files,
         SkillProject? project,
         int? baseVersion,
+        Guid machineId,
         CancellationToken cancellationToken)
     {
         using var content = new MultipartFormDataContent();
@@ -64,6 +65,8 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
             content.Add(new StringContent(based.ToString(CultureInfo.InvariantCulture)), "baseVersion");
         if (project is not null)
             content.Add(new StringContent(JsonSerializer.Serialize(new { machineId = project.MachineId, facts = project.Facts }, TranscriptJson.Options)), "project");
+        if (machineId != Guid.Empty)
+            content.Add(new StringContent(machineId.ToString()), "machineId");
         foreach (var file in files)
         {
             var part = new ByteArrayContent(file.Content);

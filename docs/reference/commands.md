@@ -1487,7 +1487,10 @@ capabilities at all, is refused rather than trusted to redact (see
 
 **Skills used** lists the skills the session ran (its subagents' too), with how
 many times. The version is the registry's guess, marked `?`: the newest version
-pushed before the skill was last used. Each one is also marked when it applies:
+pushed before the skill was last used, or by the session's own machine within two
+minutes after (protostar backs a skill up just after it is used, and names the
+machine it pushes from, so another machine's push in those minutes is not counted).
+Each one is also marked when it applies:
 
 - **not installed here**: this machine has no skill of that name where the
   session would load it. Your personal skills count (`~/.claude/skills`, or under

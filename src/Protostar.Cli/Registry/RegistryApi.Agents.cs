@@ -17,12 +17,15 @@ internal sealed partial class RegistryApi : IAgentApi
 
     /// <inheritdoc />
     public async Task<AgentPushOutcome> PushAgentAsync(
-        Uri registry, string accessToken, string relativePath, byte[] content, SkillProject? project, int baseVersion, CancellationToken cancellationToken)
+        Uri registry, string accessToken, string relativePath, byte[] content, SkillProject? project, int baseVersion, Guid machineId,
+        CancellationToken cancellationToken)
     {
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent(baseVersion.ToString(CultureInfo.InvariantCulture)), "baseVersion");
         if (project is not null)
             form.Add(new StringContent(JsonSerializer.Serialize(new { machineId = project.MachineId, facts = project.Facts }, TranscriptJson.Options)), "project");
+        if (machineId != Guid.Empty)
+            form.Add(new StringContent(machineId.ToString()), "machineId");
         var part = new ByteArrayContent(content);
         part.Headers.ContentType = new MediaTypeHeaderValue("text/markdown");
         form.Add(part, "file", relativePath);
