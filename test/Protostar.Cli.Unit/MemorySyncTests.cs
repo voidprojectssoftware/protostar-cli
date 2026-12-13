@@ -693,6 +693,52 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task Keeping_a_version_the_registry_already_has_and_deleting_the_copy_settles_the_conflict()
+    {
+        var here = Checkout("alpha");
+        var folder = Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "v1"));
+        await Pull();
+        Memory(folder, "port.md", "mine");
+        await Push();
+        _registry.Change(project, "port.md", "theirs", "laptop", parallel: true);
+        await Pull();
+        File.Delete(MemoryFile(here, "port.from-laptop.md"));
+        var push = await Push();
+
+        var result = await Pull();
+
+        Assert.Equal(1, Assert.Single(push.Folders).UpToDate);
+        Assert.Empty(Assert.Single(result.Folders).Notes);
+        Assert.False(File.Exists(MemoryFile(here, "port.from-laptop.md")));
+        Assert.Equal("mine", File.ReadAllText(MemoryFile(here, "port.md")));
+        Assert.True(Sut().Status(Registry, _root).FullySynced);
+    }
+
+    [Fact]
+    public async Task A_later_edit_on_the_other_machine_still_arrives_after_its_conflict_was_settled()
+    {
+        var here = Checkout("alpha");
+        var folder = Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "v1"));
+        await Pull();
+        Memory(folder, "port.md", "mine");
+        await Push();
+        _registry.Change(project, "port.md", "theirs", "laptop", parallel: true);
+        await Pull();
+        File.Delete(MemoryFile(here, "port.from-laptop.md"));
+        await Push();
+        await Pull();
+        _registry.Change(project, "port.md", "theirs, edited again", "laptop");
+
+        var result = await Pull();
+
+        Assert.Equal("theirs, edited again", File.ReadAllText(MemoryFile(here, "port.from-laptop.md")));
+        Assert.Equal(MemoryPullNoteKind.Conflicted, Assert.Single(Assert.Single(result.Folders).Notes).Kind);
+        Assert.Equal("mine", File.ReadAllText(MemoryFile(here, "port.md")));
+    }
+
+    [Fact]
     public async Task The_index_changed_on_both_sides_is_merged_line_by_line_keeping_local_order_and_every_line()
     {
         var here = Checkout("alpha");
