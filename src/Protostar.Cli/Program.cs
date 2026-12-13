@@ -59,7 +59,6 @@ services.AddSingleton<IMemoryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IMemoryLedger, MemoryLedger>();
 services.AddSingleton<IMemorySyncService, MemorySyncService>();
 services.AddSingleton<IMemoryReader, MemoryReader>();
-services.AddSingleton<ITextEditor, TextEditor>();
 services.AddSingleton<ISkillLedger, SkillLedger>();
 services.AddSingleton<ISkillPushService, SkillPushService>();
 services.AddSingleton<ISkillPullService, SkillPullService>();

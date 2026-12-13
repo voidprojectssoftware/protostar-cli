@@ -68,19 +68,9 @@ internal static class MemoryChangePresenter
         }
     }
 
-    /// <summary>Says that there is no terminal to open an editor in, and returns the exit code.</summary>
-    public static int NoTerminal()
-    {
-        AnsiConsole.MarkupLine($"[{Theme.Fail}]There is no terminal to open an editor in. Give the content with --from FILE, or --from - for standard input.[/]");
-        return 1;
-    }
-
-    /// <summary>Says that the <c>--from</c> file could not be read, and returns the exit code.</summary>
-    public static int FromUnreadable(string from, string reason)
-    {
-        Theme.Line($"[{Theme.Fail}]Could not read {Markup.Escape(from)}: {Markup.Escape(reason)}[/]");
-        return 1;
-    }
+    /// <summary>Says why the editor or <c>--from</c> gave nothing to send, and where the draft is when it holds work; returns the exit code.</summary>
+    /// <remarks>The same words as for skills and agents, so the three read alike.</remarks>
+    public static int RenderEditorProblem(string problem, string? draft) => Agents.AgentEditPresenter.RenderEditorProblem(problem, draft);
 
     private static void Kept(MemoryChangeResult result)
     {

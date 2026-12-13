@@ -200,39 +200,32 @@ internal abstract class MemoryChangeCommand : AsyncCommand<MemoryChangeSettings>
 
     protected override async Task<int> ExecuteAsync(CommandContext context, MemoryChangeSettings settings, CancellationToken cancellation)
     {
+        // Read first, so a --from that cannot be read costs no request.
         byte[]? from = null;
         if (settings.From is { } source)
         {
-            try
-            {
-                from = source == "-" ? await ReadStandardInputAsync(cancellation) : await File.ReadAllBytesAsync(source, cancellation);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return MemoryChangePresenter.FromUnreadable(source, ex.Message);
-            }
-        }
-        else if (Console.IsInputRedirected || Console.IsOutputRedirected)
-        {
-            return MemoryChangePresenter.NoTerminal();
+            (from, var unreadable) = Draft.ReadFrom(source);
+            if (from is null)
+                return MemoryChangePresenter.RenderEditorProblem(unreadable!, null);
         }
 
-        var request = new MemoryChangeRequest(settings.Registry, settings.HarnessHome, settings.Project, settings.Path, Create, Environment.CurrentDirectory)
-        {
-            From = from,
-            Editor = _editor,
-        };
+        var request = new MemoryChangeRequest(settings.Registry, settings.HarnessHome, settings.Project, settings.Path, Create, Environment.CurrentDirectory);
         using var ctrlC = new CtrlCCancellation(cancellation);
-        var result = await Waiting.ForAsync(
-            $"{(Create ? "Creating" : "Editing")} {settings.Path} on {Waiting.Registry(settings.Registry)}", () => _memory.ChangeAsync(request, ctrlC.Token));
-        return MemoryChangePresenter.Render(result, Create, _catalog);
-    }
+        var start = await Waiting.ForAsync(
+            $"{(Create ? "Looking for" : "Downloading")} {settings.Path} on {Waiting.Registry(settings.Registry)}", () => _memory.StartChangeAsync(request, ctrlC.Token));
+        if (start.Stopped is { } stopped)
+            return MemoryChangePresenter.Render(stopped, Create, _catalog);
 
-    private static async Task<byte[]> ReadStandardInputAsync(CancellationToken cancellation)
-    {
-        using var buffer = new MemoryStream();
-        await Console.OpenStandardInput().CopyToAsync(buffer, cancellation);
-        return buffer.ToArray();
+        // The editor shares the terminal, so it runs between the two waits, never under one.
+        var draft = start.Draft!;
+        if (from is not null)
+            File.WriteAllBytes(draft.Path, from);
+        else if (_editor.Edit(draft.Path) is { } problem)
+            return MemoryChangePresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft.Path, draft.Original));
+
+        var result = await Waiting.ForAsync(
+            $"Saving {settings.Path} to {Waiting.Registry(settings.Registry)}", () => _memory.FinishChangeAsync(draft, ctrlC.Token));
+        return MemoryChangePresenter.Render(result, Create, _catalog);
     }
 }
 

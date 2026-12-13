@@ -2,26 +2,39 @@ using System.Security.Cryptography;
 using System.Text;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Memory;
 
-/// <summary>Which memory file to create or edit, and where its new content comes from.</summary>
+/// <summary>Which memory file to create or edit.</summary>
 /// <param name="Registry">The <c>--registry</c> option, or <c>null</c> for the environment or default.</param>
 /// <param name="HarnessHome">Override the harness config root.</param>
 /// <param name="Project">The project's id, text in its name, or <c>.</c> for <paramref name="Directory"/>'s project.</param>
 /// <param name="Path">The file's path in the project's memory folder.</param>
 /// <param name="Create">Create the file, which must not exist; otherwise edit it, which must.</param>
 /// <param name="Directory">The folder the command runs in: what <c>.</c> stands for, and a checkout whose memory follows.</param>
-internal sealed record MemoryChangeRequest(string? Registry, string? HarnessHome, string Project, string Path, bool Create, string? Directory)
-{
-    /// <summary>The new content, from <c>--from</c>; <c>null</c> to open <see cref="Editor"/>.</summary>
-    public byte[]? From { get; init; }
+internal sealed record MemoryChangeRequest(string? Registry, string? HarnessHome, string Project, string Path, bool Create, string? Directory);
 
-    /// <summary>Opens the file to change when <see cref="From"/> is <c>null</c>.</summary>
-    public ITextEditor? Editor { get; init; }
-}
+/// <summary>A create or edit under way: the <see cref="Draft"/> the user changes, and what finishing it needs.</summary>
+/// <param name="Path">The draft file (<see cref="Draft.Create"/>), named as the memory file is.</param>
+/// <param name="Original">What the draft started as: the stored bytes for an edit, empty for a create.</param>
+/// <param name="BaseVersion">The version downloaded, which the write names as its base; <c>null</c> for a create.</param>
+/// <param name="RemoteSha">Lowercase hex SHA-256 of <paramref name="Original"/> for an edit; <c>null</c> for a create.</param>
+/// <param name="Copies">This machine's copies of the file, checked before the draft was made, which follow the write.</param>
+internal sealed record MemoryDraft(
+    MemoryChangeRequest Request, Uri Registry, string AccessToken, Guid MachineId, Guid ProjectId, string ProjectName,
+    string Path, byte[] Original, int? BaseVersion, string? RemoteSha, IReadOnlyList<MemoryCopyHere> Copies);
+
+/// <summary>One copy of a memory file on this machine: in a checkout of its project, in that harness's memory folder.</summary>
+/// <param name="Root">The memory folder.</param>
+/// <param name="File">The file's full path in it.</param>
+/// <param name="Facts">The checkout's facts, recorded with the ledger so a push can file the folder.</param>
+internal sealed record MemoryCopyHere(string Root, string File, Projects.ProjectFacts Facts);
+
+/// <summary>The start of a create or edit: the draft, or the result to stop with.</summary>
+internal sealed record MemoryChangeStart(MemoryDraft? Draft, MemoryChangeResult? Stopped);
 
 /// <summary>How a memory create or edit ended.</summary>
 internal enum MemoryChangeOutcome
@@ -47,8 +60,8 @@ internal enum MemoryChangeOutcome
     /// <summary>A create named a file the registry has, at <see cref="MemoryChangeResult.Version"/>.</summary>
     Exists,
 
-    /// <summary>The editor could not be started or failed; nothing was sent.</summary>
-    EditorFailed,
+    /// <summary>The draft could not be read back; nothing was sent.</summary>
+    Unreadable,
 
     /// <summary>The new content is over the size limit; nothing was sent.</summary>
     TooLarge,
@@ -57,7 +70,7 @@ internal enum MemoryChangeOutcome
     Failed,
 }
 
-/// <summary>The result of <see cref="IMemorySyncService.ChangeAsync"/>.</summary>
+/// <summary>How a memory create or edit ended, from <see cref="IMemorySyncService.StartChangeAsync"/> or <see cref="IMemorySyncService.FinishChangeAsync"/>.</summary>
 /// <remarks>Carries paths and versions, never the file's content: it may hold a secret.</remarks>
 internal sealed record MemoryChangeResult(MemoryChangeOutcome Outcome, SessionSyncFailure Failure, string? Detail, Uri? Registry)
 {
@@ -71,7 +84,7 @@ internal sealed record MemoryChangeResult(MemoryChangeOutcome Outcome, SessionSy
     /// <summary>Whether the registry already had the content written, so no new version was stored.</summary>
     public bool AlreadyStored { get; init; }
 
-    /// <summary>Where the edited file was kept because it was not stored; <c>null</c> when it was, or came from <c>--from</c>.</summary>
+    /// <summary>The draft, kept because its content was not stored; <c>null</c> when it was, or nothing changed.</summary>
     public string? KeptAt { get; init; }
 
     /// <summary>This machine's copies brought level with the registry, as full paths.</summary>
@@ -94,8 +107,10 @@ internal sealed record MemoryChangeResult(MemoryChangeOutcome Outcome, SessionSy
 /// <remarks>
 /// <para>
 /// <b>What is edited.</b> The registry's current version, downloaded as stored, never as redacted: saving redacted text
-/// would put markers over real values. It goes to a file only this user can read, under protostar's own folder, which is
-/// removed once the edit is stored and kept, with its path printed, when it is not. Nothing here prints the content.
+/// would put markers over real values. It goes to a <see cref="Draft"/>, in a folder only this user can open, which is
+/// removed once the edit is stored or nothing changed, and kept, with its path printed, when it is not. The command opens
+/// the editor between <see cref="StartChangeAsync"/> and <see cref="FinishChangeAsync"/>, as skills and agents do, so no
+/// waiting line is drawn over it. Nothing here prints the content.
 /// </para>
 /// <para>
 /// <b>This machine's copies.</b> Every checkout of the project here (found as a pull finds them) is checked before the
@@ -107,17 +122,17 @@ internal sealed record MemoryChangeResult(MemoryChangeOutcome Outcome, SessionSy
 internal sealed partial class MemorySyncService
 {
     /// <inheritdoc />
-    public async Task<MemoryChangeResult> ChangeAsync(MemoryChangeRequest request, CancellationToken cancellationToken)
+    public async Task<MemoryChangeStart> StartChangeAsync(MemoryChangeRequest request, CancellationToken cancellationToken)
     {
         var path = request.Path;
         if (!TryResolveRegistry(request.Registry, out var registry, out var detail))
-            return MemoryChangeResult.Fail(SessionSyncFailure.InvalidRegistry, detail, null, path);
+            return Stop(MemoryChangeResult.Fail(SessionSyncFailure.InvalidRegistry, detail, null, path));
         if (MemoryIndex.IsConflictCopy(path))
-            return MemoryChangeResult.Fail(SessionSyncFailure.None, $"{path} is a conflict copy a pull wrote beside a file; it is never backed up. Edit the file it sits beside.", registry, path);
+            return Stop(MemoryChangeResult.Fail(SessionSyncFailure.None, $"{path} is a conflict copy a pull wrote beside a file; it is never backed up. Edit the file it sits beside.", registry, path));
 
         var connected = await ConnectAsync(registry, push: true, cancellationToken, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite);
         if (connected.Failure != SessionSyncFailure.None)
-            return MemoryChangeResult.Fail(connected.Failure, connected.Detail, registry, path);
+            return Stop(MemoryChangeResult.Fail(connected.Failure, connected.Detail, registry, path));
         var session = connected.Session!;
 
         var (project, stopped) = await MemoryProjects.FindAsync(
@@ -130,7 +145,7 @@ internal sealed partial class MemorySyncService
                 MemoryReadOutcome.Ambiguous => MemoryChangeOutcome.Ambiguous,
                 _ => MemoryChangeOutcome.Failed,
             };
-            return new MemoryChangeResult(outcome, stopped.Failure, stopped.Detail, registry) { Path = path, Candidates = stopped.Candidates };
+            return Stop(new MemoryChangeResult(outcome, stopped.Failure, stopped.Detail, registry) { Path = path, Candidates = stopped.Candidates });
         }
 
         RemoteMemoryFile? current = null;
@@ -139,76 +154,105 @@ internal sealed partial class MemorySyncService
             var file = await _api.GetMemoryFileAsync(registry, session.AccessToken, project.Id, path, cancellationToken);
             if (!file.Ok)
             {
-                return file.MemoryUnknown || file.Refused
+                return Stop(file.MemoryUnknown || file.Refused
                     ? new MemoryChangeResult(MemoryChangeOutcome.NotFound, SessionSyncFailure.None,
                         $"{project.Name} has no memory file {path}. Create it with `protostar memory create {path}`.", registry) { Path = path, ProjectName = project.Name }
-                    : MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, file.Error, registry, path) with { ProjectName = project.Name };
+                    : MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, file.Error, registry, path) with { ProjectName = project.Name });
             }
 
             current = file.Value!;
             if (!Convert.ToHexString(SHA256.HashData(current.Content)).Equals(current.Sha256, StringComparison.OrdinalIgnoreCase))
-                return MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, $"The download of {path} did not match its hash. Try again.", registry, path);
+                return Stop(MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, $"The download of {path} did not match its hash. Try again.", registry, path));
         }
 
         var copies = await CopiesHereAsync(registry, session, project.Id, request, cancellationToken);
         if (copies.Error is { } error)
-            return MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, error, registry, path);
+            return Stop(MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, error, registry, path));
         var remoteSha = current is null ? null : Convert.ToHexStringLower(SHA256.HashData(current.Content));
         var blocked = copies.Targets.Where(t => !Follows(registry, t, path, remoteSha)).Select(t => t.File).ToList();
         if (blocked.Count > 0)
-            return new MemoryChangeResult(MemoryChangeOutcome.LocalChanges, SessionSyncFailure.None, null, registry) { Path = path, ProjectName = project.Name, Blocked = blocked };
+            return Stop(new MemoryChangeResult(MemoryChangeOutcome.LocalChanges, SessionSyncFailure.None, null, registry) { Path = path, ProjectName = project.Name, Blocked = blocked });
 
-        var start = current?.Content ?? [];
-        var edited = request.From is { } from ? new Edited(from, null, null) : Edit(path, start, request.Editor!);
-        var result = new MemoryChangeResult(MemoryChangeOutcome.Written, SessionSyncFailure.None, null, registry) { Path = path, ProjectName = project.Name };
-        if (edited.Problem is { } problem)
-            return Done(edited, result with { Outcome = MemoryChangeOutcome.EditorFailed, Detail = problem }, keep: false);
-        if (edited.Content.AsSpan().SequenceEqual(start) && (current is not null || request.From is null))
-            return Done(edited, result with { Outcome = MemoryChangeOutcome.NothingChanged }, keep: false);
-        if (edited.Content.Length > MaxFileBytes)
+        var original = current?.Content ?? [];
+        // Named as the memory file is, so the editor knows its kind.
+        var draft = Draft.Create(System.IO.Path.GetFileName(path), original);
+        return new MemoryChangeStart(
+            new MemoryDraft(request, registry, session.AccessToken, session.MachineId, project.Id, project.Name, draft, original, current?.Version, remoteSha, copies.Targets),
+            null);
+
+        static MemoryChangeStart Stop(MemoryChangeResult result) => new(null, result);
+    }
+
+    /// <inheritdoc />
+    public async Task<MemoryChangeResult> FinishChangeAsync(MemoryDraft draft, CancellationToken cancellationToken)
+    {
+        var (registry, path) = (draft.Registry, draft.Request.Path);
+        var result = new MemoryChangeResult(MemoryChangeOutcome.Written, SessionSyncFailure.None, null, registry) { Path = path, ProjectName = draft.ProjectName };
+        byte[] content;
+        try
         {
-            return Done(edited, result with
-            {
-                Outcome = MemoryChangeOutcome.TooLarge,
-                Detail = $"{path} would be {edited.Content.Length} bytes; a memory file may be at most {MaxFileBytes / 1024} KiB.",
-            }, keep: true);
+            content = File.ReadAllBytes(draft.Path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return result with { Outcome = MemoryChangeOutcome.Unreadable, Detail = $"Could not read the edited file back: {ex.Message}", KeptAt = draft.Path };
         }
 
-        var answer = await _api.WriteMemoryFileAsync(registry, session.AccessToken, session.MachineId, project.Id, path, edited.Content, current?.Version, cancellationToken);
+        if (content.AsSpan().SequenceEqual(draft.Original))
+        {
+            Draft.Discard(draft.Path);
+            return result with { Outcome = MemoryChangeOutcome.NothingChanged };
+        }
+
+        if (content.Length > MaxFileBytes)
+        {
+            return result with
+            {
+                Outcome = MemoryChangeOutcome.TooLarge,
+                Detail = $"{path} would be {content.Length} bytes; a memory file may be at most {MaxFileBytes / 1024} KiB.",
+                KeptAt = draft.Path,
+            };
+        }
+
+        var answer = await _api.WriteMemoryFileAsync(registry, draft.AccessToken, draft.MachineId, draft.ProjectId, path, content, draft.BaseVersion, cancellationToken);
         if (answer.MachineUnknown)
         {
             // Its database was rebuilt since this machine registered: register again, as a push does.
             var machine = _machine.Get();
-            if ((await _machines.RegisterMachineAsync(registry, session.AccessToken, machine.Id, machine.Name, machine.OperatingSystem, cancellationToken)).Ok)
+            if ((await _machines.RegisterMachineAsync(registry, draft.AccessToken, machine.Id, machine.Name, machine.OperatingSystem, cancellationToken)).Ok)
                 _machine.MarkRegistered(registry);
-            answer = await _api.WriteMemoryFileAsync(registry, session.AccessToken, session.MachineId, project.Id, path, edited.Content, current?.Version, cancellationToken);
+            answer = await _api.WriteMemoryFileAsync(registry, draft.AccessToken, draft.MachineId, draft.ProjectId, path, content, draft.BaseVersion, cancellationToken);
         }
 
         if (!answer.Ok)
         {
             var outcome = answer.MemoryUnknown ? MemoryChangeOutcome.NotFound : MemoryChangeOutcome.Failed;
-            return Done(edited, result with { Outcome = outcome, Failure = answer.Refused || answer.MemoryUnknown ? SessionSyncFailure.None : SessionSyncFailure.RegistryUnreachable, Detail = answer.Error }, keep: true);
+            return result with
+            {
+                Outcome = outcome,
+                Failure = answer.Refused || answer.MemoryUnknown ? SessionSyncFailure.None : SessionSyncFailure.RegistryUnreachable,
+                Detail = answer.Error,
+                KeptAt = draft.Path,
+            };
         }
 
         var written = answer.Value!;
         if (written.Refusal != MemoryWriteRefusal.None)
         {
             var outcome = written.Refusal == MemoryWriteRefusal.Stale ? MemoryChangeOutcome.Stale : MemoryChangeOutcome.Exists;
-            return Done(edited, result with { Outcome = outcome, Version = written.Version, Detail = written.Message }, keep: true);
+            return result with { Outcome = outcome, Version = written.Version, Detail = written.Message, KeptAt = draft.Path };
         }
 
-        var (updated, notUpdated) = UpdateCopies(registry, copies.Targets, path, remoteSha, edited.Content, written.Version);
-        return Done(edited, result with { Version = written.Version, AlreadyStored = written.Change == "unchanged", Updated = updated, NotUpdated = notUpdated }, keep: false);
+        Draft.Discard(draft.Path);
+        var (updated, notUpdated) = UpdateCopies(registry, draft.Copies, path, draft.RemoteSha, content, written.Version);
+        return result with { Version = written.Version, AlreadyStored = written.Change == "unchanged", Updated = updated, NotUpdated = notUpdated };
     }
 
     // ── this machine's copies ─────────────────────────────────────────────────────
 
-    /// <summary>One local copy of the file: in a checkout of the project, in that harness's memory folder.</summary>
-    private sealed record CopyHere(Checkout Checkout, string Root, string File);
-
     // The project's checkouts here, found and resolved as a pull finds them. A memory folder that is a link, or a path
     // that would leave it, is never written, so it is left out.
-    private async Task<(List<CopyHere> Targets, string? Error)> CopiesHereAsync(
+    private async Task<(List<MemoryCopyHere> Targets, string? Error)> CopiesHereAsync(
         Uri registry, Session session, Guid projectId, MemoryChangeRequest request, CancellationToken cancellationToken)
     {
         var harnesses = new List<(IMemoryCapability Memory, HarnessLocation Location)>();
@@ -218,7 +262,7 @@ internal sealed partial class MemorySyncService
                 harnesses.Add((memory, location));
         }
 
-        var targets = new List<CopyHere>();
+        var targets = new List<MemoryCopyHere>();
         foreach (var checkout in Checkouts(registry, harnesses, [], request.Directory))
         {
             var resolved = await _projectApi.ResolveProjectAsync(registry, session.AccessToken, session.MachineId, checkout.Facts, cancellationToken);
@@ -228,7 +272,7 @@ internal sealed partial class MemorySyncService
                 continue;
             var root = checkout.Memory.MemoryFolderFor(checkout.Location, checkout.Directory);
             if (LinkAt(root) is null && LinkAt(Path.GetDirectoryName(root)!) is null && IsSafe(root, request.Path, out var file))
-                targets.Add(new CopyHere(checkout, root, file));
+                targets.Add(new MemoryCopyHere(root, file, checkout.Facts));
         }
 
         return (targets, null);
@@ -237,7 +281,7 @@ internal sealed partial class MemorySyncService
     // Whether the copy can follow the registry without losing anything: it is missing and was never synced here, or
     // holds what this machine last synced, or already holds the registry's content. A deletion recorded in the
     // registry counts as synced, so the edit restores the file, as a pull would.
-    private bool Follows(Uri registry, CopyHere copy, string path, string? remoteSha)
+    private bool Follows(Uri registry, MemoryCopyHere copy, string path, string? remoteSha)
     {
         var entry = _ledger.Get(registry, copy.Root).GetValueOrDefault(path);
         if (!File.Exists(copy.File))
@@ -247,7 +291,7 @@ internal sealed partial class MemorySyncService
     }
 
     private (List<string> Updated, List<(string, string)> NotUpdated) UpdateCopies(
-        Uri registry, List<CopyHere> copies, string path, string? remoteSha, byte[] content, int version)
+        Uri registry, IReadOnlyList<MemoryCopyHere> copies, string path, string? remoteSha, byte[] content, int version)
     {
         var updated = new List<string>();
         var notUpdated = new List<(string, string)>();
@@ -288,65 +332,10 @@ internal sealed partial class MemorySyncService
             var entries = new Dictionary<string, MemoryLedgerEntry>(_ledger.Get(registry, copy.Root), StringComparer.Ordinal);
             var (size, modified) = Stat(copy.File);
             entries[path] = new MemoryLedgerEntry(sha, size, modified, version, DateTimeOffset.UtcNow, entries.GetValueOrDefault(path)?.Deleted ?? false);
-            _ledger.Save(registry, copy.Root, entries, MemoryCheckout.Of(copy.Checkout.Facts));
+            _ledger.Save(registry, copy.Root, entries, MemoryCheckout.Of(copy.Facts));
             updated.Add(copy.File);
         }
 
         return (updated, notUpdated);
-    }
-
-    // ── the editor ────────────────────────────────────────────────────────────────
-
-    /// <summary>What came back from the editor: the content, the file it is in, and why it could not be had.</summary>
-    private sealed record Edited(byte[] Content, string? File, string? Problem);
-
-    // Opens a private copy of the content and reads it back by path once the editor exits.
-    private static Edited Edit(string path, byte[] content, ITextEditor editor)
-    {
-        var folder = Path.Combine(ProtostarPaths.ConfigDir(), "edit", Guid.NewGuid().ToString("N"));
-        try
-        {
-            if (OperatingSystem.IsWindows())
-                Directory.CreateDirectory(folder);
-            else
-                Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            throw ProtostarPaths.Unwritable(ex);
-        }
-
-        // Named as the memory file is, so the editor knows its kind.
-        var file = Path.Combine(folder, Path.GetFileName(path));
-        File.WriteAllBytes(file, content);
-        if (editor.Open(file) is { } problem)
-            return new Edited(content, file, problem);
-        try
-        {
-            return new Edited(File.ReadAllBytes(file), file, null);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return new Edited(content, file, $"Could not read the edited file back: {ex.Message}");
-        }
-    }
-
-    // Removes the private copy unless it holds an edit the registry did not take, which is then reported where it is.
-    private static MemoryChangeResult Done(Edited edited, MemoryChangeResult result, bool keep)
-    {
-        if (edited.File is not { } file)
-            return result;
-        if (keep)
-            return result with { KeptAt = file };
-        try
-        {
-            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Left in protostar's own folder, readable by this user alone.
-        }
-
-        return result;
     }
 }

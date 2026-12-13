@@ -1325,10 +1325,13 @@ The exit code is `0` when the file was printed, and `1` otherwise.
 ### `protostar memory edit <PATH>`
 
 Create a memory file in the registry, or change the registry's version of one. Neither
-needs the project checked out here. Both open your editor: `$VISUAL`, then `$EDITOR`,
-then `vi` (`notepad` on Windows). An editor that saves by writing a new file and
+needs the project checked out here. Both open a text editor, as `skills edit` does:
+`$VISUAL`, then `$EDITOR`, then the system's default (nano or vi, Notepad, TextEdit),
+which is only used on a terminal. An editor that saves by writing a new file and
 renaming it over the old one works too. `create` starts from an empty note, and `edit`
-starts from the file's stored bytes, never the redacted text `memory show` prints.
+starts from the file's stored bytes, never the redacted text `memory show` prints. The
+file you edit is in a new folder under the system's temporary folder that only you can
+open; it is removed once the edit is stored or nothing changed.
 
 ```console
 $ protostar memory edit notes/deploy.md

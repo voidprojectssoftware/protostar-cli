@@ -25,12 +25,18 @@ internal interface IMemorySyncService
     /// <summary>Writes the registry's memory into the memory folder of each local checkout of its project, never losing a local change.</summary>
     Task<MemoryPullResult> PullAsync(MemoryPullRequest request, CancellationToken cancellationToken);
 
-    /// <summary>Creates or edits one memory file in the registry, then brings this machine's unedited copies level with it.</summary>
+    /// <summary>Starts a create or edit of one memory file: checks it can go ahead, and makes the draft to change.</summary>
     /// <remarks>
-    /// Works on the registry's stored bytes, never the redacted text, and needs no checkout of the project. Nothing is
-    /// sent when the content did not change, and a base that is no longer current is refused, keeping the edited file.
+    /// The draft of an edit holds the registry's stored bytes, never the redacted text, and the project need not be checked
+    /// out here. A copy on this machine with changes not pushed stops it before any draft is made.
     /// </remarks>
-    Task<MemoryChangeResult> ChangeAsync(MemoryChangeRequest request, CancellationToken cancellationToken);
+    Task<MemoryChangeStart> StartChangeAsync(MemoryChangeRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Sends the changed draft, based on the version downloaded, then brings this machine's unedited copies level with it.</summary>
+    /// <remarks>
+    /// Nothing is sent when the draft did not change. A base that is no longer current is refused, and the draft is kept.
+    /// </remarks>
+    Task<MemoryChangeResult> FinishChangeAsync(MemoryDraft draft, CancellationToken cancellationToken);
 }
 
 /// <summary>What to back up.</summary>

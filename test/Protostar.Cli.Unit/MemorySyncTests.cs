@@ -4,6 +4,7 @@ using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Harness.ClaudeCode;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -1107,12 +1108,24 @@ public sealed class MemorySyncTests : IDisposable
 
     // ── memory create and edit ────────────────────────────────────────────────────
 
-    private Task<MemoryChangeResult> Change(string path, string directory, bool create = false, string? from = null, ITextEditor? editor = null) =>
-        Sut().ChangeAsync(
-            new MemoryChangeRequest(Registry, _root, ".", path, create, directory) { From = from is null ? null : Encoding.UTF8.GetBytes(from), Editor = editor },
-            CancellationToken.None);
+    /// <summary>Runs a create or edit as the command does: start, then <paramref name="from"/> or the editor on the draft, then finish.</summary>
+    private async Task<MemoryChangeResult> Change(string path, string directory, bool create = false, string? from = null, ITextEditor? editor = null)
+    {
+        var sut = Sut();
+        var start = await sut.StartChangeAsync(new MemoryChangeRequest(Registry, _root, ".", path, create, directory), CancellationToken.None);
+        if (start.Stopped is { } stopped)
+            return stopped;
 
-    private string EditFolder => Path.Combine(_root, "config", "edit");
+        _draft = start.Draft!.Path;
+        if (from is not null)
+            File.WriteAllText(_draft, from);
+        else
+            Assert.Null(editor!.Edit(_draft));
+        return await sut.FinishChangeAsync(start.Draft, CancellationToken.None);
+    }
+
+    /// <summary>The draft the last <see cref="Change"/> made.</summary>
+    private string? _draft;
 
     [Fact]
     public async Task Edit_opens_the_stored_bytes_saves_the_change_on_its_base_and_brings_this_machines_copy_level()
@@ -1135,7 +1148,7 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Equal(secret + "\nrotate it monthly", File.ReadAllText(MemoryFile(here, "deploy.md")));
         Assert.Equal([MemoryFile(here, "deploy.md")], result.Updated);
         Assert.Empty(_registry.Pushes);
-        Assert.Empty(Directory.EnumerateFileSystemEntries(EditFolder));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(_draft)));
     }
 
     [Fact]
@@ -1149,6 +1162,7 @@ public sealed class MemorySyncTests : IDisposable
 
         Assert.Equal(MemoryChangeOutcome.NothingChanged, result.Outcome);
         Assert.Empty(_registry.Writes);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(_draft)));
     }
 
     [Fact]
@@ -1170,6 +1184,10 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Equal(2, result.Version);
         Assert.Equal("port 5678, mine", File.ReadAllText(result.KeptAt!));
         Assert.Equal("port 1234", File.ReadAllText(MemoryFile(here, "port.md")));
+        // The kept draft holds stored bytes, secrets included: only this user may open its folder.
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(Path.GetDirectoryName(result.KeptAt)!));
+        Draft.Discard(result.KeptAt!);
     }
 
     [Fact]
@@ -1219,6 +1237,8 @@ public sealed class MemorySyncTests : IDisposable
 
         Assert.Equal(MemoryChangeOutcome.Exists, result.Outcome);
         Assert.Equal(1, result.Version);
+        Assert.Equal("port 1", File.ReadAllText(result.KeptAt!));
+        Draft.Discard(result.KeptAt!);
     }
 
     [Fact]
@@ -1260,7 +1280,7 @@ public sealed class MemorySyncTests : IDisposable
     {
         public string? Opened { get; private set; }
 
-        public string? Open(string file)
+        public string? Edit(string file)
         {
             Opened = File.ReadAllText(file);
             var replacement = file + ".new";
