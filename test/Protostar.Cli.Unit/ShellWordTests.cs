@@ -73,9 +73,21 @@ public sealed class ShellWordTests
 
         Assert.Null(ShellWord.Line($"protostar skills push {name} --force"));
         var words = ShellWord.Inline($"protostar skills push {name} --force");
-        Assert.Equal("the `skills push` command with the name typed by hand and `--force` (a quote or control character in a name means no command is printed to paste)", words);
+        Assert.Equal("the `skills push` command with `NAME --force`, typing the name for NAME by hand (a quote or control character in it means no command is printed to paste)", words);
         Assert.DoesNotContain("protostar", words);
         Assert.DoesNotContain(name, words);
+    }
+
+    [Fact]
+    public void Words_keep_what_tells_two_commands_apart_and_quote_the_names_that_can_be()
+    {
+        string[] skill = ["skill:it's"], agent = ["agent:it's", "two words", "NEW-NAME"];
+
+        Assert.Equal(
+            "the `cluster add` command with `laptop skill:NAME`, typing the name for NAME by hand (a quote or control character in it means no command is printed to paste)",
+            ShellWord.Inline($"protostar cluster add {"laptop"} {skill}"));
+        Assert.StartsWith("the `cluster add` command with `laptop agent:NAME 'two words' NEW-NAME`", ShellWord.Inline($"protostar cluster add {"laptop"} {agent}"));
+        Assert.StartsWith("the `agents rename` command with `NAME1 NAME2`, typing the names for NAME1 and NAME2 by hand", ShellWord.Inline($"protostar agents rename {"it's"} {"two\nlines"}"));
     }
 
     [Fact]
