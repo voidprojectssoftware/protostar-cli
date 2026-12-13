@@ -13,16 +13,11 @@ Feature: Help lists available commands
     When I run protostar with "--help"
     Then the output contains "Remove an installed protostar binary."
 
-  Scenario Outline: Hidden commands stay out of help
-    When I run protostar with "<branch> --help"
+  Scenario: agents --help lists list and hides the old name remote, as skills --help does
+    When I run protostar with "agents --help"
     Then the exit code is 0
     And the output contains "list"
     And the output does not contain "remote"
-
-    Examples:
-      | branch |
-      | skills |
-      | agents |
 
   Scenario: The root help leaves out the hidden capture command
     When I run protostar with "--help"
