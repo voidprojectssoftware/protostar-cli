@@ -282,15 +282,19 @@ const scenarios = {
         if (after) assert.equal(output, NEW);
         // Started before the swap and still loading: ADR 0003 says why this can happen.
         if (output === OLD || output === NEW) seen[output]++;
-        else if (/Could not load file or assembly|Failed to|BadImageFormat/.test(output)) seen.cut++;
+        else if (/Could not load file or assembly|Failed to|BadImageFormat|Failure processing application bundle/.test(output)) seen.cut++;
         else assert.fail(output);
       }
     });
+    // Handled from the start, so a start that fails is reported as this case failing, not as a crash of the script.
+    const hammered = Promise.all(hammer);
+    hammered.catch(() => { going = false; });
     const { code, output } = await run(it.bin, ['update']);
     swapped = true;
-    await sleep(500);
+    // Until a start that began after the swap has finished, however slow a cold start of the binary is.
+    for (const end = Date.now() + 20_000; going && seen[NEW] === 0 && Date.now() < end;) await sleep(100);
     going = false;
-    await Promise.all(hammer);
+    await hammered;
     assert.equal(code, 0, output);
     assert.ok(seen[OLD] > 0 && seen[NEW] > 0 && seen.cut <= hammer.length, JSON.stringify(seen));
     return `${seen[OLD]} starts got ${OLD}, ${seen[NEW]} got ${NEW}, ${seen.cut} were starting at the moment of the swap and stopped`;
