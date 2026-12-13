@@ -51,6 +51,21 @@ public sealed class AccessTokenProviderTests
         Assert.Equal(SessionState.Expired, lookup.State);
     }
 
+    [Fact]
+    public async Task A_credential_store_that_cannot_be_read_is_unreadable_with_its_reason_not_no_session()
+    {
+        var store = new UnreadableTokenStore();
+        var provider = new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused);
+
+        var lookup = await provider.GetSessionAsync(Down, CancellationToken.None);
+        var check = await new SignInService(store, provider, new NoDefaultRegistry(), AccessTokenChecks.Unused).CheckAsync(Down, CancellationToken.None);
+
+        Assert.Equal(SessionState.Unreadable, lookup.State);
+        Assert.Contains(UnreadableTokenStore.Path, lookup.Problem);
+        Assert.Equal(SessionVerification.Unreadable, check.Verification);
+        Assert.Equal(lookup.Problem, check.Problem);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -78,6 +93,17 @@ public sealed class AccessTokenProviderTests
         public StoredToken? Load(Uri registry) => token;
 
         public bool Delete(Uri registry) => true;
+    }
+
+    private sealed class UnreadableTokenStore : ITokenStore
+    {
+        public static readonly string Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "held", "credentials.json");
+
+        public bool Save(StoredToken token, bool replaceCorrupt = false) => throw new InvalidOperationException("Nothing is saved over a store that was not read.");
+
+        public StoredToken? Load(Uri registry) => throw new CredentialsUnreadableException(Path, corrupt: false, new IOException("Held."));
+
+        public bool Delete(Uri registry) => throw new InvalidOperationException("Nothing is removed from a store that was not read.");
     }
 
     private sealed class NoDefaultRegistry : IDefaultRegistryStore

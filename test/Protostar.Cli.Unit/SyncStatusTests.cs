@@ -279,6 +279,24 @@ public sealed class SyncStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task A_credentials_file_that_cannot_be_read_is_reported_with_its_path_not_as_signed_out()
+    {
+        var signIn = new FakeSignIn();
+        var status = await Service(signedIn: true, signIn, tokens: new FakeTokens(signedIn: true, unreadable: true))
+            .CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        Assert.Equal(SignInState.Unreadable, status.SignIn);
+        Assert.Contains(SyncProblem.SignInUnreadable, status.Problems);
+        Assert.DoesNotContain(SyncProblem.NotSignedIn, status.Problems);
+        Assert.Contains(UnreadablePath, status.SignInProblem);
+        Assert.Contains("held by another process", status.SignInProblem);
+        Assert.Equal(0, signIn.Calls);
+        var json = SyncStatusPresenter.ToJson(status)["signIn"]!;
+        Assert.Equal("unreadable", json["state"]!.GetValue<string>());
+        Assert.Contains(UnreadablePath, json["problem"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task A_read_only_access_token_is_named_and_missing_hooks_or_old_failures_are_not_problems()
     {
         var info = new AccessTokenInfo { Name = "viewer", ReadOnly = true, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) };
@@ -355,16 +373,20 @@ public sealed class SyncStatusTests : IDisposable
 
     private static SyncStatusService Service(
         bool signedIn = true, FakeSignIn? signIn = null, HookChange hooks = HookChange.Removed, FakeLedger? ledger = null,
-        IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0, IEnvironmentToken? token = null, ClusterStanding? cluster = null) =>
-        new(new FakeTokens(signedIn), token ?? EnvironmentTokens.None, signIn ?? new FakeSignIn(), new FakeHooks(hooks), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
+        IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0, IEnvironmentToken? token = null, ClusterStanding? cluster = null,
+        FakeTokens? tokens = null) =>
+        new(tokens ?? new FakeTokens(signedIn), token ?? EnvironmentTokens.None, signIn ?? new FakeSignIn(), new FakeHooks(hooks), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
             new FakeClusterChoice { Standing = cluster }, () => records ?? []);
 
-    private sealed class FakeTokens(bool signedIn) : ITokenStore
+    private static readonly string UnreadablePath = Path.Combine(Path.GetTempPath(), "held", "credentials.json");
+
+    private sealed class FakeTokens(bool signedIn, bool unreadable = false) : ITokenStore
     {
         public bool Save(StoredToken token, bool replaceCorrupt = false) => true;
 
         public StoredToken? Load(Uri registry) =>
-            signedIn ? new StoredToken { Registry = registry.ToString(), AccessToken = "t", Login = "dev" } : null;
+            unreadable ? throw new CredentialsUnreadableException(UnreadablePath, corrupt: false, new IOException("The file is held by another process."))
+            : signedIn ? new StoredToken { Registry = registry.ToString(), AccessToken = "t", Login = "dev" } : null;
 
         public bool Delete(Uri registry) => true;
     }
