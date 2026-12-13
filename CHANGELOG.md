@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.5.0...v0.6.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** protostar sync NAME delivers one cluster ([#160](https://github.com/voidprojectssoftware/protostar-cli/issues/160)) ([#177](https://github.com/voidprojectssoftware/protostar-cli/issues/177)) ([3dfc934](https://github.com/voidprojectssoftware/protostar-cli/commit/3dfc9341dd8ec007abee755616eaf23c3e82e72f))
+* **cli:** protostar update installs the newest release ([#178](https://github.com/voidprojectssoftware/protostar-cli/issues/178)) ([#182](https://github.com/voidprojectssoftware/protostar-cli/issues/182)) ([71e942d](https://github.com/voidprojectssoftware/protostar-cli/commit/71e942d1d2f21ada1b7ccf79ef9fd6ba14779e34))
+* **cli:** say what protostar is waiting for ([#179](https://github.com/voidprojectssoftware/protostar-cli/issues/179)) ([#187](https://github.com/voidprojectssoftware/protostar-cli/issues/187)) ([f6d31fa](https://github.com/voidprojectssoftware/protostar-cli/commit/f6d31fa16530a78f431f0de2975f0a3ed2b85844))
+
+
+### Bug Fixes
+
+* **cli:** a memory folder protostar pulled is recognised from its own record ([#180](https://github.com/voidprojectssoftware/protostar-cli/issues/180)) ([#185](https://github.com/voidprojectssoftware/protostar-cli/issues/185)) ([c6c1a63](https://github.com/voidprojectssoftware/protostar-cli/commit/c6c1a637a4de81135a9d2fc5dde442810ce66086))
+* **cli:** protostar's files never land in the current folder ([#176](https://github.com/voidprojectssoftware/protostar-cli/issues/176)) ([#183](https://github.com/voidprojectssoftware/protostar-cli/issues/183)) ([90d8ce3](https://github.com/voidprojectssoftware/protostar-cli/commit/90d8ce362e056f18ab672f4c364d9fb75d95bde8))
+* **cli:** uninstall removes only protostar's own files from a shared folder ([#184](https://github.com/voidprojectssoftware/protostar-cli/issues/184)) ([#186](https://github.com/voidprojectssoftware/protostar-cli/issues/186)) ([adbefa0](https://github.com/voidprojectssoftware/protostar-cli/commit/adbefa055d215bca21d69dde779aa0f7beb2ea08))
+
 ## [0.5.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.4.0...v0.5.0) (2026-12-12)
 
 
