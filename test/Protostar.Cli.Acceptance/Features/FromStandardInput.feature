@@ -12,7 +12,8 @@ Feature: Reading a skill, agent or memory file from standard input
     And the output contains "write --from=- as one word"
     And the output, with line breaks joined, contains "Run: protostar <command> --from=- --registry https://unused.invalid"
     When I run the line it suggests, with "---" on standard input
-    Then the output contains "Not logged in to https://unused.invalid"
+    # Past parsing, each stops at what this test machine lacks (a harness, a sign-in), never at an option error.
+    Then the output does not contain "Error:"
     And the output does not contain "Option does not have a name"
     And the output does not contain "is not read"
     And the output does not contain "Unknown option"
