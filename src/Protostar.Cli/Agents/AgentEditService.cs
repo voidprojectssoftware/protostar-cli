@@ -2,6 +2,7 @@ using System.Text;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Harness.ClaudeCode;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -80,25 +81,6 @@ internal sealed record AgentDraft(AgentTarget Target, string Path, byte[] Origin
 /// <param name="Edited">This machine's copies with changes not pushed, which stop the edit; empty otherwise.</param>
 /// <param name="Error">Why the download failed; <c>null</c> otherwise.</param>
 internal sealed record AgentEditStart(AgentTargetResult Find, AgentDraft? Draft, IReadOnlyList<LocalAgentCopy> Edited, string? Error);
-
-/// <summary>How an edit ended.</summary>
-internal enum EditOutcome
-{
-    /// <summary>The draft was unchanged; nothing was sent.</summary>
-    Unchanged,
-
-    /// <summary>The draft's <c>name</c> line changed, which is a rename; nothing was sent and the draft is kept.</summary>
-    NameChanged,
-
-    /// <summary>The registry stored the edit as a new version.</summary>
-    Pushed,
-
-    /// <summary>The registry refused the edit, or it could not be sent; the draft is kept.</summary>
-    Refused,
-
-    /// <summary>The draft could not be read back.</summary>
-    Unreadable,
-}
 
 /// <summary>An edit's result.</summary>
 /// <param name="Draft">What was edited.</param>
@@ -373,6 +355,11 @@ internal sealed class AgentEditService : IAgentEditService
                 ? $"The file has no `name: {name}` line in its front matter, which Claude Code needs to load it."
                 : $"The file's `name:` line says '{said}', not '{name}'. Create '{said}' instead, or put the name back.", null);
         }
+
+        // Push refuses a file Claude Code would not load; refused here, nothing is left behind.
+        var bom = content.AsSpan().StartsWith(Encoding.UTF8.Preamble);
+        if (string.IsNullOrWhiteSpace(ClaudeCodeHarness.ParseAgentFrontMatter(Encoding.UTF8.GetString(bom ? content[3..] : content)).Description))
+            return new AgentCreateResult(check, false, "The file has no `description:` in its front matter, which Claude Code needs to load it. Fill it in.", null);
 
         try
         {

@@ -130,3 +130,22 @@ internal static class Draft
         }
     }
 }
+
+/// <summary>How an <c>edit</c> of a skill or agent ended.</summary>
+internal enum EditOutcome
+{
+    /// <summary>The draft was unchanged; nothing was sent.</summary>
+    Unchanged,
+
+    /// <summary>The draft's <c>name</c> line changed, which is a rename; nothing was sent and the draft is kept.</summary>
+    NameChanged,
+
+    /// <summary>The registry stored the edit as a new version.</summary>
+    Pushed,
+
+    /// <summary>The registry refused the edit, or it could not be sent; the draft is kept.</summary>
+    Refused,
+
+    /// <summary>The draft could not be read back.</summary>
+    Unreadable,
+}

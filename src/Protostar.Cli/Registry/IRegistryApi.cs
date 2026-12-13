@@ -186,7 +186,8 @@ internal sealed record RegistrySkillContent(string Name, int Version, string Con
 /// <param name="RelativePath">The path relative to the skill root, as the registry sent it (not yet validated).</param>
 /// <param name="Sha256">The registry's hex SHA-256 of <paramref name="Content"/>.</param>
 /// <param name="Content">The file's bytes.</param>
-internal sealed record RegistrySkillFile(string RelativePath, string Sha256, byte[] Content);
+/// <param name="Binary">In a redacted read, true for a file that is not UTF-8 text, whose content the registry left out.</param>
+internal sealed record RegistrySkillFile(string RelativePath, string Sha256, byte[] Content, bool Binary = false);
 
 /// <summary>The result of downloading a skill version.</summary>
 /// <param name="Content">The version; <c>null</c> when the request failed.</param>

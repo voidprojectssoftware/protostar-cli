@@ -63,7 +63,9 @@ services.AddSingleton<ISkillLedger, SkillLedger>();
 services.AddSingleton<ISkillPushService, SkillPushService>();
 services.AddSingleton<ISkillPullService, SkillPullService>();
 services.AddSingleton<ISkillChangeService, SkillChangeService>();
+services.AddSingleton<ISkillEditService, SkillEditService>();
 services.AddSingleton<IAgentApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<ISkillReadApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IAgentService, AgentService>();
 services.AddSingleton<IAgentLedger, AgentLedger>();
 services.AddSingleton<IAgentPushService, AgentPushService>();
@@ -137,7 +139,7 @@ app.Configure(config =>
         .IsHidden();
     config.AddBranch(Named("skills"), skills =>
     {
-        skills.SetDescription("List skills on this machine, back them up to the registry, pull them from it, or rename or delete them there.");
+        skills.SetDescription("List, show, create and edit skills, back them up to the registry, pull them from it, or rename or delete them there.");
         skills.SetDefaultCommand<SkillsCommand>();
         skills.AddCommand<SkillsPushCommand>("push")
             .WithDescription("Back up local skills to the registry (all, or the named ones).");
@@ -146,6 +148,12 @@ app.Configure(config =>
         skills.AddCommand<SkillsListCommand>("remote")
             .WithDescription("The old name of `skills list`.")
             .IsHidden();
+        skills.AddCommand<SkillsShowCommand>("show")
+            .WithDescription("Print a skill's SKILL.md from the registry, with secrets redacted, and name its other files. --local prints this machine's copy.");
+        skills.AddCommand<SkillsCreateCommand>("create")
+            .WithDescription("Write a new skill where push finds it, its SKILL.md in a text editor or --from a file, and back it up. Never overwrites anything.");
+        skills.AddCommand<SkillsEditCommand>("edit")
+            .WithDescription("Edit the registry skill's SKILL.md in a text editor and push it; its other files are kept. Refused if this machine's copy has unpushed changes; a refused push keeps your file.");
         skills.AddCommand<SkillsPullCommand>("pull")
             .WithDescription("Install or update skills from the registry (all, or the named ones).");
         skills.AddCommand<SkillsRenameCommand>("rename")
@@ -158,7 +166,7 @@ app.Configure(config =>
 
     config.AddBranch(Named("agents"), agents =>
     {
-        agents.SetDescription("Back up your custom agents (personal, and this project's), install them on any machine, or rename or delete them there.");
+        agents.SetDescription("List, show, create and edit your custom agents (personal, and this project's), back them up, install them on any machine, or rename or delete them there.");
         agents.AddCommand<AgentsPushCommand>("push")
             .WithDescription("Back up local custom agents to the registry (all, or the named ones).");
         agents.AddCommand<AgentsListCommand>("list")

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 
@@ -74,7 +75,7 @@ internal static class AgentEditPresenter
     /// <summary>Prints why the editor step failed, keeping the draft, and returns the exit code.</summary>
     public static int RenderEditorProblem(string problem, string? draft)
     {
-        AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(problem)}[/]");
+        Theme.Line($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(problem)}[/]");
         if (draft is not null)
             Theme.Line($"[{Theme.Muted}]Nothing was sent. The file is at {Markup.Escape(draft)}[/]");
         return 1;
@@ -139,7 +140,7 @@ internal static class AgentEditPresenter
         var name = result.Check.Request.Name;
         if (!result.Written)
         {
-            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not created:[/] {Markup.Escape(result.Problem ?? "")}");
+            Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not created:[/] {Markup.Escape(result.Problem ?? "")}");
             if (draft is not null)
                 Kept(draft);
             return 1;
@@ -152,7 +153,7 @@ internal static class AgentEditPresenter
         var push = result.Push!;
         if (AgentPushPresenter.FailureMessage(push, catalog) is { } failure)
         {
-            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not backed up: {Markup.Escape(failure)}[/]");
+            Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not backed up: {Markup.Escape(failure)}[/]");
             Theme.Line($"The file stays. Back it up later with {Command($"protostar agents push {Quote(name)}")}.");
             return 1;
         }
@@ -160,7 +161,7 @@ internal static class AgentEditPresenter
         var entry = push.Entries.FirstOrDefault();
         if (entry is null || !entry.Outcome.Succeeded)
         {
-            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not backed up:[/] {(entry is null ? "push did not find the file." : Markup.Escape(entry.Outcome.Message ?? entry.Outcome.Status.ToString()))}");
+            Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not backed up:[/] {(entry is null ? "push did not find the file." : Markup.Escape(entry.Outcome.Message ?? entry.Outcome.Status.ToString()))}");
             Theme.Line($"The file stays. Back it up later with {Command($"protostar agents push {Quote(name)}")}.");
             return 1;
         }
@@ -218,9 +219,10 @@ internal static class AgentEditPresenter
 
     private static void Kept(string path) => Theme.Line($"Your edit is kept at [{Theme.Muted}]{Markup.Escape(path)}[/]");
 
+    // Not wrapped: a message may hold a path or a command.
     private static int Fail(string message)
     {
-        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
+        Theme.Line($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         return 1;
     }
 

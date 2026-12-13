@@ -129,6 +129,9 @@ internal enum SkillPullRunFailure
     /// <summary>The requested version of the named skill could not be fetched (it does not exist, say); see the detail.</summary>
     VersionNotFound,
 
+    /// <summary><c>skills create</c> refused the name: not a valid name, or taken here or in the registry; the detail says which.</summary>
+    NameRefused,
+
     /// <summary>
     /// <c>skills dismiss</c> found no copy of that name here that is a copy of a skill deleted or renamed in the registry;
     /// the detail is the name.
