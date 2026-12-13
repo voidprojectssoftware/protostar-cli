@@ -6,7 +6,7 @@ namespace Protostar.Cli.Install;
 /// <remarks>
 /// A single-file program opens its own executable again, by path, for each assembly it has not loaded yet. After
 /// <c>protostar update</c> that path holds another version, whose contents are at other offsets, and the load fails. Processes
-/// that outlive an update call this at their start. It takes about 0.1 seconds and 40 MB, so short commands do not.
+/// that outlive an update call this at their start, and an uninstall before it deletes its own file. It takes about 0.1 seconds and 40 MB, so short commands do not.
 /// </remarks>
 internal static class LoadedProgram
 {
