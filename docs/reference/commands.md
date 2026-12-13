@@ -261,8 +261,19 @@ request to GitHub says nothing about you or your registry.
 
 ## `protostar uninstall`
 
-Remove an installed protostar binary. Does not remove harness hooks — use
-`install-hooks --remove` for those.
+Remove protostar's capture hooks and its own files from the install folder: the
+binary, what an update left beside it, and the files a development build's install
+copied. Other files in the folder stay, and the folder is removed only when it is
+empty afterwards. On Windows the folder leaves your `PATH` only when it is removed.
+A binary that is a symbolic link is removed as a link; what it
+points at stays.
+
+| Option | Description |
+|---|---|
+| `-d, --dir <DIR>` | Install folder to remove from. Defaults to the per-user location. |
+| `--no-modify-path` | Do not remove the install folder from `PATH`. |
+| `--no-hooks` | Keep the capture hooks in detected harnesses. |
+| `--harness-home <DIR>` | Override the harness config root when removing hooks. |
 
 ## `protostar install-hooks`
 

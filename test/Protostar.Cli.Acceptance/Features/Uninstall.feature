@@ -46,7 +46,7 @@ Feature: Uninstalling protostar
     And the install dir also holds "claude" and "other-tool"
     And I run protostar with "uninstall --dir {installDir} --no-modify-path --no-hooks"
     Then the exit code is 0
-    And the output contains "Kept the folder"
+    And the output contains "Kept the folder, its other files"
     And no protostar binary exists in the install dir
     And the install dir holds only "claude" and "other-tool"
 

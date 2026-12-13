@@ -40,7 +40,7 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
 
     protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var dir = settings.Dir ?? InstallLocations.DefaultDir();
+        var dir = Path.GetFullPath(settings.Dir ?? InstallLocations.DefaultDir());
         var dest = Path.Combine(dir, InstallLocations.ExecutableName);
 
         // Remove the capture hooks first: they point at the binary we are about to delete, so
@@ -82,7 +82,12 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
         // typed `protostar uninstall` and PATH resolved to the installed binary) cannot delete its own
         // protostar.exe in-process. Hand that one case to a detached helper that finishes the removal
         // once we exit. Everywhere else, and on Unix, where a running binary can be unlinked, delete here.
-        var deferred = OperatingSystem.IsWindows() && SelfRemoval.IsRunningExecutable(dest);
+        var self = SelfRemoval.IsRunningExecutable(dest);
+        var deferred = OperatingSystem.IsWindows() && self;
+        // A single-file program reads assemblies from its own file as it first needs them, so load them
+        // all before that file is gone, or the next line written to the console crashes.
+        if (self && !deferred)
+            LoadedProgram.LoadAll();
         try
         {
             if (deferred)
@@ -102,11 +107,12 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
             return 1;
         }
 
-        if (!settings.NoModifyPath)
+        // The other tools in a kept folder may still need it on PATH.
+        if (!settings.NoModifyPath && !keepsOthers)
             PathManager.RemoveFromPath(dir);
         AnsiConsole.MarkupLine($"Removed [{Theme.Accent}]protostar[/] from [{Theme.Muted}]{Markup.Escape(dir)}[/].");
         if (keepsOthers)
-            AnsiConsole.MarkupLine($"[{Theme.Muted}]Kept the folder and the other files in it.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Kept the folder, its other files and its PATH entry.[/]");
         if (deferred)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]The running executable finishes deleting itself as this process exits.[/]");
         return 0;
