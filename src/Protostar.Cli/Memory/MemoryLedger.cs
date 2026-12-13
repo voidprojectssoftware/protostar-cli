@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Projects;
 
 namespace Protostar.Cli.Memory;
 
@@ -17,8 +18,12 @@ internal interface IMemoryLedger
     /// <summary>The entries recorded for <paramref name="memoryFolder"/>, by path within it; empty when none.</summary>
     IReadOnlyDictionary<string, MemoryLedgerEntry> Get(Uri registry, string memoryFolder);
 
-    /// <summary>Replaces the entries recorded for <paramref name="memoryFolder"/>. Never throws.</summary>
-    void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries);
+    /// <summary>The checkout a pull last wrote <paramref name="memoryFolder"/> for; <c>null</c> when none was recorded.</summary>
+    MemoryCheckout? Checkout(Uri registry, string memoryFolder);
+
+    /// <summary>Replaces the entries recorded for <paramref name="memoryFolder"/>, and its checkout when one is given. Never throws.</summary>
+    /// <param name="checkout">The checkout a pull wrote the folder for; <c>null</c> keeps the one recorded.</param>
+    void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null);
 
     /// <summary>Takes the folder's push lock, or returns <c>null</c> when another process holds it.</summary>
     IDisposable? TryLock(Uri registry, string memoryFolder);
@@ -33,38 +38,55 @@ internal interface IMemoryLedger
 /// <param name="Deleted">Whether the registry has recorded the file as deleted on this machine.</param>
 internal sealed record MemoryLedgerEntry(string Sha256, long Size, DateTimeOffset ModifiedAt, int Version, DateTimeOffset RecordedAt, bool Deleted = false);
 
+/// <summary>The git checkout a pull wrote a memory folder for, as it was then.</summary>
+/// <param name="Directory">Its main worktree.</param>
+/// <param name="RootCommit">Its default branch's root commit; <c>null</c> for a shallow clone or a repo with no commits.</param>
+/// <param name="Remotes">Its remotes' URLs as configured.</param>
+/// <remarks>
+/// What lets a push file the folder's memory when no transcript says whose it is (cli#180). It is a claim about the
+/// past, so <see cref="IsStill"/> checks it against the checkout's facts every time before it is used.
+/// </remarks>
+internal sealed record MemoryCheckout(string Directory, string? RootCommit, IReadOnlyList<string> Remotes)
+{
+    /// <summary>The record for the checkout <paramref name="facts"/> describe; <c>null</c> outside git, where nothing could be checked later.</summary>
+    public static MemoryCheckout? Of(ProjectFacts facts) =>
+        facts.IsGit ? new(facts.MainWorktree ?? facts.Directory, facts.RootCommit, [.. facts.Remotes.Select(r => r.Url).Order(StringComparer.Ordinal)]) : null;
+
+    /// <summary>Whether <paramref name="facts"/>, gathered now, are of this same checkout, in the same place.</summary>
+    /// <remarks>
+    /// A moved or deleted checkout gives the facts of another folder, and a repo put in its place another root commit, or
+    /// when neither has one, other remotes. A checkout with neither a root commit nor a remote cannot be told from another,
+    /// so it never matches.
+    /// </remarks>
+    public bool IsStill(ProjectFacts facts) =>
+        Of(facts) is { } now && now.Directory == Directory &&
+        (RootCommit is not null
+            ? now.RootCommit == RootCommit
+            : now.RootCommit is null && Remotes.Count > 0 && now.Remotes.SequenceEqual(Remotes, StringComparer.Ordinal));
+}
+
 /// <summary>Production <see cref="IMemoryLedger"/> under <c>~/.protostar/memory/</c>.</summary>
 internal sealed class MemoryLedger : IMemoryLedger
 {
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
     /// <inheritdoc />
-    public IReadOnlyDictionary<string, MemoryLedgerEntry> Get(Uri registry, string memoryFolder)
-    {
-        try
-        {
-            var path = EntryPath(registry, memoryFolder);
-            if (!File.Exists(path))
-                return new Dictionary<string, MemoryLedgerEntry>();
-            var stored = JsonSerializer.Deserialize<Stored>(File.ReadAllText(path));
-            // A hash collision on the file name would mix two folders' entries; the stored folder rules it out.
-            return stored is not null && stored.Folder == memoryFolder ? stored.Files : new Dictionary<string, MemoryLedgerEntry>();
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            return new Dictionary<string, MemoryLedgerEntry>();
-        }
-    }
+    public IReadOnlyDictionary<string, MemoryLedgerEntry> Get(Uri registry, string memoryFolder) =>
+        Read(registry, memoryFolder)?.Files ?? new Dictionary<string, MemoryLedgerEntry>();
 
     /// <inheritdoc />
-    public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries)
+    public MemoryCheckout? Checkout(Uri registry, string memoryFolder) => Read(registry, memoryFolder)?.Checkout;
+
+    /// <inheritdoc />
+    public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null)
     {
         try
         {
             var path = EntryPath(registry, memoryFolder);
+            checkout ??= Read(registry, memoryFolder)?.Checkout;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
-            File.WriteAllText(temp, JsonSerializer.Serialize(new Stored(memoryFolder, new Dictionary<string, MemoryLedgerEntry>(entries, StringComparer.Ordinal)), Options));
+            File.WriteAllText(temp, JsonSerializer.Serialize(new Stored(memoryFolder, new Dictionary<string, MemoryLedgerEntry>(entries, StringComparer.Ordinal), checkout), Options));
             File.Move(temp, path, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -92,7 +114,25 @@ internal sealed class MemoryLedger : IMemoryLedger
         }
     }
 
-    private sealed record Stored(string Folder, Dictionary<string, MemoryLedgerEntry> Files);
+    // Checkout is missing from files written before cli#180, which then read as having none.
+    private sealed record Stored(string Folder, Dictionary<string, MemoryLedgerEntry> Files, MemoryCheckout? Checkout = null);
+
+    private static Stored? Read(Uri registry, string memoryFolder)
+    {
+        try
+        {
+            var path = EntryPath(registry, memoryFolder);
+            if (!File.Exists(path))
+                return null;
+            var stored = JsonSerializer.Deserialize<Stored>(File.ReadAllText(path));
+            // A hash collision on the file name would mix two folders' entries; the stored folder rules it out.
+            return stored is not null && stored.Folder == memoryFolder ? stored : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     private static string EntryPath(Uri registry, string memoryFolder) =>
         Path.Combine(ProtostarPaths.ConfigDir(), "memory", Hash(RegistryEndpoint.CredentialKey(registry)), Hash(memoryFolder) + ".json");

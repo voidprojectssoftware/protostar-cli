@@ -354,7 +354,9 @@ public sealed class MemoryBrowseTests : IDisposable
 
         public IReadOnlyDictionary<string, MemoryLedgerEntry> Get(Uri registry, string memoryFolder) => _folders.GetValueOrDefault(memoryFolder) ?? [];
 
-        public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries) =>
+        public MemoryCheckout? Checkout(Uri registry, string memoryFolder) => null;
+
+        public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null) =>
             throw new InvalidOperationException("Browsing must not write the ledger.");
 
         public IDisposable? TryLock(Uri registry, string memoryFolder) => throw new InvalidOperationException("Browsing must not lock the ledger.");

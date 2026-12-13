@@ -183,7 +183,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         if (!TryResolveRegistry(request.Registry, out var registry, out var detail))
             return MemoryPushResult.Fail(SessionSyncFailure.InvalidRegistry, detail);
 
-        var (folders, skipped) = Find(request.HarnessHome, request.SessionPath, request.Start);
+        var (folders, skipped) = Find(registry, request.HarnessHome, request.SessionPath, request.Start);
         Session? session = null;
         var outcomes = new List<MemoryFolderOutcome>();
         foreach (var folder in folders)
@@ -240,7 +240,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         if (!TryResolveRegistry(registryOption, out var registry, out var detail))
             return new MemoryStatusResult(SessionSyncFailure.InvalidRegistry, detail, null, [], []);
 
-        var (folders, skipped) = Find(harnessHome, null, null);
+        var (folders, skipped) = Find(registry, harnessHome, null, null);
         var statuses = folders.Select(folder =>
         {
             var plan = Plan(registry, folder);
@@ -262,7 +262,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         public string Directory => Facts.MainWorktree ?? Facts.Directory;
     }
 
-    private (List<MemoryFolder> Folders, List<SkippedMemoryFolder> Skipped) Find(string? harnessHome, string? sessionPath, string? start)
+    private (List<MemoryFolder> Folders, List<SkippedMemoryFolder> Skipped) Find(Uri registry, string? harnessHome, string? sessionPath, string? start)
     {
         var found = new List<MemoryFolder>();
         var skipped = new List<SkippedMemoryFolder>();
@@ -273,7 +273,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             if (sessionPath is not null)
                 found.AddRange(FindForSession(memory, sessionPath));
             else if (harness.TryLocate(harnessHome, out var location))
-                FindAll(memory, location, start, found, skipped);
+                FindAll(registry, memory, location, start, found, skipped);
         }
 
         // Worktrees share their main worktree's memory folder; a second memory folder of the same checkout is not sent.
@@ -291,7 +291,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         return ([.. chosen.OrderBy(f => f.Memory.Name, StringComparer.Ordinal)], skipped);
     }
 
-    private void FindAll(IMemoryCapability memory, HarnessLocation location, string? start, List<MemoryFolder> found, List<SkippedMemoryFolder> skipped)
+    private void FindAll(Uri registry, IMemoryCapability memory, HarnessLocation location, string? start, List<MemoryFolder> found, List<SkippedMemoryFolder> skipped)
     {
         var all = memory.LocateProjectFolders(location);
         foreach (var folder in all.Where(f => f.MemoryPath is not null))
@@ -312,10 +312,33 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             if (borrowed is null && StartCheckout(start) is { } here && memory.ProjectFolderName(here.MainWorktree ?? here.Directory) == folder.Name)
                 borrowed = here;
             if (borrowed is not null)
+            {
                 found.Add(new MemoryFolder(folder, borrowed));
+                continue;
+            }
+
+            // Last, so any transcript wins: the checkout a pull wrote the folder for, if it is still that checkout.
+            var recorded = Recorded(registry, memory, folder);
+            if (recorded.Facts is not null)
+                found.Add(new MemoryFolder(folder, recorded.Facts));
             else
-                skipped.Add(new SkippedMemoryFolder(folder.Name, "No transcript records the folder it belongs to, so its project is unknown."));
+                skipped.Add(new SkippedMemoryFolder(folder.Name, recorded.Gone is { } gone
+                    ? $"It was pulled for {gone}, which is no longer that checkout, so its project is unknown."
+                    : "No transcript records the folder it belongs to, so its project is unknown."));
         }
+    }
+
+    // The checkout a pull recorded for the folder, with its facts as they are now; or, when it is no longer there or no
+    // longer the same repo, only its path. Neither when none was recorded (a folder pulled before cli#180, or never).
+    private (ProjectFacts? Facts, string? Gone) Recorded(Uri registry, IMemoryCapability memory, HarnessProjectFolder folder)
+    {
+        if (_ledger.Checkout(registry, folder.MemoryPath!) is not { } checkout)
+            return (null, null);
+        // Resolving a folder that is gone would answer for the nearest folder above it, which IsStill would refuse anyway.
+        if (!Directory.Exists(checkout.Directory))
+            return (null, checkout.Directory);
+        var facts = _projects.Resolve(checkout.Directory);
+        return checkout.IsStill(facts) && memory.ProjectFolderName(checkout.Directory) == folder.Name ? (facts, null) : (null, checkout.Directory);
     }
 
     // The facts of the git checkout containing `start`; null outside git, where a folder is no project's checkout.

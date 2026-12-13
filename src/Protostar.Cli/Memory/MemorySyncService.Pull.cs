@@ -168,8 +168,8 @@ internal sealed partial class MemorySyncService
             return new MemoryPullResult(SessionSyncFailure.None, null, registry, 0, [], []);
 
         // Which local checkout belongs to which project, asked once per checkout.
-        var checkouts = Checkouts(harnesses, request.Scan, request.Start);
-        var byProject = new Dictionary<Guid, List<(IMemoryCapability Memory, HarnessLocation Location, string Directory)>>();
+        var checkouts = Checkouts(registry, harnesses, request.Scan, request.Start);
+        var byProject = new Dictionary<Guid, List<Checkout>>();
         foreach (var checkout in checkouts)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -181,7 +181,7 @@ internal sealed partial class MemorySyncService
                 continue;
             if (!byProject.TryGetValue(projectId, out var list))
                 byProject[projectId] = list = [];
-            list.Add((checkout.Memory, checkout.Location, checkout.Directory));
+            list.Add(checkout);
         }
 
         var folders = new List<MemoryPullFolder>();
@@ -197,12 +197,12 @@ internal sealed partial class MemorySyncService
             }
 
             var content = await _api.GetMemoryContentAsync(registry, session.AccessToken, project.ProjectId, cancellationToken);
-            foreach (var (memory, location, directory) in targets.OrderBy(t => t.Directory, StringComparer.Ordinal))
+            foreach (var target in targets.OrderBy(t => t.Directory, StringComparer.Ordinal))
             {
-                var folder = memory.MemoryFolderFor(location, directory);
+                var folder = target.Memory.MemoryFolderFor(target.Location, target.Directory);
                 folders.Add(content.Ok
-                    ? WriteFolder(registry, session.MachineId, project.ProjectName, directory, folder, content.Value!)
-                    : new MemoryPullFolder(project.ProjectName, directory, folder, 0, 0, 0, [], content.Error));
+                    ? WriteFolder(registry, session.MachineId, project.ProjectName, target, folder, content.Value!)
+                    : new MemoryPullFolder(project.ProjectName, target.Directory, folder, 0, 0, 0, [], content.Error));
             }
         }
 
@@ -214,8 +214,9 @@ internal sealed partial class MemorySyncService
     private sealed record Checkout(IMemoryCapability Memory, HarnessLocation Location, string Directory, ProjectFacts Facts);
 
     // One per harness and main worktree. A folder that no longer exists is not a checkout, so it is never resolved
-    // (git would answer for the nearest folder above it instead).
-    private List<Checkout> Checkouts(List<(IMemoryCapability Memory, HarnessLocation Location)> harnesses, IReadOnlyList<string> scan, string? start)
+    // (git would answer for the nearest folder above it instead). A checkout an earlier pull recorded is one only while it
+    // is still that checkout, so a repo put in its place never receives, nor later sends, the memory meant for the old one.
+    private List<Checkout> Checkouts(Uri registry, List<(IMemoryCapability Memory, HarnessLocation Location)> harnesses, IReadOnlyList<string> scan, string? start)
     {
         var scanned = scan.SelectMany(Scanned).ToList();
         if (StartCheckout(start) is not null)
@@ -223,8 +224,13 @@ internal sealed partial class MemorySyncService
         var found = new List<Checkout>();
         foreach (var (memory, location) in harnesses)
         {
-            var candidates = memory.LocateProjectFolders(location)
+            var folders = memory.LocateProjectFolders(location);
+            var recorded = folders
+                .Where(f => f.MemoryPath is not null)
+                .Select(f => Recorded(registry, memory, f).Facts?.MainWorktree);
+            var candidates = folders
                 .Select(memory.ReadWorkingDirectory)
+                .Concat(recorded)
                 .OfType<string>()
                 .Concat(scanned)
                 .Distinct(StringComparer.Ordinal)
@@ -261,8 +267,9 @@ internal sealed partial class MemorySyncService
 
     // ── writing ───────────────────────────────────────────────────────────────────
 
-    private MemoryPullFolder WriteFolder(Uri registry, Guid machineId, string projectName, string directory, string root, RemoteMemoryContent content)
+    private MemoryPullFolder WriteFolder(Uri registry, Guid machineId, string projectName, Checkout checkout, string root, RemoteMemoryContent content)
     {
+        var directory = checkout.Directory;
         // The memory folder and the project folder above it must be real folders: writing through a link could land anywhere.
         if ((LinkAt(root) ?? LinkAt(Path.GetDirectoryName(root)!)) is { } link)
             return new FolderWrite(root, machineId, directory, []).Result(projectName, $"'{link}' is a symbolic link, and protostar never writes through links.");
@@ -313,7 +320,8 @@ internal sealed partial class MemorySyncService
             }
         }
 
-        _ledger.Save(registry, root, write.Entries);
+        // Which checkout this is, so a push from anywhere can file the folder before a transcript in it says so (cli#180).
+        _ledger.Save(registry, root, write.Entries, MemoryCheckout.Of(checkout.Facts));
         return write.Result(projectName, error);
     }
 

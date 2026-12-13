@@ -371,6 +371,84 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Equal(_harness.ProjectFolderName("/src/lost"), Assert.Single(result.Skipped).Folder);
     }
 
+    // ── a memory folder a pull wrote, and the checkout it recorded (cli#180) ──────────
+
+    // A fresh checkout's memory, pulled from inside it, as `sync` does in a container: no transcript records it.
+    private async Task<string> PulledFromInside()
+    {
+        var (here, _, _) = FreshCheckout();
+        _registry.RemoteProject("fresh", here, ("MEMORY.md", "index"));
+        await Sut().PullAsync(new MemoryPullRequest(Registry, _root, [], here), CancellationToken.None);
+        return here;
+    }
+
+    private Task<MemoryPushResult> PushFromElsewhere() =>
+        Sut().PushAsync(new MemoryPushRequest(Registry, _root, Start: Checkout("elsewhere")), CancellationToken.None);
+
+    [Fact]
+    public async Task A_folder_a_pull_wrote_is_pushed_from_any_folder_and_never_reported_as_skipped()
+    {
+        var here = await PulledFromInside();
+        File.WriteAllText(MemoryFile(here, "MEMORY.md"), "index, edited");
+
+        var result = await PushFromElsewhere();
+
+        Assert.Empty(result.Skipped);
+        Assert.Equal((here, 1), (Assert.Single(result.Folders).Directory, result.Folders[0].Uploaded));
+        Assert.Equal(here, Assert.Single(_registry.Pushes).Facts.WorkingDirectory);
+    }
+
+    [Fact]
+    public async Task A_folder_a_pull_wrote_is_pulled_into_again_from_any_folder()
+    {
+        var here = await PulledFromInside();
+        _registry.Change(_registry.ContentAsked.Single(), "MEMORY.md", "index, from the laptop", "laptop");
+
+        var result = await Sut().PullAsync(new MemoryPullRequest(Registry, _root, [], Checkout("elsewhere")), CancellationToken.None);
+
+        Assert.Equal(here, Assert.Single(result.Folders).Directory);
+        Assert.Equal("index, from the laptop", File.ReadAllText(MemoryFile(here, "MEMORY.md")));
+    }
+
+    [Theory]
+    [InlineData("replaced")]
+    [InlineData("deleted")]
+    [InlineData("not git any more")]
+    public async Task A_checkout_no_longer_the_one_recorded_gets_nothing_sent_or_written(string change)
+    {
+        var here = await PulledFromInside();
+        File.WriteAllText(MemoryFile(here, "MEMORY.md"), "index, edited");
+        _registry.Change(_registry.ContentAsked.Single(), "MEMORY.md", "index, from the laptop", "laptop");
+        if (change == "replaced")
+            _projects.Worktree(here, main: here, root: 'b');
+        else if (change == "deleted")
+            Directory.Delete(here, recursive: true);
+        else
+            _projects.NotGit(here);
+
+        var push = await PushFromElsewhere();
+        var pull = await Sut().PullAsync(new MemoryPullRequest(Registry, _root, [], Checkout("elsewhere")), CancellationToken.None);
+
+        Assert.Empty(_registry.Pushes);
+        Assert.Empty(push.Folders);
+        Assert.Equal($"It was pulled for {here}, which is no longer that checkout, so its project is unknown.", Assert.Single(push.Skipped).Reason);
+        Assert.Empty(pull.Folders);
+        Assert.Equal("index, edited", File.ReadAllText(MemoryFile(here, "MEMORY.md")));
+    }
+
+    [Fact]
+    public async Task A_transcript_in_the_folder_wins_over_the_record()
+    {
+        var here = await PulledFromInside();
+        var transcribed = Checkout("transcribed");
+        File.WriteAllText(Path.Combine(Folder(here), Guid.NewGuid() + ".jsonl"), System.Text.Json.JsonSerializer.Serialize(new { type = "user", cwd = transcribed }) + "\n");
+        File.WriteAllText(MemoryFile(here, "MEMORY.md"), "index, edited");
+
+        await PushFromElsewhere();
+
+        Assert.Equal(transcribed, Assert.Single(_registry.Pushes).Facts.WorkingDirectory);
+    }
+
     [Fact]
     public async Task A_push_reports_the_conflict_copies_an_earlier_pull_left()
     {
@@ -1191,9 +1269,12 @@ public sealed class MemorySyncTests : IDisposable
 
         public List<string> Asked { get; } = [];
 
-        /// <summary>Makes <paramref name="directory"/> a git checkout whose main worktree is <paramref name="main"/>.</summary>
-        public void Worktree(string directory, string main) =>
-            _git[directory] = new ProjectFacts(directory, directory, true, false, new string('a', 40), [new string('a', 40)], "main", [], directory, main, "");
+        /// <summary>Makes <paramref name="directory"/> a git checkout whose main worktree is <paramref name="main"/>, of the repo whose root commit is <paramref name="root"/>.</summary>
+        public void Worktree(string directory, string main, char root = 'a') =>
+            _git[directory] = new ProjectFacts(directory, directory, true, false, new string(root, 40), [new string(root, 40)], "main", [], directory, main, "");
+
+        /// <summary>Makes <paramref name="directory"/> a folder outside git again.</summary>
+        public void NotGit(string directory) => _git.Remove(directory);
 
         public ProjectFacts Resolve(string workingDirectory)
         {
@@ -1209,8 +1290,16 @@ public sealed class MemorySyncTests : IDisposable
         public IReadOnlyDictionary<string, MemoryLedgerEntry> Get(Uri registry, string memoryFolder) =>
             _folders.GetValueOrDefault(memoryFolder) ?? [];
 
-        public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries) =>
+        private readonly Dictionary<string, MemoryCheckout> _checkouts = [];
+
+        public MemoryCheckout? Checkout(Uri registry, string memoryFolder) => _checkouts.GetValueOrDefault(memoryFolder);
+
+        public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null)
+        {
             _folders[memoryFolder] = new Dictionary<string, MemoryLedgerEntry>(entries);
+            if (checkout is not null)
+                _checkouts[memoryFolder] = checkout;
+        }
 
         public IDisposable? TryLock(Uri registry, string memoryFolder) => new MemoryStream();
     }

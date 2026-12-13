@@ -1098,7 +1098,13 @@ Some memory folders are reported as skipped rather than backed up:
 - a folder whose transcripts record no working directory (or that has none), since
   its project cannot be known. A folder with no transcript of its own borrows one
   from a worktree or subfolder session only when that session's checkout is the
-  one the folder is named after;
+  one the folder is named after. A folder that `memory pull` (or `sync`) wrote is
+  recognised without a transcript: pull records which checkout it wrote it for, and
+  that record is used while the checkout is still there and still the same repo
+  (same root commit, or with none, the same remotes). If it was moved, deleted or
+  replaced, the folder is skipped and the message names the checkout. A transcript
+  always wins over the record, and a folder pulled by protostar 0.5.0 or earlier
+  has no record until it is pulled again;
 - a second memory folder of the same checkout: worktrees share their main
   worktree's memory, which is backed up once;
 - any file over 256 KiB. Memory notes are a few KiB; the limit only stops something
@@ -1229,12 +1235,14 @@ agent session there starts with what was learned elsewhere, even at a different
 path or on another OS.
 
 The registry knows a project by its facts (root commit, remotes), not by where it
-is on this machine, so pull looks for local checkouts in two places only:
+is on this machine, so pull looks for local checkouts in these places only:
 
 - the working directories your harness's session transcripts record (every folder
   you have opened in Claude Code here);
 - folders you name with `--scan <DIR>` (repeatable), and their direct subfolders
-  that are git checkouts. No deeper, and the disk is never crawled.
+  that are git checkouts. No deeper, and the disk is never crawled;
+- the checkout an earlier pull wrote memory for, while it is still there and still
+  the same repo, so a pull from any folder keeps it up to date.
 
 Each checkout is matched to a project the same way its sessions are (see
 [projects](../guides/projects.md)). Memory is written to the memory folder of the

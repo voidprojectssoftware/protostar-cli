@@ -92,7 +92,7 @@ internal sealed partial class MemorySyncService
         if (!TryResolveRegistry(request.Registry, out var registry, out var detail))
             return new MemoryListResult(SessionSyncFailure.InvalidRegistry, detail, null, [], []);
 
-        var (folders, skipped) = Find(request.HarnessHome, null, request.Directory);
+        var (folders, skipped) = Find(registry, request.HarnessHome, null, request.Directory);
         var here = request.Project == "." ? _projects.Resolve(Path.GetFullPath(request.Directory)) : null;
 
         var (failure, reason, answer) = request.LocalOnly
