@@ -1,3 +1,5 @@
+using Protostar.Cli.Infrastructure;
+
 namespace Protostar.Cli.Update;
 
 /// <summary>The folder of the installed binary cannot be written by this user.</summary>
@@ -77,14 +79,14 @@ internal sealed class InstalledBinary
     internal void ReplaceByMovingAside(string replacement)
     {
         var aside = Beside("old");
-        MoveWithRetries(Path, aside);
+        FileRetry.Move(Path, aside);
         try
         {
-            MoveWithRetries(replacement, Path);
+            FileRetry.Move(replacement, Path);
         }
         catch
         {
-            MoveWithRetries(aside, Path);
+            FileRetry.Move(aside, Path);
             throw;
         }
 
@@ -96,7 +98,7 @@ internal sealed class InstalledBinary
     {
         try
         {
-            WithRetries(path, () => File.Delete(path));
+            FileRetry.Run(path, () => File.Delete(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -139,25 +141,6 @@ internal sealed class InstalledBinary
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-        }
-    }
-
-    private static void MoveWithRetries(string from, string to) => WithRetries(from, () => File.Move(from, to));
-
-    // Windows refuses to rename or delete an executable for a moment after it ran, and while a virus scanner reads it.
-    private static void WithRetries(string path, Action action)
-    {
-        for (var left = 20; ; left--)
-        {
-            try
-            {
-                action();
-                return;
-            }
-            catch (Exception ex) when (left > 0 && ex is IOException or UnauthorizedAccessException && File.Exists(path))
-            {
-                Thread.Sleep(100);
-            }
         }
     }
 }

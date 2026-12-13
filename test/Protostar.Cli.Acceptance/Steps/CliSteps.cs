@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CliWrap.Buffered;
 using Protostar.Cli.Acceptance.Support;
+using Protostar.Cli.Infrastructure;
 using Reqnroll;
 using Xunit;
 
@@ -143,9 +144,10 @@ public sealed partial class CliSteps : IDisposable
             ["ExpiresAtUtc"] = DateTimeOffset.UtcNow.AddHours(state == "expired" ? -1 : 1).ToString("O"),
             ["Login"] = "octocat",
         };
-        // Moved into place whole, so a protostar another scenario is running never reads a half-written file.
+        // Moved into place whole, so a protostar another scenario is running never reads a half-written file. On Windows
+        // the move is refused while that protostar has the file open, so it is retried as the CLI's own saves are.
         File.WriteAllText(path + ".new", file.ToJsonString());
-        File.Move(path + ".new", path, overwrite: true);
+        FileRetry.Replace(path + ".new", path);
     }
 
     // A registry whose /v1/meta lists only the given capabilities (comma-separated), with a current session stored for it.

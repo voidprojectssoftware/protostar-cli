@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Skills;
@@ -206,7 +207,7 @@ internal static class SkillInstaller
                     File.SetUnixFileMode(temp, File.GetUnixFileMode(temp) | UnixFileMode.UserExecute);
             }
 
-            File.Move(temp, target, overwrite: true);
+            FileRetry.Replace(temp, target);
         }
         catch
         {

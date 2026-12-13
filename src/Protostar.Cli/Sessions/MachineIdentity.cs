@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Sessions;
 
@@ -106,7 +107,7 @@ internal sealed class MachineIdentity : IMachineIdentity
             Directory.CreateDirectory(ProtostarPaths.ConfigDir());
             var temp = FilePath + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temp, JsonSerializer.Serialize(file, Options));
-            File.Move(temp, FilePath, overwrite: true);
+            FileRetry.Replace(temp, FilePath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

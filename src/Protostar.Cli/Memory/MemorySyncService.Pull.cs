@@ -3,6 +3,7 @@ using System.Text;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -652,7 +653,11 @@ internal sealed partial class MemorySyncService
         File.WriteAllBytes(temp, content);
         try
         {
-            File.Move(temp, target, overwrite);
+            // Only a replace can be refused by a reader of the old file; a new name has nothing to wait for.
+            if (overwrite)
+                FileRetry.Replace(temp, target);
+            else
+                File.Move(temp, target);
         }
         catch
         {

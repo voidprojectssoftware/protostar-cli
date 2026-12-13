@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Sessions;
 
@@ -100,7 +101,7 @@ internal sealed class SessionLedger : ISessionLedger
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temp, JsonSerializer.Serialize(entry, Options));
-            File.Move(temp, path, overwrite: true);
+            FileRetry.Replace(temp, path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -136,7 +137,7 @@ internal sealed class SessionLedger : ISessionLedger
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temp, JsonSerializer.Serialize(backup, Options));
-            File.Move(temp, path, overwrite: true);
+            FileRetry.Replace(temp, path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

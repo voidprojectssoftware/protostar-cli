@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Agents;
 
@@ -50,7 +51,7 @@ internal sealed class AgentLedger : IAgentLedger
             Directory.CreateDirectory(ProtostarPaths.ConfigDir());
             var temp = LedgerPath + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temp, JsonSerializer.Serialize(ledger, Options));
-            File.Move(temp, LedgerPath, overwrite: true);
+            FileRetry.Replace(temp, LedgerPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
