@@ -500,7 +500,8 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             {
                 if (stats.TryGetValue(file.Path, out var stat) && file.Version is { } version)
                 {
-                    entries[file.Path] = new MemoryLedgerEntry(stat.Sha256, stat.Size, stat.Modified, version, DateTimeOffset.UtcNow);
+                    entries[file.Path] = new MemoryLedgerEntry(
+                        stat.Sha256, stat.Size, stat.Modified, version, DateTimeOffset.UtcNow, Dismissed: entries.GetValueOrDefault(file.Path)?.Dismissed);
                     if (file.Change == "unchanged")
                         upToDate++;
                     else
