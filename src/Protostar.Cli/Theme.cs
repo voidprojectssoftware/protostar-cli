@@ -56,7 +56,7 @@ internal static class Theme
                 {
                     Header = heading,
                     CurrentCommand = name,
-                    Command = name,
+                    Command = placeholder,
                     Options = placeholder,
                     RequiredArgument = placeholder,
                     OptionalArgument = placeholder,
