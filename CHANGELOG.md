@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.6.0...v0.7.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** memory create and memory edit ([#164](https://github.com/voidprojectssoftware/protostar-cli/issues/164)) ([#191](https://github.com/voidprojectssoftware/protostar-cli/issues/191)) ([11c6a46](https://github.com/voidprojectssoftware/protostar-cli/commit/11c6a4605ae3190e146f2456a74812079724bb9d))
+* **cli:** show, create and edit for skills and agents ([#165](https://github.com/voidprojectssoftware/protostar-cli/issues/165)) ([#192](https://github.com/voidprojectssoftware/protostar-cli/issues/192)) ([7aea8c4](https://github.com/voidprojectssoftware/protostar-cli/commit/7aea8c444c93fe85dbc90d627a2af9e2b51b8def))
+* **cli:** skills list and agents list replace remote ([#162](https://github.com/voidprojectssoftware/protostar-cli/issues/162)) ([#189](https://github.com/voidprojectssoftware/protostar-cli/issues/189)) ([104fea7](https://github.com/voidprojectssoftware/protostar-cli/commit/104fea7411a2d5247017e75fcbcd1cc817fc7e1d))
+
+
+### Bug Fixes
+
+* **cli:** a memory conflict settled by keeping this machine's file stays settled ([#167](https://github.com/voidprojectssoftware/protostar-cli/issues/167)) ([#190](https://github.com/voidprojectssoftware/protostar-cli/issues/190)) ([947a9de](https://github.com/voidprojectssoftware/protostar-cli/commit/947a9de61baa55a58b771639be2f3494b7ec6ffa))
+* **cli:** every message says --from=-, and --from - gets the line that works ([#195](https://github.com/voidprojectssoftware/protostar-cli/issues/195)) ([#196](https://github.com/voidprojectssoftware/protostar-cli/issues/196)) ([1729f1b](https://github.com/voidprojectssoftware/protostar-cli/commit/1729f1b905776ca9913d9cd29748bf9a55735738))
+* **cli:** printed commands are safe to paste in bash, zsh and PowerShell ([#175](https://github.com/voidprojectssoftware/protostar-cli/issues/175)) ([#193](https://github.com/voidprojectssoftware/protostar-cli/issues/193)) ([f90360b](https://github.com/voidprojectssoftware/protostar-cli/commit/f90360bc7005090af152ed1c1919f3958a3ae8c5))
+
 ## [0.6.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.5.0...v0.6.0) (2026-12-13)
 
 
