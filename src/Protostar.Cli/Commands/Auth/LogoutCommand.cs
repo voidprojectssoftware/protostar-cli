@@ -42,7 +42,18 @@ internal sealed class LogoutCommand : Command<LogoutCommand.Settings>
         if (_environment.IsSet)
             AnsiConsole.MarkupLine($"[{Theme.Warn}]{AuthConstants.TokenEnvVar} is set[/], and its access token stays in use until you unset it.");
 
-        if (_tokens.Load(registry) is not { } stored)
+        StoredToken? stored;
+        try
+        {
+            stored = _tokens.Load(registry);
+        }
+        catch (CredentialsUnreadableException ex)
+        {
+            Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not signed out[/] of [{Theme.Muted}]{Markup.Escape(authority)}[/]. {Markup.Escape(ex.Message)}");
+            return 1;
+        }
+
+        if (stored is null)
         {
             AnsiConsole.MarkupLine($"Not logged in to [{Theme.Muted}]{Markup.Escape(authority)}[/].");
             return 0;

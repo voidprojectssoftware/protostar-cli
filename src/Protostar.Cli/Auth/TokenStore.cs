@@ -7,17 +7,36 @@ namespace Protostar.Cli.Auth;
 /// </summary>
 internal sealed class TokenStore : ITokenStore
 {
+    private readonly Func<string, string> _readText;
+
+    public TokenStore()
+        : this(CredentialFile.ReadText)
+    {
+    }
+
+    /// <summary>For tests: reads the credentials file through <paramref name="readText"/>, which may fail as a held file does.</summary>
+    internal TokenStore(Func<string, string> readText) => _readText = readText;
+
     /// <inheritdoc />
-    public bool Save(StoredToken token)
+    public bool Save(StoredToken token, bool replaceCorrupt = false)
     {
         try
         {
-            var file = CredentialFile.Read();
+            CredentialFile file;
+            try
+            {
+                file = CredentialFile.Read(_readText);
+            }
+            catch (CredentialsUnreadableException ex) when (ex.Corrupt && replaceCorrupt)
+            {
+                file = new CredentialFile();
+            }
+
             file.Registries[Key(new Uri(token.Registry))] = token;
             file.Write();
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or CredentialsUnreadableException)
         {
             return false;
         }
@@ -25,19 +44,19 @@ internal sealed class TokenStore : ITokenStore
 
     /// <inheritdoc />
     public StoredToken? Load(Uri registry) =>
-        CredentialFile.Read().Registries.TryGetValue(Key(registry), out var token) ? token : null;
+        CredentialFile.Read(_readText).Registries.TryGetValue(Key(registry), out var token) ? token : null;
 
     /// <inheritdoc />
     public bool Delete(Uri registry)
     {
         try
         {
-            var file = CredentialFile.Read();
+            var file = CredentialFile.Read(_readText);
             if (file.Registries.Remove(Key(registry)))
                 file.Write();
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or CredentialsUnreadableException)
         {
             return false;
         }

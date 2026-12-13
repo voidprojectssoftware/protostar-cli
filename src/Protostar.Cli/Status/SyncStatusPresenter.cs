@@ -90,6 +90,7 @@ internal static class SyncStatusPresenter
         {
             state = status.SignIn,
             login = status.Login,
+            problem = status.SignInProblem,
             accessToken = status.IsAccessToken
                 ? new
                 {
@@ -121,6 +122,8 @@ internal static class SyncStatusPresenter
     private static string SignIn(SyncStatus status)
     {
         var who = status.Login is { Length: > 0 } login ? $" as [{Theme.Accent}]{Markup.Escape(login)}[/]" : string.Empty;
+        if (status.SignIn == SignInState.Unreadable)
+            return $"[{Theme.Fail}]not known: the credentials file could not be read[/]";
         if (status.FromEnvironment)
         {
             return status.SignIn switch
@@ -198,6 +201,7 @@ internal static class SyncStatusPresenter
         SyncProblem.SkillsFailing => $"Skill backups are failing{Hint(status, CaptureKind.Skills)}",
         SyncProblem.SessionsFailing => $"Session backups are failing{Hint(status, CaptureKind.Sessions)}",
         SyncProblem.MemoryFailing => $"Memory backups are failing{Hint(status, CaptureKind.Memory)}",
+        SyncProblem.SignInUnreadable => status.SignInProblem!,
         SyncProblem.ClusterUnusable => $"{status.Cluster!.Problem} Until then skills, agents and memory do not sync.",
         SyncProblem.AgentsFailing => $"Agent backups are failing{Hint(status, CaptureKind.Agents)}",
         _ => "Sessions whose backup failed are waiting to be retried. Run `protostar sessions push` to retry them now.",

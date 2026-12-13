@@ -270,7 +270,7 @@ internal static class SetupPresenter
 
         if (check.Token is { } token)
             return [$"Using the {Markup.Escape(AccessTokenPresenter.Describe(token))} for [{Theme.Muted}]{authority}[/]{As(check.Login)}."];
-        if (check is { Verification: SessionVerification.Rejected, Problem: { } problem })
+        if (check is { Verification: SessionVerification.Rejected or SessionVerification.Unreadable, Problem: { } problem })
             return [$"[{Theme.Fail}]{Markup.Escape(problem)}[/]"];
 
         return check.Verification == SessionVerification.Unreachable

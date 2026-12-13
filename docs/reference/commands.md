@@ -188,15 +188,15 @@ Needs attention:
 
 With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
-(`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`; and
-`login`; with an access token in use also `accessToken`, with `name`, `readOnly`, `expiresAt`, `problem` and `source`, `environment` for `PROTOSTAR_TOKEN` or `stored` for `auth login --token`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
+(`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`,
+`unreadable` when the credentials file could not be read; `login`; `problem` saying why for `unreadable`; with an access token in use also `accessToken`, with `name`, `readOnly`, `expiresAt`, `problem` and `source`, `environment` for `PROTOSTAR_TOKEN` or `stored` for `auth login --token`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
 per `kind`: `skills`, `sessions`, `memory`, `agents`, with `failing`, `lastSuccessAt`,
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
 `transcripts`) and `problems`, the stable reasons for a non-zero exit:
 `notSignedIn`, `sessionRejected`, `registryUnreachable`, `noHarness`,
 `hooksMissing`, `skillsFailing`, `sessionsFailing`, `memoryFailing`, `agentsFailing`,
-`sessionsAwaitingRetry`, `clusterUnusable`. Names are camelCase and absent values are left out. An
+`sessionsAwaitingRetry`, `clusterUnusable`, `signInUnreadable`. Names are camelCase and absent values are left out. An
 unusable registry URL prints `{"error":{"code":"invalid_registry","message":...}}`
 to standard error and exits `1`.
 
@@ -1790,6 +1790,8 @@ Show whether you are signed in to the registry, and where that registry came fro
 
 With `PROTOSTAR_TOKEN` set, or a machine signed in with `auth login --token`, it names the access token in use, when it
 expires and whether it is read-only, or says why the registry does not accept it. The token's value is never printed.
+
+When the credentials file cannot be read, it says so, names the file and exits `1`, rather than report you signed out.
 
 ### `protostar auth logout`
 

@@ -24,7 +24,12 @@ public sealed class LogoutTests : IDisposable
 
     public LogoutTests() => Environment.SetEnvironmentVariable(ProtostarPaths.ConfigDirEnvVar, _dir);
 
-    public void Dispose() => Environment.SetEnvironmentVariable(ProtostarPaths.ConfigDirEnvVar, _previous);
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable(ProtostarPaths.ConfigDirEnvVar, _previous);
+        if (Directory.Exists(_dir))
+            Directory.Delete(_dir, recursive: true);
+    }
 
     [Theory]
     [InlineData(false)]
@@ -71,6 +76,23 @@ public sealed class LogoutTests : IDisposable
         Assert.Equal(0, store.Deletes);
     }
 
+    [Fact]
+    public void A_credentials_file_that_cannot_be_read_is_reported_with_its_file_and_left_alone()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(ProtostarPaths.CredentialsFile(), """{"registries":{"https://registry.example":{"registry":"https://registry.example","accessToken":"t"}}}""");
+        var before = File.ReadAllText(ProtostarPaths.CredentialsFile());
+
+        var (exit, output) = Logout(new TokenStore(_ => throw new IOException("The file is held by another process.")));
+
+        Assert.Equal(1, exit);
+        Assert.Contains("Not signed out", output);
+        Assert.Contains(ProtostarPaths.CredentialsFile(), output);
+        Assert.Contains("held by another process", output);
+        Assert.DoesNotContain("Not logged in", output);
+        Assert.Equal(before, File.ReadAllText(ProtostarPaths.CredentialsFile()));
+    }
+
     private static StoredToken Session(bool accessToken) => new()
     {
         Registry = Registry,
@@ -111,7 +133,7 @@ public sealed class LogoutTests : IDisposable
     {
         public int Deletes { get; private set; }
 
-        public bool Save(StoredToken token) => throw new NotSupportedException();
+        public bool Save(StoredToken token, bool replaceCorrupt = false) => throw new NotSupportedException();
 
         public StoredToken? Load(Uri registry) => stored;
 

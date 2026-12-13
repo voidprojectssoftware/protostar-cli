@@ -193,7 +193,7 @@ public sealed class StoredAccessTokenTests
     {
         public List<StoredToken> Saved { get; } = [];
 
-        public bool Save(StoredToken token)
+        public bool Save(StoredToken token, bool replaceCorrupt = false)
         {
             Saved.Add(token);
             return true;

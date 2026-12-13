@@ -48,6 +48,9 @@ internal enum SessionVerification
 
     /// <summary>The registry could not be reached, so the session could not be checked.</summary>
     Unreachable,
+
+    /// <summary>The credential store could not be read, so whether a session is stored is not known; <see cref="SessionCheck.Problem"/> says why.</summary>
+    Unreadable,
 }
 
 /// <summary>The stored session for a registry and whether the registry accepts it.</summary>
@@ -66,7 +69,7 @@ internal sealed record SessionCheck(Uri Registry, StoredToken? Session, SessionV
     /// <summary>What the access token is, when it was verified.</summary>
     public AccessTokenInfo? Token { get; init; }
 
-    /// <summary>Why the access token cannot be used, for people.</summary>
+    /// <summary>Why the access token cannot be used, or why the credential store could not be read, for people.</summary>
     public string? Problem { get; init; }
 }
 
