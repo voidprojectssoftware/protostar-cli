@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Clusters;
@@ -74,7 +75,7 @@ internal sealed class ClusterStore : IClusterStore
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temp, JsonSerializer.Serialize(new Stored(RegistryEndpoint.CredentialKey(registry), cluster), Options));
-            File.Move(temp, path, overwrite: true);
+            FileRetry.Replace(temp, path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

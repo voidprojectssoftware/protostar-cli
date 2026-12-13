@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Auth;
 
@@ -36,7 +37,7 @@ internal sealed class DefaultRegistryStore : IDefaultRegistryStore
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temp, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temp, path, overwrite: true);
+            FileRetry.Replace(temp, path);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

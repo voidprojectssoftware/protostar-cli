@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Protostar.Cli.Harness.ClaudeCode;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Skills;
 
@@ -55,7 +56,7 @@ internal static class AgentInstaller
         {
             if (!OperatingSystem.IsWindows() && File.Exists(target))
                 File.SetUnixFileMode(temp, File.GetUnixFileMode(target));
-            File.Move(temp, target, overwrite: true);
+            FileRetry.Replace(temp, target);
         }
         catch
         {

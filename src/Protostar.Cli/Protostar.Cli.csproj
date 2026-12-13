@@ -34,6 +34,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Protostar.Cli.Unit" />
+    <InternalsVisibleTo Include="Protostar.Cli.Acceptance" />
   </ItemGroup>
 
 </Project>

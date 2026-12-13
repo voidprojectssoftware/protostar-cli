@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -160,7 +161,7 @@ internal sealed class UpdateNotice : ICommandInterceptor
         Directory.CreateDirectory(Path.GetDirectoryName(RecordFile)!);
         var temp = $"{RecordFile}.tmp-{Guid.NewGuid():N}";
         await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(record, JsonSerializerOptions.Web));
-        File.Move(temp, RecordFile, overwrite: true);
+        FileRetry.Replace(temp, RecordFile);
     }
 
     /// <param name="CheckedAt">When the last look started.</param>

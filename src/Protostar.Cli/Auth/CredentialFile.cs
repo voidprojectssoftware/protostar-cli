@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Auth;
 
@@ -43,7 +44,7 @@ internal sealed class CredentialFile
         RestrictToOwner(temp, isDirectory: false);
 
         // Atomic replace so a crash mid-write can never leave a corrupt store.
-        File.Move(temp, path, overwrite: true);
+        FileRetry.Replace(temp, path);
     }
 
     private static void RestrictToOwner(string path, bool isDirectory)
