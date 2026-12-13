@@ -138,7 +138,7 @@ internal sealed class ProjectService : IProjectService
             return new ProjectLinkResult(facts, uri, null, failure, detail);
 
         // Where the folder belongs before the change, so this machine's records of the skills that move with it can
-        // follow them. If the registry cannot say, the records are left for the next `skills remote` or `pull` to fix.
+        // follow them. If the registry cannot say, the records are left for the next `skills list` or `pull` to fix.
         var machine = _machine.Get().Id;
         var before = await _api.ResolveProjectAsync(uri!, token!, machine, facts, cancellationToken);
         var changed = await change(uri!, token!, machine, facts);

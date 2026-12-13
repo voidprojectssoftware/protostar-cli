@@ -64,6 +64,7 @@ services.AddSingleton<ISkillPushService, SkillPushService>();
 services.AddSingleton<ISkillPullService, SkillPullService>();
 services.AddSingleton<ISkillChangeService, SkillChangeService>();
 services.AddSingleton<IAgentApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IAgentService, AgentService>();
 services.AddSingleton<IAgentLedger, AgentLedger>();
 services.AddSingleton<IAgentPushService, AgentPushService>();
 services.AddSingleton<IAgentPullService, AgentPullService>();
@@ -138,8 +139,11 @@ app.Configure(config =>
         skills.SetDefaultCommand<SkillsCommand>();
         skills.AddCommand<SkillsPushCommand>("push")
             .WithDescription("Back up local skills to the registry (all, or the named ones).");
-        skills.AddCommand<SkillsRemoteCommand>("remote")
-            .WithDescription("List the skills in the registry and whether each is on this machine.");
+        skills.AddCommand<SkillsListCommand>("list")
+            .WithDescription("List the skills in the registry and on this machine, and how each compares. --local reads only this machine. Exits 1 when the registry cannot be asked, after listing this machine's.");
+        skills.AddCommand<SkillsListCommand>("remote")
+            .WithDescription("The old name of `skills list`.")
+            .IsHidden();
         skills.AddCommand<SkillsPullCommand>("pull")
             .WithDescription("Install or update skills from the registry (all, or the named ones).");
         skills.AddCommand<SkillsRenameCommand>("rename")
@@ -155,8 +159,11 @@ app.Configure(config =>
         agents.SetDescription("Back up your custom agents (personal, and this project's), install them on any machine, or rename or delete them there.");
         agents.AddCommand<AgentsPushCommand>("push")
             .WithDescription("Back up local custom agents to the registry (all, or the named ones).");
-        agents.AddCommand<AgentsRemoteCommand>("remote")
-            .WithDescription("List the agents in the registry and how each compares with this machine.");
+        agents.AddCommand<AgentsListCommand>("list")
+            .WithDescription("List the agents in the registry and on this machine, and how each compares. --local reads only this machine. Exits 1 when the registry cannot be asked, after listing this machine's.");
+        agents.AddCommand<AgentsListCommand>("remote")
+            .WithDescription("The old name of `agents list`.")
+            .IsHidden();
         agents.AddCommand<AgentsPullCommand>("pull")
             .WithDescription("Install or update agents from the registry on this machine (all, or the named ones). Never overwrites a local edit without --force.");
         agents.AddCommand<AgentsRenameCommand>("rename")

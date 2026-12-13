@@ -25,7 +25,7 @@ Feature: Misplaced and unknown options are refused
 
     Examples:
       | typed                                                  | option         | corrected                                              |
-      | --registry https://localhost:1 skills remote           | --registry     | skills remote --registry https://localhost:1           |
+      | --registry https://localhost:1 skills list           | --registry     | skills list --registry https://localhost:1           |
       | --harness-home {harnessHome} sessions status           | --harness-home | sessions status --harness-home                         |
       | --registry https://localhost:1 auth status             | --registry     | auth status --registry https://localhost:1             |
       | --yes setup                                            | --yes          | setup --yes                                            |

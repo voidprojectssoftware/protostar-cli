@@ -8,7 +8,7 @@ namespace Protostar.Cli.Agents;
 /// The agents' copy of <see cref="Skills.LinkedSkillCopy"/> (ADR 0003: copy the rule, do not share it; a fix to one copy must
 /// be checked against the other). A copy pulled while its folder was linked to another project is recorded under that
 /// project, and an unlink does not move it: only agents pushed from the folder go with it. Afterwards the record and the
-/// folder disagree about the copy's project, and <c>agents remote</c>, <c>pull</c> and <c>push</c> must all settle it the
+/// folder disagree about the copy's project, and <c>agents list</c>, <c>pull</c> and <c>push</c> must all settle it the
 /// same way, so they all ask <see cref="StillOf"/>.
 /// </para>
 /// <para>

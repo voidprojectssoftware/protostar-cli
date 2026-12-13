@@ -103,10 +103,10 @@ internal static class ProjectPresenter
                 $"If you change it here, {next} backs it up as a new skill of {here} instead.",
             LeftSkillFate.ChangedHere => $"changed here since it was pulled, so it now belongs to {here}: {next} backs it up there as a new skill.",
             LeftSkillFate.FolderHasOwn =>
-                $"{here} has its own '{skill.Name}', and this copy now counts as a copy of that one. Run `protostar skills remote` to compare them.",
+                $"{here} has its own '{skill.Name}', and this copy now counts as a copy of that one. Run `protostar skills list` to compare them.",
             LeftSkillFate.GoneFromProject => $"{from} no longer has it, so it now belongs to {here}: {next} backs it up there as a new skill.",
-            LeftSkillFate.Removed => "deleted or renamed in the registry since it was pulled, so it is not backed up. `protostar skills remote` says what to do with it.",
-            _ => "the registry did not list its skills, so this could not be worked out. `protostar skills remote` says what becomes of it.",
+            LeftSkillFate.Removed => "deleted or renamed in the registry since it was pulled, so it is not backed up. `protostar skills list` says what to do with it.",
+            _ => "the registry did not list its skills, so this could not be worked out. `protostar skills list` says what becomes of it.",
         };
     }
 
@@ -132,10 +132,10 @@ internal static class ProjectPresenter
                 $"If you change it here, {next} backs it up as a new agent of {here} instead.",
             LeftAgentFate.ChangedHere => $"changed here since it was pulled, so it now belongs to {here}: {next} backs it up there as a new agent.",
             LeftAgentFate.FolderHasOwn =>
-                $"{here} has its own '{agent.Name}', and this copy now counts as a copy of that one. Run `protostar agents remote` to compare them.",
+                $"{here} has its own '{agent.Name}', and this copy now counts as a copy of that one. Run `protostar agents list` to compare them.",
             LeftAgentFate.GoneFromProject => $"{from} no longer has it, so it now belongs to {here}: {next} backs it up there as a new agent.",
-            LeftAgentFate.Removed => "deleted or renamed in the registry since it was pulled, so it is not backed up. `protostar agents remote` says what to do with it.",
-            _ => "the registry did not list its agents, so this could not be worked out. `protostar agents remote` says what becomes of it.",
+            LeftAgentFate.Removed => "deleted or renamed in the registry since it was pulled, so it is not backed up. `protostar agents list` says what to do with it.",
+            _ => "the registry did not list its agents, so this could not be worked out. `protostar agents list` says what becomes of it.",
         };
     }
 

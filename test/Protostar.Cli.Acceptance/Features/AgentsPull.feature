@@ -1,6 +1,6 @@
 Feature: Installing custom agents from the registry
   As a developer working across machines
-  I want protostar agents remote and agents pull to bring my custom agents to this machine
+  I want protostar agents list and agents pull to bring my custom agents to this machine
   So that the agents I rely on are there wherever I work
 
   Scenario: agents --help lists the remote and pull subcommands
@@ -19,7 +19,7 @@ Feature: Installing custom agents from the registry
 
   Scenario: Listing the registry's agents needs a sign-in
     Given a fake claude-code harness
-    When I run protostar with "agents remote --harness-home {harnessHome} --personal-only --registry https://unused.invalid"
+    When I run protostar with "agents list --harness-home {harnessHome} --personal-only --registry https://unused.invalid"
     Then the exit code is 1
     And the output contains "Not logged in"
 

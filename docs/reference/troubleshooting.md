@@ -105,7 +105,7 @@ What each command needs:
 | `skills push` without `--force` | `stale-skill-push` (see below) |
 | `skills rename`, `skills delete` | `skill-rename`, `skill-delete` |
 | `agents push` | `agents`; with project agents also `projects` |
-| `agents remote`, `agents pull`, the Agents step of `setup` | `agents`, `agent-content`; with project agents also `projects` |
+| `agents list`, `agents pull`, the Agents step of `setup` | `agents`, `agent-content`; with project agents also `projects` |
 | `agents rename`, `agents delete` | `agents`; also `projects` unless `--personal-only` |
 | `cluster` | `clusters` |
 | `project` | `projects` |

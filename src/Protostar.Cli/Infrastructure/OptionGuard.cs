@@ -13,7 +13,7 @@ namespace Protostar.Cli.Infrastructure;
 /// This guard runs once Spectre has chosen the subcommand, so the subcommand's name comes from the parser rather than
 /// a second list of names here, and the error can give the command line that does what was meant. A branch's default
 /// command (<c>protostar skills --global-only</c>) has no subcommand token, so its options are where they belong.
-/// An option before the first command (<c>protostar --registry X skills remote</c>) never reaches the interceptor, so
+/// An option before the first command (<c>protostar --registry X skills list</c>) never reaches the interceptor, so
 /// <see cref="CheckRoot"/> covers it before Spectre parses.
 /// </para>
 /// <para>

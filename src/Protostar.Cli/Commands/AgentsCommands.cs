@@ -4,6 +4,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Install;
+using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
@@ -90,23 +91,29 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
     }
 }
 
-/// <summary><c>protostar agents remote [NAME...]</c>: lists the registry's agents and how each compares with this machine.</summary>
-/// <remarks>The comparison is in <see cref="AgentPullService"/> and the output in <see cref="AgentPullPresenter"/>.</remarks>
-internal sealed class AgentsRemoteCommand : AsyncCommand<AgentsRemoteCommand.Settings>
+/// <summary><c>protostar agents list [NAME...]</c>: lists the agents in the registry and on this machine, and how each compares (ADR 0002).</summary>
+/// <remarks>
+/// Registered under its old name <c>remote</c> too, hidden. With <c>--local</c> it reads only this machine. When the registry
+/// cannot be asked it lists this machine's agents, says why the rest is missing and exits 1. The comparison is in
+/// <see cref="AgentPullService"/> and the output in <see cref="AgentPullPresenter"/>.
+/// </remarks>
+internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Settings>
 {
     private readonly IAgentPullService _pull;
+    private readonly IAgentService _agents;
     private readonly IHarnessCatalog _catalog;
 
-    public AgentsRemoteCommand(IAgentPullService pull, IHarnessCatalog catalog)
+    public AgentsListCommand(IAgentPullService pull, IAgentService agents, IHarnessCatalog catalog)
     {
         _pull = pull;
+        _agents = agents;
         _catalog = catalog;
     }
 
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("Registry agent name(s) to compare. Omit to compare every agent.")]
+        [Description("Agent name(s) to list. Omit to list every agent.")]
         public string[] Names { get; init; } = [];
 
         [CommandOption("--version <N>")]
@@ -114,7 +121,7 @@ internal sealed class AgentsRemoteCommand : AsyncCommand<AgentsRemoteCommand.Set
         public int? Version { get; init; }
 
         [CommandOption("-H|--harness <ID>")]
-        [Description("Only compare with this harness id.")]
+        [Description("Only list this harness's agents.")]
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
@@ -122,23 +129,42 @@ internal sealed class AgentsRemoteCommand : AsyncCommand<AgentsRemoteCommand.Set
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("The folder whose project agents to compare. Defaults to the current directory.")]
+        [Description("The folder whose project agents to list. Defaults to the current directory.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only")]
-        [Description("Only compare personal agents; leave project agents alone.")]
+        [Description("Only personal agents; leave project agents out.")]
         public bool PersonalOnly { get; init; }
+
+        [CommandOption("--local")]
+        [Description("Only the agents on this machine, without contacting the registry.")]
+        public bool Local { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON record per agent instead of a table, for agents and scripts.")]
+        public bool Json { get; init; }
 
         [CommandOption("--registry <URL>")]
         [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
         public string? Registry { get; init; }
+
+        public override ValidationResult Validate() =>
+            Local && Version is not null ? ValidationResult.Error("--version compares with the registry, so it cannot go with --local.")
+            : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var projectStart = settings.PersonalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();
+        AgentDiscoveryResult Here() => _agents.Discover(settings.Harness, settings.HarnessHome, projectStart);
+        if (settings.Local)
+            return AgentPullPresenter.RenderLocal(Here(), settings.Names, failure: null, _catalog, settings.Json);
+
         var request = new AgentRemoteRequest(settings.Harness, settings.HarnessHome, settings.Registry, projectStart, settings.Names, settings.Version);
-        return AgentPullPresenter.RenderRemote(await Waiting.ForAsync($"Looking for agents on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation)), _catalog);
+        var result = await Waiting.ForAsync($"Looking for agents on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));
+        return AgentPullPresenter.RegistryNotAsked(result.Failure)
+            ? AgentPullPresenter.RenderLocal(Here(), settings.Names, result, _catalog, settings.Json)
+            : AgentPullPresenter.RenderList(result, _catalog, settings.Json);
     }
 }
 

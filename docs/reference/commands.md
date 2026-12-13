@@ -425,7 +425,7 @@ old behaviour (the later push wins) until upgraded.
 
 A skill is in this state when it was edited on this machine and the registry also
 moved past the version this machine last had. `skills push` reports it,
-`skills remote` shows it, and `skills pull` leaves the copy alone. Pick one:
+`skills list` shows it, and `skills pull` leaves the copy alone. Pick one:
 
 | To keep | Run | What happens |
 |---|---|---|
@@ -436,7 +436,7 @@ moved past the version this machine last had. `skills push` reports it,
 Any version replaced this way, or lost before this check existed, can be fetched
 again with `protostar skills pull NAME --version N`.
 
-### `protostar skills remote`
+### `protostar skills list`
 
 List the skills in your registry and how each one compares with this machine. You
 must be [signed in](../get-started/authenticate.md) first. Nothing is downloaded or
@@ -597,7 +597,7 @@ otherwise the global skill is. A name the registry does not have is an error
 
 Delete a skill and every one of its versions from the registry. It cannot be
 undone. Local copies are never deleted: the command lists them, and afterwards
-`protostar skills remote` shows them as **gone from the registry**. The registry
+`protostar skills list` shows them as **gone from the registry**. The registry
 remembers the delete, so neither `protostar skills push` nor `protostar setup`, on
 this machine or another, uploads a copy of it again. Remove a copy you no longer
 want; `protostar skills push NAME --force` restores the skill on purpose, as a new
@@ -640,7 +640,7 @@ $ protostar skills dismiss greet-user
 Dismissed greet-user at ~/.claude/skills/greet-user: Renamed to 'hello' in the registry (at v1). Dismissed: kept here as it is, unsynced, and never uploaded or renamed. Delete the folder when you no longer want it, or run `protostar skills push greet-user --force` to back it up as a separate skill named 'greet-user'.
 ```
 
-Only a copy that `protostar skills remote` lists as **gone from the registry** can be
+Only a copy that `protostar skills list` lists as **gone from the registry** can be
 dismissed; any other name exits `1` with "Nothing to dismiss". `push NAME --force`
 still backs a dismissed copy up as a separate skill.
 
@@ -706,7 +706,7 @@ the only file with its name.
 You rarely need to run it: at the end of each session the capture hook backs up the
 agents that changed (see [`capture`](#protostar-capture)).
 
-### `protostar agents remote [NAME...]`
+### `protostar agents list [NAME...]`
 
 Lists the agents in the registry and how each compares with this machine: its scope
 (personal, or the project it belongs to), the registry's latest version, what this
@@ -720,7 +720,7 @@ agents are listed as theirs; they are only pulled from a checkout of that projec
 | `--version <N>` | Compare the one named agent with its version N: what `agents pull NAME --version N` would do. |
 | `--project <DIR>` | The folder whose project agents to compare. Defaults to the current directory. |
 | `--personal-only` | Only personal agents. |
-| `-H, --harness`, `--harness-home`, `--registry` | As for `skills remote`. |
+| `-H, --harness`, `--harness-home`, `--registry` | As for `skills list`. |
 
 ### `protostar agents pull [NAME...]`
 
@@ -806,7 +806,7 @@ not have, a taken new name, and unpushed changes are errors (exit `1`).
 
 Delete an agent and every one of its versions from the registry. It cannot be
 undone. **No local file is deleted**, on this machine or any other: the command
-lists this machine's copies, and afterwards `protostar agents remote` shows them
+lists this machine's copies, and afterwards `protostar agents list` shows them
 as **gone from the registry**. The registry remembers the delete, so neither
 `protostar agents push`, the capture hook, nor `protostar setup`, on this machine
 or another, uploads a copy of it again, edited or not. Remove a copy you no
@@ -850,7 +850,7 @@ $ protostar agents dismiss oldie
 Dismissed oldie at ~/.claude/agents/oldie.md: Deleted in the registry (at v1). Dismissed: kept here as it is, unsynced, and never uploaded. Delete the file when you no longer want it, or run `protostar agents push oldie --force` to back it up as a separate agent named 'oldie'.
 ```
 
-Only a copy that `protostar agents remote` lists as **gone from the registry** can be
+Only a copy that `protostar agents list` lists as **gone from the registry** can be
 dismissed; any other name exits `1` with "Nothing to dismiss". `push NAME --force`
 still backs a dismissed copy up as a separate agent.
 
@@ -1584,11 +1584,11 @@ own instead. Run `protostar project unlink` again to rejoin. A folder that is no
 linked and is already its own project is left alone (`Nothing changed.`).
 
 Project skills you pulled into the folder while it was linked stay the linked
-project's skills after an unlink while you leave them as they are: `skills remote`
+project's skills after an unlink while you leave them as they are: `skills list`
 lists them under that project, `skills pull` keeps them up to date from it, and
 `skills push` reports them unchanged. Once you change one here (or the linked
 project no longer has it, or this folder's own project has a skill of that name),
-it belongs to this folder's project instead: `skills remote` shows it as only here,
+it belongs to this folder's project instead: `skills list` shows it as only here,
 and `skills push` backs it up as a new skill of this folder's project.
 
 `unlink` (and a `link` that changes the folder's project) lists these skills and
@@ -1611,11 +1611,11 @@ Project        notes
 ```
 
 Other cases say that this folder's project has its own skill of that name (run
-`skills remote` to compare them), that the linked project no longer has it,
+`skills list` to compare them), that the linked project no longer has it,
 or that it was deleted or renamed in the registry.
 
 Project agents pulled while the folder was linked follow the same rule, with
-`agents remote`, `agents pull` and `agents push`, and are listed the same way
+`agents list`, `agents pull` and `agents push`, and are listed the same way
 under the skills, as `1 agent of project ... stays in this folder`. An agent is
 named exactly, so only an agent of exactly that name in this folder's project
 counts as its own. When the capture hook later backs such a copy up
@@ -1694,7 +1694,7 @@ registry if it changed since its last backup, the same way
 costs no network call. Plugin skills (`plugin:name`) are not backed up. When the
 registry refuses the backup because the skill also changed there, the refusal is
 logged once and remembered: later uses of the same content are not sent again, and
-`skills remote` shows the skill as changed here and in the registry.
+`skills list` shows the skill as changed here and in the registry.
 
 On `Stop` (after each reply) and `SessionEnd`, `capture` starts a background
 `protostar sessions push` for that session and returns at once, without waiting for

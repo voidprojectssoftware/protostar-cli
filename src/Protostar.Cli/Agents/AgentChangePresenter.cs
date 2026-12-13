@@ -66,7 +66,7 @@ internal static class AgentChangePresenter
             : $"Local {(target.Copies.Count == 1 ? "file is" : "files are")} untouched: {Markup.Escape(string.Join(", ", target.Copies.Select(c => c.Path)))}. " +
               $"Remove {(target.Copies.Count == 1 ? "it" : "them")} if you no longer want the agent; `protostar agents push {Markup.Escape(Quote(target.Agent.Name))} --force` restores it on purpose.");
         AnsiConsole.MarkupLine($"[{Theme.Muted}]The registry remembers the delete, so a push or the capture hook here or on another machine does not upload it again, " +
-            "and no other machine's file is deleted: `protostar agents remote` there lists its copy as gone from the registry.[/]");
+            "and no other machine's file is deleted: `protostar agents list` there lists its copy as gone from the registry.[/]");
         return 0;
     }
 

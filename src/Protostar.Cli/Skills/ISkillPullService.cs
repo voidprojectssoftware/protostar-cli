@@ -9,7 +9,7 @@ namespace Protostar.Cli.Skills;
 /// installed here, and installs or updates them.
 /// </summary>
 /// <remarks>
-/// Backs <c>protostar skills remote</c> and <c>protostar skills pull</c>. Global skills are compared with,
+/// Backs <c>protostar skills list</c> and <c>protostar skills pull</c>. Global skills are compared with,
 /// and installed into, each harness's global skills directory. A project skill is compared and installed
 /// only when the folder the command runs in resolves to that skill's project, and then into that checkout's
 /// own project skills directory (<c>&lt;repo top level&gt;/.claude/skills</c> for Claude Code), so a worktree

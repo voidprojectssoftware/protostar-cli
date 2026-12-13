@@ -36,7 +36,7 @@ internal sealed class SkillsCommand : Command<SkillsCommand.Settings>
         [Description("Where to start looking for project-scoped skills. Defaults to the current directory.")]
         public string? Project { get; init; }
 
-        [CommandOption("--global-only")]
+        [CommandOption("--personal-only|--global-only")]
         [Description("Discover only global skills; skip the project scope.")]
         public bool GlobalOnly { get; init; }
     }
