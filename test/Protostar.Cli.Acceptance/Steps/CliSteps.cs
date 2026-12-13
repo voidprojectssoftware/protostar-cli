@@ -52,6 +52,9 @@ public sealed partial class CliSteps : IDisposable
     [Given("PROTOSTAR_CONFIG_DIR is {string}")]
     public void GivenTheConfigDir(string value) => CliRunner.ConfigDirOverride.Value = value;
 
+    [Given("NO_COLOR is set")]
+    public void GivenNoColor() => CliRunner.NoColor.Value = true;
+
     [When("I run protostar with no arguments")]
     public async Task WhenIRunWithNoArguments() =>
         _result = await CliRunner.RunAsync([]);
@@ -208,6 +211,11 @@ public sealed partial class CliSteps : IDisposable
         Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
     }
 
+    // Raw standard output, not Output: the escape codes are what is checked.
+    [Then("standard output holds no escape codes")]
+    public void ThenStandardOutputHoldsNoEscapeCodes() =>
+        Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
+
     [Then("standard output is empty")]
     public void ThenStandardOutputIsEmpty() =>
         Assert.Equal(string.Empty, Result.StandardOutput.Trim());
@@ -317,6 +325,10 @@ public sealed partial class CliSteps : IDisposable
     [Then("the output matches {string}")]
     public void ThenTheOutputMatches(string pattern) =>
         Assert.Matches(pattern, Output);
+
+    [Then("the output does not match {string}")]
+    public void ThenTheOutputDoesNotMatch(string pattern) =>
+        Assert.DoesNotMatch(pattern, Output);
 
     [Then("a protostar binary exists in the install dir")]
     public void ThenABinaryExists() =>

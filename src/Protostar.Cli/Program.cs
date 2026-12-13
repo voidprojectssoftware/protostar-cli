@@ -116,6 +116,10 @@ app.Configure(config =>
     config.SetApplicationName("protostar");
     config.SetApplicationVersion(CliInfo.Version);
 
+    // Help in the CLI's theme, and descriptions keep their full stops, since most have more than one sentence.
+    config.Settings.HelpProviderStyles = Theme.Help;
+    config.Settings.TrimTrailingPeriod = false;
+
     // Every option belongs to a subcommand; one typed before it (`skills --global-only push`) is refused with the
     // command line that puts it after, and one the command does not declare (`skills pull --forse`) is refused with
     // the closest real one, instead of either being silently dropped. See OptionGuard.
