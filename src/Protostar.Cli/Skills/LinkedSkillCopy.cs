@@ -7,7 +7,7 @@ namespace Protostar.Cli.Skills;
 /// <para>
 /// A copy pulled while its folder was linked to another project is recorded under that project, and an unlink does not
 /// move it: only skills pushed from the folder go with it (registry#43). Afterwards the record and the folder disagree
-/// about the copy's project, and <c>skills remote</c>, <c>pull</c> and <c>push</c> must all settle it the same way
+/// about the copy's project, and <c>skills list</c>, <c>pull</c> and <c>push</c> must all settle it the same way
 /// (cli#95), so they all ask <see cref="StillOf"/>.
 /// </para>
 /// <para>

@@ -32,7 +32,7 @@ namespace Protostar.Cli.Skills;
 /// </para>
 /// <para>
 /// A project skill copy recorded under a project other than its folder's (pulled while the folder was linked elsewhere)
-/// is settled by <see cref="LinkedSkillCopy"/>, the rule <c>skills remote</c> and <c>pull</c> use too: still that project's
+/// is settled by <see cref="LinkedSkillCopy"/>, the rule <c>skills list</c> and <c>pull</c> use too: still that project's
 /// skill, so unchanged, or this folder's project's, so pushed there as a new skill (base 0). The command asks the registry
 /// which project the folder is in to decide. A recorded base is a version of the project the record names, so it is sent
 /// only to that project (#138): the hook, which does not list, asks which project the folder is in, once per folder, but
@@ -832,7 +832,7 @@ internal sealed class SkillPushService : ISkillPushService
         var what = $"'{name}' was renamed to '{renamedTo}' in the registry (at v{removal.LastVersion}) after this copy last synced";
         return edited
             ? $"Changed here, but {what}. {kept} Move them into '{renamedTo}' (`protostar skills pull` installs it beside this copy, and " +
-              $"`protostar skills remote` gives the exact steps), then delete this copy. Or run `protostar skills push {quoted} --force` to keep " +
+              $"`protostar skills list` gives the exact steps), then delete this copy. Or run `protostar skills push {quoted} --force` to keep " +
               $"this as a separate skill named '{name}', or {dismiss}."
             : $"{what}, so it was not uploaded again under the old name. `protostar skills pull` renames this copy to '{renamedTo}'.";
     }

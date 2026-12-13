@@ -166,7 +166,7 @@ public sealed class CaptureServiceTests
         const string line =
             "protostar capture (PostToolUse): backed up skill 'deploy' as v1 in project notes, this folder's project. It last synced as a skill of " +
             "another project, which this folder is no longer in, and has changed here since, so it now belongs to this folder's project. " +
-            "`protostar skills remote` shows both.";
+            "`protostar skills list` shows both.";
         Assert.Equal(line + Environment.NewLine, output.ToString());
         Assert.EndsWith(line, Assert.Single(log));
         var record = Assert.Single(records);
@@ -201,7 +201,7 @@ public sealed class CaptureServiceTests
         CapturePresenter.Render("PostToolUse", Stale(remembered: false), output, log.Add, _ => { });
         CapturePresenter.Render("PostToolUse", Stale(remembered: true), output, log.Add, _ => { });
 
-        Assert.Contains("skills remote", Assert.Single(log));
+        Assert.Contains("skills list", Assert.Single(log));
         Assert.Equal(2, output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Count(l => l.Contains("not backed up: Changed here and in the registry.")));
     }
 

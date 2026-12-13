@@ -446,7 +446,7 @@ internal sealed class AgentPullService : IAgentPullService
     }
 
     // Whether a local agent no registry agent claimed by name is already listed under a registry agent it is, by OtherwiseNamed,
-    // so `agents remote` shows the file once.
+    // so `agents list` shows the file once.
     private bool ListedUnderRegistryName(Context context, Target target, IReadOnlyList<Match> matches, DiscoveredAgent leftover) =>
         matches.Any(m => m.Installed is null && m.Remote.Path is { } relative && AgentInstaller.PathFor(target.AgentsDirectory, relative) is { } path &&
                          SamePath(path, leftover.Path) && OtherwiseNamed(context, target, path, m.Remote) is not null);

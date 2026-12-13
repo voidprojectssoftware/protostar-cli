@@ -8,7 +8,7 @@ namespace Protostar.Cli.Skills;
 /// A record names the registry skill (name and project) its copy was synced as, and a moved skill keeps its name,
 /// versions and content but changes project. Until the record follows, rename, delete and remote do not see the copy
 /// as the moved skill's. The machine that ran the link knows what moved (<see cref="Follow"/>). Every other machine
-/// works it out on its next <c>skills remote</c> or <c>pull</c> (<see cref="FollowAsync"/>).
+/// works it out on its next <c>skills list</c> or <c>pull</c> (<see cref="FollowAsync"/>).
 /// </para>
 /// <para>
 /// Following a move changes only the record's project. Its content hash and version stay those of the last sync, so

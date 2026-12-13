@@ -110,7 +110,7 @@ internal sealed class AgentsDismissCommand : AsyncCommand<AgentsDismissCommand.S
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "<NAME>")]
-        [Description("The local copy's agent name, as `protostar agents remote` lists it under \"gone from the registry\".")]
+        [Description("The local copy's agent name, as `protostar agents list` lists it under \"gone from the registry\".")]
         public string[] Names { get; init; } = [];
 
         [CommandOption("-H|--harness <ID>")]

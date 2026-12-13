@@ -27,7 +27,7 @@ internal interface ISkillPushService
     /// Each push names the version its copy was last synced from (from the ledger), so the registry refuses an edit
     /// made from an older version than its current one instead of stacking it on top. Such a skill comes back as
     /// <see cref="SkillPushStatus.Stale"/>, is never retried, and the refusal is recorded in the ledger so
-    /// <c>skills remote</c> shows the copy as changed here and in the registry, <c>skills pull</c> does not overwrite
+    /// <c>skills list</c> shows the copy as changed here and in the registry, <c>skills pull</c> does not overwrite
     /// it, and the capture hook does not send the same content again.
     /// </para>
     /// <para>

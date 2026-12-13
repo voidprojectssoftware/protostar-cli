@@ -6,9 +6,79 @@ namespace Protostar.Cli.Agents;
 /// <summary>The console face of <see cref="IAgentPullService"/>: the registry comparison table and the pull results.</summary>
 internal static class AgentPullPresenter
 {
-    /// <summary>Renders a registry comparison and returns the exit code (0 on success, otherwise 1).</summary>
-    public static int RenderRemote(AgentRemoteResult result, IHarnessCatalog catalog)
+    /// <summary>Whether <paramref name="failure"/> means the registry could not be asked, so <c>agents list</c> lists this machine instead.</summary>
+    public static bool RegistryNotAsked(AgentPullRunFailure failure) => failure is
+        AgentPullRunFailure.NotLoggedIn or AgentPullRunFailure.SessionExpired or AgentPullRunFailure.RegistryUnreachable
+        or AgentPullRunFailure.Incompatible or AgentPullRunFailure.RegistryTooOld or AgentPullRunFailure.ListFailed;
+
+    /// <summary>
+    /// Renders the agents on this machine alone, for <c>agents list --local</c> or when <paramref name="failure"/> says the
+    /// registry could not be asked, and returns the exit code: 0, or 1 when there is a failure.
+    /// </summary>
+    /// <param name="names">Only these agents, matched ignoring case; empty lists every one.</param>
+    public static int RenderLocal(AgentDiscoveryResult here, IReadOnlyList<string> names, AgentRemoteResult? failure, IHarnessCatalog catalog, bool json)
     {
+        var agents = here.Agents.Where(a => names.Count == 0 || names.Contains(a.Name!, StringComparer.OrdinalIgnoreCase)).ToList();
+        var problem = failure is null ? null : FailureMessage(failure.Failure, failure.Detail, failure.Registry, catalog);
+        var unknown = here.Failure == Skills.SkillQueryFailure.None ? null
+            : here.Failure == Skills.SkillQueryFailure.UnknownHarness ? FailureMessage(AgentPullRunFailure.UnknownHarness, here.OffendingHarnessId, null, catalog)
+            : FailureMessage(AgentPullRunFailure.Unsupported, here.OffendingHarnessId, null, catalog);
+        if (json)
+        {
+            if (unknown is not null)
+                return Sessions.SessionsJson.Error(Sessions.SessionsJson.UnknownHarness, unknown);
+            Sessions.SessionsJson.WriteArray(agents.Select(AgentJson.LocalRecord));
+            return problem is null ? 0 : Sessions.SessionsJson.Error(AgentJson.Code(failure!.Failure)!, problem);
+        }
+
+        if (unknown is not null)
+        {
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(unknown)}[/]");
+            return 1;
+        }
+
+        if (agents.Count > 0)
+        {
+            var table = new Table().Border(TableBorder.Rounded);
+            table.AddColumn("Scope");
+            table.AddColumn("Name");
+            table.AddColumn("File");
+            table.AddColumn("Description");
+            foreach (var agent in agents)
+            {
+                table.AddRow(
+                    agent.Scope == AgentScope.Personal ? "personal" : "project",
+                    Markup.Escape(agent.Name!),
+                    $"[{Theme.Muted}]{Markup.Escape(agent.RelativePath)}[/]",
+                    agent.Description is { } description ? Markup.Escape(Skills.SkillsPresenter.Truncate(description, 60)) : $"[{Theme.Muted}](no description)[/]");
+            }
+            AnsiConsole.Write(table);
+        }
+
+        if (problem is not null)
+        {
+            AnsiConsole.MarkupLine(
+                $"[{Theme.Fail}]{Markup.Escape(problem)}[/] [{Theme.Muted}]" +
+                (agents.Count > 0 ? "Showing only the agents on this machine." : "No agents on this machine to show.") + "[/]");
+            return 1;
+        }
+
+        if (agents.Count == 0)
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]{(names.Count == 0 ? "No agents on this machine." : "No agent by that name on this machine.")}[/]");
+        return 0;
+    }
+
+    /// <summary>Renders a registry comparison, as a table or as <see cref="AgentJson"/> records, and returns the exit code (0 on success, otherwise 1).</summary>
+    public static int RenderList(AgentRemoteResult result, IHarnessCatalog catalog, bool json)
+    {
+        if (json)
+        {
+            if (FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } message)
+                return Sessions.SessionsJson.Error(AgentJson.Code(result.Failure)!, message);
+            Sessions.SessionsJson.WriteArray(result.Agents.Select(AgentJson.CompareRecord));
+            return 0;
+        }
+
         if (Failure(result.Failure, result.Detail, result.Registry, catalog) is { } code)
             return code;
 
@@ -198,10 +268,10 @@ internal static class AgentPullPresenter
             AgentPullRunFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             AgentPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             AgentPullRunFailure.ListFailed => $"Could not list agents in {authority}: {detail}",
-            AgentPullRunFailure.AgentNotFound => $"There is no agent named '{detail}' in {authority}. Run `protostar agents remote` to see what is there.",
+            AgentPullRunFailure.AgentNotFound => $"There is no agent named '{detail}' in {authority}. Run `protostar agents list` to see what is there.",
             AgentPullRunFailure.VersionNotFound => $"Could not fetch that version from {authority}: {detail}",
             AgentPullRunFailure.NothingToDismiss =>
-                $"Nothing to dismiss: no copy of '{detail}' here is a copy of an agent deleted or renamed in {authority}. Run `protostar agents remote` to see what is there.",
+                $"Nothing to dismiss: no copy of '{detail}' here is a copy of an agent deleted or renamed in {authority}. Run `protostar agents list` to see what is there.",
             _ => detail,
         };
     }

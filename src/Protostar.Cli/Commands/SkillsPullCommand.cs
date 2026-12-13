@@ -41,7 +41,7 @@ internal sealed class SkillsPullCommand : AsyncCommand<SkillsPullCommand.Setting
         [Description("The folder whose project skills to install. Defaults to the current directory.")]
         public string? Project { get; init; }
 
-        [CommandOption("--global-only")]
+        [CommandOption("--personal-only|--global-only")]
         [Description("Only pull global skills; leave project skills alone.")]
         public bool GlobalOnly { get; init; }
 

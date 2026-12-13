@@ -75,7 +75,7 @@ internal static class SkillPushPresenter
     }
 
     /// <summary>The three ways out of "changed here and in the registry", for the skill <paramref name="name"/>.</summary>
-    /// <remarks>Also printed by <c>skills remote</c> and <c>skills pull</c> for a copy in that state.</remarks>
+    /// <remarks>Also printed by <c>skills list</c> and <c>skills pull</c> for a copy in that state.</remarks>
     internal static void ResolutionHelp(string name, int? registryVersion)
     {
         AnsiConsole.MarkupLine($"[{Theme.Warn}]'{Markup.Escape(name)}' changed here and in the registry.[/] Choose one:");

@@ -9,7 +9,7 @@ namespace Protostar.Cli.Agents;
 /// installs or updates them.
 /// </summary>
 /// <remarks>
-/// The agents' copy of <see cref="Skills.ISkillPullService"/> (ADR 0003). Backs <c>protostar agents remote</c> and
+/// The agents' copy of <see cref="Skills.ISkillPullService"/> (ADR 0003). Backs <c>protostar agents list</c> and
 /// <c>protostar agents pull</c>. Personal agents are compared with, and installed into, each harness's personal agents
 /// folder. A project agent is compared and installed only when the folder the command runs in resolves to that agent's
 /// project, and then into that checkout's own project agents folder (<c>&lt;repo top level&gt;/.claude/agents</c>), so

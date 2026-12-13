@@ -222,6 +222,6 @@ internal sealed class AgentChangeService : IAgentChangeService
             message += $" It is an agent of project {string.Join(", ", elsewhere)}: run this from a checkout of that project, or pass --project <DIR>.";
         if (hereProblem is not null)
             message += $" (Could not tell which project this folder is in: {hereProblem})";
-        return message + " Run `protostar agents remote` to see what is there.";
+        return message + " Run `protostar agents list` to see what is there.";
     }
 }

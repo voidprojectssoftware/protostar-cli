@@ -60,7 +60,7 @@ internal static class SkillChangePresenter
         AnsiConsole.MarkupLine(result.Target.Copies.Count == 0
             ? $"[{Theme.Muted}]No local copy was touched.[/]"
             : $"Local {(result.Target.Copies.Count == 1 ? "copy is" : "copies are")} untouched: {Markup.Escape(string.Join(", ", result.Target.Copies.Select(c => c.Path)))}. " +
-              "The registry remembers the delete, so a push or setup here or on another machine does not upload it again: `protostar skills remote` lists such copies as gone from the registry. " +
+              "The registry remembers the delete, so a push or setup here or on another machine does not upload it again: `protostar skills list` lists such copies as gone from the registry. " +
               "Remove a copy you no longer want; `protostar skills push NAME --force` restores it on purpose.");
         return 0;
     }

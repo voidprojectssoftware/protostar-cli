@@ -354,8 +354,8 @@ internal static class SetupPresenter
         return
         [
             Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(Pulled(SkillPullStatus.OtherProject))),
-            .. Capped(pushLines.ToList(), "protostar skills remote"),
-            .. Capped(pullLines.ToList(), "protostar skills remote"),
+            .. Capped(pushLines.ToList(), "protostar skills list"),
+            .. Capped(pullLines.ToList(), "protostar skills list"),
             .. summaryFollows ? [] : decisions.SelectMany(d => SkillDecision(d, showHarness, push is not null)),
         ];
     }
@@ -403,8 +403,8 @@ internal static class SetupPresenter
         return
         [
             Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(Pulled(AgentPullStatus.OtherProject))),
-            .. Capped(pushLines.ToList(), "protostar agents remote"),
-            .. Capped(pullLines.ToList(), "protostar agents remote"),
+            .. Capped(pushLines.ToList(), "protostar agents list"),
+            .. Capped(pullLines.ToList(), "protostar agents list"),
             .. summaryFollows ? [] : decisions.SelectMany(d => AgentDecision(d, push is not null)),
         ];
     }

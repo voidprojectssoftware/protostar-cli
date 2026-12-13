@@ -8,9 +8,65 @@ namespace Protostar.Cli.Skills;
 /// </summary>
 internal static class SkillPullPresenter
 {
-    /// <summary>Render a registry comparison and return the exit code (0 on success, otherwise 1).</summary>
-    public static int RenderRemote(SkillRemoteResult result, IHarnessCatalog catalog)
+    /// <summary>Whether <paramref name="failure"/> means the registry could not be asked, so <c>skills list</c> lists this machine instead.</summary>
+    public static bool RegistryNotAsked(SkillPullRunFailure failure) => failure is
+        SkillPullRunFailure.NotLoggedIn or SkillPullRunFailure.SessionExpired or SkillPullRunFailure.RegistryUnreachable
+        or SkillPullRunFailure.Incompatible or SkillPullRunFailure.ListFailed;
+
+    /// <summary>
+    /// Renders the skills on this machine alone, for <c>skills list --local</c> or when <paramref name="failure"/> says the
+    /// registry could not be asked, and returns the exit code: 0, or 1 when there is a failure.
+    /// </summary>
+    /// <param name="names">Only these skills, matched ignoring case; empty lists every one.</param>
+    public static int RenderLocal(SkillDiscoveryResult here, IReadOnlyList<string> names, SkillRemoteResult? failure, IHarnessCatalog catalog, bool json)
     {
+        var skills = here.Skills.Where(s => names.Count == 0 || names.Contains(s.Name, StringComparer.OrdinalIgnoreCase)).ToList();
+        var problem = failure is null ? null : FailureMessage(failure.Failure, failure.Detail, failure.Registry, catalog);
+        if (json)
+        {
+            if (here.Failure != SkillQueryFailure.None)
+                return Sessions.SessionsJson.Error(Sessions.SessionsJson.UnknownHarness, LocalFailure(here, catalog));
+            Sessions.SessionsJson.WriteArray(skills.Select(SkillJson.LocalRecord));
+            return problem is null ? 0 : Sessions.SessionsJson.Error(SkillJson.Code(failure!.Failure)!, problem);
+        }
+
+        if (here.Failure != SkillQueryFailure.None)
+        {
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(LocalFailure(here, catalog))}[/]");
+            return 1;
+        }
+
+        if (skills.Count > 0)
+            SkillsPresenter.Render(here with { Skills = skills }, catalog);
+
+        if (problem is not null)
+        {
+            AnsiConsole.MarkupLine(
+                $"[{Theme.Fail}]{Markup.Escape(problem)}[/] [{Theme.Muted}]" +
+                (skills.Count > 0 ? "Showing only the skills on this machine." : "No skills on this machine to show.") + "[/]");
+            return 1;
+        }
+
+        if (skills.Count == 0)
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]{(names.Count == 0 ? "No skills on this machine." : "No skill by that name on this machine.")}[/]");
+        return 0;
+    }
+
+    private static string LocalFailure(SkillDiscoveryResult here, IHarnessCatalog catalog) => here.Failure == SkillQueryFailure.UnknownHarness
+        ? $"Unknown harness '{here.OffendingHarnessId}'. Known: {catalog.KnownIds}"
+        : $"Harness '{here.OffendingHarnessId}' does not support skills.";
+
+    /// <summary>Renders a registry comparison, as a table or as <see cref="SkillJson"/> records, and returns the exit code (0 on success, otherwise 1).</summary>
+    public static int RenderList(SkillRemoteResult result, IHarnessCatalog catalog, bool json)
+    {
+        if (json)
+        {
+            if (FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } message)
+                return Sessions.SessionsJson.Error(SkillJson.Code(result.Failure)!, message);
+            Sessions.SessionsJson.WriteArray(result.Skills.Select(SkillJson.CompareRecord));
+            return 0;
+        }
+
         if (Failure(result.Failure, result.Detail, result.Registry, catalog) is { } code)
             return code;
 
@@ -225,11 +281,11 @@ internal static class SkillPullPresenter
             SkillPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             SkillPullRunFailure.Incompatible => detail,
             SkillPullRunFailure.ListFailed => $"Could not list skills in {authority}: {detail}",
-            SkillPullRunFailure.SkillNotFound => $"There is no skill named '{detail}' in {authority}. Run `protostar skills remote` to see what is there.",
+            SkillPullRunFailure.SkillNotFound => $"There is no skill named '{detail}' in {authority}. Run `protostar skills list` to see what is there.",
             SkillPullRunFailure.InvalidVersion => detail,
             SkillPullRunFailure.VersionNotFound => $"Could not fetch that version from {authority}: {detail}",
             SkillPullRunFailure.NothingToDismiss =>
-                $"Nothing to dismiss: no copy of '{detail}' here is a copy of a skill deleted or renamed in {authority}. Run `protostar skills remote` to see what is there.",
+                $"Nothing to dismiss: no copy of '{detail}' here is a copy of a skill deleted or renamed in {authority}. Run `protostar skills list` to see what is there.",
             _ => detail,
         };
     }

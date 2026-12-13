@@ -120,7 +120,7 @@ internal static class CapturePresenter
                 $"{prefix}: backed up skill '{result.SkillName}' as v{outcome.Version} {LeftProjectNote(outcome)}",
             SkillPushStatus.Created => $"{prefix}: backed up skill '{result.SkillName}' as v{outcome.Version}.",
             SkillPushStatus.Unchanged => $"{prefix}: skill '{result.SkillName}' unchanged.",
-            SkillPushStatus.Stale => $"{prefix}: skill '{result.SkillName}' not backed up: {outcome.Message} Run `protostar skills remote` to choose which to keep.",
+            SkillPushStatus.Stale => $"{prefix}: skill '{result.SkillName}' not backed up: {outcome.Message} Run `protostar skills list` to choose which to keep.",
             null => $"{prefix}: nothing to do.",
             _ => $"{prefix}: skill '{result.SkillName}' not backed up: {outcome.Message}",
         };
@@ -145,7 +145,7 @@ internal static class CapturePresenter
     // The hook resolves nothing, so the project's name is the one the push's answer carried.
     private static string LeftProjectNote(SkillPushOutcome outcome) =>
         $"in project {outcome.ProjectName ?? outcome.ProjectId?.ToString()}, this folder's project. It last synced as a skill of another project, " +
-        "which this folder is no longer in, and has changed here since, so it now belongs to this folder's project. `protostar skills remote` shows both.";
+        "which this folder is no longer in, and has changed here since, so it now belongs to this folder's project. `protostar skills list` shows both.";
 
     /// <summary>Writes the line for the background agent push a <c>SessionEnd</c> started, logs it when it needs attention, records it, and returns 0.</summary>
     /// <remarks>A refusal answered from the ledger (<see cref="Registry.AgentPushOutcome.Remembered"/>) is not logged again.</remarks>
@@ -228,7 +228,7 @@ internal static class CapturePresenter
     // The background push names the project the registry filed the agent in, from the push's answer (as for skills).
     private static string LeftProjectNote(AgentPushOutcome outcome) =>
         $"in project {outcome.ProjectName ?? outcome.ProjectId?.ToString()}, this folder's project. It last synced as an agent of another project, " +
-        "which this folder is no longer in, and has changed here since, so it now belongs to this folder's project. `protostar agents remote` shows both";
+        "which this folder is no longer in, and has changed here since, so it now belongs to this folder's project. `protostar agents list` shows both";
 
     // "agent 'reviewer' backed up as v3; agent 'linter' not backed up: ...", or why the run stopped.
     internal static string DescribeAgents(AgentPushRunResult result)
