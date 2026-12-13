@@ -1131,6 +1131,8 @@ public sealed class SetupServiceTests
 
     private sealed class FakeMemory : IMemorySyncService
     {
+        public Task<MemoryChangeResult> ChangeAsync(MemoryChangeRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public List<string> Calls { get; set; } = [];
         public List<MemoryPullRequest> Requests { get; } = [];
         public int Written { get; set; } = 1;

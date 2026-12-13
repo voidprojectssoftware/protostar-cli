@@ -59,6 +59,7 @@ services.AddSingleton<IMemoryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IMemoryLedger, MemoryLedger>();
 services.AddSingleton<IMemorySyncService, MemorySyncService>();
 services.AddSingleton<IMemoryReader, MemoryReader>();
+services.AddSingleton<ITextEditor, TextEditor>();
 services.AddSingleton<ISkillLedger, SkillLedger>();
 services.AddSingleton<ISkillPushService, SkillPushService>();
 services.AddSingleton<ISkillPullService, SkillPullService>();
@@ -242,6 +243,12 @@ app.Configure(config =>
             .WithDescription("List the memory files of every project, and which machines hold each at which version.");
         memory.AddCommand<MemoryShowCommand>("show")
             .WithDescription("Print a memory file from the registry, with secrets redacted. The project need not be checked out here.");
+        memory.AddCommand<MemoryCreateCommand>("create")
+            .WithDescription("Create a memory file in the registry from an empty note in your editor ($VISUAL, then $EDITOR), or from --from. This machine's checkouts of the project get it too.")
+            .WithExample("memory", "create", "notes/deploy.md", "--project", "protostar-cli");
+        memory.AddCommand<MemoryEditCommand>("edit")
+            .WithDescription("Edit the registry's version of a memory file in your editor, or replace it with --from. Refused if it changed elsewhere meanwhile; nothing is sent when nothing changed.")
+            .WithExample("memory", "edit", "MEMORY.md");
         memory.AddCommand<MemoryPullCommand>("pull")
             .WithDescription("Bring the registry's memory to the checkouts of each project on this machine, never over a local file.");
     });

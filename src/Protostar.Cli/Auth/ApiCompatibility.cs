@@ -80,6 +80,7 @@ internal static class RegistryCapability
     public const string AccessTokens = "access-tokens";
     public const string Clusters = "clusters";
     public const string SkillRedactedRead = "skill-redacted-read";
+    public const string MemoryWrite = "memory-write";
 
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
@@ -107,6 +108,7 @@ internal static class RegistryCapability
         AccessTokens => "access tokens",
         Clusters => "clusters",
         SkillRedactedRead => "reading skills with secrets redacted",
+        MemoryWrite => "creating and editing memory",
         _ => capability,
     };
 }

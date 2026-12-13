@@ -33,6 +33,34 @@ internal interface IMemoryApi
     /// </remarks>
     Task<ApiResult<RemoteMemoryContent>> GetRedactedMemoryContentAsync(
         Uri registry, string accessToken, Guid projectId, string? path, int? version, CancellationToken cancellationToken);
+
+    /// <summary><c>GET /v1/memory/{projectId}/content?path=</c>: one memory file's current version, its stored bytes.</summary>
+    /// <remarks>What <c>memory edit</c> opens: never the redacted text, which would save markers over real values. An unknown project or path comes back with <see cref="ApiResult{T}.MemoryUnknown"/> set.</remarks>
+    Task<ApiResult<RemoteMemoryFile>> GetMemoryFileAsync(Uri registry, string accessToken, Guid projectId, string path, CancellationToken cancellationToken);
+
+    /// <summary><c>PUT /v1/memory/{projectId}/files</c>: creates (<paramref name="baseVersion"/> <c>null</c>) or edits one memory file.</summary>
+    /// <remarks>Needs the <c>memory-write</c> capability. A refusal the registry explains (a stale base, a path in use) comes back as an answer, not an error.</remarks>
+    Task<ApiResult<MemoryWriteAnswer>> WriteMemoryFileAsync(
+        Uri registry, string accessToken, Guid machineId, Guid projectId, string path, byte[] content, int? baseVersion, CancellationToken cancellationToken);
+}
+
+/// <summary>What the registry answered to a memory write.</summary>
+/// <param name="Refusal">Why it stored nothing; <see cref="MemoryWriteRefusal.None"/> when it took the write.</param>
+/// <param name="Version">The file's current version: the one written, or for a refusal the one there now.</param>
+/// <param name="Change"><c>created</c>, <c>versioned</c> or <c>unchanged</c> when taken; <c>null</c> for a refusal.</param>
+/// <param name="Message">For a refusal, the registry's reason.</param>
+internal sealed record MemoryWriteAnswer(MemoryWriteRefusal Refusal, int Version, string? Change, string? Message = null);
+
+/// <summary>Why the registry refused a memory write it understood.</summary>
+internal enum MemoryWriteRefusal
+{
+    None,
+
+    /// <summary>The base was no longer the current version: it changed elsewhere meanwhile.</summary>
+    Stale,
+
+    /// <summary>A create named a path in use.</summary>
+    Exists,
 }
 
 /// <summary>A project that has memory in the registry.</summary>

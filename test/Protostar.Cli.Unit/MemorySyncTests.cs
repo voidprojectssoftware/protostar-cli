@@ -14,6 +14,7 @@ using Xunit;
 namespace Protostar.Cli.Unit;
 
 /// <summary>Contract tests for <see cref="IMemorySyncService"/>, over a fixture Claude Code home and an in-memory registry that versions by content.</summary>
+[Collection("ProtostarConfigDir")]
 public sealed class MemorySyncTests : IDisposable
 {
     private const string Registry = "https://registry.test";
@@ -26,7 +27,16 @@ public sealed class MemorySyncTests : IDisposable
     private SessionLookup? _session;
     private StoredToken? _token = new() { Registry = Registry, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) };
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    private readonly string? _configDir = Environment.GetEnvironmentVariable("PROTOSTAR_CONFIG_DIR");
+
+    // memory edit keeps the file it opens under protostar's own folder.
+    public MemorySyncTests() => Environment.SetEnvironmentVariable("PROTOSTAR_CONFIG_DIR", Path.Combine(_root, "config"));
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("PROTOSTAR_CONFIG_DIR", _configDir);
+        Directory.Delete(_root, recursive: true);
+    }
 
     private IMemorySyncService Sut() => new MemorySyncService(
         new FakeCatalog(_harness), new FakeTokens(() => _session ?? SessionLookups.Of(_token)), new RegistryCapabilities(_registry), _registry, _registry, _ledger, new FakeMachine(), _projects, _registry);
@@ -1095,6 +1105,171 @@ public sealed class MemorySyncTests : IDisposable
 
     // ── fakes ──────────────────────────────────────────────────────────────────────
 
+    // ── memory create and edit ────────────────────────────────────────────────────
+
+    private Task<MemoryChangeResult> Change(string path, string directory, bool create = false, string? from = null, ITextEditor? editor = null) =>
+        Sut().ChangeAsync(
+            new MemoryChangeRequest(Registry, _root, ".", path, create, directory) { From = from is null ? null : Encoding.UTF8.GetBytes(from), Editor = editor },
+            CancellationToken.None);
+
+    private string EditFolder => Path.Combine(_root, "config", "edit");
+
+    [Fact]
+    public async Task Edit_opens_the_stored_bytes_saves_the_change_on_its_base_and_brings_this_machines_copy_level()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        var secret = "token " + "gh" + "p_" + "abcdefghijklmnopqrstuvwxyz0123456789";
+        _registry.RemoteProject("alpha", here, ("deploy.md", secret));
+        await Pull();
+        var editor = new FakeEditor(text => text + "\nrotate it monthly");
+
+        var result = await Change("deploy.md", here, editor: editor);
+        _registry.Pushes.Clear();
+        await Push();
+
+        Assert.Equal(MemoryChangeOutcome.Written, result.Outcome);
+        Assert.Equal(secret, editor.Opened);
+        Assert.Equal(("deploy.md", secret + "\nrotate it monthly", (int?)1), Assert.Single(_registry.Writes));
+        Assert.Equal(2, result.Version);
+        Assert.Equal(secret + "\nrotate it monthly", File.ReadAllText(MemoryFile(here, "deploy.md")));
+        Assert.Equal([MemoryFile(here, "deploy.md")], result.Updated);
+        Assert.Empty(_registry.Pushes);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(EditFolder));
+    }
+
+    [Fact]
+    public async Task An_edit_that_changes_nothing_sends_nothing()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+
+        var result = await Change("port.md", here, editor: new FakeEditor(text => text));
+
+        Assert.Equal(MemoryChangeOutcome.NothingChanged, result.Outcome);
+        Assert.Empty(_registry.Writes);
+    }
+
+    [Fact]
+    public async Task An_edit_from_a_version_that_moved_on_meanwhile_is_refused_and_the_edit_is_kept()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        await Pull();
+        var editor = new FakeEditor(text =>
+        {
+            _registry.Change(project, "port.md", "port 4321, from the laptop", "laptop");
+            return "port 5678, mine";
+        });
+
+        var result = await Change("port.md", here, editor: editor);
+
+        Assert.Equal(MemoryChangeOutcome.Stale, result.Outcome);
+        Assert.Equal(2, result.Version);
+        Assert.Equal("port 5678, mine", File.ReadAllText(result.KeptAt!));
+        Assert.Equal("port 1234", File.ReadAllText(MemoryFile(here, "port.md")));
+    }
+
+    [Fact]
+    public async Task A_copy_here_with_changes_not_pushed_stops_the_edit_before_the_editor_opens()
+    {
+        var here = Checkout("alpha");
+        var folder = Project(here, here);
+        _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        await Pull();
+        Memory(folder, "port.md", "port 9999, not pushed");
+        var editor = new FakeEditor(text => "anything");
+
+        var result = await Change("port.md", here, editor: editor);
+
+        Assert.Equal(MemoryChangeOutcome.LocalChanges, result.Outcome);
+        Assert.Equal([MemoryFile(here, "port.md")], result.Blocked);
+        Assert.Null(editor.Opened);
+        Assert.Empty(_registry.Writes);
+    }
+
+    [Fact]
+    public async Task Create_sends_no_base_and_writes_the_new_file_here_so_the_next_push_has_nothing_to_send()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("MEMORY.md", "index"));
+        await Pull();
+
+        var result = await Change("notes/deploy.md", here, create: true, from: "deploy on fridays");
+        _registry.Pushes.Clear();
+        await Push();
+
+        Assert.Equal(MemoryChangeOutcome.Written, result.Outcome);
+        Assert.Equal(("notes/deploy.md", "deploy on fridays", (int?)null), Assert.Single(_registry.Writes));
+        Assert.Equal("deploy on fridays", File.ReadAllText(MemoryFile(here, "notes/deploy.md")));
+        Assert.Empty(_registry.Pushes);
+    }
+
+    [Fact]
+    public async Task Creating_a_file_the_registry_has_is_refused()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+
+        var result = await Change("port.md", here, create: true, from: "port 1");
+
+        Assert.Equal(MemoryChangeOutcome.Exists, result.Outcome);
+        Assert.Equal(1, result.Version);
+    }
+
+    [Fact]
+    public async Task Editing_a_file_the_registry_does_not_have_says_to_create_it()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+
+        var result = await Change("missing.md", here, from: "x");
+
+        Assert.Equal(MemoryChangeOutcome.NotFound, result.Outcome);
+        Assert.Contains("memory create missing.md", result.Detail);
+    }
+
+    [Fact]
+    public async Task Editing_the_index_keeps_this_machines_pointers_to_its_conflict_copies()
+    {
+        var here = Checkout("alpha");
+        var folder = Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("MEMORY.md", "- [Port](port.md): the port\n"), ("port.md", "v1"));
+        await Pull();
+        Memory(folder, "port.md", "mine");
+        _registry.Change(project, "port.md", "theirs", "laptop");
+        await Pull();
+        await Push();
+
+        var result = await Change("MEMORY.md", here, from: "- [Port](port.md): the port\n- [Build](build.md): how to build\n");
+
+        Assert.Equal(MemoryChangeOutcome.Written, result.Outcome);
+        var index = File.ReadAllLines(MemoryFile(here, "MEMORY.md"));
+        Assert.StartsWith("- [Conflict: port.md", index[0]);
+        Assert.Equal(["- [Port](port.md): the port", "- [Build](build.md): how to build"], index[1..]);
+        Assert.Equal(MemoryChangeOutcome.NothingChanged, (await Change("MEMORY.md", here, from: "- [Port](port.md): the port\n- [Build](build.md): how to build\n")).Outcome);
+    }
+
+    /// <summary>An editor that replaces the file the way many do: writes a new file and renames it over the old one.</summary>
+    private sealed class FakeEditor(Func<string, string> edit) : ITextEditor
+    {
+        public string? Opened { get; private set; }
+
+        public string? Open(string file)
+        {
+            Opened = File.ReadAllText(file);
+            var replacement = file + ".new";
+            File.WriteAllText(replacement, edit(Opened));
+            File.Move(replacement, file, overwrite: true);
+            return null;
+        }
+    }
+
     private sealed class FakeRegistry : IRegistryApi, ITranscriptApi, IMemoryApi, IProjectApi
     {
         private readonly Dictionary<(string Folder, string Path), (List<string> Versions, bool Deleted)> _files = [];
@@ -1250,6 +1425,49 @@ public sealed class MemorySyncTests : IDisposable
 
             return Task.FromResult(ApiResult<MemoryPushResponse>.Success(
                 new MemoryPushResponse { ProjectId = Guid.NewGuid(), ProjectName = Path.GetFileName(folder), Folder = folder, Files = outcomes }));
+        }
+
+        /// <summary>Every write a create or edit sent: path, content and base.</summary>
+        public List<(string Path, string Text, int? Base)> Writes { get; } = [];
+
+        public Task<ApiResult<RemoteMemoryFile>> GetMemoryFileAsync(Uri registry, string accessToken, Guid projectId, string path, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(_remote[projectId].Files.FirstOrDefault(f => f.Path == path) is { } file
+                ? ApiResult<RemoteMemoryFile>.Success(file)
+                : ApiResult<RemoteMemoryFile>.UnknownMemory($"No memory file {path}."));
+        }
+
+        // As the registry: a create of a path in use and an edit from an old base are refused with the current version.
+        public Task<ApiResult<MemoryWriteAnswer>> WriteMemoryFileAsync(
+            Uri registry, string accessToken, Guid machineId, Guid projectId, string path, byte[] content, int? baseVersion, CancellationToken cancellationToken)
+        {
+            Calls++;
+            Writes.Add((path, Encoding.UTF8.GetString(content), baseVersion));
+            var files = _remote[projectId].Files;
+            var index = files.FindIndex(f => f.Path == path);
+            if (index < 0 && baseVersion is not null)
+                return Task.FromResult(ApiResult<MemoryWriteAnswer>.UnknownMemory($"No memory file {path} to edit."));
+            if (index >= 0 && baseVersion is null)
+                return Task.FromResult(ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(MemoryWriteRefusal.Exists, files[index].Version, null, "exists")));
+            if (index >= 0 && baseVersion != files[index].Version)
+                return Task.FromResult(ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(MemoryWriteRefusal.Stale, files[index].Version, null, "stale")));
+
+            var sha = Convert.ToHexString(SHA256.HashData(content));
+            if (index >= 0 && files[index].Sha256 == sha)
+                return Task.FromResult(ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(MemoryWriteRefusal.None, files[index].Version, "unchanged")));
+            var version = index < 0 ? 1 : files[index].Version + 1;
+            var history = index < 0 ? [] : files[index].History.Count > 0 ? files[index].History : [new RemoteMemoryVersionBase { Version = files[index].Version }];
+            var written = new RemoteMemoryFile
+            {
+                Path = path, Version = version, Sha256 = sha, Content = content, MachineId = machineId, MachineName = "test",
+                History = [.. history, new RemoteMemoryVersionBase { Version = version, Base = baseVersion }],
+            };
+            if (index < 0)
+                files.Add(written);
+            else
+                files[index] = written;
+            return Task.FromResult(ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(MemoryWriteRefusal.None, version, index < 0 ? "created" : "versioned")));
         }
 
         public Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken)
