@@ -487,6 +487,9 @@ public sealed class ClusterSyncTests : IDisposable
         public Task<SessionCheck> CheckAsync(Uri registry, CancellationToken cancellationToken) =>
             Task.FromResult(new SessionCheck(registry, null, SessionVerification.Verified, "dev") { Token = Token });
 
+        public Task<SignInResult> SignInWithTokenAsync(Uri registry, string value, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+
         public Task<SignInResult> SignInAsync(Uri registry, SignInOptions options, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 

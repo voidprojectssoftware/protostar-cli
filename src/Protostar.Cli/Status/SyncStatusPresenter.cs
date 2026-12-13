@@ -90,8 +90,12 @@ internal static class SyncStatusPresenter
         {
             state = status.SignIn,
             login = status.Login,
-            accessToken = status.FromEnvironment
-                ? new { name = status.Token?.Name, readOnly = status.Token?.ReadOnly, expiresAt = status.Token?.ExpiresAt, problem = status.TokenProblem }
+            accessToken = status.IsAccessToken
+                ? new
+                {
+                    name = status.Token?.Name, readOnly = status.Token?.ReadOnly, expiresAt = status.Token?.ExpiresAt, problem = status.TokenProblem,
+                    source = status.FromEnvironment ? "environment" : "stored",
+                }
                 : null,
         }),
         ["hooks"] = Node(status.Hooks.Select(h => new { harness = h.Harness, settingsPath = h.SettingsPath, installed = h.Installed, error = h.Error })),
@@ -125,6 +129,17 @@ internal static class SyncStatusPresenter
                 SignInState.NotChecked => $"using the access token in {AuthConstants.TokenEnvVar} [{Theme.Muted}](not checked with the registry: --offline)[/]",
                 SignInState.Rejected => $"[{Theme.Fail}]the access token in {AuthConstants.TokenEnvVar} does not work[/]",
                 _ => $"[{Theme.Warn}]using the access token in {AuthConstants.TokenEnvVar}, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
+            };
+        }
+
+        if (status.IsAccessToken)
+        {
+            return status.SignIn switch
+            {
+                SignInState.SignedIn => $"[{Theme.Ok}]signed in[/]{who} with the {Markup.Escape(AccessTokenPresenter.Describe(status.Token!))}",
+                SignInState.NotChecked => $"signed in{who} with an access token [{Theme.Muted}](not checked with the registry: --offline)[/]",
+                SignInState.Rejected => $"[{Theme.Fail}]the access token this machine signed in with does not work[/]",
+                _ => $"[{Theme.Warn}]signed in{who} with an access token, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
             };
         }
 
@@ -175,6 +190,7 @@ internal static class SyncStatusPresenter
     {
         SyncProblem.NotSignedIn => $"Not signed in to {status.Registry.GetLeftPart(UriPartial.Authority)}, so nothing backs up. Run `protostar auth login`.",
         SyncProblem.SessionRejected when status.FromEnvironment => status.TokenProblem ?? $"The access token in {AuthConstants.TokenEnvVar} does not work.",
+        SyncProblem.SessionRejected when status.IsAccessToken => status.TokenProblem ?? "The access token this machine signed in with does not work.",
         SyncProblem.SessionRejected => "The registry refused the stored sign-in. Run `protostar auth login`.",
         SyncProblem.RegistryUnreachable => "The registry did not answer. Backups wait until it does; check the URL and your connection, or run `protostar status --offline`.",
         SyncProblem.NoHarness => "No harness was found to install capture hooks into. Pass --harness-home if it lives elsewhere.",
@@ -189,7 +205,7 @@ internal static class SyncStatusPresenter
 
     private static string Hint(SyncStatus status, CaptureKind kind) => status.Backups.First(b => b.Kind == kind).LastReason switch
     {
-        CaptureFailure.NotSignedIn or CaptureFailure.SessionExpired when status.FromEnvironment => $": {status.Backups.First(b => b.Kind == kind).LastError}",
+        CaptureFailure.NotSignedIn or CaptureFailure.SessionExpired when status.IsAccessToken => $": {status.Backups.First(b => b.Kind == kind).LastError}",
         CaptureFailure.NotSignedIn or CaptureFailure.SessionExpired => ": not signed in. Run `protostar auth login`.",
         CaptureFailure.RegistryUnreachable => ": the registry could not be reached. They resume on their own once it can.",
         CaptureFailure.NoCluster => $": {status.Backups.First(b => b.Kind == kind).LastError}",

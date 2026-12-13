@@ -15,6 +15,10 @@ internal sealed record StoredToken
     public string? Login { get; init; }
     public string? Name { get; init; }
 
+    /// <summary>Whether <see cref="AccessToken"/> is an access token stored by <c>auth login --token</c> rather than a browser sign-in's.</summary>
+    /// <remarks>Such a token is never refreshed, and the registry is asked what it is in each run, as with <c>PROTOSTAR_TOKEN</c> (ADR 0004).</remarks>
+    public bool IsAccessToken { get; init; }
+
     /// <summary>True once the access token is within 30s of expiry (treat as needing refresh).</summary>
     [JsonIgnore]
     public bool IsExpired => DateTimeOffset.UtcNow >= ExpiresAtUtc.AddSeconds(-30);

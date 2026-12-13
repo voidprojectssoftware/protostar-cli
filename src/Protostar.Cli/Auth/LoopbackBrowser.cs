@@ -16,10 +16,12 @@ namespace Protostar.Cli.Auth;
 internal sealed class LoopbackBrowser : IBrowser
 {
     private readonly bool _openBrowser;
+    private readonly Uri _registry;
 
-    public LoopbackBrowser(bool openBrowser)
+    public LoopbackBrowser(bool openBrowser, Uri registry)
     {
         _openBrowser = openBrowser;
+        _registry = registry;
         Port = FreeLoopbackPort();
         RedirectUri = $"http://127.0.0.1:{Port}{AuthConstants.CallbackPath}";
     }
@@ -40,6 +42,10 @@ internal sealed class LoopbackBrowser : IBrowser
         // The launcher shares the terminal and may print to it, so no waiting line runs under it.
         using (Waiting.Pause())
         {
+            // The redirect comes back to 127.0.0.1 here, which a browser on another machine, or none at all, cannot reach.
+            if (CannotComeBack())
+                Theme.Line(SignInPresenter.TokenRoute(_registry));
+
             var opened = _openBrowser && !IsHeadless() && BrowserLauncher.TryOpen(options.StartUrl);
 
             AnsiConsole.MarkupLine(opened
@@ -104,6 +110,12 @@ internal sealed class LoopbackBrowser : IBrowser
         return string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
             && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
     }
+
+    // An SSH session's browser, if it has one, runs on the machine the user sits at.
+    private static bool CannotComeBack() =>
+        IsHeadless()
+        || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SSH_CONNECTION"))
+        || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SSH_TTY"));
 
     private static async Task RespondAsync(HttpListenerContext context, int status, string message)
     {

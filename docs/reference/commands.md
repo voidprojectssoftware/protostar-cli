@@ -189,7 +189,7 @@ Needs attention:
 With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
 (`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`; and
-`login`; with `PROTOSTAR_TOKEN` set also `accessToken`, with `name`, `readOnly`, `expiresAt` and `problem`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
+`login`; with an access token in use also `accessToken`, with `name`, `readOnly`, `expiresAt`, `problem` and `source`, `environment` for `PROTOSTAR_TOKEN` or `stored` for `auth login --token`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
 per `kind`: `skills`, `sessions`, `memory`, `agents`, with `failing`, `lastSuccessAt`,
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
@@ -1765,8 +1765,8 @@ Authenticate to the protostar registry.
 
 ### `protostar auth login`
 
-Sign in via your browser and store the session. Refused while `PROTOSTAR_TOKEN` is set, since the access token would
-be used instead of the sign-in.
+Sign in via your browser, or with an access token on a machine the browser cannot come back to, and store the session.
+Refused while `PROTOSTAR_TOKEN` is set, since that access token would be used instead of the sign-in.
 
 | Option | Description |
 |---|---|
@@ -1774,24 +1774,35 @@ be used instead of the sign-in.
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider (e.g. `github`). |
 | `--no-browser` | Print the sign-in URL instead of opening a browser automatically. |
 | `--timeout <SECONDS>` | How long to wait for the browser sign-in to complete (default `300`). |
+| `--token <TOKEN>` | Sign this machine in with an [access token](configuration.md#access-tokens) instead of a browser. The value stays in your shell history and is shown to other users by `ps`; `--token-stdin` avoids both. |
+| `--token-stdin` | As `--token`, reading the token from standard input, such as a pipe or a file. |
+
+With `--token` or `--token-stdin` the registry is asked about the token first; a wrong, revoked or expired token, or a
+registry that does not answer, saves nothing and says why. The token is stored in `credentials.json` as a browser
+sign-in is, and this machine is the token's (its name, in the registry). When the browser sign-in starts on a machine
+with no display, or in an SSH session, it prints the two commands of this route on one line.
+See [Remote machines](../get-started/authenticate.md#remote-machines).
 
 ### `protostar auth status`
 
 Show whether you are signed in to the registry, and where that registry came from
 (`--registry`, `PROTOSTAR_REGISTRY_URL`, the saved default, or the built-in default).
 
-With `PROTOSTAR_TOKEN` set, it names the access token in use instead, when it expires and whether it is read-only, or
-says why the registry does not accept it. The token's value is never printed.
+With `PROTOSTAR_TOKEN` set, or a machine signed in with `auth login --token`, it names the access token in use, when it
+expires and whether it is read-only, or says why the registry does not accept it. The token's value is never printed.
 
 ### `protostar auth logout`
 
-Remove the stored session for the registry. The saved default registry is kept.
+Remove the stored session for the registry, a stored access token included. The saved default registry is kept. A
+removed access token still works elsewhere until it expires or is revoked.
 
 ### `protostar auth token create`
 
-Create an access token for a machine without a browser, such as a container. The value is printed alone on standard
-output, this once; everything about it goes to standard error, so `$(protostar auth token create --name ci)` is the
-value. Set [`PROTOSTAR_TOKEN`](configuration.md#access-tokens) to it where it is used.
+Create an access token for a machine without a browser, such as a remote machine or a container. The value is printed
+alone on standard output, this once; everything about it goes to standard error, so
+`$(protostar auth token create --name ci)` is the value. Standard error also has the `auth login --registry URL --token
+VALUE` command that signs another machine in with it, ready to paste, the one other place the value is shown. In a
+container, set [`PROTOSTAR_TOKEN`](configuration.md#access-tokens) to it instead.
 
 | Option | Description |
 |---|---|
@@ -1812,8 +1823,8 @@ ones are not. `--json` prints an array of objects with `id`, `name`, `readOnly`,
 
 `protostar auth token revoke NAME` stops a token working, from its next request on.
 
-The three `auth token` commands need a browser sign-in: they refuse to run while `PROTOSTAR_TOKEN` is set, and the
-registry refuses them with any access token. They need a registry that lists the `access-tokens` capability.
+The three `auth token` commands need a browser sign-in: they refuse to run while `PROTOSTAR_TOKEN` is set or the machine
+is signed in with an access token, and the registry refuses them with any access token. They need a registry that lists the `access-tokens` capability.
 
 See [Authenticate to a registry](../get-started/authenticate.md).
 

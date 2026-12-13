@@ -15,14 +15,29 @@ namespace Protostar.Cli.Unit;
 internal static class EnvironmentTokens
 {
     /// <summary><c>PROTOSTAR_TOKEN</c> is not set.</summary>
-    public static IEnvironmentToken None { get; } = new Fake(false, null);
+    public static IEnvironmentToken None { get; } = new Fake(false);
 
-    /// <summary>It is set, and the registry said it is <paramref name="current"/>.</summary>
-    public static IEnvironmentToken Set(AccessTokenInfo? current = null) => new Fake(true, current);
+    /// <summary>It is set.</summary>
+    public static IEnvironmentToken Set() => new Fake(true);
 
-    private sealed record Fake(bool IsSet, AccessTokenInfo? Current) : IEnvironmentToken
+    private sealed record Fake(bool IsSet) : IEnvironmentToken
     {
         public Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+}
+
+/// <summary>Stand-ins for <see cref="IAccessTokenCheck"/>.</summary>
+internal static class AccessTokenChecks
+{
+    /// <summary>No access token is in use, and none is ever checked.</summary>
+    public static IAccessTokenCheck Unused { get; } = Described(null);
+
+    /// <summary>The registry has described <paramref name="current"/> as the token in use; nothing more is checked.</summary>
+    public static IAccessTokenCheck Described(AccessTokenInfo? current) => new Fake(current);
+
+    private sealed record Fake(AccessTokenInfo? Current) : IAccessTokenCheck
+    {
+        public Task<TokenCheck> CheckAsync(Uri registry, string value, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }
 
@@ -54,7 +69,7 @@ public sealed class EnvironmentTokenTests
     [Fact]
     public async Task It_wins_over_a_stored_session_and_is_never_saved()
     {
-        var provider = new AccessTokenProvider(new NoStore(), Token(new Stub(_ => (HttpStatusCode.OK, Current))));
+        var provider = new AccessTokenProvider(new NoStore(), Token(new Stub(_ => (HttpStatusCode.OK, Current))), AccessTokenChecks.Unused);
 
         Assert.Equal(Value, (await provider.GetSessionAsync(Registry, CancellationToken.None)).Session!.AccessToken);
     }
@@ -134,13 +149,13 @@ public sealed class EnvironmentTokenTests
     public void The_machine_is_the_tokens_and_registering_it_is_remembered_for_this_run()
     {
         var info = new AccessTokenInfo { Name = "ci", MachineId = Guid.NewGuid() };
-        var machine = new MachineIdentity(EnvironmentTokens.Set(info));
+        var machine = new MachineIdentity(EnvironmentTokens.Set(), AccessTokenChecks.Described(info));
 
         Assert.Equal((info.MachineId, "ci"), (machine.Get().Id, machine.Get().Name));
         Assert.False(machine.IsRegisteredWith(Registry));
         machine.MarkRegistered(Registry);
         Assert.True(machine.IsRegisteredWith(Registry));
-        Assert.False(new MachineIdentity(EnvironmentTokens.Set(info)).IsRegisteredWith(Registry));
+        Assert.False(new MachineIdentity(EnvironmentTokens.Set(), AccessTokenChecks.Described(info)).IsRegisteredWith(Registry));
     }
 
     [Fact]
@@ -165,7 +180,7 @@ public sealed class EnvironmentTokenTests
     private static EnvironmentToken Token(Stub stub, string? value = Value)
     {
         var api = new RegistryApi(stub);
-        return new EnvironmentToken(new RegistryCapabilities(api), api, value);
+        return new EnvironmentToken(new AccessTokenCheck(new RegistryCapabilities(api), api), value);
     }
 
     private sealed class Stub(Func<HttpRequestMessage, (HttpStatusCode, string)> current, string meta = Meta) : HttpMessageHandler

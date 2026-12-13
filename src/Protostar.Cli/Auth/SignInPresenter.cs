@@ -1,3 +1,4 @@
+using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 
 namespace Protostar.Cli.Auth;
@@ -20,6 +21,42 @@ internal static class SignInPresenter
         return 0;
     }
 
+    /// <summary>Renders a sign-in with an access token and returns the exit code (0 when signed in, otherwise 1).</summary>
+    /// <remarks>Never prints the token: a refused value is not quoted back, and the problem comes from <see cref="IAccessTokenCheck"/>, which never quotes one.</remarks>
+    public static int RenderTokenSignIn(SignInResult result)
+    {
+        var authority = Markup.Escape(Authority(result.Registry));
+        if (result.Failure == SignInFailure.SaveFailed)
+        {
+            foreach (var line in Problem(result))
+                AnsiConsole.MarkupLine(line);
+            return 1;
+        }
+
+        if (!result.Succeeded)
+        {
+            var wayOut = result.Failure == SignInFailure.Rejected
+                ? " Create a new one with `protostar auth token create --name NAME` on a machine that is signed in."
+                : string.Empty;
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not signed in[/] to [{Theme.Muted}]{authority}[/], and nothing was saved. {Markup.Escape(result.Detail ?? string.Empty)}{wayOut}");
+            return 1;
+        }
+
+        var token = result.Token!;
+        var who = result.Login is { Length: > 0 } login ? $" as [{Theme.Accent}]{Markup.Escape(login)}[/]" : string.Empty;
+        AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed in[/] to [{Theme.Muted}]{authority}[/]{who} with the {Markup.Escape(AccessTokenPresenter.Describe(token))}.");
+        AnsiConsole.MarkupLine($"[{Theme.Muted}]This machine is '{Markup.Escape(token.Name)}' in the registry, as is everything else that uses the token.{(token.ReadOnly ? " " + AccessTokenPresenter.ReadOnly : "")}[/]");
+        return 0;
+    }
+
+    /// <summary>The one line that tells a machine the browser cannot come back to how to sign in with an access token instead.</summary>
+    public static string TokenRoute(Uri registry)
+    {
+        var url = Authority(registry);
+        return $"[{Theme.Muted}]No browser can come back to this machine? Run[/] [{Theme.Accent}]{Markup.Escape(ShellWord.Inline($"protostar auth token create --registry {url} --name NAME"))}[/] " +
+            $"[{Theme.Muted}]on one that is signed in, then[/] [{Theme.Accent}]{Markup.Escape(ShellWord.Inline($"protostar auth login --registry {url} --token-stdin"))}[/] [{Theme.Muted}]here.[/]";
+    }
+
     /// <summary>Renders <c>auth status</c>; always exits 0, since "not logged in" is an answer, not an error.</summary>
     /// <param name="check">The session check.</param>
     /// <param name="source">Where the registry checked was chosen, shown so a surprising registry can be traced.</param>
@@ -29,9 +66,18 @@ internal static class SignInPresenter
         var login = Markup.Escape(check.Login ?? "(unknown)");
         switch (check.Verification)
         {
-            case SessionVerification.Verified when check.Token is { } token:
+            case SessionVerification.Verified when check.Token is { } token && check.FromEnvironment:
                 Theme.Line($"{Theme.Done}[{Theme.Ok}]Using the {Markup.Escape(AccessTokenPresenter.Describe(token))}[/] for [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
                 AnsiConsole.MarkupLine($"[{Theme.Muted}]It comes from {AuthConstants.TokenEnvVar}, which is used instead of any stored sign-in.[/]");
+                break;
+            case SessionVerification.Verified when check.Token is { } token:
+                Theme.Line($"{Theme.Done}[{Theme.Ok}]Logged in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/] with the {Markup.Escape(AccessTokenPresenter.Describe(token))}.");
+                AnsiConsole.MarkupLine($"[{Theme.Muted}]It was stored by `protostar auth login --token`; `protostar auth logout` removes it from this machine.[/]");
+                break;
+            case var verification when check.IsAccessToken && !check.FromEnvironment:
+                Theme.Line(verification == SessionVerification.Unreachable
+                    ? $"{Theme.Warning}[{Theme.Warn}]Logged in[/] to [{Theme.Muted}]{authority}[/] with an access token [{Theme.Muted}](could not verify it; the registry may be unreachable).[/]"
+                    : $"{Theme.Failed}[{Theme.Fail}]The access token this machine signed in with does not work[/] for [{Theme.Muted}]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
                 break;
             case var verification when check.FromEnvironment:
                 Theme.Line(verification == SessionVerification.Unreachable

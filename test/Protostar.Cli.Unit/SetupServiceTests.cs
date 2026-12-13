@@ -971,6 +971,9 @@ public sealed class SetupServiceTests
             return Task.FromResult(new SessionCheck(registry, null, Verification, "dev") { FromEnvironment = Token is not null || Problem is not null, Token = Token, Problem = Problem });
         }
 
+        public Task<SignInResult> SignInWithTokenAsync(Uri registry, string value, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+
         public Task<SignInResult> SignInAsync(Uri registry, SignInOptions options, CancellationToken cancellationToken)
         {
             Calls.Add("sign-in");

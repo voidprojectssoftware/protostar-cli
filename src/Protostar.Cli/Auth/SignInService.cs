@@ -13,19 +13,21 @@ internal sealed class SignInService : ISignInService
     private readonly ITokenStore _tokens;
     private readonly IAccessTokenProvider _sessions;
     private readonly IDefaultRegistryStore _defaultRegistry;
+    private readonly IAccessTokenCheck _check;
 
-    public SignInService(ITokenStore tokens, IAccessTokenProvider sessions, IDefaultRegistryStore defaultRegistry)
+    public SignInService(ITokenStore tokens, IAccessTokenProvider sessions, IDefaultRegistryStore defaultRegistry, IAccessTokenCheck check)
     {
         _tokens = tokens;
         _sessions = sessions;
         _defaultRegistry = defaultRegistry;
+        _check = check;
     }
 
     /// <inheritdoc />
     public async Task<SessionCheck> CheckAsync(Uri registry, CancellationToken cancellationToken)
     {
         var lookup = await _sessions.GetSessionAsync(registry, cancellationToken);
-        if (lookup.FromEnvironment)
+        if (lookup.IsAccessToken)
         {
             // The lookup asked the registry about the token; userinfo is for browser sign-ins and refuses one.
             var verification = lookup.State switch
@@ -36,7 +38,7 @@ internal sealed class SignInService : ISignInService
             };
             return new SessionCheck(registry, lookup.Session, verification, lookup.Session?.Login)
             {
-                FromEnvironment = true,
+                FromEnvironment = lookup.FromEnvironment,
                 Token = lookup.Token,
                 Problem = lookup.Problem,
             };
@@ -96,7 +98,7 @@ internal sealed class SignInService : ISignInService
                 return Fail(SignInFailure.Incompatible, incompatibility);
         }
 
-        var browser = new LoopbackBrowser(openBrowser: !options.NoBrowser);
+        var browser = new LoopbackBrowser(openBrowser: !options.NoBrowser, registry);
         var (oidc, discoveryError) = await OidcClientFactory.CreateAsync(registry, browser, cancellationToken);
         if (oidc is null)
             return Fail(SignInFailure.RegistryUnreachable, discoveryError);
@@ -158,5 +160,34 @@ internal sealed class SignInService : ISignInService
             : Fail(SignInFailure.SaveFailed, null);
 
         SignInResult Fail(SignInFailure failure, string? detail) => new(failure, detail, registry, null);
+    }
+
+    /// <inheritdoc />
+    public async Task<SignInResult> SignInWithTokenAsync(Uri registry, string value, CancellationToken cancellationToken)
+    {
+        _ = ProtostarPaths.ConfigDir();
+
+        var check = await _check.CheckAsync(registry, value, cancellationToken);
+        var failure = check.Failure switch
+        {
+            TokenCheckFailure.None => SignInFailure.None,
+            TokenCheckFailure.Unreachable => SignInFailure.RegistryUnreachable,
+            TokenCheckFailure.Incompatible => SignInFailure.Incompatible,
+            _ => SignInFailure.Rejected,
+        };
+        if (failure != SignInFailure.None)
+            return new SignInResult(failure, check.Problem, registry, null);
+
+        var token = check.Token!;
+        var saved = _tokens.Save(new StoredToken
+        {
+            Registry = RegistryEndpoint.CredentialKey(registry),
+            AccessToken = value,
+            ExpiresAtUtc = token.ExpiresAt,
+            Login = check.Login,
+            IsAccessToken = true,
+        }) && _defaultRegistry.Save(registry);
+
+        return new SignInResult(saved ? SignInFailure.None : SignInFailure.SaveFailed, null, registry, check.Login) { Token = token };
     }
 }

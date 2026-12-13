@@ -19,6 +19,13 @@ internal interface ISignInService
     /// The default is what commands use without <c>--registry</c> or <c>PROTOSTAR_REGISTRY_URL</c>, hooks included.
     /// </remarks>
     Task<SignInResult> SignInAsync(Uri registry, SignInOptions options, CancellationToken cancellationToken);
+
+    /// <summary>Signs this machine in to <paramref name=registry/> with the access token <paramref name=value/>, stores it, and makes it the default registry.</summary>
+    /// <remarks>
+    /// Asks the registry what the token is first, so a wrong, revoked or expired token, or a registry that does not answer, saves
+    /// nothing. The token is stored as a browser sign-in is, replacing any session for the registry (ADR 0004).
+    /// </remarks>
+    Task<SignInResult> SignInWithTokenAsync(Uri registry, string value, CancellationToken cancellationToken);
 }
 
 /// <summary>How the browser sign-in runs.</summary>
@@ -53,10 +60,13 @@ internal sealed record SessionCheck(Uri Registry, StoredToken? Session, SessionV
     /// <summary>Whether the access token in <c>PROTOSTAR_TOKEN</c> was checked rather than a stored session.</summary>
     public bool FromEnvironment { get; init; }
 
-    /// <summary>What that access token is, when it was verified.</summary>
+    /// <summary>Whether an access token was checked, from <c>PROTOSTAR_TOKEN</c> or stored by <c>auth login --token</c>.</summary>
+    public bool IsAccessToken => FromEnvironment || Session is { IsAccessToken: true };
+
+    /// <summary>What the access token is, when it was verified.</summary>
     public AccessTokenInfo? Token { get; init; }
 
-    /// <summary>Why that access token cannot be used, for people.</summary>
+    /// <summary>Why the access token cannot be used, for people.</summary>
     public string? Problem { get; init; }
 }
 
@@ -85,7 +95,7 @@ internal enum SignInFailure
     SaveFailed,
 }
 
-/// <summary>The outcome of a browser sign-in.</summary>
+/// <summary>The outcome of a sign-in, through the browser or with an access token.</summary>
 /// <param name="Failure">Why it did not complete, or <see cref="SignInFailure.None"/>.</param>
 /// <param name="Detail">The error text for a failure that has one.</param>
 /// <param name="Registry">The registry signed in to.</param>
@@ -93,4 +103,7 @@ internal enum SignInFailure
 internal sealed record SignInResult(SignInFailure Failure, string? Detail, Uri Registry, string? Login)
 {
     public bool Succeeded => Failure == SignInFailure.None;
+
+    /// <summary>The access token signed in with; <c>null</c> for a browser sign-in.</summary>
+    public AccessTokenInfo? Token { get; init; }
 }

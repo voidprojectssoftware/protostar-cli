@@ -388,6 +388,9 @@ public sealed class SyncStatusTests : IDisposable
             return Check ?? new SessionCheck(registry, null, SessionVerification.Verified, "dev");
         }
 
+        public Task<SignInResult> SignInWithTokenAsync(Uri registry, string value, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+
         public Task<SignInResult> SignInAsync(Uri registry, SignInOptions options, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

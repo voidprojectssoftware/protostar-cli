@@ -193,8 +193,10 @@ cluster go back to your other machines, and something new you make is backed up
 with the command that adds it. `protostar sync --all` goes back to everything.
 See [Sync one cluster](../reference/commands.md#sync-one-cluster).
 
-In a container, set [`PROTOSTAR_TOKEN`](../reference/configuration.md#access-tokens)
-instead of signing in.
+On a remote machine, where the browser sign-in cannot come back, sign in with an access token:
+`protostar auth token create --name NAME` on a machine that is signed in prints the `auth login` command to paste there.
+See [Remote machines](authenticate.md#remote-machines). In a container, set
+[`PROTOSTAR_TOKEN`](../reference/configuration.md#access-tokens) instead of signing in.
 
 The pages that follow explain each step on its own, for when you want to run one
 by itself.

@@ -32,6 +32,7 @@ services.AddSingleton<ISkillService, SkillService>();
 services.AddSingleton<IHookInstallService, HookInstallService>();
 services.AddSingleton<ITokenStore, TokenStore>();
 services.AddSingleton<IDefaultRegistryStore, DefaultRegistryStore>();
+services.AddSingleton<IAccessTokenCheck, AccessTokenCheck>();
 services.AddSingleton<IEnvironmentToken, EnvironmentToken>();
 services.AddSingleton<IAccessTokenProvider, AccessTokenProvider>();
 services.AddSingleton<IAccessTokenManager, AccessTokenManager>();
@@ -274,16 +275,16 @@ app.Configure(config =>
     {
         auth.SetDescription("Authenticate to the protostar registry.");
         auth.AddCommand<LoginCommand>("login")
-            .WithDescription("Sign in to the registry via your browser and store the session.");
+            .WithDescription("Sign in to the registry via your browser, or with an access token on a machine without one, and store the session.");
         auth.AddCommand<LogoutCommand>("logout")
             .WithDescription("Remove the stored session for the registry.");
         auth.AddCommand<StatusCommand>("status")
             .WithDescription("Show whether you are signed in to the registry, or which access token is in use.");
         auth.AddBranch("token", token =>
         {
-            token.SetDescription("Create, list and revoke access tokens, which sign in a machine without a browser, such as a container.");
+            token.SetDescription("Create, list and revoke access tokens, which sign in a machine without a browser, such as a remote machine or a container.");
             token.AddCommand<TokenCreateCommand>("create")
-                .WithDescription("Create an access token and show its value once. Set PROTOSTAR_TOKEN to it where it is used.");
+                .WithDescription("Create an access token and show its value once, with the command that signs another machine in with it.");
             token.AddCommand<TokenListCommand>("list")
                 .WithDescription("List your access tokens, expired ones included. Never their values.");
             token.AddCommand<TokenRevokeCommand>("revoke")

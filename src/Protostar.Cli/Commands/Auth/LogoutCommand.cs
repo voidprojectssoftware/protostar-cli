@@ -42,7 +42,7 @@ internal sealed class LogoutCommand : Command<LogoutCommand.Settings>
         if (_environment.IsSet)
             AnsiConsole.MarkupLine($"[{Theme.Warn}]{AuthConstants.TokenEnvVar} is set[/], and its access token stays in use until you unset it.");
 
-        if (_tokens.Load(registry) is null)
+        if (_tokens.Load(registry) is not { } stored)
         {
             AnsiConsole.MarkupLine($"Not logged in to [{Theme.Muted}]{Markup.Escape(authority)}[/].");
             return 0;
@@ -50,6 +50,9 @@ internal sealed class LogoutCommand : Command<LogoutCommand.Settings>
 
         _tokens.Delete(registry);
         AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed out[/] of [{Theme.Muted}]{Markup.Escape(authority)}[/].");
+        // Removing it here does not stop it working anywhere else it was pasted.
+        if (stored.IsAccessToken)
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]The access token was removed from this machine and still works until it expires. `protostar auth token revoke NAME` on a machine signed in through the browser stops it.[/]");
         return 0;
     }
 }

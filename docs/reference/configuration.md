@@ -69,6 +69,12 @@ capture hooks use it, with nothing stored.
 
 [Run it in a container](/registry/self-hosting/containers) walks through it.
 
+On a machine you log into, sign in with the token instead: `protostar auth login --registry URL --token-stdin` (or
+`--token VALUE`, which `auth token create` prints ready to paste). The registry checks it first, and it is then stored
+in `credentials.json` as a browser sign-in is, mode 600. It is used as `PROTOSTAR_TOKEN` is, with the token's machine
+and the same read-only rules, but `PROTOSTAR_TOKEN` still wins over it when set, and `auth logout` removes it. See
+[Remote machines](../get-started/authenticate.md#remote-machines).
+
 ### Harness root resolution order
 
 When `install-hooks` decides which directory to write to, it checks, in order:

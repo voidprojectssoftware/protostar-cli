@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
@@ -13,17 +14,30 @@ internal static class AccessTokenPresenter
     public const string ReadOnly = "The access token in use is read-only, so nothing is backed up from here.";
 
     /// <summary>Prints the new token's value, alone on standard output, and everything about it on standard error.</summary>
-    /// <remarks>So <c>$(protostar auth token create --name ci)</c> is the value and nothing else.</remarks>
+    /// <remarks>
+    /// So <c>$(protostar auth token create --name ci)</c> is the value and nothing else. The <c>auth login</c> command that signs another
+    /// machine in with it, the value included, follows on standard error: the one other place the value is shown.
+    /// </remarks>
     public static int RenderCreated(TokenResult<CreatedAccessToken> result)
     {
         if (result.Value is not { } created)
             return Failed(result.Error);
 
         var token = created.AccessToken;
+        var registry = RegistryEndpoint.CredentialKey(result.Registry!);
         Console.Error.WriteLine(
-            $"Created the {(token.ReadOnly ? "read-only " : "")}access token '{token.Name}' for {RegistryEndpoint.CredentialKey(result.Registry!)}. It works until {Day(token.ExpiresAt)}.");
-        Console.Error.WriteLine($"This is the only time its value is shown. Set {AuthConstants.TokenEnvVar} to it where it is used:");
+            $"Created the {(token.ReadOnly ? "read-only " : "")}access token '{token.Name}' for {registry}. It works until {Day(token.ExpiresAt)}.");
+        Console.Error.WriteLine("This is the only time its value is shown:");
         Console.Out.WriteLine(created.Value);
+
+        // The value is the registry's, letters and digits after the prefix, so a command can always carry it; the check is for a registry that sent otherwise.
+        if (ShellWord.Line($"protostar auth login --registry {registry} --token {created.Value}") is { } login)
+        {
+            Console.Error.WriteLine("To sign another machine in with it, run this there:");
+            Console.Error.WriteLine($"  {login}");
+        }
+
+        Console.Error.WriteLine($"In a container, set {AuthConstants.TokenEnvVar} to it instead.");
         return 0;
     }
 

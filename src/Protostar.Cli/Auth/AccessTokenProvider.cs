@@ -12,10 +12,13 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
 
     private readonly IEnvironmentToken _environment;
 
-    public AccessTokenProvider(ITokenStore tokens, IEnvironmentToken environment)
+    private readonly IAccessTokenCheck _check;
+
+    public AccessTokenProvider(ITokenStore tokens, IEnvironmentToken environment, IAccessTokenCheck check)
     {
         _tokens = tokens;
         _environment = environment;
+        _check = check;
     }
 
     /// <inheritdoc />
@@ -31,6 +34,8 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
         var stored = _tokens.Load(registry);
         if (stored is null)
             return new SessionLookup(SessionState.None, null);
+        if (stored.IsAccessToken)
+            return await StoredAccessTokenAsync(registry, stored, cancellationToken);
         if (!stored.IsExpired)
             return new SessionLookup(SessionState.Current, stored);
         if (stored.RefreshToken is not { Length: > 0 } refreshToken)
@@ -64,5 +69,21 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
         };
         _tokens.Save(stored);
         return new SessionLookup(SessionState.Current, stored);
+    }
+
+    // Asked about in every run, as PROTOSTAR_TOKEN is: its machine, and whether it is read-only, come from the registry.
+    private async Task<SessionLookup> StoredAccessTokenAsync(Uri registry, StoredToken stored, CancellationToken cancellationToken)
+    {
+        var check = await _check.CheckAsync(registry, stored.AccessToken, cancellationToken);
+        return check.Failure switch
+        {
+            TokenCheckFailure.None => new SessionLookup(SessionState.Current, stored with { Login = check.Login ?? stored.Login }) { Token = check.Token },
+            TokenCheckFailure.Unreachable => new SessionLookup(SessionState.RegistryUnreachable, stored) { Problem = check.Problem },
+            TokenCheckFailure.Refused => new SessionLookup(SessionState.Expired, stored)
+            {
+                Problem = $"{check.Problem} Sign this machine in with a new one: create it with `protostar auth token create` on a machine that is signed in, then run `protostar auth login --token-stdin` here.",
+            },
+            _ => new SessionLookup(SessionState.Expired, stored) { Problem = check.Problem },
+        };
     }
 }

@@ -3,7 +3,10 @@ using Protostar.Cli.Registry;
 namespace Protostar.Cli.Auth;
 
 /// <summary>Creates, lists and revokes the user's access tokens, for <c>auth token</c>.</summary>
-/// <remarks>Needs a browser sign-in: the registry lets no access token manage tokens, so neither does this while one is in use.</remarks>
+/// <remarks>
+/// Needs a browser sign-in: the registry lets no access token manage tokens, so neither does this while one is in use, from
+/// <c>PROTOSTAR_TOKEN</c> or stored by <c>auth login --token</c>.
+/// </remarks>
 internal interface IAccessTokenManager
 {
     /// <summary>Creates a token that lives for <paramref name="lifetime"/>.</summary>
@@ -82,6 +85,8 @@ internal sealed class AccessTokenManager : IAccessTokenManager
 
         var authority = RegistryEndpoint.CredentialKey(registry);
         var lookup = await _sessions.GetSessionAsync(registry, cancellationToken);
+        if (lookup.IsAccessToken)
+            return Fail("access_token_in_use", $"An access token cannot manage access tokens, and this machine is signed in to {authority} with one. Run this on a machine signed in through the browser.");
         switch (lookup.State)
         {
             case SessionState.None:

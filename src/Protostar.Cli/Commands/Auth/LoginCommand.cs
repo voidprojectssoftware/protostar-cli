@@ -6,9 +6,9 @@ using Spectre.Console.Cli;
 namespace Protostar.Cli.Commands.Auth;
 
 /// <summary>
-/// <c>protostar auth login</c>: signs in to the registry through the browser and stores the session.
+/// <c>protostar auth login</c>: signs in to the registry through the browser, or with an access token, and stores the session.
 /// </summary>
-/// <remarks>The flow lives in <see cref="SignInService"/>, shared with <c>protostar setup</c>.</remarks>
+/// <remarks>The flows live in <see cref="SignInService"/>; the browser one is shared with <c>protostar setup</c>.</remarks>
 internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
 {
     private readonly ISignInService _signIn;
@@ -34,6 +34,21 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         [CommandOption("--timeout <SECONDS>")]
         [Description("How long to wait for the browser sign-in to complete (default 300).")]
         public int TimeoutSeconds { get; init; } = 300;
+
+        [CommandOption("--token <TOKEN>")]
+        [Description("Sign this machine in with an access token instead of a browser (`protostar auth token create` makes one). " +
+            "A value given here is kept in your shell history and shown to other users by ps; --token-stdin is not.")]
+        public string? Token { get; init; }
+
+        [CommandOption("--token-stdin")]
+        [Description("Like --token, with the access token read from standard input, such as a pipe or a file.")]
+        public bool TokenStdin { get; init; }
+
+        public override ValidationResult Validate() =>
+            Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
+            : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
+            : TokenStdin && !Console.IsInputRedirected ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar auth login --token-stdin < token.txt`.")
+            : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -52,8 +67,16 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         // A sign-in would be stored and then ignored, so say so rather than open a browser.
         if (_environment.IsSet)
         {
-            AnsiConsole.MarkupLine($"[{Theme.Fail}]{AuthConstants.TokenEnvVar} is set[/], and its access token is used instead of any sign-in. Unset it to sign in with a browser.");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{AuthConstants.TokenEnvVar} is set[/], and its access token is used instead of any sign-in. Unset it to sign in here.");
             return 1;
+        }
+
+        if (settings.Token is not null || settings.TokenStdin)
+        {
+            // Console.In reads synchronously and ignores cancellation, so the read runs on the thread pool.
+            var value = settings.Token ?? await Task.Run(Console.In.ReadToEnd, CancellationToken.None).WaitAsync(cancellation);
+            return SignInPresenter.RenderTokenSignIn(await Waiting.ForAsync(
+                $"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInWithTokenAsync(registry, value.Trim(), cancellation)));
         }
 
         var options = new SignInOptions(settings.Provider, settings.NoBrowser, TimeSpan.FromSeconds(settings.TimeoutSeconds));
