@@ -29,21 +29,21 @@ internal static class SelfRemoval
     }
 
     /// <summary>
-    /// Schedules removal of <paramref name="retryTargets"/> (files and/or directories) once this
-    /// process exits, by spawning a detached helper that retries the delete until the running image
-    /// is unlocked. When <paramref name="pruneEmptyDir"/> is given, the helper also removes that
-    /// directory non-recursively at the end — so an install whose own files we deleted out of a
-    /// shared directory leaves no empty folder, while a directory that still holds unrelated files is
-    /// left untouched. Windows only.
+    /// Schedules removal of <paramref name="files"/> once this process exits, then of each of
+    /// <paramref name="emptyFolders"/> in order. Windows only.
     /// </summary>
-    public static void ScheduleAfterExit(IReadOnlyList<string> retryTargets, string? pruneEmptyDir)
+    /// <remarks>
+    /// A detached helper retries the file deletes until the running image is unlocked. The folders are
+    /// removed without their contents, so one that still holds a file of someone else's stays.
+    /// </remarks>
+    public static void ScheduleAfterExit(IReadOnlyList<string> files, IReadOnlyList<string> emptyFolders)
     {
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("Deferred self-removal is only needed on Windows.");
 
         var scriptPath = Path.Combine(Path.GetTempPath(), $"protostar-uninstall-{Guid.NewGuid():N}.cmd");
         // ASCII batch, no BOM: cmd.exe mis-parses a UTF-8 BOM on the first line.
-        File.WriteAllText(scriptPath, BuildScript(retryTargets, pruneEmptyDir), new UTF8Encoding(false));
+        File.WriteAllText(scriptPath, BuildScript(files, emptyFolders), new UTF8Encoding(false));
 
         var psi = new ProcessStartInfo
         {
@@ -65,19 +65,17 @@ internal static class SelfRemoval
     }
 
     /// <summary>
-    /// Builds the batch the helper runs: delete the targets, and while any survive (the running
-    /// image is still locked) wait a beat and retry, then prune the emptied directory and delete the
-    /// script itself. Internal for unit testing.
+    /// Builds the batch the helper runs: delete the files, and while any survive (the running image is
+    /// still locked) wait a beat and retry, then remove the folders that are empty and delete the script
+    /// itself. Internal for unit testing.
     /// </summary>
-    internal static string BuildScript(IReadOnlyList<string> retryTargets, string? pruneEmptyDir)
+    internal static string BuildScript(IReadOnlyList<string> files, IReadOnlyList<string> emptyFolders)
     {
-        // The only per-run lines are one delete and one "is it still there?" check per target,
-        // because the target count varies; everything else is fixed below.
-        var deletes = string.Join("\n", retryTargets.Select(DeleteCommand));
-        var existsChecks = string.Join("\n", retryTargets.Select(target => $"if exist \"{target}\" goto wait"));
-        // Only when clearing loose files out of a directory we do not own wholesale: a non-recursive
-        // rmdir that succeeds only if those files left the directory empty, and is harmless otherwise.
-        var prune = pruneEmptyDir is null ? "" : $"rmdir \"{pruneEmptyDir}\" 2>nul\n";
+        // Only files are deleted, never a folder with what is in it: the folder may be shared.
+        var deletes = string.Join("\n", files.Select(file => $"del /F /Q \"{file}\" 2>nul"));
+        var existsChecks = string.Join("\n", files.Select(file => $"if exist \"{file}\" goto wait"));
+        // rmdir without /S fails on a folder that is not empty, which is what keeps someone else's files.
+        var prune = string.Concat(emptyFolders.Select(folder => $"rmdir \"{folder}\" 2>nul\n"));
 
         // Notes on the fixed parts:
         //  - ping is a reliable ~1s sleep when detached without a console; `timeout` errors there
@@ -104,10 +102,4 @@ internal static class SelfRemoval
         // cmd.exe wants CRLF line endings; normalise regardless of how this source file is checked out.
         return script.ReplaceLineEndings("\r\n");
     }
-
-    // rmdir for a directory, del for a file; both decided now, while the target still exists.
-    private static string DeleteCommand(string path) =>
-        Directory.Exists(path)
-            ? $"rmdir /S /Q \"{path}\" 2>nul"
-            : $"del /F /Q \"{path}\" 2>nul";
 }

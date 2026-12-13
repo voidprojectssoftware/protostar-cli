@@ -2,7 +2,6 @@ using System.ComponentModel;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Install;
-using Protostar.Cli.Update;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -62,49 +61,39 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
             return 0;
         }
 
-        // On Windows the running image is locked, so a self-uninstall — the common case, where the
-        // user typed `protostar uninstall` and PATH resolved to the installed binary — cannot delete
-        // its own protostar.exe in-process; it fails with "Access to the path is denied". Hand that
-        // one case to a detached helper that finishes the removal once we exit. Everywhere else (and
-        // on Unix, where a running binary can be unlinked) we delete in-process below.
-        if (OperatingSystem.IsWindows() && SelfRemoval.IsRunningExecutable(dest))
-        {
-            try
-            {
-                var owns = OwnsDirectory(dir);
-                var targets = owns ? new[] { dir } : OwnFiles(dir).Where(File.Exists).ToArray();
-                SelfRemoval.ScheduleAfterExit(targets, pruneEmptyDir: owns ? null : dir);
-            }
-            catch (Exception ex)
-            {
-                AnsiConsole.MarkupLine($"[{Theme.Fail}]Uninstall failed:[/] {Markup.Escape(ex.Message)}");
-                return 1;
-            }
-
-            if (!settings.NoModifyPath)
-                PathManager.RemoveFromPath(dir);
-            AnsiConsole.MarkupLine($"Removed [{Theme.Accent}]protostar[/] from [{Theme.Muted}]{Markup.Escape(dir)}[/].");
-            AnsiConsole.MarkupLine($"[{Theme.Muted}]The running executable finishes deleting itself as this process exits.[/]");
-            return 0;
-        }
-
+        // Only protostar's own files go, and a folder only when nothing else is left in it: the default
+        // ~/.local/bin is shared with claude and other tools.
+        IReadOnlyList<string> files;
+        IReadOnlyList<string> folders;
+        bool keepsOthers;
         try
         {
-            if (OwnsDirectory(dir))
+            files = InstalledFiles.Files(dir);
+            folders = InstalledFiles.Folders(dir);
+            keepsOthers = InstalledFiles.HoldsOthers(dir, files, folders);
+        }
+        catch (Exception ex)
+        {
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Uninstall failed:[/] {Markup.Escape(ex.Message)}");
+            return 1;
+        }
+
+        // On Windows the running image is locked, so a self-uninstall (the common case, where the user
+        // typed `protostar uninstall` and PATH resolved to the installed binary) cannot delete its own
+        // protostar.exe in-process. Hand that one case to a detached helper that finishes the removal
+        // once we exit. Everywhere else, and on Unix, where a running binary can be unlinked, delete here.
+        var deferred = OperatingSystem.IsWindows() && SelfRemoval.IsRunningExecutable(dest);
+        try
+        {
+            if (deferred)
             {
-                // A protostar-dedicated directory: clear it entirely (a multi-file install left its
-                // .dll and runtime config here too).
-                Directory.Delete(dir, recursive: true);
+                SelfRemoval.ScheduleAfterExit(files, folders);
             }
             else
             {
-                // A shared or custom directory: remove only protostar's own files so we never delete
-                // unrelated binaries that happen to live alongside it.
-                foreach (var file in OwnFiles(dir))
-                    if (File.Exists(file))
-                        File.Delete(file);
-                if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
-                    Directory.Delete(dir);
+                foreach (var file in files)
+                    File.Delete(file);
+                InstalledFiles.RemoveEmptyFolders(folders);
             }
         }
         catch (Exception ex)
@@ -116,29 +105,10 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
         if (!settings.NoModifyPath)
             PathManager.RemoveFromPath(dir);
         AnsiConsole.MarkupLine($"Removed [{Theme.Accent}]protostar[/] from [{Theme.Muted}]{Markup.Escape(dir)}[/].");
+        if (keepsOthers)
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Kept the folder and the other files in it.[/]");
+        if (deferred)
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]The running executable finishes deleting itself as this process exits.[/]");
         return 0;
-    }
-
-    // True when the directory is protostar's own (the default location, or a dir literally named
-    // "protostar"), so clearing it wholesale is safe.
-    private static bool OwnsDirectory(string dir)
-    {
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (string.Equals(Path.GetFullPath(dir), Path.GetFullPath(InstallLocations.DefaultDir()), comparison))
-            return true;
-        var leaf = new DirectoryInfo(dir).Name;
-        return string.Equals(leaf, "protostar", comparison);
-    }
-
-    // The files a protostar install owns: the launcher, what an update left beside it, and the framework-dependent companions.
-    private static IEnumerable<string> OwnFiles(string dir)
-    {
-        var name = Path.GetFileNameWithoutExtension(InstallLocations.ExecutableName);
-        // Before the launcher, which the caller may delete as it goes and which names these.
-        foreach (var file in new InstalledBinary(Path.Combine(dir, InstallLocations.ExecutableName)).Leftovers())
-            yield return file;
-        yield return Path.Combine(dir, InstallLocations.ExecutableName);
-        foreach (var ext in new[] { ".dll", ".deps.json", ".runtimeconfig.json", ".pdb" })
-            yield return Path.Combine(dir, name + ext);
     }
 }

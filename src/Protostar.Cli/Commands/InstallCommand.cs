@@ -74,7 +74,7 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
             if (isSingleFile)
                 File.Copy(source, dest, overwrite: true);
             else
-                CopyDirectory(sourceDir, dir);
+                InstalledFiles.Record(dir, CopyDirectory(sourceDir, dir, ""));
 
             if (!OperatingSystem.IsWindows())
             {
@@ -97,13 +97,19 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
         return InstallHooksTail(settings, dest);
     }
 
-    private static void CopyDirectory(string sourceDir, string destDir)
+    // Returns the copied files relative to destDir, for the uninstall to remove exactly those.
+    private static List<string> CopyDirectory(string sourceDir, string destDir, string relative)
     {
+        var copied = new List<string>();
         Directory.CreateDirectory(destDir);
         foreach (var file in Directory.EnumerateFiles(sourceDir))
+        {
             File.Copy(file, Path.Combine(destDir, Path.GetFileName(file)), overwrite: true);
+            copied.Add(Path.Combine(relative, Path.GetFileName(file)));
+        }
         foreach (var sub in Directory.EnumerateDirectories(sourceDir))
-            CopyDirectory(sub, Path.Combine(destDir, Path.GetFileName(sub)));
+            copied.AddRange(CopyDirectory(sub, Path.Combine(destDir, Path.GetFileName(sub)), Path.Combine(relative, Path.GetFileName(sub))));
+        return copied;
     }
 
     // After placing the binary, wire capture hooks into every detected harness (non-interactive,

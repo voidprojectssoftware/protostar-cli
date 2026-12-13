@@ -309,6 +309,39 @@ public sealed partial class CliSteps : IDisposable
             $"Expected the self-uninstall to remove '{Sandbox.InstalledBinary}' within {seconds}s.");
     }
 
+    [When("the install dir also holds {string} and {string}")]
+    public void WhenTheInstallDirAlsoHolds(string first, string second)
+    {
+        foreach (var name in new[] { first, second })
+            File.WriteAllText(Path.Combine(Sandbox.InstallDir, name), "not protostar's");
+    }
+
+    [Then("the install dir does not exist")]
+    public void ThenTheInstallDirDoesNotExist()
+    {
+        if (Directory.Exists(Sandbox.InstallDir))
+            Assert.Fail($"Expected '{Sandbox.InstallDir}' to be gone, but it holds: {string.Join(", ", InstallDirEntries())}");
+    }
+
+    [Then("the install dir holds only {string} and {string}")]
+    public void ThenTheInstallDirHoldsOnly(string first, string second) =>
+        Assert.Equal(new[] { first, second }.Order(), InstallDirEntries());
+
+    [Then("within {int} seconds the install dir holds only {string} and {string}")]
+    public async Task ThenWithinSecondsTheInstallDirHoldsOnly(int seconds, string first, string second)
+    {
+        // The Windows after-exit helper removes the files after this process has seen the command end.
+        var expected = new[] { first, second }.Order().ToList();
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < deadline && !InstallDirEntries().SequenceEqual(expected))
+            await Task.Delay(250);
+
+        Assert.Equal(expected, InstallDirEntries());
+    }
+
+    private List<string> InstallDirEntries() =>
+        Directory.GetFileSystemEntries(Sandbox.InstallDir).Select(e => Path.GetFileName(e)).Order().ToList();
+
     public void Dispose()
     {
         _sandbox?.Dispose();
