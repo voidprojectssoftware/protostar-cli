@@ -120,6 +120,9 @@ internal enum AgentPullRunFailure
     /// <summary>The requested version of the named agent could not be fetched; see the detail.</summary>
     VersionNotFound,
 
+    /// <summary><c>agents create</c> refused the name: not a valid name, or taken here or in the registry; the detail says which.</summary>
+    NameRefused,
+
     /// <summary>
     /// <c>agents dismiss</c> found no copy of that name here that is a copy of an agent deleted or renamed in the registry;
     /// the detail is the name.

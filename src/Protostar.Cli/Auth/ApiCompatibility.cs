@@ -79,6 +79,7 @@ internal static class RegistryCapability
     public const string AgentTombstoneHashes = "agent-tombstone-hashes";
     public const string AccessTokens = "access-tokens";
     public const string Clusters = "clusters";
+    public const string SkillRedactedRead = "skill-redacted-read";
 
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
@@ -105,6 +106,7 @@ internal static class RegistryCapability
         AgentSearch => "searching agents",
         AccessTokens => "access tokens",
         Clusters => "clusters",
+        SkillRedactedRead => "reading skills with secrets redacted",
         _ => capability,
     };
 }

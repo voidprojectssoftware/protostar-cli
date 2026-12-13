@@ -15,7 +15,7 @@ namespace Protostar.Cli.Registry;
 /// The registry URL is passed per call rather than fixed at construction because it is resolved from
 /// command options and the environment at run time. TLS is validated normally.
 /// </remarks>
-internal sealed partial class RegistryApi : IRegistryApi, IDisposable
+internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDisposable
 {
     private readonly HttpClient _http;
 
@@ -107,10 +107,21 @@ internal sealed partial class RegistryApi : IRegistryApi, IDisposable
     }
 
     /// <inheritdoc />
-    public async Task<RegistrySkillDownload> GetSkillFilesAsync(
-        Uri registry, string accessToken, string name, Guid? projectId, int? version, CancellationToken cancellationToken)
+    public Task<RegistrySkillDownload> GetSkillFilesAsync(
+        Uri registry, string accessToken, string name, Guid? projectId, int? version, CancellationToken cancellationToken) =>
+        GetSkillFilesAsync(registry, accessToken, name, projectId, version, redacted: false, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<RegistrySkillDownload> GetRedactedSkillFilesAsync(
+        Uri registry, string accessToken, string name, Guid? projectId, int? version, CancellationToken cancellationToken) =>
+        GetSkillFilesAsync(registry, accessToken, name, projectId, version, redacted: true, cancellationToken);
+
+    private async Task<RegistrySkillDownload> GetSkillFilesAsync(
+        Uri registry, string accessToken, string name, Guid? projectId, int? version, bool redacted, CancellationToken cancellationToken)
     {
         var query = new List<string>();
+        if (redacted)
+            query.Add("redacted=true");
         if (projectId is { } project)
             query.Add($"projectId={project}");
         if (version is { } v)
@@ -121,7 +132,7 @@ internal sealed partial class RegistryApi : IRegistryApi, IDisposable
             return new RegistrySkillDownload(null, error ?? "The registry sent an unreadable skill.");
 
         var files = body.Files
-            .Select(f => new RegistrySkillFile(f.Path ?? string.Empty, f.Sha256 ?? string.Empty, f.Content ?? []))
+            .Select(f => new RegistrySkillFile(f.Path ?? string.Empty, f.Sha256 ?? string.Empty, f.Content ?? [], f.Binary))
             .ToList();
         return new RegistrySkillDownload(new RegistrySkillContent(body.Name, body.Version, body.ContentHash, files), null);
     }
@@ -296,6 +307,7 @@ internal sealed partial class RegistryApi : IRegistryApi, IDisposable
         [JsonPropertyName("path")] public string? Path { get; init; }
         [JsonPropertyName("sha256")] public string? Sha256 { get; init; }
         [JsonPropertyName("content")] public byte[]? Content { get; init; }
+        [JsonPropertyName("binary")] public bool Binary { get; init; }
     }
 
     private sealed record ProblemResponse
