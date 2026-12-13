@@ -43,16 +43,22 @@ internal enum SessionState
 /// <summary>The stored session for a registry, after any refresh.</summary>
 /// <param name="State">Whether the session can be used.</param>
 /// <param name="Session">The session, set for every state but <see cref="SessionState.None"/>; its token is only usable when <see cref="State"/> is <see cref="SessionState.Current"/>.</param>
-/// <remarks>With an access token in <c>PROTOSTAR_TOKEN</c> there is no stored session to keep, so <see cref="Session"/> is set only when <see cref="State"/> is <see cref="SessionState.Current"/>.</remarks>
+/// <remarks>
+/// With an access token in <c>PROTOSTAR_TOKEN</c> there is no stored session to keep, so <see cref="Session"/> is set only when
+/// <see cref="State"/> is <see cref="SessionState.Current"/>. An access token stored by <c>auth login --token</c> is a stored session.
+/// </remarks>
 internal sealed record SessionLookup(SessionState State, StoredToken? Session)
 {
     /// <summary>Whether this is the access token in <c>PROTOSTAR_TOKEN</c> rather than a stored session.</summary>
     public bool FromEnvironment { get; init; }
 
-    /// <summary>What that access token is, when it can be used.</summary>
+    /// <summary>Whether the session is an access token, from <c>PROTOSTAR_TOKEN</c> or stored by <c>auth login --token</c>.</summary>
+    public bool IsAccessToken => FromEnvironment || Session is { IsAccessToken: true };
+
+    /// <summary>What the access token in use is, when it can be used.</summary>
     public AccessTokenInfo? Token { get; init; }
 
-    /// <summary>Why that access token cannot be used, for people; <c>null</c> for a stored session, whose commands have their own words.</summary>
+    /// <summary>Why the access token in use cannot be used, for people; <c>null</c> for a browser sign-in, whose commands have their own words.</summary>
     public string? Problem { get; init; }
 
     /// <summary>Whether the registry refuses everything that would change something, so a push must not try.</summary>

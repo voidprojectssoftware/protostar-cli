@@ -124,10 +124,13 @@ internal sealed record SyncStatus(
     /// <summary>Whether the access token in <c>PROTOSTAR_TOKEN</c> is used instead of a stored sign-in.</summary>
     public bool FromEnvironment { get; init; }
 
-    /// <summary>What that access token is, when the registry was asked and accepted it.</summary>
+    /// <summary>Whether this machine is signed in with an access token, from <c>PROTOSTAR_TOKEN</c> or stored by <c>auth login --token</c>.</summary>
+    public bool IsAccessToken { get; init; }
+
+    /// <summary>What the access token is, when the registry was asked and accepted it.</summary>
     public AccessTokenInfo? Token { get; init; }
 
-    /// <summary>Why that access token cannot be used, for people.</summary>
+    /// <summary>Why the access token cannot be used, for people.</summary>
     public string? TokenProblem { get; init; }
 
     /// <summary>The cluster this machine keeps to; <c>null</c> when it syncs everything.</summary>
@@ -239,6 +242,7 @@ internal sealed class SyncStatusService : ISyncStatusService
             pending.Sum(t => t.BytesPending), pending.Count)
         {
             FromEnvironment = _environment.IsSet,
+            IsAccessToken = _environment.IsSet || _tokens.Load(registry) is { IsAccessToken: true },
             Token = check?.Token,
             TokenProblem = check?.Problem,
             Cluster = cluster,

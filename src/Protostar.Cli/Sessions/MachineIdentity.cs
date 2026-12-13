@@ -24,8 +24,9 @@ internal sealed record MachineInfo(Guid Id, string Name, string OperatingSystem)
 /// The id survives CLI reinstalls because it lives in the config directory, not with the binary. Deleting
 /// <c>machine.json</c> makes the machine register as a new one.
 /// <para>
-/// With an access token in <c>PROTOSTAR_TOKEN</c> the machine is the token's instead: its id, under its name, so a container
-/// made anew for every run is not a new machine each time. Nothing about it is written to <c>machine.json</c>.
+/// With an access token in use, from <c>PROTOSTAR_TOKEN</c> or stored by <c>auth login --token</c>, the machine is the token's
+/// instead: its id, under its name, so a container made anew for every run is not a new machine each time. Nothing about it is
+/// written to <c>machine.json</c>.
 /// </para>
 /// </remarks>
 internal sealed class MachineIdentity : IMachineIdentity
@@ -34,32 +35,40 @@ internal sealed class MachineIdentity : IMachineIdentity
     private static string FilePath => Path.Combine(ProtostarPaths.ConfigDir(), "machine.json");
 
     private readonly IEnvironmentToken _environment;
+    private readonly IAccessTokenCheck _tokens;
     private readonly HashSet<string> _tokenRegisteredWith = new(StringComparer.Ordinal);
     private MachineFile? _cached;
 
-    public MachineIdentity(IEnvironmentToken environment) => _environment = environment;
+    public MachineIdentity(IEnvironmentToken environment, IAccessTokenCheck tokens)
+    {
+        _environment = environment;
+        _tokens = tokens;
+    }
+
+    // A stored access token is known to be in use only once the registry has described it, as every command asks first.
+    private bool TokenInUse => _environment.IsSet || _tokens.Current is not null;
 
     /// <inheritdoc />
     public MachineInfo Get()
     {
         // Not known until the registry has described the token, which every command asks before it sends a machine id.
         // An empty id matches no machine.
-        if (_environment.IsSet)
-            return new MachineInfo(_environment.Current?.MachineId ?? Guid.Empty, _environment.Current?.Name ?? "this machine", OperatingSystemName());
+        if (TokenInUse)
+            return new MachineInfo(_tokens.Current?.MachineId ?? Guid.Empty, _tokens.Current?.Name ?? "this machine", OperatingSystemName());
 
         var file = Load();
         return new MachineInfo(file.Id, file.Name, OperatingSystemName());
     }
 
     /// <inheritdoc />
-    public bool IsRegisteredWith(Uri registry) => _environment.IsSet
+    public bool IsRegisteredWith(Uri registry) => TokenInUse
         ? _tokenRegisteredWith.Contains(RegistryEndpoint.CredentialKey(registry))
         : Load().RegisteredWith.Contains(RegistryEndpoint.CredentialKey(registry));
 
     /// <inheritdoc />
     public void MarkRegistered(Uri registry)
     {
-        if (_environment.IsSet)
+        if (TokenInUse)
         {
             _tokenRegisteredWith.Add(RegistryEndpoint.CredentialKey(registry));
             return;
