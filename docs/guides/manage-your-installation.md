@@ -71,19 +71,18 @@ configuration tool and you do not want the installer editing your shell profile.
 $ protostar uninstall
 ```
 
-This removes the installed binary. If you also
-[connected protostar to a harness](../get-started/connect-your-harness.md), remove
-those hooks too — uninstalling the binary does not touch your harness settings:
-
-```console
-$ protostar install-hooks --remove --yes
-```
+This removes protostar's capture hooks from your harnesses, then protostar's own files
+from the install folder: the binary, anything an update left beside it, and, for a
+development build, the files that install copied. Other files in the folder stay, so
+`claude` and other tools in `~/.local/bin` are not touched. The folder itself goes only
+when nothing else is left in it. When the binary is a symbolic link, only the link is
+removed. Pass `--dir` if you installed somewhere else, and `--no-hooks` to keep the hooks.
 
 To fully clean up, you can also delete the config directory that holds your saved
 sessions (`~/.protostar`, or wherever `PROTOSTAR_CONFIG_DIR` points). See
 [Configuration](../reference/configuration.md) for what lives there.
 
-:::tip Order doesn't matter, but do both
-The binary and the harness hooks are independent. Removing one leaves the other in
-place. For a complete teardown, run `install-hooks --remove` **and** `uninstall`.
+:::tip Hooks without the binary
+`uninstall` removes the hooks unless you pass `--no-hooks`. To remove only the hooks
+and keep the binary, run `protostar install-hooks --remove --yes`.
 :::

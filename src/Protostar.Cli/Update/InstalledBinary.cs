@@ -21,10 +21,14 @@ internal sealed class InstalledBinary
     private readonly string _name;
     private readonly string _extension;
 
-    /// <param name="path">The executable. A symbolic link means the file it points at, so that the link stays.</param>
-    public InstalledBinary(string path)
+    /// <param name="path">The executable.</param>
+    /// <param name="followLink">
+    /// When the executable is a symbolic link, true means the file it points at, so that an update keeps the link, and false
+    /// means the link itself, so that an uninstall touches nothing outside the install folder.
+    /// </param>
+    public InstalledBinary(string path, bool followLink = true)
     {
-        Path = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? System.IO.Path.GetFullPath(path);
+        Path = (followLink ? File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName : null) ?? System.IO.Path.GetFullPath(path);
         _directory = System.IO.Path.GetDirectoryName(Path)!;
         _extension = OperatingSystem.IsWindows() ? System.IO.Path.GetExtension(Path) : "";
         _name = System.IO.Path.GetFileName(Path)[..^_extension.Length];
