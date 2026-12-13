@@ -4,6 +4,7 @@ using System.Text;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Harness.ClaudeCode;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Skills;
@@ -166,7 +167,7 @@ public sealed class SkillPullServiceTests : IDisposable
         var after = await Build().PullAsync(Pull(), CancellationToken.None);
 
         var kept = before.Entries.Single(e => e.Name == "greet-user");
-        Assert.Contains($"diff -r {path} {Path.Combine(SkillsDir, "hello")}", kept.Message);
+        Assert.Contains($"diff -r {ShellWord.Quote(path)} {ShellWord.Quote(Path.Combine(SkillsDir, "hello"))}", kept.Message);
         Assert.Contains("run `protostar skills push hello`, then delete", kept.Message);
         Assert.Contains("`protostar skills dismiss greet-user`", kept.Message);
         Assert.False(kept.Dismissed);

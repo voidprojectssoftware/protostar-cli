@@ -1,4 +1,5 @@
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 
@@ -25,7 +26,7 @@ internal static class MemoryChangePresenter
                 foreach (var (file, reason) in result.NotUpdated)
                     Theme.Line($"  [{Theme.Warn}]Left[/] [{Theme.Muted}]{Markup.Escape(file)}[/]: {Markup.Escape(reason)}. `protostar memory pull` brings it level.");
                 if (create && result.Path != MemoryIndex.FileName)
-                    Theme.Line($"  MEMORY.md does not list it yet. Add a line for it with `protostar memory edit {MemoryIndex.FileName}`.");
+                    Theme.Line($"  MEMORY.md does not list it yet. Add a line for it with {Markup.Escape(ShellWord.Inline($"protostar memory edit {MemoryIndex.FileName}"))}.");
                 return 0;
 
             case MemoryChangeOutcome.NothingChanged:
@@ -42,13 +43,13 @@ internal static class MemoryChangePresenter
             case MemoryChangeOutcome.Stale:
                 Theme.Line($"{Theme.Failed}[{Theme.Fail}]{path} changed in the registry while you edited it; it is at version {result.Version} now. Nothing was stored.[/]");
                 Kept(result);
-                Theme.Line($"  Run `protostar memory pull`, then `protostar memory edit {result.Path}` again.");
+                Theme.Line($"  Run `protostar memory pull`, then {Markup.Escape(ShellWord.Inline($"protostar memory edit {result.Path}"))} again.");
                 return 1;
 
             case MemoryChangeOutcome.Exists:
                 Theme.Line($"{Theme.Failed}[{Theme.Fail}]{path} already exists in {project}, at version {result.Version}. Nothing was stored.[/]");
                 Kept(result);
-                Theme.Line($"  Change it with `protostar memory edit {result.Path}`.");
+                Theme.Line($"  Change it with {Markup.Escape(ShellWord.Inline($"protostar memory edit {result.Path}"))}.");
                 return 1;
 
             case MemoryChangeOutcome.NotFound or MemoryChangeOutcome.Ambiguous:

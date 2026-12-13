@@ -1,6 +1,7 @@
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -165,7 +166,7 @@ internal sealed class SkillPushService : ISkillPushService
             {
                 entries[i] = new SkillPushEntry(skill, new SkillPushOutcome(SkillPushStatus.Skipped, recorded.Version,
                     $"Dismissed: '{recorded.Name ?? skill.Name}' was deleted or renamed in the registry, and this copy is kept here unsynced. " +
-                    $"`protostar skills push {skill.Name} --force` backs it up as a separate skill."));
+                    $"{ShellWord.Inline($"protostar skills push {skill.Name} --force")} backs it up as a separate skill."));
                 continue;
             }
 
@@ -470,13 +471,12 @@ internal sealed class SkillPushService : ISkillPushService
     // Why a copy with no sync record that equals a version of a removed skill was not backed up, and the way out.
     internal static string UnsyncedCopyMessage(string name, RegistryRemovedSkill removal, int version)
     {
-        var quoted = name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
         var same = $"This copy has no sync record here, but it is identical to v{version} of '{name}'";
         return removal.RenamedTo is { } renamedTo
             ? $"{same}, which was renamed to '{renamedTo}' in the registry (at v{removal.LastVersion}). It was not uploaded under the old name. " +
               $"`protostar skills pull` renames this copy to '{renamedTo}'."
             : $"{same}, which was deleted from the registry (at v{removal.LastVersion}). It was not uploaded again. " +
-              $"Run `protostar skills push {quoted} --force` to restore it, or remove this copy.";
+              $"Run {ShellWord.Inline($"protostar skills push {name} --force")} to restore it, or remove this copy.";
     }
 
     // The ledger's record of this copy when it vouches for the copy's registry skill; null when it never synced as it.
@@ -605,7 +605,7 @@ internal sealed class SkillPushService : ISkillPushService
                 outcome = outcome with
                 {
                     Message = $"Replaced v{current}, which reached the registry after this copy's {Basis(based ?? 0)}. " +
-                        $"v{current} stays in its history: `protostar skills pull {skill.Name} --version {current}` gets it back.",
+                        $"v{current} stays in its history: {ShellWord.Inline($"protostar skills pull {skill.Name} --version {current}")} gets it back.",
                 };
             }
         }
@@ -680,7 +680,7 @@ internal sealed class SkillPushService : ISkillPushService
         }
 
         _ledger.Record(registry, path, new SkillLedgerEntry(hash, outcome.Version, newName, outcome.ProjectId));
-        var message = $"Pushed as '{newName}' and renamed here to {path}. `protostar skills pull {skill.Name}` installs the registry's '{skill.Name}' beside it.";
+        var message = $"Pushed as '{newName}' and renamed here to {path}. {ShellWord.Inline($"protostar skills pull {skill.Name}")} installs the registry's '{skill.Name}' beside it.";
         return outcome with { Message = note is null ? message : $"{message} Note: {note}." };
     }
 
@@ -812,27 +812,26 @@ internal sealed class SkillPushService : ISkillPushService
     // edited one, or a deleted skill, is the user's call: remove the copy, or restore it on purpose with --force.
     internal static string RemovedMessage(string name, RegistryRemovedSkill removal, bool edited)
     {
-        var quoted = name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
         var changed = edited ? "Changed here, but " : "";
         var kept = edited ? "Nothing was uploaded and your changes are kept here." : "It was not uploaded again.";
         if (removal.Replaced)
         {
             return $"{changed}'{name}' was deleted from the registry (at v{removal.LastVersion}) after this copy last synced, and a new skill named '{name}' " +
-                $"has been created since. This copy is of the old one. {kept} Run `protostar skills push {quoted} --as NEW-NAME` to keep it as a " +
-                $"separate skill, or `protostar skills pull {quoted} --force` to replace it with the new one.";
+                $"has been created since. This copy is of the old one. {kept} Run {ShellWord.Inline($"protostar skills push {name} --as NEW-NAME")} to keep it as a " +
+                $"separate skill, or {ShellWord.Inline($"protostar skills pull {name} --force")} to replace it with the new one.";
         }
 
-        var dismiss = $"`protostar skills dismiss {quoted}` to keep it here unsynced and stop being asked";
+        var dismiss = $"{ShellWord.Inline($"protostar skills dismiss {name}")} to keep it here unsynced and stop being asked";
         if (removal.RenamedTo is not { } renamedTo)
         {
             return $"{changed}'{name}' was deleted from the registry (at v{removal.LastVersion}) after this copy last synced. {kept} " +
-                $"Run `protostar skills push {quoted} --force` to restore it{(edited ? " with your changes" : "")}, remove this copy, or run {dismiss}.";
+                $"Run {ShellWord.Inline($"protostar skills push {name} --force")} to restore it{(edited ? " with your changes" : "")}, remove this copy, or run {dismiss}.";
         }
 
         var what = $"'{name}' was renamed to '{renamedTo}' in the registry (at v{removal.LastVersion}) after this copy last synced";
         return edited
             ? $"Changed here, but {what}. {kept} Move them into '{renamedTo}' (`protostar skills pull` installs it beside this copy, and " +
-              $"`protostar skills list` gives the exact steps), then delete this copy. Or run `protostar skills push {quoted} --force` to keep " +
+              $"`protostar skills list` gives the exact steps), then delete this copy. Or run {ShellWord.Inline($"protostar skills push {name} --force")} to keep " +
               $"this as a separate skill named '{name}', or {dismiss}."
             : $"{what}, so it was not uploaded again under the old name. `protostar skills pull` renames this copy to '{renamedTo}'.";
     }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Mcp;
 
@@ -83,7 +84,8 @@ internal sealed class McpRegistrar : IMcpRegistrar
         var self = _selfPath() ?? ServerName;
         var add = new[] { "mcp", "add", "--scope", "user", ServerName, "--", self, "mcp" };
         var configDir = string.IsNullOrWhiteSpace(harnessHome) ? null : harnessHome;
-        var command = (configDir is null ? "" : $"CLAUDE_CONFIG_DIR={Quote(configDir)} ") + "claude " + string.Join(' ', add.Select(Quote));
+        var line = configDir is null ? (FormattableString)$"claude {add}" : $"CLAUDE_CONFIG_DIR={configDir} claude {add}";
+        var command = ShellWord.Line(line) ?? ShellWord.Words(line);
 
         if (_claude.Find() is not { } claude)
             return new McpRegistrationResult(McpRegistrationOutcome.NoClaudeCommand, command);
@@ -96,8 +98,6 @@ internal sealed class McpRegistrar : IMcpRegistrar
             ? new McpRegistrationResult(McpRegistrationOutcome.Registered, command)
             : new McpRegistrationResult(McpRegistrationOutcome.Failed, command, output.Trim() is { Length: > 0 } said ? said : $"claude exited with {exit}.");
     }
-
-    private static string Quote(string value) => value.Any(char.IsWhiteSpace) ? $"\"{value}\"" : value;
 }
 
 /// <summary>Production <see cref="IClaudeCommand"/>.</summary>

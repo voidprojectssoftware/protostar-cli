@@ -1,3 +1,4 @@
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Agents;
@@ -47,15 +48,12 @@ internal static class UnsyncedAgentCopy
     /// <param name="version">The version its content equals.</param>
     public static string PushMessage(string name, RegistryRemovedAgent removal, int version)
     {
-        var quoted = Quote(name);
         var same = $"This copy has no sync record here, but it is identical to v{version} of '{name}'";
         return removal.RenamedTo is { } renamedTo
             ? $"{same}, which was renamed to '{renamedTo}' in the registry (at v{removal.LastVersion}). It was not uploaded under the old name. " +
               $"`protostar agents pull` renames this copy to '{renamedTo}'."
             : $"{same}, which was deleted from the registry (at v{removal.LastVersion}). It was not uploaded again. " +
-              $"Run `protostar agents push {quoted} --force` to restore it, remove this copy, or run `protostar agents dismiss {quoted}` " +
+              $"Run {ShellWord.Inline($"protostar agents push {name} --force")} to restore it, remove this copy, or run {ShellWord.Inline($"protostar agents dismiss {name}")} " +
               "to keep it here unsynced and stop being asked.";
     }
-
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
 }

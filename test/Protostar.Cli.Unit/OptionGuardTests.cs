@@ -48,11 +48,19 @@ public sealed class OptionGuardTests
     }
 
     [Fact]
+    public void Prints_no_line_when_a_value_cannot_be_quoted_safely()
+    {
+        var error = OptionGuard.Check(["sessions", "--harness-home", "/it's home", "status"], "status");
+
+        Assert.Equal("--harness-home goes after the subcommand, not before it. Type the command again with it after the subcommand.", error);
+    }
+
+    [Fact]
     public void Quotes_a_value_with_spaces_in_the_suggested_line()
     {
         var error = OptionGuard.Check(["sessions", "--harness-home", "/my home", "status"], "status");
 
-        Assert.EndsWith("protostar sessions status --harness-home \"/my home\"", error);
+        Assert.EndsWith("protostar sessions status --harness-home '/my home'", error);
     }
 
     [Fact]
@@ -106,7 +114,7 @@ public sealed class OptionGuardTests
         var error = OptionGuard.CheckRoot(["--registry=X", "--harness-home", "/my home", "project", "link", "demo"], Commands);
 
         Assert.StartsWith("--registry=X, --harness-home go after the subcommand", error);
-        Assert.EndsWith("protostar project link demo --registry=X --harness-home \"/my home\"", error);
+        Assert.EndsWith("protostar project link demo --registry=X --harness-home '/my home'", error);
     }
 
     [Theory]

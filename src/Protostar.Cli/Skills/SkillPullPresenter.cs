@@ -1,4 +1,5 @@
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 
 namespace Protostar.Cli.Skills;
@@ -109,7 +110,7 @@ internal static class SkillPullPresenter
             // A single skill compared with an earlier version: say what `pull --version` would do.
             var name = result.Skills.FirstOrDefault(s => s.Remote is not null)?.Remote?.Name ?? string.Empty;
             AnsiConsole.MarkupLine(pullable > 0
-                ? $"Run `protostar skills pull {Markup.Escape(name)} --version {version}` to install v{version}."
+                ? $"Run {Markup.Escape(ShellWord.Inline($"protostar skills pull {name} --version {version}"))} to install v{version}."
                 : $"Nothing here would be replaced by v{version} without --force.");
             foreach (var both in result.Skills.Where(s => s.State == SkillSyncState.ChangedBoth))
                 SkillPushPresenter.ResolutionHelp(both.Name, registryVersion: null);

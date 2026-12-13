@@ -1,8 +1,8 @@
 using System.Text;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
-using Protostar.Cli.Harness;
 using Protostar.Cli.Harness.ClaudeCode;
+using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -294,7 +294,7 @@ internal sealed class AgentEditService : IAgentEditService
             .Where(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase) && (a.Scope == AgentScope.Personal) == (request.ProjectStart is null))
             .ToList();
         if (here.Count > 0)
-            return Fail(AgentPullRunFailure.NameRefused, $"There is already an agent named '{here[0].Name}' here, at {here[0].Path}. Use `protostar agents edit {Quote(name)}`, or pick another name.", registry);
+            return Fail(AgentPullRunFailure.NameRefused, $"There is already an agent named '{here[0].Name}' here, at {here[0].Path}. Use {ShellWord.Inline($"protostar agents edit {name}")}, or pick another name.", registry);
         if (File.Exists(path) || Directory.Exists(path))
             return Fail(AgentPullRunFailure.NameRefused, $"{path} already exists, and create never overwrites a file. Pick another name.", registry);
 
@@ -334,7 +334,7 @@ internal sealed class AgentEditService : IAgentEditService
 
         bool InScope(Guid? id) => facts is null ? id is null : projectId is { } p && id == p;
         if (agents.FirstOrDefault(a => InScope(a.ProjectId) && string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase)) is { } live)
-            return Fail(AgentPullRunFailure.NameRefused, $"The registry already has {scope} agent '{live.Name}'. Use `protostar agents edit {Quote(live.Name)}`, or `protostar agents pull {Quote(live.Name)}` to bring it here.", registry);
+            return Fail(AgentPullRunFailure.NameRefused, $"The registry already has {scope} agent '{live.Name}'. Use {ShellWord.Inline($"protostar agents edit {live.Name}")}, or {ShellWord.Inline($"protostar agents pull {live.Name}")} to bring it here.", registry);
         if (list.Removed.FirstOrDefault(r => InScope(r.ProjectId) && string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) is { } removed)
         {
             return Fail(AgentPullRunFailure.NameRefused, removed.RenamedTo is { } to
@@ -394,6 +394,4 @@ internal sealed class AgentEditService : IAgentEditService
             ? $"'{name}' cannot be a name: it becomes the file name too, so it must not be blank, start or end with a space, start or end with '.', " +
               "or contain / \\ : * ? \" < > | or control characters."
             : null;
-
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
 }
