@@ -284,6 +284,19 @@ public sealed partial class CliSteps : IDisposable
     public void ThenTheExitCodeIsNot(int unexpected) =>
         Assert.NotEqual(unexpected, Result.ExitCode);
 
+    [When("I run protostar with {string} and {string} on standard input")]
+    public async Task WhenIRunWithStandardInput(string argLine, string stdin) =>
+        _result = await CliRunner.RunAsync(SubstituteArgs(argLine), stdin);
+
+    // The credentials file is shared by every scenario, so a scenario can only say what it did not store.
+    [Then("no stored session holds {string}")]
+    public void ThenNoStoredSessionHolds(string text)
+    {
+        var path = Path.Combine(CliRunner.ConfigDir, "credentials.json");
+        using var held = Credentials.EnterScope();
+        Assert.DoesNotContain(text, File.Exists(path) ? File.ReadAllText(path) : "");
+    }
+
     [Then("the output contains {string}")]
     public void ThenTheOutputContains(string text) =>
         Assert.Contains(text, Output);

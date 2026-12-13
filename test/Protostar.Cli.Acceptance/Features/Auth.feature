@@ -54,7 +54,7 @@ Feature: Authenticate to the registry
     And I am signed in to a registry whose capabilities are "skills,sessions"
     When I run protostar with "sync --registry {registry}"
     Then the exit code is 1
-    And the output contains "This registry is too old for access tokens."
+    And the output, with line breaks joined, contains "This registry is too old for access tokens."
     And the output does not contain "hunter2"
 
   Scenario: the token is not sent over plain HTTP to another machine
@@ -87,6 +87,50 @@ Feature: Authenticate to the registry
       | --name ci --expires never  | at most 365d.                         |
       | --name ci --expires 366d   | at most 365d                         |
       | --name ci --expires 0d     | such as 30d, 12h or 45m              |
+
+  # Signing a machine in with an access token (protostar-cli#197). The happy path needs a registry that answers for the token;
+  # it is in the unit tests (StoredAccessTokenTests) and the pull request's run against a real one.
+
+  Scenario: login with a value that is no access token saves nothing and never prints it
+    When I run protostar with "auth login --registry https://unused.invalid --token hunter2"
+    Then the exit code is 1
+    And the output contains "Not signed in"
+    And the output, with line breaks joined, contains "nothing was saved"
+    And the output, with line breaks joined, contains "not a protostar access token"
+    And the output does not contain "hunter2"
+    And no stored session holds "hunter2"
+
+  Scenario: login with a token reads it from standard input, and a registry that does not answer saves nothing
+    When I run protostar with "auth login --registry https://127.0.0.1:3 --token-stdin" and "protostar_pat_hunter2" on standard input
+    Then the exit code is 1
+    And the output, with line breaks joined, contains "Could not reach the registry"
+    And the output, with line breaks joined, contains "nothing was saved"
+    And the output does not contain "hunter2"
+    And no stored session holds "hunter2"
+
+  Scenario: login with a token to a registry from before access tokens says it is too old
+    Given I am signed in to a registry whose capabilities are "skills,sessions"
+    When I run protostar with "auth login --registry {registry} --token-stdin" and "protostar_pat_hunter3" on standard input
+    Then the exit code is 1
+    And the output, with line breaks joined, contains "This registry is too old for access tokens."
+    And the output does not contain "hunter3"
+    And no stored session holds "hunter3"
+
+  Scenario Outline: login refuses <arguments>
+    When I run protostar with "auth login --registry https://unused.invalid <arguments>"
+    Then the exit code is not 0
+    And the output contains "<message>"
+    And the output does not contain "hunter2"
+
+    Examples:
+      | arguments                                         | message                           |
+      | --token protostar_pat_hunter2 --token-stdin       | with --token or --token-stdin     |
+      | --token protostar_pat_hunter2 --provider github   | are for the browser sign-in       |
+
+  Scenario: login's help says a token given on the command line is kept in shell history
+    When I run protostar with "auth login --help"
+    Then the output contains "--token-stdin"
+    And the output, with line breaks joined, contains "shell history"
 
   Scenario Outline: a relative PROTOSTAR_CONFIG_DIR stops `<command>` instead of using the current folder
     Given PROTOSTAR_CONFIG_DIR is "not-a-full-path"
