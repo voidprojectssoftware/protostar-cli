@@ -1,3 +1,4 @@
+using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Agents;
@@ -54,14 +55,16 @@ internal interface IAgentChangeService
 /// <param name="Registry">The <c>--registry</c> option; <c>null</c> falls back to the environment, the saved default, then the built-in one.</param>
 /// <param name="ProjectStart">The folder whose project's agent may be meant; <c>null</c> (<c>--personal-only</c>) means the personal agent only.</param>
 /// <param name="ProjectOnly">True when <c>--project</c> was given: only that folder's project agent is meant, never the personal one.</param>
-internal sealed record AgentTargetRequest(string Name, string? Registry, string? ProjectStart, bool ProjectOnly = false);
+/// <param name="Needs">A capability the command will use besides <c>agents</c>, such as <c>agent-content</c> for show and edit; checked before the lookup.</param>
+internal sealed record AgentTargetRequest(string Name, string? Registry, string? ProjectStart, bool ProjectOnly = false, string? Needs = null);
 
 /// <summary>A registry agent to rename or delete, with what is needed to change it.</summary>
 /// <param name="Registry">The registry it is in.</param>
 /// <param name="AccessToken">The session's bearer token.</param>
 /// <param name="Agent">The registry agent.</param>
 /// <param name="Copies">This machine's copies of it, from the ledger; empty when none.</param>
-internal sealed record AgentTarget(Uri Registry, string AccessToken, RegistryAgent Agent, IReadOnlyList<LocalAgentCopy> Copies);
+/// <param name="ProjectFacts">The folder's facts when <paramref name="Agent"/> is a project agent, for a push edit makes; <c>null</c> for a personal agent.</param>
+internal sealed record AgentTarget(Uri Registry, string AccessToken, RegistryAgent Agent, IReadOnlyList<LocalAgentCopy> Copies, ProjectFacts? ProjectFacts = null);
 
 /// <summary>One of this machine's copies of a registry agent.</summary>
 /// <param name="Path">The agent file.</param>

@@ -69,6 +69,8 @@ services.AddSingleton<IAgentLedger, AgentLedger>();
 services.AddSingleton<IAgentPushService, AgentPushService>();
 services.AddSingleton<IAgentPullService, AgentPullService>();
 services.AddSingleton<IAgentChangeService, AgentChangeService>();
+services.AddSingleton<IAgentEditService, AgentEditService>();
+services.AddSingleton<ITextEditor, TextEditor>();
 services.AddSingleton<IClusterApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IClusterService, ClusterService>();
 services.AddSingleton<IClusterStore, ClusterStore>();
@@ -164,6 +166,12 @@ app.Configure(config =>
         agents.AddCommand<AgentsListCommand>("remote")
             .WithDescription("The old name of `agents list`.")
             .IsHidden();
+        agents.AddCommand<AgentsShowCommand>("show")
+            .WithDescription("Print an agent from the registry, with secrets redacted. --local prints this machine's file.");
+        agents.AddCommand<AgentsCreateCommand>("create")
+            .WithDescription("Write a new agent where push finds it, in a text editor or --from a file, and back it up. Never overwrites a file.");
+        agents.AddCommand<AgentsEditCommand>("edit")
+            .WithDescription("Edit the registry's agent in a text editor and push it. Refused if this machine's copy has unpushed changes; a refused push keeps your file.");
         agents.AddCommand<AgentsPullCommand>("pull")
             .WithDescription("Install or update agents from the registry on this machine (all, or the named ones). Never overwrites a local edit without --force.");
         agents.AddCommand<AgentsRenameCommand>("rename")

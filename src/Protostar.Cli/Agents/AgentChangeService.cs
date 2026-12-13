@@ -54,10 +54,13 @@ internal sealed class AgentChangeService : IAgentChangeService
             return AgentTargetResult.Fail(failure, lookup.Problem, registry);
         }
 
-        // Rename and delete are part of the `agents` capability; a project agent needs the registry's projects too.
-        var check = request.ProjectStart is null
-            ? await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents)
-            : await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents, RegistryCapability.Projects);
+        // Rename and delete are part of the `agents` capability; a project agent needs the registry's projects too, and show and edit read the content.
+        var needs = new List<string> { RegistryCapability.Agents };
+        if (request.ProjectStart is not null)
+            needs.Add(RegistryCapability.Projects);
+        if (request.Needs is { } more)
+            needs.Add(more);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken, [.. needs]);
         if (!check.Ok)
         {
             var failure = check.Failure == RegistryCheckFailure.Unreachable ? AgentPullRunFailure.RegistryUnreachable
@@ -72,9 +75,11 @@ internal sealed class AgentChangeService : IAgentChangeService
 
         Guid? hereProject = null;
         string? hereProblem = null;
+        ProjectFacts? hereFacts = null;
         if (request.ProjectStart is { } start)
         {
-            var resolved = await _projects.ResolveProjectAsync(registry, session.AccessToken, _machine.Get().Id, _facts.Resolve(Path.GetFullPath(start)), cancellationToken);
+            hereFacts = _facts.Resolve(Path.GetFullPath(start));
+            var resolved = await _projects.ResolveProjectAsync(registry, session.AccessToken, _machine.Get().Id, hereFacts, cancellationToken);
             if (resolved.Ok)
                 hereProject = resolved.Value!.ProjectId;
             else
@@ -90,7 +95,8 @@ internal sealed class AgentChangeService : IAgentChangeService
             return AgentTargetResult.Fail(AgentPullRunFailure.AgentNotFound, NotFound(request, registry, named, hereProject, hereProblem), registry);
 
         return new AgentTargetResult(AgentPullRunFailure.None, null, registry,
-            new AgentTarget(registry, session.AccessToken, agent, await CopiesOfAsync(registry, session.AccessToken, agent, agents, cancellationToken)));
+            new AgentTarget(registry, session.AccessToken, agent, await CopiesOfAsync(registry, session.AccessToken, agent, agents, cancellationToken),
+                agent.ProjectId is null ? null : hereFacts));
     }
 
     /// <inheritdoc />
