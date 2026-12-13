@@ -206,4 +206,32 @@ public sealed class RegistryTranscriptApiTests
                     "application/problem+json"),
             });
     }
+
+    [Fact]
+    public async Task A_download_that_stops_part_way_fails_instead_of_waiting_for_ever()
+    {
+        using var api = new RegistryApi(new SilentBody(), TimeSpan.FromMilliseconds(200));
+        var content = await api.OpenRedactedContentAsync(Registry, "token", "claude-code", "key", CancellationToken.None);
+
+        var failure = await Assert.ThrowsAsync<IOException>(
+            async () => await content.Value!.ReadAsync(new byte[10]).AsTask().WaitAsync(TimeSpan.FromSeconds(30)));
+
+        Assert.Contains("sent nothing", failure.Message);
+    }
+
+    // Answers with headers and then never sends a byte of the body.
+    private sealed class SilentBody : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new Silence()), RequestMessage = request });
+
+        private sealed class Silence : MemoryStream
+        {
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return 0;
+            }
+        }
+    }
 }

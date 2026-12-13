@@ -277,4 +277,6 @@ if (Theme.Decorated && args is ["--version" or "-v"])
 if (OperatingSystem.IsWindows() && RunningBuild.Current() is { IsRelease: true } build)
     new InstalledBinary(build.ExecutablePath).DeleteOldVersions();
 
-return app.Run(args);
+var exit = app.Run(args);
+Waiting.PrintNextStep();
+return exit;

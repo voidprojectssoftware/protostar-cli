@@ -57,6 +57,6 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         }
 
         var options = new SignInOptions(settings.Provider, settings.NoBrowser, TimeSpan.FromSeconds(settings.TimeoutSeconds));
-        return SignInPresenter.RenderSignIn(await _signIn.SignInAsync(registry, options, cancellation));
+        return SignInPresenter.RenderSignIn(await Waiting.ForAsync($"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInAsync(registry, options, cancellation)));
     }
 }

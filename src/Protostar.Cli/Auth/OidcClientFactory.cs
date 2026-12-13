@@ -41,8 +41,18 @@ internal static class OidcClientFactory
         };
 
         using var http = new HttpClient { Timeout = options.BackchannelTimeout };
-        var discovery = await http.GetDiscoveryDocumentAsync(
-            new DiscoveryDocumentRequest { Address = options.Authority, Policy = options.Policy.Discovery }, cancellationToken);
+        DiscoveryDocumentResponse discovery;
+        try
+        {
+            discovery = await http.GetDiscoveryDocumentAsync(
+                new DiscoveryDocumentRequest { Address = options.Authority, Policy = options.Policy.Discovery }, cancellationToken);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // A timeout is thrown, not returned as an error, and uncaught it ended the command without a word.
+            RegistryEndpoint.NoteTimeout(ex, registry);
+            return (null, ex.Message);
+        }
         if (discovery.IsError)
             return (null, discovery.Error);
 

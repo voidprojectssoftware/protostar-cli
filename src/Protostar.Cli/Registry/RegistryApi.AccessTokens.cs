@@ -59,6 +59,7 @@ internal sealed partial class RegistryApi : IAccessTokenApi
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
             return new CurrentAccessToken(null, null, false, $"Could not reach the registry: {ex.Message}");
         }
     }

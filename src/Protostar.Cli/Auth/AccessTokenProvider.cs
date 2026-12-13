@@ -1,3 +1,5 @@
+using Duende.IdentityModel.OidcClient.Results;
+
 namespace Protostar.Cli.Auth;
 
 /// <summary>
@@ -31,12 +33,22 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
             return new SessionLookup(SessionState.Expired, stored);
 
         // Discovery is the first request to the registry, so it is where an unreachable registry shows. A token
-        // request that fails after it is not thrown either: OidcClient returns it as an error result.
+        // request that fails after it is not thrown either, unless it timed out: OidcClient returns it as an error result.
         var (oidc, _) = await OidcClientFactory.CreateAsync(registry, browser: null, cancellationToken);
         if (oidc is null)
             return new SessionLookup(SessionState.RegistryUnreachable, stored);
 
-        var refreshed = await oidc.RefreshTokenAsync(refreshToken, backChannelParameters: null, scope: null, cancellationToken);
+        RefreshTokenResult refreshed;
+        try
+        {
+            refreshed = await oidc.RefreshTokenAsync(refreshToken, backChannelParameters: null, scope: null, cancellationToken);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            RegistryEndpoint.NoteTimeout(ex, registry);
+            return new SessionLookup(SessionState.RegistryUnreachable, stored);
+        }
+
         if (refreshed.IsError || string.IsNullOrEmpty(refreshed.AccessToken))
             return new SessionLookup(SessionState.Expired, stored);
 

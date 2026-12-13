@@ -56,7 +56,16 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             settings.Yes,
             CanAsk: !Console.IsInputRedirected && AnsiConsole.Profile.Capabilities.Interactive,
             ProjectStart: Directory.GetCurrentDirectory());
-        var interaction = SetupPresenter.Interaction(_catalog, SetupPresenter.PushCommand(settings.Registry, settings.HarnessHome), CaptureRecords.Append);
-        return SetupPresenter.Render(await _setup.RunAsync(request, interaction, ctrlC.Token));
+        var registry = Waiting.Registry(settings.Registry);
+        SetupResult result;
+        using (var waiting = Waiting.Start(SetupPresenter.Doing(SetupStep.SignIn, registry)))
+        {
+            var interaction = SetupPresenter.Interaction(_catalog, SetupPresenter.PushCommand(settings.Registry, settings.HarnessHome), settings.Registry, CaptureRecords.Append) with
+            {
+                StepStarted = step => waiting.Say(SetupPresenter.Doing(step, registry)),
+            };
+            result = await _setup.RunAsync(request, interaction, ctrlC.Token);
+        }
+        return SetupPresenter.Render(result);
     }
 }

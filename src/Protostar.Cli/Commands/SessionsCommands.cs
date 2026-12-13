@@ -107,7 +107,7 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
         // Progress lines would put text that is not JSON on standard output.
         var result = settings.Json
             ? await _sessions.SyncAsync(request, null, ctrlC.Token)
-            : await SessionsPresenter.WithProgressAsync(progress => _sessions.SyncAsync(request, progress, ctrlC.Token));
+            : await SessionsPresenter.WithProgressAsync(settings.Registry, progress => _sessions.SyncAsync(request, progress, ctrlC.Token));
         return SessionsPresenter.RenderSync(result, _catalog, settings.Json);
     }
 }
@@ -142,7 +142,7 @@ internal sealed class SessionsStatusCommand : AsyncCommand<SessionsStatusCommand
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var result = settings.Verify
-            ? await _sessions.VerifyAsync(settings.Registry, settings.Harness, settings.HarnessHome, cancellation)
+            ? await Waiting.ForAsync($"Checking backups with {Waiting.Registry(settings.Registry)}", () => _sessions.VerifyAsync(settings.Registry, settings.Harness, settings.HarnessHome, cancellation))
             : _sessions.Status(settings.Registry, settings.Harness, settings.HarnessHome);
         return SessionsPresenter.RenderStatus(result, _catalog, settings.All, settings.Json);
     }
@@ -186,7 +186,7 @@ internal sealed class SessionsListCommand : AsyncCommand<SessionsListCommand.Set
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var query = new TranscriptListQuery(settings.Project, settings.Machine, settings.Harness, settings.Since, settings.Limit);
-        var result = await _sessions.ListAsync(settings.Registry, settings.HarnessHome, query, cancellation);
+        var result = await Waiting.ForAsync($"Looking for sessions on {Waiting.Registry(settings.Registry)}", () => _sessions.ListAsync(settings.Registry, settings.HarnessHome, query, cancellation));
         return SessionsPresenter.RenderList(result, _catalog, query, settings.Json);
     }
 }
@@ -238,7 +238,7 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var id = settings.Id.Trim();
-        var opened = await _reader.OpenAsync(settings.Registry, settings.Harness, id, cancellation);
+        var opened = await Waiting.ForAsync($"Looking for the session on {Waiting.Registry(settings.Registry)}", () => _reader.OpenAsync(settings.Registry, settings.Harness, id, cancellation));
         if (SessionShowPresenter.RenderOpen(opened, id, _catalog, settings.Json) is { } exit)
             return exit;
 

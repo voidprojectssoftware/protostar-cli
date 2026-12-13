@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
@@ -14,28 +15,44 @@ internal static class SessionsPresenter
     /// <remarks>
     /// The bar measures bytes, so it moves within a large transcript, not only between transcripts. Redirected output
     /// (a log, a pipe, an agent's shell) gets one line once the run is planned and one per tenth of the bytes, with no
-    /// redraws, so it stays short and readable however large the history is.
+    /// redraws, so it stays short and readable however large the history is. Until the registry has taken the first bytes the
+    /// bar only pulses, and when nothing has moved for <see cref="Waiting.Long"/> its text says which registry it waits for.
     /// </remarks>
-    public static async Task<SessionSyncResult> WithProgressAsync(Func<IProgress<SessionSyncProgress>?, Task<SessionSyncResult>> sync)
+    /// <param name="registry">The <c>--registry</c> option, to name the registry while waiting for it.</param>
+    public static async Task<SessionSyncResult> WithProgressAsync(string? registry, Func<IProgress<SessionSyncProgress>?, Task<SessionSyncResult>> sync)
     {
         if (!AnsiConsole.Profile.Capabilities.Interactive || Console.IsOutputRedirected)
             return await sync(new PlainProgress());
 
         SessionSyncResult? result = null;
+        using var paused = Waiting.Pause();
         await AnsiConsole.Progress()
             .AutoClear(true)
             .Columns(
-                new TaskDescriptionColumn(), new ProgressBarColumn(), new PercentageColumn(), new DownloadedColumn(),
-                new RemainingTimeColumn(), new SpinnerColumn())
+                new TaskDescriptionColumn(),
+                new ProgressBarColumn { CompletedStyle = Style.Parse(Theme.Accent), FinishedStyle = Style.Parse(Theme.Ok), IndeterminateStyle = Style.Parse(Theme.Accent) },
+                new PercentageColumn(), new DownloadedColumn(), new RemainingTimeColumn { Style = Style.Parse(Theme.Muted) },
+                // Where the waiting line is off, as with NO_COLOR, the bar stays exactly as it was.
+                new SpinnerColumn(Waiting.Shown ? Waiting.Star : Spinner.Known.Default) { Style = Style.Parse(Theme.Accent) })
             .StartAsync(async context =>
             {
-                var task = context.AddTask("Looking for sessions to back up");
-                result = await sync(new Reporter(p =>
+                var moved = Stopwatch.StartNew();
+                var task = context.AddTask("Looking for sessions to back up").IsIndeterminate(Waiting.Shown);
+                var run = sync(new Reporter(p =>
                 {
+                    if (p.BytesDone > task.Value)
+                        task.IsIndeterminate = false;
                     task.MaxValue = Math.Max(1, p.BytesTotal);
                     task.Value = p.BytesDone;
                     task.Description = $"Backing up sessions: {Finished(p)}";
+                    moved.Restart();
                 }));
+                while (await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(1))) != run)
+                {
+                    if (Waiting.Shown && moved.Elapsed >= Waiting.Long)
+                        task.Description = Markup.Escape($"Still waiting for {Waiting.Registry(registry)}, {(int)moved.Elapsed.TotalSeconds} s");
+                }
+                result = await run;
             });
         return result!;
     }

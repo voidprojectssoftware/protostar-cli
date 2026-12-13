@@ -36,7 +36,9 @@ internal sealed class SyncStatusCommand : AsyncCommand<SyncStatusCommand.Setting
         SyncStatus status;
         try
         {
-            status = await _status.CheckAsync(new SyncStatusRequest(settings.Registry, settings.HarnessHome, settings.Offline), cancellation);
+            status = await Waiting.ForAsync(
+                settings.Offline ? "Checking this machine" : $"Checking this machine and your sign-in with {Waiting.Registry(settings.Registry)}",
+                () => _status.CheckAsync(new SyncStatusRequest(settings.Registry, settings.HarnessHome, settings.Offline), cancellation));
         }
         catch (FormatException ex)
         {
