@@ -79,9 +79,10 @@ the two to update. For the CLI that is
 
 ### "The registry refused the access token"
 
-The token in `PROTOSTAR_TOKEN` was revoked, has expired, or belongs to another registry; the registry does not say
-which. On a machine that is signed in, `protostar auth token list` shows the ones that exist. Create another and set
-`PROTOSTAR_TOKEN` to it: with the same name it stays the same machine.
+The token in `PROTOSTAR_TOKEN`, or the one this machine signed in with through `auth login --token`, was revoked, has
+expired, or belongs to another registry; the registry does not say which. On a machine that is signed in,
+`protostar auth token list` shows the ones that exist. Create another and set `PROTOSTAR_TOKEN` to it, or sign in with
+it again (`protostar auth login --token-stdin`): with the same name it stays the same machine.
 
 ### "This registry is too old for …" {#registry-too-old}
 

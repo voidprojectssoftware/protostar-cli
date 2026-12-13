@@ -89,13 +89,51 @@ straight to one, pass `--provider`:
 $ protostar auth login --provider github
 ```
 
-## Headless machines
+## Remote machines
 
-For a container, or any machine nobody signs in on, use an
-[access token](../reference/configuration.md#access-tokens) instead: `protostar auth token create` on this machine,
-then `PROTOSTAR_TOKEN` on that one.
+The browser sign-in ends with a redirect to `127.0.0.1` on the machine that started it, so it cannot finish on a
+machine you reach over SSH. Sign that machine in with an
+[access token](../reference/configuration.md#access-tokens) instead. On a machine that is signed in, create one named
+for the remote machine:
 
-On a box you are at with no browser (a server, SSH), use `--no-browser`.
+```console
+$ protostar auth token create --name vm-dev-01
+Created the access token 'vm-dev-01' for https://registry.example. It works until 2027-03-13 10:00.
+This is the only time its value is shown:
+protostar_pat_...
+To sign another machine in with it, run this there:
+  protostar auth login --registry https://registry.example --token protostar_pat_...
+In a container, set PROTOSTAR_TOKEN to it instead.
+```
+
+Paste the printed command on the remote machine:
+
+```console
+$ protostar auth login --registry https://registry.example --token protostar_pat_...
+✓ Signed in to https://registry.example as octocat with the access token 'vm-dev-01' (until 2027-03-13 10:00).
+```
+
+The registry checks the token before anything is saved, and a wrong, revoked or expired token saves nothing. Once
+signed in, every command, `sync` and the capture hooks work as after a browser sign-in, and the machine is the token's:
+it is called `vm-dev-01` in the registry. `auth status` names the token, and `auth logout` removes it from the machine
+(`auth token revoke vm-dev-01` stops it working anywhere).
+
+A value on the command line stays in your shell history and is shown to other users by `ps`. To keep it out of both,
+pass it on standard input:
+
+```console
+$ protostar auth login --registry https://registry.example --token-stdin < token.txt
+```
+
+An access token lasts 90 days unless you choose otherwise (`--expires`, at most `365d`). Make another with the same name
+when it runs out and sign in with it again: with the same name it stays the same machine.
+
+## Containers and other headless machines
+
+For a container, or any machine nobody signs in on, set `PROTOSTAR_TOKEN` to an
+[access token](../reference/configuration.md#access-tokens) instead of signing in. It wins over a stored sign-in.
+
+On a box you are at with no browser but whose loopback you can reach, use `--no-browser`.
 Protostar prints the sign-in URL instead of trying to open one — open it on
 another device, finish there, and the CLI completes when the callback returns:
 
