@@ -18,6 +18,10 @@ namespace Protostar.Cli.Update;
 /// <para>
 /// Nobody is told anything unless a person is watching: see <see cref="SomeoneIsWatching"/>. Every failure is silent.
 /// </para>
+/// <para>
+/// With no folder for protostar's files (<see cref="NoConfigDirException"/>), there is no look at all and nothing is
+/// written: without a record nothing would stop every command from looking again.
+/// </para>
 /// </remarks>
 internal sealed class UpdateNotice : ICommandInterceptor
 {
@@ -30,20 +34,24 @@ internal sealed class UpdateNotice : ICommandInterceptor
     private readonly TimeProvider _time;
     private readonly Func<bool> _watched;
     private readonly Action<string, string> _show;
+    private readonly Func<string> _configDir;
     private readonly CancellationTokenSource _ended = new();
     private bool _wanted;
     private int _started;
     private Task? _look;
     private volatile ReleaseVersion? _newest;
+    private string? _record;
 
     public UpdateNotice(RunningBuild build, IReleaseFeed feed, TimeProvider time)
-        : this(build, feed, time, SomeoneIsWatching, UpdatePresenter.RenderNotice)
+        : this(build, feed, time, SomeoneIsWatching, UpdatePresenter.RenderNotice, ProtostarPaths.ConfigDir)
     {
     }
 
     /// <summary>For tests, which have no terminal: <paramref name="watched"/> stands in for <see cref="SomeoneIsWatching"/>.</summary>
-    internal UpdateNotice(RunningBuild build, IReleaseFeed feed, TimeProvider time, Func<bool> watched, Action<string, string> show)
+    /// <param name="configDir">Stands in for <see cref="ProtostarPaths.ConfigDir()"/>, so a test needs no process-wide variable.</param>
+    internal UpdateNotice(RunningBuild build, IReleaseFeed feed, TimeProvider time, Func<bool> watched, Action<string, string> show, Func<string> configDir)
     {
+        _configDir = configDir;
         _build = build;
         _feed = feed;
         _time = time;
@@ -51,11 +59,34 @@ internal sealed class UpdateNotice : ICommandInterceptor
         _show = show;
     }
 
-    private static string RecordFile => Path.Combine(ProtostarPaths.ConfigDir(), "update-check.json");
+    /// <summary>The look at GitHub, once one has started; for tests.</summary>
+    internal Task? Look => _look;
+
+    // The record lives in protostar's folder; null when there is none (cli#176).
+    private string RecordFile => _record!;
 
     /// <inheritdoc />
-    public void Intercept(CommandContext context, CommandSettings settings) =>
+    public void Intercept(CommandContext context, CommandSettings settings)
+    {
         _wanted = _build is { IsRelease: true, HasReleases: true, Version: not null } && context.Name != "mcp" && !IsForAProgram(settings) && _watched();
+        if (_wanted)
+        {
+            _record = RecordPath();
+            _wanted = _record is not null;
+        }
+    }
+
+    private string? RecordPath()
+    {
+        try
+        {
+            return Path.Combine(_configDir(), "update-check.json");
+        }
+        catch (NoConfigDirException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Starts the look, when this command may have one and today's has not happened. Returns at once.</summary>
     public void RegistryContacted()
@@ -112,7 +143,7 @@ internal sealed class UpdateNotice : ICommandInterceptor
         }
     }
 
-    private static async Task<Record?> ReadAsync()
+    private async Task<Record?> ReadAsync()
     {
         try
         {
@@ -124,7 +155,7 @@ internal sealed class UpdateNotice : ICommandInterceptor
         }
     }
 
-    private static async Task WriteAsync(Record record)
+    private async Task WriteAsync(Record record)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(RecordFile)!);
         var temp = $"{RecordFile}.tmp-{Guid.NewGuid():N}";

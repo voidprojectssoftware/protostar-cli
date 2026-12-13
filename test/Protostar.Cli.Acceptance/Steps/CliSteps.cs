@@ -49,6 +49,9 @@ public sealed partial class CliSteps : IDisposable
     [Given("PROTOSTAR_TOKEN is {string}")]
     public void GivenTheAccessToken(string value) => CliRunner.AccessToken.Value = value;
 
+    [Given("PROTOSTAR_CONFIG_DIR is {string}")]
+    public void GivenTheConfigDir(string value) => CliRunner.ConfigDirOverride.Value = value;
+
     [When("I run protostar with no arguments")]
     public async Task WhenIRunWithNoArguments() =>
         _result = await CliRunner.RunAsync([]);

@@ -98,7 +98,17 @@ internal static class CaptureRecords
     public static string DefaultPath() => Path.Combine(ProtostarPaths.ConfigDir(), FileName);
 
     /// <summary>Appends <paramref name="record"/> to the default file. Never throws.</summary>
-    public static void Append(CaptureRecord record) => Append(DefaultPath(), record);
+    public static void Append(CaptureRecord record)
+    {
+        try
+        {
+            Append(DefaultPath(), record);
+        }
+        catch (NoConfigDirException)
+        {
+            // Nowhere to keep it. The hook must still succeed, and `protostar status` gives the same reason.
+        }
+    }
 
     /// <summary>Appends <paramref name="record"/> to <paramref name="path"/>, rotating it first when full. Never throws.</summary>
     public static void Append(string path, CaptureRecord record)

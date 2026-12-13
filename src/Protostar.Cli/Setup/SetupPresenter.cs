@@ -26,7 +26,9 @@ internal static class SetupPresenter
 
     private const string RegistryUnreachable = "Needs the registry, which could not be reached.";
 
-    private const string HooksNote = $"[{Theme.Muted}]The capture hooks back up new activity from here on.[/]";
+    // Nothing without hooks, where it is not true, or with a read-only access token, which backs nothing up.
+    private static string[] HooksNote(SetupStepResult step) =>
+        step.NoHooks || step.Skip == SetupSkip.ReadOnlyToken ? [] : [$"[{Theme.Muted}]The capture hooks back up new activity from here on.[/]"];
 
     /// <summary>The interaction a setup run reports to, printing each step and prompting on this console.</summary>
     /// <param name="catalog">Names harnesses in failure messages.</param>
@@ -153,7 +155,8 @@ internal static class SetupPresenter
         {
             AnsiConsole.MarkupLine("  Back them up with:");
             Console.WriteLine($"    {pushCommand}");
-            AnsiConsole.MarkupLine($"  {HooksNote}");
+            foreach (var note in HooksNote(step))
+                AnsiConsole.MarkupLine($"  {note}");
         }
         if (step.McpRegistration is { Outcome: McpRegistrationOutcome.NoClaudeCommand or McpRegistrationOutcome.Failed } mcp)
             Console.WriteLine($"    {mcp.Command}");
@@ -474,14 +477,14 @@ internal static class SetupPresenter
         {
             // The backup's own summary was printed when it finished; this line only places it among the steps.
             return backup.Complete
-                ? [$"Backed up {Count(backlog.Sessions, "session")} ({SessionsPresenter.Bytes(backlog.Bytes)}).", HooksNote]
+                ? [$"Backed up {Count(backlog.Sessions, "session")} ({SessionsPresenter.Bytes(backlog.Bytes)}).", .. HooksNote(step)]
                 : backup.Stopped
-                    ? [$"Stopped part way. Nothing is lost: run `{Markup.Escape(pushCommand)}` to carry on.", HooksNote]
-                    : [$"Not everything was backed up. Run `{Markup.Escape(pushCommand)}` to retry.", HooksNote];
+                    ? [$"Stopped part way. Nothing is lost: run `{Markup.Escape(pushCommand)}` to carry on.", .. HooksNote(step)]
+                    : [$"Not everything was backed up. Run `{Markup.Escape(pushCommand)}` to retry.", .. HooksNote(step)];
         }
 
         if (backlog.Transcripts == 0)
-            return status.Transcripts.Count == 0 ? ["No session transcripts on this machine yet.", .. step.Skip == SetupSkip.ReadOnlyToken ? [] : new[] { HooksNote }] : [$"All {Count(status.Transcripts.Count, "transcript")} backed up."];
+            return status.Transcripts.Count == 0 ? ["No session transcripts on this machine yet.", .. HooksNote(step)] : [$"All {Count(status.Transcripts.Count, "transcript")} backed up."];
 
         var pending = $"{Pending(backlog)}.";
         var reason = step.Skip switch

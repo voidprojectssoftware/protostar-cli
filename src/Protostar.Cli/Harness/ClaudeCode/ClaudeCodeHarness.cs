@@ -1,3 +1,4 @@
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Mcp;
 
 namespace Protostar.Cli.Harness.ClaudeCode;
@@ -15,10 +16,9 @@ internal sealed partial class ClaudeCodeHarness : IHarness
     private readonly IClaudeCommand _claude;
     private readonly string _home;
 
-    // DoNotVerify: a home folder that does not exist would otherwise come back empty, and `.claude` would land in the
-    // current folder, usually someone's checkout.
+    // With no home, `/.claude`: never a relative path, which would put the folder in someone's checkout.
     public ClaudeCodeHarness(IClaudeCodeSkillParser parser, IClaudeCodeSkillMapper mapper, IClaudeCommand claude)
-        : this(parser, mapper, claude, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify))
+        : this(parser, mapper, claude, HomeFolder.Find() ?? "/")
     {
     }
 

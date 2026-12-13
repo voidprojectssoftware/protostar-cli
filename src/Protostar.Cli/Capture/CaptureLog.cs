@@ -14,7 +14,7 @@ internal static class CaptureLog
             Directory.CreateDirectory(ProtostarPaths.ConfigDir());
             File.AppendAllText(Path.Combine(ProtostarPaths.ConfigDir(), "capture.log"), line + Environment.NewLine);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NoConfigDirException)
         {
             // Logging is best effort; the hook or push must still succeed.
         }

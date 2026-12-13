@@ -1,6 +1,7 @@
 using System.Reflection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Protostar.Cli.Auth;
 using Spectre.Console;
 
 namespace Protostar.Cli.Mcp;
@@ -25,6 +26,9 @@ internal static class HistoryServer
         var protocol = Console.OpenStandardOutput();
         Console.SetOut(Console.Error);
         AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
+
+        // Every tool needs the folder, and a tool that throws tells the client only that it did. Not starting gives the reason.
+        _ = ProtostarPaths.ConfigDir();
 
         var options = new McpServerOptions
         {

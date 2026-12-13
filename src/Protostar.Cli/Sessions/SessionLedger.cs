@@ -121,6 +121,10 @@ internal sealed class SessionLedger : ISessionLedger
         {
             return null;
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw ProtostarPaths.Unwritable(ex);
+        }
     }
 
     /// <inheritdoc />

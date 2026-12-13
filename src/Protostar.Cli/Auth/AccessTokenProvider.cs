@@ -21,6 +21,10 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
     /// <inheritdoc />
     public async Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken)
     {
+        // Every command that talks to the registry comes here first and needs the folder later, for its ledgers if not for a
+        // sign-in, so with nowhere to keep them it stops before anything is sent or written.
+        _ = ProtostarPaths.ConfigDir();
+
         if (_environment.IsSet)
             return await _environment.GetSessionAsync(registry, cancellationToken);
 

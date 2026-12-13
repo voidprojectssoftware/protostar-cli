@@ -26,6 +26,9 @@ public static class CliRunner
     /// <summary>What <c>PROTOSTAR_TOKEN</c> is for the scenario's runs; unset by default, whatever the developer's shell has.</summary>
     public static readonly AsyncLocal<string?> AccessToken = new();
 
+    /// <summary>What <c>PROTOSTAR_CONFIG_DIR</c> is for the scenario's runs, instead of <see cref="ConfigDir"/>; <c>null</c> by default.</summary>
+    public static readonly AsyncLocal<string?> ConfigDirOverride = new();
+
     /// <summary>Absolute path to the protostar binary under test.</summary>
     public static string BinaryPath => LazyBinary.Value;
 
@@ -90,7 +93,7 @@ public static class CliRunner
     // The config dir as above, and a `claude` that does not exist, so `setup` never runs the developer's real Claude Code
     // (which would register the MCP server in their own ~/.claude.json) and prints the command instead.
     private static void Isolated(CliWrap.Builders.EnvironmentVariablesBuilder env) => env
-        .Set("PROTOSTAR_CONFIG_DIR", LazyConfigDir.Value)
+        .Set("PROTOSTAR_CONFIG_DIR", ConfigDirOverride.Value ?? LazyConfigDir.Value)
         .Set("PROTOSTAR_TOKEN", AccessToken.Value)
         .Set("PROTOSTAR_CLAUDE", Path.Combine(LazyConfigDir.Value, "no-claude-here"));
 
