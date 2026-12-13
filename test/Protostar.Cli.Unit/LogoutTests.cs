@@ -111,7 +111,7 @@ public sealed class LogoutTests : IDisposable
     {
         public int Deletes { get; private set; }
 
-        public bool Save(StoredToken token) => throw new NotSupportedException();
+        public bool Save(StoredToken token, bool replaceCorrupt = false) => throw new NotSupportedException();
 
         public StoredToken? Load(Uri registry) => stored;
 

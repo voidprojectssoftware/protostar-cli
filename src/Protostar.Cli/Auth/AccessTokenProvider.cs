@@ -31,7 +31,16 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
         if (_environment.IsSet)
             return await _environment.GetSessionAsync(registry, cancellationToken);
 
-        var stored = _tokens.Load(registry);
+        StoredToken? stored;
+        try
+        {
+            stored = _tokens.Load(registry);
+        }
+        catch (CredentialsUnreadableException ex)
+        {
+            return new SessionLookup(SessionState.Unreadable, null) { Problem = ex.Message };
+        }
+
         if (stored is null)
             return new SessionLookup(SessionState.None, null);
         if (stored.IsAccessToken)

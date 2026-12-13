@@ -361,7 +361,7 @@ public sealed class SyncStatusTests : IDisposable
 
     private sealed class FakeTokens(bool signedIn) : ITokenStore
     {
-        public bool Save(StoredToken token) => true;
+        public bool Save(StoredToken token, bool replaceCorrupt = false) => true;
 
         public StoredToken? Load(Uri registry) =>
             signedIn ? new StoredToken { Registry = registry.ToString(), AccessToken = "t", Login = "dev" } : null;

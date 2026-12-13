@@ -136,6 +136,9 @@ internal sealed class SetupService : ISetupService
             case SessionVerification.Unreachable:
                 // Signing in again would fail the same way; say the registry is down rather than open a browser.
                 return new SetupStepResult(SetupStep.SignIn, SetupOutcome.Failed) { SessionCheck = check };
+            case SessionVerification.Unreadable:
+                // The machine may well be signed in, and a sign-in could not be saved over a file that was not read.
+                return new SetupStepResult(SetupStep.SignIn, SetupOutcome.Failed) { SessionCheck = check };
             case SessionVerification.Rejected when check.FromEnvironment:
                 // The access token would still be used after a browser sign-in, and a container has no browser.
                 return new SetupStepResult(SetupStep.SignIn, SetupOutcome.Failed) { SessionCheck = check };

@@ -57,7 +57,7 @@ internal static class SignInPresenter
             $"[{Theme.Muted}]on one that is signed in, then[/] [{Theme.Accent}]{Markup.Escape(ShellWord.Inline($"protostar auth login --registry {url} --token-stdin"))}[/] [{Theme.Muted}]here.[/]";
     }
 
-    /// <summary>Renders <c>auth status</c>; always exits 0, since "not logged in" is an answer, not an error.</summary>
+    /// <summary>Renders <c>auth status</c>; exits 0, since "not logged in" is an answer, not an error, unless the credential store could not be read.</summary>
     /// <param name="check">The session check.</param>
     /// <param name="source">Where the registry checked was chosen, shown so a surprising registry can be traced.</param>
     public static int RenderStatus(SessionCheck check, RegistrySource source)
@@ -87,6 +87,10 @@ internal static class SignInPresenter
             case SessionVerification.NoSession:
                 AnsiConsole.MarkupLine($"Not logged in to [{Theme.Muted}]{authority}[/].");
                 break;
+            case SessionVerification.Unreadable:
+                Theme.Line($"{Theme.Failed}[{Theme.Fail}]Could not tell whether this machine is signed in[/] to [{Theme.Muted}]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
+                AnsiConsole.MarkupLine($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
+                return 1;
             case SessionVerification.Verified:
                 AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Logged in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
                 break;

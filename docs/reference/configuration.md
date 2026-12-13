@@ -99,7 +99,7 @@ it. With none of these, protostar never creates `~/.claude`, and `setup` and `sy
 
 | Path | What it is |
 |---|---|
-| `~/.protostar/credentials.json` | Your saved registry session (tokens). Owner-only permissions: `0600` on Unix, the per-user profile ACL on Windows. Override the directory with `PROTOSTAR_CONFIG_DIR`. |
+| `~/.protostar/credentials.json` | Your saved registry session (tokens). Owner-only permissions: `0600` on Unix, the per-user profile ACL on Windows. Override the directory with `PROTOSTAR_CONFIG_DIR`. When it exists but cannot be read, or is not a valid credentials file, commands say so and name it rather than count you signed out, and nothing writes over it, except `auth login`, which replaces a file that is not valid. |
 | `~/.protostar/config.json` | Your default registry, written by `setup` and `auth login`: `{ "registry": "https://registry.example" }`. Read leniently: a missing or malformed file means no default, and unknown fields are ignored and kept when protostar rewrites it. An invalid URL in `registry` is an error that names the file. Lives under `PROTOSTAR_CONFIG_DIR` when that is set. |
 | `~/.protostar/skill-ledger.json` | What protostar last backed up or pulled for each skill, per registry, so an unchanged skill is not uploaded again. |
 | `~/.protostar/clusters/` | The [cluster](commands.md#sync-one-cluster) this machine keeps to, one file per registry: its id and name, its members at the last sync, and the skills and agents left alone. Written by `sync NAME`, removed by `sync --all`. |

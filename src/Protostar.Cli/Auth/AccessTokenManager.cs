@@ -95,6 +95,8 @@ internal sealed class AccessTokenManager : IAccessTokenManager
                 return Fail("session_expired", $"Your session for {authority} has expired. Run `protostar auth login` again.");
             case SessionState.RegistryUnreachable:
                 return Fail("registry_unreachable", $"Could not reach the registry at {authority}.");
+            case SessionState.Unreadable:
+                return Fail("session_expired", lookup.Problem!);
         }
 
         var check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.AccessTokens);

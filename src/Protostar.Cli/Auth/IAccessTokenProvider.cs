@@ -38,11 +38,18 @@ internal enum SessionState
 
     /// <summary>The access token expired and the registry could not be reached to renew it.</summary>
     RegistryUnreachable,
+
+    /// <summary>The credential store could not be read, so whether a session is stored is not known; <see cref="SessionLookup.Problem"/> says why.</summary>
+    /// <remarks>
+    /// Not <see cref="None"/>: that would tell someone who is signed in to sign in again. Commands with no words of their own for it
+    /// treat it as they treat <see cref="Expired"/>, which prints <see cref="SessionLookup.Problem"/> in place of their own message.
+    /// </remarks>
+    Unreadable,
 }
 
 /// <summary>The stored session for a registry, after any refresh.</summary>
 /// <param name="State">Whether the session can be used.</param>
-/// <param name="Session">The session, set for every state but <see cref="SessionState.None"/>; its token is only usable when <see cref="State"/> is <see cref="SessionState.Current"/>.</param>
+/// <param name="Session">The session, set for every state but <see cref="SessionState.None"/> and <see cref="SessionState.Unreadable"/>; its token is only usable when <see cref="State"/> is <see cref="SessionState.Current"/>.</param>
 /// <remarks>
 /// With an access token in <c>PROTOSTAR_TOKEN</c> there is no stored session to keep, so <see cref="Session"/> is set only when
 /// <see cref="State"/> is <see cref="SessionState.Current"/>. An access token stored by <c>auth login --token</c> is a stored session.
@@ -58,7 +65,10 @@ internal sealed record SessionLookup(SessionState State, StoredToken? Session)
     /// <summary>What the access token in use is, when it can be used.</summary>
     public AccessTokenInfo? Token { get; init; }
 
-    /// <summary>Why the access token in use cannot be used, for people; <c>null</c> for a browser sign-in, whose commands have their own words.</summary>
+    /// <summary>
+    /// Why the access token in use cannot be used, or why the credential store could not be read, for people; <c>null</c> for a
+    /// browser sign-in, whose commands have their own words.
+    /// </summary>
     public string? Problem { get; init; }
 
     /// <summary>Whether the registry refuses everything that would change something, so a push must not try.</summary>

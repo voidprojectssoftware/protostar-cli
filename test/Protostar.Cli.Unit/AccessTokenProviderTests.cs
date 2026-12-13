@@ -69,7 +69,7 @@ public sealed class AccessTokenProviderTests
     {
         public int Saves { get; private set; }
 
-        public bool Save(StoredToken token)
+        public bool Save(StoredToken token, bool replaceCorrupt = false)
         {
             Saves++;
             return true;

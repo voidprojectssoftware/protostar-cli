@@ -44,7 +44,7 @@ internal enum SyncStop
 /// <summary>The result of a sync.</summary>
 /// <param name="Registry">The registry synced with; <c>null</c> when the URL was invalid.</param>
 /// <param name="Stop">Why no step ran, or <see cref="SyncStop.None"/>.</param>
-/// <param name="Detail">The invalid URL's reason, for <see cref="SyncStop.InvalidRegistry"/>, or why the access token in use does not work, for <see cref="SyncStop.NotSignedIn"/>.</param>
+/// <param name="Detail">The invalid URL's reason, for <see cref="SyncStop.InvalidRegistry"/>, or why the access token in use does not work or the credential store could not be read, for <see cref="SyncStop.NotSignedIn"/>.</param>
 /// <param name="Steps">The skills, agents and memory steps, in order; empty when <paramref name="Stop"/> is set.</param>
 internal sealed record SyncResult(Uri? Registry, SyncStop Stop, string? Detail, IReadOnlyList<SetupStepResult> Steps)
 {

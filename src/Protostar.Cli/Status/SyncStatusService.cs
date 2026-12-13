@@ -44,6 +44,9 @@ internal enum SignInState
 
     /// <summary>A sign-in is stored but the registry did not answer within the probe timeout.</summary>
     Unreachable,
+
+    /// <summary>The credential store could not be read, so whether a sign-in is stored is not known.</summary>
+    Unreadable,
 }
 
 /// <summary>Whether one harness has protostar's capture hooks.</summary>
@@ -105,6 +108,9 @@ internal enum SyncProblem
 
     /// <summary>The cluster this machine keeps to was deleted, or the record of it cannot be read, so skills, agents and memory do not sync.</summary>
     ClusterUnusable,
+
+    /// <summary>The credential store could not be read, so this machine may be signed in but nothing can use the sign-in.</summary>
+    SignInUnreadable,
 }
 
 /// <summary>The answer to "is this machine syncing?".</summary>
@@ -133,6 +139,9 @@ internal sealed record SyncStatus(
     /// <summary>Why the access token cannot be used, for people.</summary>
     public string? TokenProblem { get; init; }
 
+    /// <summary>Why the credential store could not be read, for people; set only for <see cref="SignInState.Unreadable"/>.</summary>
+    public string? SignInProblem { get; init; }
+
     /// <summary>The cluster this machine keeps to; <c>null</c> when it syncs everything.</summary>
     public ClusterStanding? Cluster { get; init; }
 
@@ -148,6 +157,7 @@ internal sealed record SyncStatus(
                     SignInState.SignedOut => SyncProblem.NotSignedIn,
                     SignInState.Rejected => SyncProblem.SessionRejected,
                     SignInState.Unreachable => SyncProblem.RegistryUnreachable,
+                    SignInState.Unreadable => SyncProblem.SignInUnreadable,
                     _ => (SyncProblem?)null,
                 } is { } signIn)
                 problems.Add(signIn);
@@ -222,7 +232,24 @@ internal sealed class SyncStatusService : ISyncStatusService
     public async Task<SyncStatus> CheckAsync(SyncStatusRequest request, CancellationToken cancellationToken)
     {
         var (registry, source) = RegistryEndpoint.ResolveWithSource(request.Registry);
-        var (signIn, login, check) = await SignInAsync(registry, request.Offline, cancellationToken);
+        StoredToken? stored = null;
+        SignInState signIn;
+        string? login = null;
+        SessionCheck? check = null;
+        string? unreadable = null;
+        try
+        {
+            stored = _environment.IsSet ? null : _tokens.Load(registry);
+            (signIn, login, check) = await SignInAsync(registry, stored, request.Offline, cancellationToken);
+        }
+        catch (CredentialsUnreadableException ex)
+        {
+            (signIn, unreadable) = (SignInState.Unreadable, ex.Message);
+        }
+
+        // The check reads the store again, and may be the read that failed.
+        if (check is { Verification: SessionVerification.Unreadable })
+            (unreadable, check) = (check.Problem, null);
 
         var hooks = _hooks.Uninstall(new HookInstallOptions { RootOverride = request.HarnessHome, DryRun = true }).Results
             .Select(r => new HookStatus(r.Harness.Id, r.Change?.SettingsPath ?? string.Empty, r.Change?.Change == HookChange.Removed, r.Error))
@@ -242,9 +269,10 @@ internal sealed class SyncStatusService : ISyncStatusService
             pending.Sum(t => t.BytesPending), pending.Count)
         {
             FromEnvironment = _environment.IsSet,
-            IsAccessToken = _environment.IsSet || _tokens.Load(registry) is { IsAccessToken: true },
+            IsAccessToken = _environment.IsSet || stored is { IsAccessToken: true },
             Token = check?.Token,
             TokenProblem = check?.Problem,
+            SignInProblem = unreadable,
             Cluster = cluster,
         };
     }
@@ -269,9 +297,8 @@ internal sealed class SyncStatusService : ISyncStatusService
     }
 
     // The credential store answers signed out without the network; only a stored sign-in or an access token is checked, and briefly.
-    private async Task<(SignInState, string? Login, SessionCheck?)> SignInAsync(Uri registry, bool offline, CancellationToken cancellationToken)
+    private async Task<(SignInState, string? Login, SessionCheck?)> SignInAsync(Uri registry, StoredToken? stored, bool offline, CancellationToken cancellationToken)
     {
-        var stored = _environment.IsSet ? null : _tokens.Load(registry);
         if (!_environment.IsSet && stored is null)
             return (SignInState.SignedOut, null, null);
         if (offline)
@@ -287,6 +314,7 @@ internal sealed class SyncStatusService : ISyncStatusService
                 SessionVerification.Verified => (SignInState.SignedIn, check.Login, check),
                 SessionVerification.Rejected => (SignInState.Rejected, check.Login, check),
                 SessionVerification.NoSession => (SignInState.SignedOut, null, check),
+                SessionVerification.Unreadable => (SignInState.Unreadable, null, check),
                 _ => (SignInState.Unreachable, check.Login, check),
             };
         }

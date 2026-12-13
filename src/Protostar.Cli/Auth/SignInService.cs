@@ -27,6 +27,8 @@ internal sealed class SignInService : ISignInService
     public async Task<SessionCheck> CheckAsync(Uri registry, CancellationToken cancellationToken)
     {
         var lookup = await _sessions.GetSessionAsync(registry, cancellationToken);
+        if (lookup.State == SessionState.Unreadable)
+            return new SessionCheck(registry, null, SessionVerification.Unreadable, null) { Problem = lookup.Problem };
         if (lookup.IsAccessToken)
         {
             // The lookup asked the registry about the token; userinfo is for browser sign-ins and refuses one.
@@ -153,7 +155,7 @@ internal sealed class SignInService : ISignInService
             Subject = user?.FindFirst("sub")?.Value,
             Login = login,
             Name = user?.FindFirst("name")?.Value,
-        }) && _defaultRegistry.Save(registry);
+        }, replaceCorrupt: true) && _defaultRegistry.Save(registry);
 
         return saved
             ? new SignInResult(SignInFailure.None, null, registry, login)
@@ -186,7 +188,7 @@ internal sealed class SignInService : ISignInService
             ExpiresAtUtc = token.ExpiresAt,
             Login = check.Login,
             IsAccessToken = true,
-        }) && _defaultRegistry.Save(registry);
+        }, replaceCorrupt: true) && _defaultRegistry.Save(registry);
 
         return new SignInResult(saved ? SignInFailure.None : SignInFailure.SaveFailed, null, registry, check.Login) { Token = token };
     }

@@ -200,7 +200,7 @@ public sealed class EnvironmentTokenTests
 
     private sealed class NoStore : ITokenStore
     {
-        public bool Save(StoredToken token) => throw new InvalidOperationException("An access token is never saved.");
+        public bool Save(StoredToken token, bool replaceCorrupt = false) => throw new InvalidOperationException("An access token is never saved.");
 
         public StoredToken? Load(Uri registry) => throw new InvalidOperationException("An access token is used instead of the stored session.");
 
