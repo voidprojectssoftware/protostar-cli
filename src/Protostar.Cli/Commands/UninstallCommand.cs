@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Install;
+using Protostar.Cli.Update;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -129,10 +130,13 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
         return string.Equals(leaf, "protostar", comparison);
     }
 
-    // The files a protostar install owns: the launcher plus the framework-dependent companions.
+    // The files a protostar install owns: the launcher, what an update left beside it, and the framework-dependent companions.
     private static IEnumerable<string> OwnFiles(string dir)
     {
         var name = Path.GetFileNameWithoutExtension(InstallLocations.ExecutableName);
+        // Before the launcher, which the caller may delete as it goes and which names these.
+        foreach (var file in new InstalledBinary(Path.Combine(dir, InstallLocations.ExecutableName)).Leftovers())
+            yield return file;
         yield return Path.Combine(dir, InstallLocations.ExecutableName);
         foreach (var ext in new[] { ".dll", ".deps.json", ".runtimeconfig.json", ".pdb" })
             yield return Path.Combine(dir, name + ext);

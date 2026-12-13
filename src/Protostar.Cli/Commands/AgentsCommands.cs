@@ -3,6 +3,7 @@ using Protostar.Cli.Agents;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Install;
 using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
@@ -81,6 +82,7 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
         {
             BackgroundPush.DetachFromTerminal();
             request = request with { Cluster = _clusters.ForHook(settings.Registry) };
+            LoadedProgram.LoadAll();
             return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), Console.Out, CaptureLog.Append, CaptureRecords.Append);
         }
 

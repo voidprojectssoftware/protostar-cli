@@ -21,6 +21,17 @@
     <PackageReference Include="YamlDotNet" Version="18.0.0" />
   </ItemGroup>
 
+  <!--
+    Marks for `protostar update` (docs/architecture/decisions/0003-updating-the-cli-from-the-cli.md). The release
+    workflows set ReleaseBuild; without it the binary is a development build and never replaces itself.
+    UpdateTestServer replaces GitHub in the binaries scripts/check-update.mjs builds. Never set it for a build
+    anyone installs.
+  -->
+  <ItemGroup>
+    <AssemblyMetadata Include="ReleaseBuild" Value="true" Condition="'$(ReleaseBuild)' == 'true'" />
+    <AssemblyMetadata Include="UpdateTestServer" Value="$(UpdateTestServer)" Condition="'$(UpdateTestServer)' != ''" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Protostar.Cli.Unit" />
   </ItemGroup>

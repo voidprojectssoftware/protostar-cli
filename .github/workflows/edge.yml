@@ -41,11 +41,12 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # ReleaseBuild marks the binary as one that `protostar update` may replace.
       - name: Publish
         run: >
           dotnet publish src/Protostar.Cli/Protostar.Cli.csproj
           -c Release -r ${{ matrix.rid }} --self-contained true
-          -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true
+          -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:ReleaseBuild=true
           -o publish
 
       # Same raw-binary asset names as the stable release, so install.{ps1,sh} fetch them identically.
@@ -69,15 +70,20 @@ jobs:
 
       # Re-point the moving `edge` tag at this commit and replace its prerelease assets. Delete +
       # recreate keeps the download URLs stable (releases/download/edge/<asset>) while moving the tag.
+      # `protostar update` reads the version from the "Version:" line, which has to stay a line of its own.
       - name: Publish edge release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
+          chmod +x dist/protostar-linux-x64
+          version="$(dist/protostar-linux-x64 --version)"
+          printf 'Version: %s\n\nRolling prerelease built from the tip of `main` (commit %s). Install with `--channel edge`.\n' \
+            "$version" "${GITHUB_SHA:0:7}" > notes.md
           gh release delete edge --cleanup-tag --yes || true
           gh release create edge dist/* \
             --prerelease \
             --target "$GITHUB_SHA" \
             --title "Edge (latest main)" \
-            --notes "Rolling prerelease built from the tip of \`main\` (commit ${GITHUB_SHA:0:7}). Run \`protostar --version\` for the exact version. Install with \`--channel edge\`."
+            --notes-file notes.md

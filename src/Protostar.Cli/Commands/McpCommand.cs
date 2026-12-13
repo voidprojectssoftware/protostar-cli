@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Install;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Search;
 using Protostar.Cli.Sessions;
@@ -37,6 +38,10 @@ internal sealed class McpCommand : AsyncCommand<McpCommand.Settings>
         public string? Registry { get; init; }
     }
 
-    protected override Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        HistoryServer.RunAsync(new HistoryTools(_search, _history, _reader, _catalog, settings.Registry), cancellation);
+    protected override Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        // The server runs as long as the agent's session, so an update may replace the binary under it.
+        LoadedProgram.LoadAll();
+        return HistoryServer.RunAsync(new HistoryTools(_search, _history, _reader, _catalog, settings.Registry), cancellation);
+    }
 }

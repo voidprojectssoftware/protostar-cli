@@ -20,6 +20,7 @@ using Protostar.Cli.Setup;
 using Protostar.Cli.Skills;
 using Protostar.Cli.Status;
 using Protostar.Cli.Sync;
+using Protostar.Cli.Update;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -34,7 +35,12 @@ services.AddSingleton<IDefaultRegistryStore, DefaultRegistryStore>();
 services.AddSingleton<IEnvironmentToken, EnvironmentToken>();
 services.AddSingleton<IAccessTokenProvider, AccessTokenProvider>();
 services.AddSingleton<IAccessTokenManager, AccessTokenManager>();
-services.AddSingleton<RegistryApi>();
+services.AddSingleton(RunningBuild.Current());
+services.AddSingleton<IReleaseFeed, ReleaseFeed>();
+services.AddSingleton<IUpdateService, UpdateService>();
+services.AddSingleton<UpdateNotice>();
+services.AddSingleton<ICommandInterceptor>(sp => sp.GetRequiredService<UpdateNotice>());
+services.AddSingleton(sp => new RegistryApi(new RegistryTraffic(sp.GetRequiredService<UpdateNotice>())));
 services.AddSingleton<IRegistryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IAccessTokenApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ITranscriptApi>(sp => sp.GetRequiredService<RegistryApi>());
@@ -117,6 +123,8 @@ app.Configure(config =>
         .WithDescription("Show whether this machine is syncing: sign-in, hooks, and how background backups have gone. Exits 1 when something needs attention.");
     config.AddCommand<InstallCommand>(Named("install"))
         .WithDescription("Install protostar to a per-user directory and add it to PATH.");
+    config.AddCommand<UpdateCommand>(Named("update"))
+        .WithDescription("Replace this protostar with the newest release. --check only looks.");
     config.AddCommand<UninstallCommand>(Named("uninstall"))
         .WithDescription("Remove an installed protostar binary.");
     config.AddCommand<InstallHooksCommand>(Named("install-hooks"))
@@ -264,5 +272,9 @@ if (Theme.Decorated && args is ["--version" or "-v"])
     Mark.Print($"[{Theme.Accent}]protostar[/] {CliInfo.Version}");
     return 0;
 }
+
+// An update on Windows leaves the previous version beside the new one until nothing runs from it.
+if (OperatingSystem.IsWindows() && RunningBuild.Current() is { IsRelease: true } build)
+    new InstalledBinary(build.ExecutablePath).DeleteOldVersions();
 
 return app.Run(args);

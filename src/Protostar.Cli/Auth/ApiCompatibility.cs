@@ -21,8 +21,8 @@ internal static class ApiCompatibility
         if (!majors.Contains(AuthConstants.SupportedApiMajor))
         {
             var supported = string.Join(", ", majors.Select(m => $"v{m}"));
-            return $"This protostar build speaks registry API v{AuthConstants.SupportedApiMajor}, " +
-                   $"but the registry supports {supported}. Update protostar to a compatible version.";
+            var fix = majors.Max() > AuthConstants.SupportedApiMajor ? "Run `protostar update` to get a newer protostar." : "Update the registry.";
+            return $"This protostar speaks registry API v{AuthConstants.SupportedApiMajor}, but the registry supports {supported}. {fix}";
         }
 
         return null;
