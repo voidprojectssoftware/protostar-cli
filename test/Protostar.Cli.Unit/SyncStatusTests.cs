@@ -366,9 +366,7 @@ public sealed class SyncStatusTests : IDisposable
         public StoredToken? Load(Uri registry) =>
             signedIn ? new StoredToken { Registry = registry.ToString(), AccessToken = "t", Login = "dev" } : null;
 
-        public void Delete(Uri registry)
-        {
-        }
+        public bool Delete(Uri registry) => true;
     }
 
     private sealed class FakeSignIn : ISignInService

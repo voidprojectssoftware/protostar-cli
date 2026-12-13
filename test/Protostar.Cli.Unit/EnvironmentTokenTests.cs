@@ -204,6 +204,6 @@ public sealed class EnvironmentTokenTests
 
         public StoredToken? Load(Uri registry) => throw new InvalidOperationException("An access token is used instead of the stored session.");
 
-        public void Delete(Uri registry) => throw new NotSupportedException();
+        public bool Delete(Uri registry) => throw new NotSupportedException();
     }
 }

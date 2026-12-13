@@ -77,7 +77,7 @@ public sealed class AccessTokenProviderTests
 
         public StoredToken? Load(Uri registry) => token;
 
-        public void Delete(Uri registry) { }
+        public bool Delete(Uri registry) => true;
     }
 
     private sealed class NoDefaultRegistry : IDefaultRegistryStore
