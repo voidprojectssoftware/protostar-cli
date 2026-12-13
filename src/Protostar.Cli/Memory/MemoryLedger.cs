@@ -36,7 +36,17 @@ internal interface IMemoryLedger
 /// <param name="Version">The registry's version number for that content.</param>
 /// <param name="RecordedAt">When this entry was written; a write time this close to it cannot prove the file unchanged (see <see cref="MemorySyncService"/>).</param>
 /// <param name="Deleted">Whether the registry has recorded the file as deleted on this machine.</param>
-internal sealed record MemoryLedgerEntry(string Sha256, long Size, DateTimeOffset ModifiedAt, int Version, DateTimeOffset RecordedAt, bool Deleted = false);
+/// <param name="Dismissed">
+/// Lowercase hex SHA-256 of another machine's version a pull put beside this machine's file, which this machine kept its
+/// own over; <c>null</c> when none. A pull never offers that content again (cli#167).
+/// </param>
+/// <remarks>
+/// <paramref name="Dismissed"/> is what settles a conflict when the kept file is already a version in the registry: the
+/// push then stores nothing, the other machine's copy stays the most recently changed, and without it every pull would
+/// write the same copy again. Content only: a later edit on the other machine is new content and still arrives.
+/// </remarks>
+internal sealed record MemoryLedgerEntry(
+    string Sha256, long Size, DateTimeOffset ModifiedAt, int Version, DateTimeOffset RecordedAt, bool Deleted = false, string? Dismissed = null);
 
 /// <summary>The git checkout a pull wrote a memory folder for, as it was then.</summary>
 /// <param name="Directory">Its main worktree.</param>

@@ -127,7 +127,8 @@ internal sealed record MemoryPullResult(
 /// <item>a local file still equal to the base is fast-forwarded to a version that builds on it (the old one stays in the registry);</item>
 /// <item>a local file changed as well, or any local file against a parallel version, is kept, and the other version
 /// is written beside it as a conflict copy (<see cref="MemoryIndex.ConflictCopyPath"/>) with a pointer line in
-/// <c>MEMORY.md</c>; no model merges anything;</item>
+/// <c>MEMORY.md</c>; no model merges anything. That version's content is remembered as dismissed
+/// (<see cref="MemoryLedgerEntry.Dismissed"/>), so once this machine keeps its own file it is never written beside it again;</item>
 /// <item><c>MEMORY.md</c> changed on both sides is merged as a set union of its lines (<see cref="MemoryIndex.Union"/>);</item>
 /// <item>a file deleted here and changed elsewhere since comes back; one deleted here and not changed elsewhere stays deleted.</item>
 /// </list>
@@ -376,6 +377,10 @@ internal sealed partial class MemorySyncService
                     _updated++;
                     Confirm(file, target, sha, entry);
                 }
+                else if (entry?.Dismissed == sha)
+                {
+                    // Already put beside this file once, and this machine kept its own: settled (cli#167).
+                }
                 else if (KeepBeside(file, sha) is { } copy)
                 {
                     Note(file.Path, MemoryPullNoteKind.Conflicted, [MachineOf(file)], copy);
@@ -603,9 +608,10 @@ internal sealed partial class MemorySyncService
 
         // This machine has seen the version (it is beside the file, or merged in), so it becomes the base, and a pull
         // with nothing newer reports nothing again. No file has the minimum write time, so the next push hashes the
-        // local file, finds it differs from that version, and sends it.
+        // local file, finds it differs from that version, and sends it. The version is remembered as dismissed too, since
+        // that push may answer with an older version and so lose the base (cli#167).
         private void Seen(RemoteMemoryFile file, string sha, MemoryLedgerEntry? entry) =>
-            Entries[file.Path] = new MemoryLedgerEntry(sha, file.Content.Length, DateTimeOffset.MinValue, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false);
+            Entries[file.Path] = new MemoryLedgerEntry(sha, file.Content.Length, DateTimeOffset.MinValue, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false, sha);
 
         private static string HashOfText(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
