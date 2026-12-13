@@ -1,3 +1,4 @@
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Clusters;
@@ -24,17 +25,13 @@ internal static class ClusterItemSyntax
         return new ClusterItem(null, text);
     }
 
-    /// <summary><paramref name="candidate"/> as it is typed to mean exactly that item, quoted for a shell when needed.</summary>
-    /// <remarks>A project whose name is shared, or would need quoting, is written by its id.</remarks>
+    /// <summary><paramref name="candidate"/> as it is typed to mean exactly that item, before it is quoted for a shell.</summary>
+    /// <remarks>A project whose name is shared, or would need quoting, is written by its id, which never does.</remarks>
     public static string Write(ClusterCandidate candidate) =>
-        candidate.Kind == ClusterItemKind.Project && (!candidate.NameIsUnique || NeedsQuotes(candidate.Name))
+        candidate.Kind == ClusterItemKind.Project && (!candidate.NameIsUnique || ShellWord.Quote(candidate.Name) != candidate.Name)
             ? $"{Word(candidate.Kind)}:{candidate.Id}"
-            : Quote($"{Word(candidate.Kind)}:{candidate.Name}");
-
-    public static string Quote(string argument) => NeedsQuotes(argument) ? $"\"{argument}\"" : argument;
+            : $"{Word(candidate.Kind)}:{candidate.Name}";
 
     /// <summary>"skill", "agent" or "project".</summary>
     public static string Word(ClusterItemKind kind) => kind.ToString().ToLowerInvariant();
-
-    private static bool NeedsQuotes(string argument) => !argument.All(c => char.IsLetterOrDigit(c) || c is '.' or '_' or '-' or '/' or ':' or '@');
 }

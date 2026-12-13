@@ -1,5 +1,6 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -246,7 +247,7 @@ internal static class CapturePresenter
             AgentPushStatus.Created when e.Outcome.LeftProject is not null =>
                 $"agent '{e.Agent.Name}' backed up as v{e.Outcome.Version} {LeftProjectNote(e.Outcome)}",
             AgentPushStatus.Created => $"agent '{e.Agent.Name}' backed up as v{e.Outcome.Version}",
-            AgentPushStatus.Stale => $"agent '{e.Agent.Name}' not backed up: {e.Outcome.Message} Run `protostar agents push {e.Agent.Name}` to choose which to keep",
+            AgentPushStatus.Stale => $"agent '{e.Agent.Name}' not backed up: {e.Outcome.Message} Run {ShellWord.Inline($"protostar agents push {e.Agent.Name}")} to choose which to keep",
             AgentPushStatus.Conflict or AgentPushStatus.Skipped => $"agent '{e.Agent.Name}' at {e.Agent.RelativePath} not backed up: {e.Outcome.Message}",
             _ => $"agent '{e.Agent.Name ?? e.Agent.RelativePath}' not backed up: {e.Outcome.Message}",
         }).TrimEnd('.'))) + ".";

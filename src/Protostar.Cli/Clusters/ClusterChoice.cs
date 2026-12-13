@@ -118,7 +118,7 @@ internal sealed class ClusterChoice : IClusterChoice
     {
         var opening = await SettleAsync(request, cancellationToken);
         return opening.Problem is { } problem && request.RegistryOption is { } url
-            ? Stop(problem with { Ways = [.. problem.Ways.Select(w => ($"{w.Command} --registry {url}", w.Does))] })
+            ? Stop(problem with { Ways = [.. problem.Ways.Select(w => ($"{w.Command} --registry {ShellWord.Quote(url) ?? "URL"}", w.Does))] })
             : opening;
     }
 

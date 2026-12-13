@@ -1,6 +1,7 @@
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -363,7 +364,7 @@ internal sealed class SkillPullService : ISkillPullService
         {
             // Recorded as synced at the pinned version: honest, and it makes a later `push --force` a deliberate replace.
             note = (note is null ? "" : note + " ") +
-                $"A plain `protostar skills pull` would replace it with the current version; `protostar skills push {remote.Name} --force` makes it current.";
+                $"A plain `protostar skills pull` would replace it with the current version; {ShellWord.Inline($"protostar skills push {remote.Name} --force")} makes it current.";
         }
         return new SkillPullEntry(harness, remote.Name, status, content.Version, path, note, project);
     }
@@ -467,22 +468,21 @@ internal sealed class SkillPullService : ISkillPullService
     private static string RemovalNote(RemovedCopy removed, bool pulling)
     {
         var (local, recorded, removal, edited, unsynced) = removed;
-        var quoted = Quote(local.Name);
         var how = removal.RenamedTo is { } renamed ? $"renamed to '{renamed}'" : "deleted";
         if (removed.Dismissed)
         {
             return $"{char.ToUpperInvariant(how[0])}{how[1..]} in the registry (at v{removal.LastVersion}). Dismissed: kept here as it is, unsynced, " +
                 $"and never uploaded{(removal.RenamedTo is null ? "" : " or renamed")}. Delete the folder when you no longer want it, or run " +
-                $"`protostar skills push {quoted} --force` to back it up as a separate skill named '{local.Name}'.";
+                $"{ShellWord.Inline($"protostar skills push {local.Name} --force")} to back it up as a separate skill named '{local.Name}'.";
         }
 
         var since = unsynced ? $". This copy has no sync record here, but it is identical to v{recorded.Version}" : " after this copy last synced";
-        var dismiss = $"`protostar skills dismiss {quoted}` keeps it here unsynced and stops asking";
+        var dismiss = $"{ShellWord.Inline($"protostar skills dismiss {local.Name}")} keeps it here unsynced and stops asking";
         if (removal.RenamedTo is not { } newName)
         {
             var why = edited ? "This copy has changes made here and is kept" : "This copy is kept";
             return $"Deleted from the registry (at v{removal.LastVersion}){since}. {why}: remove it if you no longer want it, " +
-                $"run `protostar skills push {quoted} --force` to restore it, or {dismiss}.";
+                $"run {ShellWord.Inline($"protostar skills push {local.Name} --force")} to restore it, or {dismiss}.";
         }
 
         if (!edited)
@@ -494,10 +494,10 @@ internal sealed class SkillPullService : ISkillPullService
         var newPath = Path.Combine(Path.GetDirectoryName(local.Path) ?? "", newName);
         return $"Renamed to '{newName}' in the registry (at v{removal.LastVersion}), but this copy has changes made here, so it " +
             (pulling ? "was not renamed" : "will not be renamed") +
-            $". To move your changes into '{newName}': `protostar skills pull {Quote(newName)}` installs it beside this copy, " +
-            $"`diff -r {QuotePath(local.Path)} {QuotePath(newPath)}` shows your changes (the `name:` line differs on purpose), " +
-            $"copy them across, run `protostar skills push {Quote(newName)}`, then delete {QuotePath(local.Path)}. " +
-            $"Or run `protostar skills push {quoted} --force` to keep this as a separate skill named '{local.Name}', or {dismiss}.";
+            $". To move your changes into '{newName}': {ShellWord.Inline($"protostar skills pull {newName}")} installs it beside this copy, " +
+            $"{ShellWord.Inline($"diff -r {local.Path} {newPath}")} shows your changes (the `name:` line differs on purpose), " +
+            $"copy them across, run {ShellWord.Inline($"protostar skills push {newName}")}, then delete {local.Path}. " +
+            $"Or run {ShellWord.Inline($"protostar skills push {local.Name} --force")} to keep this as a separate skill named '{local.Name}', or {dismiss}.";
     }
 
     // Why a local copy no registry skill here claims, recorded under another project, is this folder's project's now
@@ -602,16 +602,12 @@ internal sealed class SkillPullService : ISkillPullService
 
         var note = state == SkillSyncState.RemovedInRegistry
             ? $"This copy is of an earlier skill named '{remote.Name}' (synced at v{recorded!.Version}), deleted from the registry since; the registry's " +
-              $"'{remote.Name}' is a new skill that took the name. Run `protostar skills pull {Quote(remote.Name)} --force` to replace this copy with it, or " +
-              $"`protostar skills push {Quote(remote.Name)} --as NEW-NAME` to keep this copy as a separate skill."
+              $"'{remote.Name}' is a new skill that took the name. Run {ShellWord.Inline($"protostar skills pull {remote.Name} --force")} to replace this copy with it, or " +
+              $"{ShellWord.Inline($"protostar skills push {remote.Name} --as NEW-NAME")} to keep this copy as a separate skill."
             : held ? LinkedSkillCopy.StillNote(current)
             : null;
         return new SkillComparison(harness, installed.Name, state, remote, installed.Path, recorded?.Version, note, project);
     }
-
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
-
-    private static string QuotePath(string path) => path.Any(char.IsWhiteSpace) ? $"\"{path}\"" : path;
 
     /// <summary>Decides how local <paramref name="files"/> compare with <paramref name="remote"/>, given the last recorded sync.</summary>
     /// <remarks>

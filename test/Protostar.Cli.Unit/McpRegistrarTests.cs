@@ -61,7 +61,7 @@ public sealed class McpRegistrarTests
 
         Assert.All(_claude.Calls, c => Assert.Equal("/tmp/my home/.claude", c.ConfigDir));
         Assert.Equal(
-            "CLAUDE_CONFIG_DIR=\"/tmp/my home/.claude\" claude mcp add --scope user protostar -- \"/opt/my tools/protostar\" mcp",
+            "CLAUDE_CONFIG_DIR='/tmp/my home/.claude' claude mcp add --scope user protostar -- '/opt/my tools/protostar' mcp",
             result.Command);
     }
 

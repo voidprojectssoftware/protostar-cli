@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
@@ -143,8 +145,8 @@ internal static class ClusterPresenter
             return 1;
 
         AnsiConsole.MarkupLine(candidates.Count == 1 ? "Run this instead:" : "Run the one you mean:");
-        foreach (var candidate in candidates)
-            Theme.Line($"  [{Theme.Accent}]{Markup.Escape(typed.With(refusal.Item!, candidate))}[/]");
+        foreach (var line in candidates.Select(c => typed.With(refusal.Item!, c)))
+            Theme.Line($"  [{Theme.Accent}]{Markup.Escape(ShellWord.Line(line) ?? ShellWord.Words(line))}[/]");
         if (candidates.Any(c => !c.NameIsUnique))
             Theme.Line($"Those projects have the same name. {Command("protostar project")} in a checkout shows its project's id.");
         return 1;
@@ -176,11 +178,14 @@ internal static class ClusterPresenter
     }
 
     private static void AddHint(RemoteCluster cluster) =>
-        Theme.Line($"Add to it with {Command($"protostar cluster add {cluster.Name} ITEM...")}.");
+        Theme.Line($"Add to it with {Paste($"protostar cluster add {cluster.Name} ITEM...")}.");
 
     internal static string Name(string cluster) => $"[{Theme.Accent}]{Markup.Escape(cluster)}[/]";
 
     private static string Command(string command) => $"[{Theme.Accent}]`{Markup.Escape(command)}`[/]";
+
+    // A command with names in it: the names quoted, or the command in words when one cannot be.
+    private static string Paste(FormattableString command) => $"[{Theme.Accent}]{Markup.Escape(ShellWord.Inline(command))}[/]";
 
     private static string Staying(RemoteCluster cluster) => Size(cluster) switch
     {
@@ -218,23 +223,26 @@ internal static class ClusterPresenter
         {
             lines.Add($"This folder's project{(project.ProjectName is { } name ? $", {Markup.Escape(name)}," : "")} is not in the cluster, so nothing of it was synced. To add it{(project.ProjectId is null ? ", first back something up from here" : "")}:");
             if (project.ProjectId is null)
-                lines.Add($"  {Command("protostar sessions push" + Registry(report))}");
+                lines.Add($"  {Paste(WithRegistry(report, "protostar sessions push"))}");
             lines.Add($"  {Add(report, $"{ClusterItemSyntax.Word(ClusterItemKind.Project)}:{ClusterItemSyntax.ThisFolder}")}");
         }
 
         if (report.NotInIt.Count > 0)
         {
             lines.Add($"Backed up, but not in the cluster: {string.Join(", ", report.NotInIt.Select(i => $"{ClusterItemSyntax.Word(i.Kind!.Value)} {Markup.Escape(i.Name)}"))}. To add {(report.NotInIt.Count == 1 ? "it" : "them")}:");
-            lines.Add($"  {Add(report, [.. report.NotInIt.Select(i => ClusterItemSyntax.Quote($"{ClusterItemSyntax.Word(i.Kind!.Value)}:{i.Name}"))])}");
+            lines.Add($"  {Add(report, [.. report.NotInIt.Select(i => $"{ClusterItemSyntax.Word(i.Kind!.Value)}:{i.Name}")])}");
         }
 
         return lines;
     }
 
     private static string Add(ClusterReport report, params string[] items) =>
-        Command($"protostar cluster add {report.Name} {string.Join(' ', items)}{Registry(report)}");
+        Paste(WithRegistry(report, "protostar cluster add {0} {1}", report.Name, items));
 
-    private static string Registry(ClusterReport report) => report.RegistryOption is { } url ? $" --registry {url}" : "";
+    private static FormattableString WithRegistry(ClusterReport report, string format, params object[] arguments) =>
+        report.RegistryOption is { } url
+            ? FormattableStringFactory.Create($"{format} --registry {{{arguments.Length}}}", [.. arguments, url])
+            : FormattableStringFactory.Create(format, arguments);
 
     // "2 skills and 1 agent", or null for neither.
     private static string? Count(int skills, int agents)
@@ -258,8 +266,11 @@ internal static class ClusterPresenter
 internal sealed record ClusterMembersCommandLine(string Verb, string Cluster, IReadOnlyList<string> Items, string? Registry)
 {
     /// <summary>The command line that says <paramref name="candidate"/> where this one said <paramref name="item"/>.</summary>
-    public string With(ClusterItem item, ClusterCandidate candidate) =>
-        $"protostar cluster {Verb} {Cluster} " +
-        string.Join(' ', Items.Select(i => ClusterItemSyntax.Parse(i) == item ? ClusterItemSyntax.Write(candidate) : ClusterItemSyntax.Quote(i)).Distinct()) +
-        (Registry is null ? "" : $" --registry {Registry}");
+    public FormattableString With(ClusterItem item, ClusterCandidate candidate)
+    {
+        var items = Items.Select(i => ClusterItemSyntax.Parse(i) == item ? ClusterItemSyntax.Write(candidate) : i).Distinct().ToList();
+        return Registry is null
+            ? FormattableStringFactory.Create($"protostar cluster {Verb} {{0}} {{1}}", Cluster, items)
+            : FormattableStringFactory.Create($"protostar cluster {Verb} {{0}} {{1}} --registry {{2}}", Cluster, items, Registry);
+    }
 }

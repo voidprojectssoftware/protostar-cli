@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Spectre.Console;
 
@@ -88,16 +90,14 @@ internal static class SkillPushPresenter
     internal static string[] WaysOut(string kind, string name, int? registryVersion)
     {
         var theirs = registryVersion is { } v ? $"v{v}" : "the registry's version";
-        var quoted = Markup.Escape(Quote(name));
+        string Way(string format) => Markup.Escape(ShellWord.Line(FormattableStringFactory.Create(format, name)) ?? ShellWord.Words(FormattableStringFactory.Create(format, name)));
         return
         [
-            $"keep yours:   [{Theme.Accent}]protostar {kind}s push {quoted} --force[/] [{Theme.Muted}](replaces {theirs}, which stays in history)[/]",
-            $"keep theirs:  [{Theme.Accent}]protostar {kind}s pull {quoted} --force[/] [{Theme.Muted}](overwrites your copy here)[/]",
-            $"keep both:    [{Theme.Accent}]protostar {kind}s push {quoted} --as NEW-NAME[/] [{Theme.Muted}](pushes yours as a new {kind}, then pull {quoted})[/]",
+            $"keep yours:   [{Theme.Accent}]{Way($"protostar {kind}s push {{0}} --force")}[/] [{Theme.Muted}](replaces {theirs}, which stays in history)[/]",
+            $"keep theirs:  [{Theme.Accent}]{Way($"protostar {kind}s pull {{0}} --force")}[/] [{Theme.Muted}](overwrites your copy here)[/]",
+            $"keep both:    [{Theme.Accent}]{Way($"protostar {kind}s push {{0}} --as NEW-NAME")}[/] [{Theme.Muted}](pushes yours as a new {kind}, then pull {Markup.Escape(name)})[/]",
         ];
     }
-
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
 
     // Markup for one skill's outcome. The registry's reason is escaped; the colour tags are not.
     internal static string Describe(SkillPushOutcome outcome) => outcome.Status switch

@@ -4,6 +4,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
@@ -35,7 +36,7 @@ internal static class SetupPresenter
     /// <param name="pushCommand">The exact command that backs up sessions later, printed when the backup is skipped.</param>
     /// <param name="registry">The <c>--registry</c> option, to name the registry while the backup waits for it.</param>
     /// <param name="record">Takes the agent push's capture record when it left nothing failed, as <c>agents push</c> does.</param>
-    public static SetupInteraction Interaction(IHarnessCatalog catalog, string pushCommand, string? registry, Action<CaptureRecord> record) => new(
+    public static SetupInteraction Interaction(IHarnessCatalog catalog, FormattableString pushCommand, string? registry, Action<CaptureRecord> record) => new(
         step =>
         {
             if (step.AgentPush is { } agentPush)
@@ -59,10 +60,13 @@ internal static class SetupPresenter
     };
 
     /// <summary>The <c>sessions push</c> command matching the options setup ran with.</summary>
-    public static string PushCommand(string? registry, string? harnessHome) =>
-        "protostar sessions push" +
-        (registry is { Length: > 0 } ? $" --registry {Quote(registry)}" : string.Empty) +
-        (harnessHome is { Length: > 0 } ? $" --harness-home {Quote(harnessHome)}" : string.Empty);
+    public static FormattableString PushCommand(string? registry, string? harnessHome) => (registry, harnessHome) switch
+    {
+        ({ Length: > 0 }, { Length: > 0 }) => $"protostar sessions push --registry {registry} --harness-home {harnessHome}",
+        ({ Length: > 0 }, _) => $"protostar sessions push --registry {registry}",
+        (_, { Length: > 0 }) => $"protostar sessions push --harness-home {harnessHome}",
+        _ => $"protostar sessions push",
+    };
 
     /// <summary>Prints the closing line and returns the exit code: 0 when no step failed and there is a harness, otherwise 1.</summary>
     /// <remarks>A skill that needs a decision leaves the exit code at 0, like a skipped step, but the line never says the machine is already set up while one does.</remarks>
@@ -144,8 +148,9 @@ internal static class SetupPresenter
     /// <summary>One step's line and its continuation lines, as setup prints them; also how <c>protostar sync</c> prints its steps.</summary>
     /// <param name="pushCommand">The <c>sessions push</c> command, for the Sessions step only.</param>
     /// <param name="summaryFollows">Whether a summary will name what is left to the user, as sync's does, so the step only counts it.</param>
-    internal static void Step(SetupStepResult step, IHarnessCatalog catalog, string pushCommand = "", bool summaryFollows = false)
+    internal static void Step(SetupStepResult step, IHarnessCatalog catalog, FormattableString? pushCommand = null, bool summaryFollows = false)
     {
+        pushCommand ??= $"protostar sessions push";
         using var paused = Waiting.Pause();
         foreach (var line in StepLines(step, catalog, pushCommand, summaryFollows))
             Theme.Line(line);
@@ -154,7 +159,7 @@ internal static class SetupPresenter
         if (step is { Step: SetupStep.Sessions, Outcome: SetupOutcome.Skipped, Skip: not SetupSkip.ReadOnlyToken })
         {
             AnsiConsole.MarkupLine("  Back them up with:");
-            Console.WriteLine($"    {pushCommand}");
+            Console.WriteLine($"    {ShellWord.Line(pushCommand) ?? ShellWord.Words(pushCommand)}");
             foreach (var note in HooksNote(step))
                 AnsiConsole.MarkupLine($"  {note}");
         }
@@ -163,7 +168,7 @@ internal static class SetupPresenter
     }
 
     // The step's line and its continuation lines, as markup.
-    internal static List<string> StepLines(SetupStepResult step, IHarnessCatalog catalog, string pushCommand, bool summaryFollows)
+    internal static List<string> StepLines(SetupStepResult step, IHarnessCatalog catalog, FormattableString pushCommand, bool summaryFollows)
     {
         var label = step.Step switch
         {
@@ -466,7 +471,7 @@ internal static class SetupPresenter
         };
     }
 
-    private static List<string> Sessions(SetupStepResult step, IHarnessCatalog catalog, string pushCommand)
+    private static List<string> Sessions(SetupStepResult step, IHarnessCatalog catalog, FormattableString pushCommand)
     {
         var status = step.SessionStatus!;
         if (SessionsPresenter.FailureMessage(status.Failure, status.Detail, status.Registry, catalog) is { } failure)
@@ -479,8 +484,8 @@ internal static class SetupPresenter
             return backup.Complete
                 ? [$"Backed up {Count(backlog.Sessions, "session")} ({SessionsPresenter.Bytes(backlog.Bytes)}).", .. HooksNote(step)]
                 : backup.Stopped
-                    ? [$"Stopped part way. Nothing is lost: run `{Markup.Escape(pushCommand)}` to carry on.", .. HooksNote(step)]
-                    : [$"Not everything was backed up. Run `{Markup.Escape(pushCommand)}` to retry.", .. HooksNote(step)];
+                    ? [$"Stopped part way. Nothing is lost: run {Markup.Escape(ShellWord.Inline(pushCommand))} to carry on.", .. HooksNote(step)]
+                    : [$"Not everything was backed up. Run {Markup.Escape(ShellWord.Inline(pushCommand))} to retry.", .. HooksNote(step)];
         }
 
         if (backlog.Transcripts == 0)
@@ -521,6 +526,4 @@ internal static class SetupPresenter
     private static string As(string? login) => login is { Length: > 0 } ? $" as [{Theme.Accent}]{Markup.Escape(login)}[/]" : string.Empty;
 
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
-
-    private static string Quote(string value) => value.Contains(' ') ? $"\"{value}\"" : value;
 }

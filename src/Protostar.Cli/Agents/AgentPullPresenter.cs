@@ -1,4 +1,5 @@
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 
 namespace Protostar.Cli.Agents;
@@ -118,7 +119,7 @@ internal static class AgentPullPresenter
         {
             var name = result.Agents.FirstOrDefault(a => a.Remote is not null)?.Remote?.Name ?? string.Empty;
             AnsiConsole.MarkupLine(pullable > 0
-                ? $"Run `protostar agents pull {Markup.Escape(Quote(name))} --version {version}` to install v{version}."
+                ? $"Run {Markup.Escape(ShellWord.Inline($"protostar agents pull {name} --version {version}"))} to install v{version}."
                 : $"Nothing here would be replaced by v{version} without --force.");
             return 0;
         }
@@ -287,6 +288,4 @@ internal static class AgentPullPresenter
     private static string Scope(string? project) => project is null ? "personal" : $"project ({Markup.Escape(project)})";
 
     private static string Authority(Uri? registry) => registry?.GetLeftPart(UriPartial.Authority) ?? string.Empty;
-
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
 }

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -31,7 +32,7 @@ public sealed class ClusterTests
 
     [Theory]
     [InlineData("Skill", "notes", true, "skill:notes")]
-    [InlineData("Agent", "two words", true, "\"agent:two words\"")]
+    [InlineData("Agent", "two words", true, "agent:two words")]
     [InlineData("Project", "github.com/example/demo", true, "project:github.com/example/demo")]
     [InlineData("Project", "github.com/example/demo", false, "project:84ae7ab4-363a-4328-b80c-81c5f6495764")]
     [InlineData("Project", "demo (/home/alice/demo)", true, "project:84ae7ab4-363a-4328-b80c-81c5f6495764")]
@@ -45,7 +46,7 @@ public sealed class ClusterTests
 
         var line = typed.With(new ClusterItem(null, "reviewer"), new ClusterCandidate(ClusterItemKind.Agent, ProjectId, "reviewer", true));
 
-        Assert.Equal($"protostar cluster add laptop notes agent:reviewer \"agent:two words\" --registry {Url}", line);
+        Assert.Equal($"protostar cluster add laptop notes agent:reviewer 'agent:two words' --registry {Url}", ShellWord.Line(line));
     }
 
     [Fact]

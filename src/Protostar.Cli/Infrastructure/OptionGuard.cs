@@ -219,8 +219,10 @@ internal sealed class OptionGuard : ICommandInterceptor
     private static string Message(IReadOnlyList<string> options, IEnumerable<string> corrected)
     {
         var what = options.Count == 1 ? $"{options[0]} goes" : $"{string.Join(", ", options)} go";
-        var line = string.Join(' ', corrected.Prepend("protostar").Select(Quote));
-        return $"{what} after the subcommand, not before it. Run:{Environment.NewLine}  {line}";
+        // The words typed, in the corrected order: each is quoted, and a word no quoting carries leaves the move in words.
+        return ShellWord.Line($"protostar {corrected.ToList()}") is { } line
+            ? $"{what} after the subcommand, not before it. Run:{Environment.NewLine}  {line}"
+            : $"{what} after the subcommand, not before it. Type the command again with {(options.Count == 1 ? "it" : "them")} after the subcommand.";
     }
 
     private static int FindFrom(IReadOnlyList<string> args, string value, int start)
@@ -230,8 +232,6 @@ internal sealed class OptionGuard : ICommandInterceptor
                 return i;
         return -1;
     }
-
-    private static string Quote(string token) => token.Contains(' ') ? $"\"{token}\"" : token;
 }
 
 /// <summary>A command line with a misplaced or unknown option; Spectre prints the message and exits non-zero.</summary>

@@ -1,4 +1,5 @@
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 
 namespace Protostar.Cli.Agents;
@@ -64,7 +65,7 @@ internal static class AgentChangePresenter
         AnsiConsole.MarkupLine(target.Copies.Count == 0
             ? $"[{Theme.Muted}]No local file was touched.[/]"
             : $"Local {(target.Copies.Count == 1 ? "file is" : "files are")} untouched: {Markup.Escape(string.Join(", ", target.Copies.Select(c => c.Path)))}. " +
-              $"Remove {(target.Copies.Count == 1 ? "it" : "them")} if you no longer want the agent; `protostar agents push {Markup.Escape(Quote(target.Agent.Name))} --force` restores it on purpose.");
+              $"Remove {(target.Copies.Count == 1 ? "it" : "them")} if you no longer want the agent; {Paste($"protostar agents push {target.Agent.Name} --force")} restores it on purpose.");
         AnsiConsole.MarkupLine($"[{Theme.Muted}]The registry remembers the delete, so a push or the capture hook here or on another machine does not upload it again, " +
             "and no other machine's file is deleted: `protostar agents list` there lists its copy as gone from the registry.[/]");
         return 0;
@@ -74,13 +75,12 @@ internal static class AgentChangePresenter
     public static int RenderRename(AgentRenameResult result)
     {
         var target = result.Target;
-        var quoted = Markup.Escape(Quote(target.Agent.Name));
         if (result.Edited.Count > 0)
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not renamed: this machine has {(result.Edited.Count == 1 ? "a copy" : "copies")} of the {Describe(target)} with changes that were never pushed:[/]");
             foreach (var copy in result.Edited)
                 AnsiConsole.MarkupLine($"  {Markup.Escape(copy.Path)}");
-            AnsiConsole.MarkupLine($"Push the changes first with `protostar agents push {quoted}` (or drop them with `protostar agents pull {quoted} --force`), then rename again.");
+            AnsiConsole.MarkupLine($"Push the changes first with {Paste($"protostar agents push {target.Agent.Name}")} (or drop them with {Paste($"protostar agents pull {target.Agent.Name} --force")}), then rename again.");
             return 1;
         }
 
@@ -97,14 +97,13 @@ internal static class AgentChangePresenter
         }
 
         AnsiConsole.MarkupLine($"Renamed the {Describe(target)} to [bold]{Markup.Escape(result.NewName!)}[/] in [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/]. Its version history came with it.");
-        var newName = Markup.Escape(Quote(result.NewName!));
         foreach (var copy in result.Copies)
         {
             AnsiConsole.MarkupLine(copy switch
             {
                 { AlreadyNamed: true, Edited: true } =>
                     $"Local copy already named so, recorded under the new name: {Markup.Escape(copy.Path)}. [{Theme.Warn}]It has other changes not backed up yet:[/] " +
-                    $"`protostar agents push {newName}` backs them up (the capture hook does too, at the end of a session).",
+                    $"{Paste($"protostar agents push {result.NewName!}")} backs them up (the capture hook does too, at the end of a session).",
                 { AlreadyNamed: true } => $"Local copy already named so, recorded under the new name: {Markup.Escape(copy.Path)}",
                 { Renamed: true } => $"Local copy renamed here (its `name:` line; the file stays where it is): {Markup.Escape(copy.Path)}",
                 _ => $"[{Theme.Warn}]Local copy not renamed: {Markup.Escape(copy.Path)} ({Markup.Escape(copy.Note ?? "no reason given")})[/]",
@@ -126,5 +125,5 @@ internal static class AgentChangePresenter
 
     private static string Authority(Uri registry) => registry.GetLeftPart(UriPartial.Authority);
 
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
+    private static string Paste(FormattableString command) => Markup.Escape(ShellWord.Inline(command));
 }

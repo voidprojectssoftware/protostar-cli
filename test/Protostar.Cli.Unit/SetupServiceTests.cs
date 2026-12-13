@@ -889,7 +889,7 @@ public sealed class SetupServiceTests
 
     // A step of the last run as it is printed, without its styles.
     private string StepText(SetupStep step, bool summaryFollows) => Spectre.Console.Markup.Remove(string.Join('\n',
-        SetupPresenter.StepLines(_reported.Single(s => s.Step == step), new HarnessCatalog([]), "", summaryFollows)));
+        SetupPresenter.StepLines(_reported.Single(s => s.Step == step), new HarnessCatalog([]), $"protostar sessions push", summaryFollows)));
 
     // The summary of a sync in which nothing moved, apart from what the test set up.
     private async Task<string> QuietSummary()

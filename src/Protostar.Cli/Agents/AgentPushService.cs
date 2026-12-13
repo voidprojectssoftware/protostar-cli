@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -196,7 +197,7 @@ internal sealed class AgentPushService : IAgentPushService
             {
                 entries[i] = new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Skipped, recorded.Version,
                     $"Dismissed: '{recorded.Name}' was deleted or renamed in the registry, and this copy is kept here unsynced. " +
-                    $"`protostar agents push {Quote(agent.Name!)} --force` backs it up as a separate agent.", recorded.ProjectId));
+                    $"{ShellWord.Inline($"protostar agents push {agent.Name!} --force")} backs it up as a separate agent.", recorded.ProjectId));
                 continue;
             }
 
@@ -540,7 +541,7 @@ internal sealed class AgentPushService : IAgentPushService
             return outcome with
             {
                 Message = $"{pushed}, but {path} could not be written ({ex.Message}), so this file still holds '{agent.Name}' as it was. " +
-                    $"`protostar agents pull {Quote(newName)}` installs the new agent there.",
+                    $"{ShellWord.Inline($"protostar agents pull {newName}")} installs the new agent there.",
             };
         }
 
@@ -554,14 +555,14 @@ internal sealed class AgentPushService : IAgentPushService
             return outcome with
             {
                 Message = $"{pushed} and written to {path}, but {agent.Path} could not be removed ({ex.Message}). Remove it by hand, then " +
-                    $"`protostar agents pull {Quote(agent.Name!)}` installs the registry's '{agent.Name}' there.",
+                    $"{ShellWord.Inline($"protostar agents pull {agent.Name!}")} installs the registry's '{agent.Name}' there.",
             };
         }
 
         _ledger.Forget(registry, agent.Path);
         return outcome with
         {
-            Message = $"{pushed} and moved here to {path}. `protostar agents pull {Quote(agent.Name!)}` installs the registry's '{agent.Name}' back at {agent.Path}.",
+            Message = $"{pushed} and moved here to {path}. {ShellWord.Inline($"protostar agents pull {agent.Name!}")} installs the registry's '{agent.Name}' back at {agent.Path}.",
         };
     }
 
@@ -642,8 +643,6 @@ internal sealed class AgentPushService : IAgentPushService
         var instead = suggestion is null ? "Choose another name." : $"Choose another name, such as '{suggestion}'.";
         return $"'{newName}' is already taken: {holder}. Nothing was pushed or changed. {instead}";
     }
-
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
 
     // The registry's agent names in one scope (a project, or personal when ProjectId is null), or the failure that stops the run.
     private sealed record RegistryNames(Guid? ProjectId, IReadOnlyList<RegistryAgent> Agents, IReadOnlyList<RegistryRemovedAgent> Removed, AgentPushRunResult? Failure);
@@ -776,7 +775,7 @@ internal sealed class AgentPushService : IAgentPushService
         var how = removal is null ? "is no longer in the registry" : removal.RenamedTo is { } other ? $"was renamed to '{other}' in the registry" : "was deleted from the registry";
         return RefuseRenamedHere(registry, agent, recorded, hash,
             $"Its `name:` line now says '{name}', but it synced as '{recorded.Name}', which {how} since, so there is no agent to rename. Nothing was uploaded. " +
-            $"Run `protostar agents push {Quote(name)} --force` to back it up as a new agent named '{name}'.");
+            $"Run {ShellWord.Inline($"protostar agents push {name} --force")} to back it up as a new agent named '{name}'.");
     }
 
     // Refuses a file renamed by editing its name line, and remembers it so the hook does not offer it again until it changes.
@@ -790,8 +789,8 @@ internal sealed class AgentPushService : IAgentPushService
     /// <summary>Why a file whose <c>name</c> line was edited from <paramref name="oldName"/> to <paramref name="newName"/> was not uploaded, and the ways on.</summary>
     internal static string RenamedHereMessage(string oldName, string newName) =>
         $"Its `name:` line now says '{newName}', but this file synced as '{oldName}': a rename made by editing the file. It was not uploaded as a new agent, " +
-        $"which would leave '{oldName}' and '{newName}' in the registry at one path. Run `protostar agents rename {Quote(oldName)} {Quote(newName)}` to rename " +
-        $"the agent there and here, keeping its history. To keep both instead, put the name back and run `protostar agents push {Quote(oldName)} --as {Quote(newName)}`.";
+        $"which would leave '{oldName}' and '{newName}' in the registry at one path. Run {ShellWord.Inline($"protostar agents rename {oldName} {newName}")} to rename " +
+        $"the agent there and here, keeping its history. To keep both instead, put the name back and run {ShellWord.Inline($"protostar agents push {oldName} --as {newName}")}.";
 
     /// <summary>True when <paramref name="content"/> is the content <paramref name="recorded"/> synced, apart from its <c>name</c> line.</summary>
     internal static bool OnlyNameChanged(byte[] content, AgentLedgerEntry recorded) =>
@@ -884,23 +883,22 @@ internal sealed class AgentPushService : IAgentPushService
     // Why a copy of a removed agent was not backed up, and the ways out.
     internal static string RemovedMessage(string name, RegistryRemovedAgent removal, bool edited)
     {
-        var quoted = name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
         var changed = edited ? "Changed here, but " : "";
         var kept = edited ? "Nothing was uploaded and your changes are kept here." : "It was not uploaded again.";
         if (removal.Replaced)
         {
             return $"{changed}'{name}' was deleted from the registry (at v{removal.LastVersion}) after this copy last synced, and a new agent named '{name}' " +
-                $"has been created since. This copy is of the old one. {kept} Run `protostar agents push {quoted} --force` to replace the new one with it.";
+                $"has been created since. This copy is of the old one. {kept} Run {ShellWord.Inline($"protostar agents push {name} --force")} to replace the new one with it.";
         }
 
-        var dismiss = $"`protostar agents dismiss {quoted}` to keep it here unsynced and stop being asked";
+        var dismiss = $"{ShellWord.Inline($"protostar agents dismiss {name}")} to keep it here unsynced and stop being asked";
         if (removal.RenamedTo is not { } renamedTo)
         {
             return $"{changed}'{name}' was deleted from the registry (at v{removal.LastVersion}) after this copy last synced. {kept} " +
-                $"Run `protostar agents push {quoted} --force` to restore it{(edited ? " with your changes" : "")}, remove this copy, or run {dismiss}.";
+                $"Run {ShellWord.Inline($"protostar agents push {name} --force")} to restore it{(edited ? " with your changes" : "")}, remove this copy, or run {dismiss}.";
         }
 
         return $"{changed}'{name}' was renamed to '{renamedTo}' in the registry (at v{removal.LastVersion}) after this copy last synced. {kept} " +
-            $"Run `protostar agents push {quoted} --force` to keep it as a separate agent named '{name}', remove this copy, or run {dismiss}.";
+            $"Run {ShellWord.Inline($"protostar agents push {name} --force")} to keep it as a separate agent named '{name}', remove this copy, or run {dismiss}.";
     }
 }

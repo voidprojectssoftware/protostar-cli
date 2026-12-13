@@ -1,6 +1,7 @@
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -344,7 +345,7 @@ internal sealed class AgentPullService : IAgentPullService
         if (content.Version < currentVersion)
         {
             note = (note is null ? "" : note + " ") +
-                $"A plain `protostar agents pull` would replace it with the current version; `protostar agents push {Quote(remote.Name)} --force` makes it current.";
+                $"A plain `protostar agents pull` would replace it with the current version; {ShellWord.Inline($"protostar agents push {remote.Name} --force")} makes it current.";
         }
 
         return Entry(comparison.LocalPath is null ? AgentPullStatus.Installed : AgentPullStatus.Updated, path, note, content.Version);
@@ -375,7 +376,7 @@ internal sealed class AgentPullService : IAgentPullService
                 { Removed: { } renamed } => new AgentComparison(harness, remote.Name, AgentSyncState.UpdateAvailable, remote, path, renamed.Recorded.Version,
                     $"The copy here is named '{renamed.Local.Name}'; `protostar agents pull` renames it to match.", project),
                 { Local: var here } => new AgentComparison(harness, remote.Name, AgentSyncState.Conflict, remote, path, null,
-                    $"The copy here was renamed to '{here.Name}' by editing its `name:` line. Run `protostar agents rename {Quote(current.Name)} {Quote(here.Name!)}` " +
+                    $"The copy here was renamed to '{here.Name}' by editing its `name:` line. Run {ShellWord.Inline($"protostar agents rename {current.Name} {here.Name!}")} " +
                     "to rename the agent in the registry to match, keeping its history.", project),
                 null => new AgentComparison(harness, remote.Name, AgentSyncState.Conflict, remote, path, null, OccupiedNote(path), project),
             };
@@ -405,8 +406,8 @@ internal sealed class AgentPullService : IAgentPullService
 
         var note = state == AgentSyncState.RemovedInRegistry
             ? $"This copy is of an earlier agent named '{current.Name}' (synced at v{recorded!.Version}), deleted from the registry since; the registry's " +
-              $"'{current.Name}' is a new agent that took the name. Run `protostar agents pull {Quote(current.Name)} --force` to replace this copy with it, or " +
-              $"`protostar agents push {Quote(current.Name)} --as NEW-NAME` to keep this copy as a separate agent."
+              $"'{current.Name}' is a new agent that took the name. Run {ShellWord.Inline($"protostar agents pull {current.Name} --force")} to replace this copy with it, or " +
+              $"{ShellWord.Inline($"protostar agents push {current.Name} --as NEW-NAME")} to keep this copy as a separate agent."
             : held ? LinkedAgentCopy.StillNote(current)
             : null;
         return new AgentComparison(harness, installed.Name!, state, remote, installed.Path, recorded?.Version, note, project);
@@ -509,22 +510,21 @@ internal sealed class AgentPullService : IAgentPullService
     private static string RemovalNote(RemovedCopy removed, bool pulling)
     {
         var (local, recorded, removal, edited, unsynced) = removed;
-        var quoted = Quote(local.Name!);
         var how = removal.RenamedTo is { } renamed ? $"renamed to '{renamed}'" : "deleted";
         if (removed.Dismissed)
         {
             return $"{char.ToUpperInvariant(how[0])}{how[1..]} in the registry (at v{removal.LastVersion}). Dismissed: kept here as it is, unsynced, " +
                 $"and never uploaded{(removal.RenamedTo is null ? "" : " or renamed")}. Delete the file when you no longer want it, or run " +
-                $"`protostar agents push {quoted} --force` to back it up as a separate agent named '{local.Name}'.";
+                $"{ShellWord.Inline($"protostar agents push {local.Name!} --force")} to back it up as a separate agent named '{local.Name}'.";
         }
 
         var since = unsynced ? $". This copy has no sync record here, but it is identical to v{recorded.Version}" : " after this copy last synced";
-        var dismiss = $"`protostar agents dismiss {quoted}` keeps it here unsynced and stops asking";
+        var dismiss = $"{ShellWord.Inline($"protostar agents dismiss {local.Name!}")} keeps it here unsynced and stops asking";
         if (removal.RenamedTo is not { } newName)
         {
             var why = edited ? "This copy has changes made here and is kept" : "This copy is kept";
             return $"Deleted from the registry (at v{removal.LastVersion}){since}. {why}: remove it if you no longer want it, " +
-                $"run `protostar agents push {quoted} --force` to restore it, or {dismiss}.";
+                $"run {ShellWord.Inline($"protostar agents push {local.Name!} --force")} to restore it, or {dismiss}.";
         }
 
         if (!edited)
@@ -535,7 +535,7 @@ internal sealed class AgentPullService : IAgentPullService
 
         return $"Renamed to '{newName}' in the registry (at v{removal.LastVersion}), but this copy has changes made here, so it " +
             (pulling ? "was not renamed" : "will not be renamed") +
-            $". Move them into '{newName}', run `protostar agents push {quoted} --force` to keep this as a separate agent named '{local.Name}', or {dismiss}.";
+            $". Move them into '{newName}', run {ShellWord.Inline($"protostar agents push {local.Name!} --force")} to keep this as a separate agent named '{local.Name}', or {dismiss}.";
     }
 
     private static string? HashOrNull(string path)
@@ -554,8 +554,6 @@ internal sealed class AgentPullService : IAgentPullService
 
     private static string OccupiedNote(string path) =>
         $"'{path}' already exists and is not this agent (no agent here has its name), so it was left alone. Move or rename it, then pull again.";
-
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
 
     // Why a local copy no registry agent here claims, recorded under another project, is this folder's project's now
     // (LinkedAgentCopy); null for any other copy that is only here.
