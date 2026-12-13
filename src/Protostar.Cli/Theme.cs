@@ -1,4 +1,5 @@
 using Spectre.Console;
+using Spectre.Console.Cli.Help;
 
 namespace Protostar.Cli;
 
@@ -32,6 +33,49 @@ internal static class Theme
     public static string Decision => Symbol(Warn, "?", "?");
     public static string NothingYet => Symbol(Muted, "-", "-");
     public static string Failed => Symbol(Fail, "✗", "x");
+
+    /// <summary>The help output's styles, so <c>--help</c> reads like the rest of the CLI.</summary>
+    /// <remarks>
+    /// Headings are bold, names to type (commands, examples) in the accent, and the placeholders that stand for a value
+    /// muted. Option names keep the terminal's colour: Spectre has no style for them. Headings are bold only where output is
+    /// <see cref="Decorated"/>, because <c>NO_COLOR</c> drops colours and keeps bold.
+    /// </remarks>
+    public static HelpProviderStyle Help
+    {
+        get
+        {
+            // Spectre refuses a style with neither colour nor decoration, so an undecorated heading gets a colour, which
+            // NO_COLOR and a pipe drop.
+            var heading = Decorated ? new Style(decoration: Decoration.Bold) : Style.Parse(Muted);
+            var name = Style.Parse(Accent);
+            var placeholder = Style.Parse(Muted);
+            return new HelpProviderStyle
+            {
+                Description = new DescriptionStyle { Header = heading },
+                Usage = new UsageStyle
+                {
+                    Header = heading,
+                    CurrentCommand = name,
+                    Command = placeholder,
+                    Options = placeholder,
+                    RequiredArgument = placeholder,
+                    OptionalArgument = placeholder,
+                },
+                Examples = new ExampleStyle { Header = heading, Arguments = name },
+                Arguments = new ArgumentStyle { Header = heading, RequiredArgument = placeholder, OptionalArgument = placeholder },
+                Commands = new CommandStyle { Header = heading, ChildCommand = name, RequiredArgument = placeholder },
+                Options = new OptionStyle
+                {
+                    Header = heading,
+                    DefaultValueHeader = heading,
+                    DefaultValue = placeholder,
+                    RequiredOption = placeholder,
+                    RequiredOptionValue = placeholder,
+                    OptionalOptionValue = placeholder,
+                },
+            };
+        }
+    }
 
     /// <summary>The counts above zero as "1 installed, 2 updated", each in its style if it has one; <c>null</c> when all are zero.</summary>
     public static string? Counts(params (int N, string What, string? Style)[] counts)
