@@ -304,7 +304,7 @@ across every supported harness.
 | `-H, --harness <ID>` | Only discover skills for this harness id. |
 | `--harness-home <DIR>` | Override the harness config root (testing or a non-default location). |
 | `--project <DIR>` | Where to start looking for project-scoped skills. Defaults to the current directory. |
-| `--global-only` | Discover only global skills; skip the project scope. |
+| `--personal-only`, `--global-only` | Discover only global skills; skip the project scope. |
 
 ### `protostar skills push [NAME...]`
 
@@ -436,11 +436,14 @@ moved past the version this machine last had. `skills push` reports it,
 Any version replaced this way, or lost before this check existed, can be fetched
 again with `protostar skills pull NAME --version N`.
 
-### `protostar skills list`
+### `protostar skills list [NAME...]`
 
-List the skills in your registry and how each one compares with this machine. You
-must be [signed in](../get-started/authenticate.md) first. Nothing is downloaded or
-written. Each skill shows its latest registry version and one of:
+List the skills in your registry and on this machine, and how each one compares.
+Nothing is downloaded or written. Signed out, or when the registry cannot be
+reached, it lists the skills on this machine, says why the rest is missing and
+exits 1. `--local` reads only this machine, without contacting the registry, and
+exits 0. The old name, `protostar skills remote`, still works and is left out of
+`--help`. Each skill shows its latest registry version and one of:
 
 - **up to date**: this machine has exactly the registry's latest version.
 - **not installed**: the skill is in the registry but not on this machine.
@@ -494,7 +497,9 @@ leave alone.
 | `-H, --harness <ID>` | Only compare with this harness. |
 | `--harness-home <DIR>` | Override the harness config root. |
 | `--project <DIR>` | The folder whose project skills to compare. Defaults to the current directory. |
-| `--global-only` | Only compare global skills. |
+| `--personal-only`, `--global-only` | Only personal (global) skills. |
+| `--local` | Only this machine's skills, without contacting the registry. Cannot go with `--version`. |
+| `--json` | Print one JSON array of [skill records](./json-output.md#skills-list-and-agents-list) instead of a table. |
 | `--registry <URL>` | Registry to read. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
 ### `protostar skills pull [NAME...]`
@@ -559,7 +564,7 @@ make it the latest instead.
 | `-H, --harness <ID>` | Only install into this harness. |
 | `--harness-home <DIR>` | Override the harness config root. |
 | `--project <DIR>` | The folder whose project skills to install. Defaults to the current directory. |
-| `--global-only` | Only pull global skills. |
+| `--personal-only`, `--global-only` | Only pull global skills. |
 | `--registry <URL>` | Registry to pull from. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--force` | Overwrite skills that have local changes, including ones changed here and in the registry. Never overrides a conflict. |
 | `--version <N>` | Install version N of the one named skill instead of its latest. |
@@ -590,7 +595,7 @@ otherwise the global skill is. A name the registry does not have is an error
 | Option | Description |
 |---|---|
 | `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the global skill is meant. |
-| `--global-only` | Only the global skill of that name, even when this folder's project has one. |
+| `--personal-only`, `--global-only` | Only the global skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
 ### `protostar skills delete <NAME>`
@@ -623,7 +628,7 @@ registry refused, or confirmation was needed and not possible.
 | Option | Description |
 |---|---|
 | `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the global skill is meant. |
-| `--global-only` | Only the global skill of that name, even when this folder's project has one. |
+| `--personal-only`, `--global-only` | Only the global skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
 
@@ -649,7 +654,7 @@ still backs a dismissed copy up as a separate skill.
 | `-H, --harness <ID>` | Only this harness's copies. |
 | `--harness-home <DIR>` | Override the harness config root (testing or a non-default location). |
 | `--project <DIR>` | The folder whose project skills count too. Defaults to the current directory. |
-| `--global-only` | Only global skills. |
+| `--personal-only`, `--global-only` | Only global skills. |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
 ## `protostar agents`
@@ -708,18 +713,24 @@ agents that changed (see [`capture`](#protostar-capture)).
 
 ### `protostar agents list [NAME...]`
 
-Lists the agents in the registry and how each compares with this machine: its scope
+Lists the agents in the registry and on this machine, and how each compares: its scope
 (personal, or the project it belongs to), the registry's latest version, what this
 machine has (`not installed`, `up to date`, `update available`, `local changes`,
 `changed here and in the registry`, `gone from the registry`, `conflict`, or `only
 here`), and the file it lives in, relative to the agents folder. Another project's
 agents are listed as theirs; they are only pulled from a checkout of that project.
+Signed out, or when the registry cannot be reached, it lists the agents on this
+machine, says why the rest is missing and exits 1. `--local` reads only this
+machine and exits 0. The old name, `protostar agents remote`, still works and is
+left out of `--help`.
 
 | Option | Meaning |
 |---|---|
 | `--version <N>` | Compare the one named agent with its version N: what `agents pull NAME --version N` would do. |
 | `--project <DIR>` | The folder whose project agents to compare. Defaults to the current directory. |
 | `--personal-only` | Only personal agents. |
+| `--local` | Only this machine's agents, without contacting the registry. |
+| `--json` | Print one JSON array of [agent records](./json-output.md#skills-list-and-agents-list) instead of a table. |
 | `-H, --harness`, `--harness-home`, `--registry` | As for `skills list`. |
 
 ### `protostar agents pull [NAME...]`

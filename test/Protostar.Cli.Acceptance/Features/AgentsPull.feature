@@ -3,10 +3,10 @@ Feature: Installing custom agents from the registry
   I want protostar agents list and agents pull to bring my custom agents to this machine
   So that the agents I rely on are there wherever I work
 
-  Scenario: agents --help lists the remote and pull subcommands
+  Scenario: agents --help lists the list and pull subcommands
     When I run protostar with "agents --help"
     Then the exit code is 0
-    And the output contains "remote"
+    And the output contains "list"
     And the output contains "pull"
 
   Scenario: Pulling from a registry without agent downloads says so before writing anything

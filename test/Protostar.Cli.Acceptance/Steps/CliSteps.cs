@@ -192,6 +192,14 @@ public sealed partial class CliSteps : IDisposable
         Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
     }
 
+    [Then("standard output is a JSON array whose records have names {string}")]
+    public void ThenStandardOutputIsAJsonArrayWithNames(string names)
+    {
+        var records = JsonNode.Parse(Result.StandardOutput)!.AsArray();
+        Assert.Equal(names.Split(',', StringSplitOptions.RemoveEmptyEntries), records.Select(r => r!["name"]!.GetValue<string>()));
+        Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
+    }
+
     [Then("standard output is empty")]
     public void ThenStandardOutputIsEmpty() =>
         Assert.Equal(string.Empty, Result.StandardOutput.Trim());

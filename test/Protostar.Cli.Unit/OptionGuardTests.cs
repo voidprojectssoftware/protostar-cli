@@ -90,7 +90,7 @@ public sealed class OptionGuardTests
 
         Assert.NotNull(error);
         Assert.StartsWith("--registry goes after the subcommand", error);
-        Assert.EndsWith("protostar skills list --registry X", error);
+        Assert.EndsWith("protostar skills remote --registry X", error);
     }
 
     [Fact]

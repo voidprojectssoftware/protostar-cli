@@ -5,7 +5,7 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar memory list` and `show`, `protostar cluster list` and `show`,
+The `protostar sessions` commands, `protostar skills list`, `protostar agents list`, `protostar memory list` and `show`, `protostar cluster list` and `show`,
 `protostar search` and `protostar status` take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
@@ -19,6 +19,8 @@ codes. The output without `--json` is unchanged.
 | `protostar sessions status` | One JSON array of [transcript records](#sessions-status). |
 | `protostar sessions push` | One JSON array of [backup records](#sessions-push). |
 | `protostar sessions show` | [JSON Lines](#sessions-show): a session record, then one record per message, one per line, as the session downloads. |
+| `protostar skills list` | One JSON array of [skill records](#skills-list-and-agents-list). |
+| `protostar agents list` | One JSON array of [agent records](#skills-list-and-agents-list). |
 | `protostar memory list` | One JSON array of [memory file records](#memory-list). |
 | `protostar memory show` | One JSON object, the [memory file](#memory-show). |
 | `protostar cluster list` | One JSON array of [cluster records](#cluster-list-and-cluster-show). |
@@ -235,6 +237,30 @@ Each copy has:
 When the registry cannot be asked, the array still lists this machine's files, the
 error object goes to standard error, and the exit code is `1`. A state other than
 `backedUp` is not an error.
+
+## `skills list` and `agents list` {#skills-list-and-agents-list}
+
+One record per skill or agent, in the order of the table. A record compared with the
+registry carries `state` and the versions. A record read from this machine alone,
+with `--local` or because the registry could not be asked, has neither.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | string | `skill` or `agent`. |
+| `name` | string | The skill's or agent's name, which the other commands take. |
+| `harness` | string | The harness the copy here belongs to. Absent when the registry was not asked. |
+| `scope` | string | `global` or `project` for a skill, `personal` or `project` for an agent. |
+| `project` | string | The project's name, for a project item. Absent when the registry was not asked. |
+| `state` | string | `upToDate`, `notInstalled`, `updateAvailable`, `localChanges`, `changedBoth`, `localOnly`, `removedInRegistry`, `conflict` or `otherProject`, as the table's This machine column says them. |
+| `registryVersion` | integer | The registry's current version. Absent when it has none. |
+| `localVersion` | integer | The registry version this machine last synced. Absent when unknown. |
+| `path` | string | The copy on this machine: a skill's folder, an agent's file. Absent when it is not here. |
+| `file` | string | Agents only: the file's path relative to the agents folder. |
+| `description` | string | The description, from the registry or, when it was not asked, from the copy here. |
+| `note` | string | Why it is a conflict, whose it is, or what happened to it in the registry. |
+
+When the registry cannot be asked, the array still lists this machine's items, the
+error object goes to standard error, and the exit code is `1`.
 
 ## `memory show`
 
