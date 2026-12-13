@@ -1359,7 +1359,7 @@ refused. There is no `memory delete` yet.
 | Option | Description |
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | The project, as for `memory show`. `.` (the default) also finds a project that has no memory yet. |
-| `--from <FILE>` | Take the new content from this file, or from standard input with `-`, and open no editor. |
+| `--from <FILE>` | Take the new content from this file, or from standard input with `--from=-` (written as one word: a separate `-` is not read as its value), and open no editor. |
 | `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
 
 The exit code is `0` when the file was stored or nothing needed sending, and `1`

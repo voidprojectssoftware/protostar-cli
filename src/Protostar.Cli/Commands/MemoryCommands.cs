@@ -173,7 +173,7 @@ internal class MemoryChangeSettings : MemorySettings
     public string Project { get; init; } = ".";
 
     [CommandOption("--from <FILE>")]
-    [Description("Take the new content from this file, or from standard input with `-`, instead of opening an editor.")]
+    [Description("Take the new content from this file, or from standard input with `--from=-`, instead of opening an editor.")]
     public string? From { get; init; }
 
     public override ValidationResult Validate() =>
@@ -212,7 +212,8 @@ internal abstract class MemoryChangeCommand : AsyncCommand<MemoryChangeSettings>
         var request = new MemoryChangeRequest(settings.Registry, settings.HarnessHome, settings.Project, settings.Path, Create, Environment.CurrentDirectory);
         using var ctrlC = new CtrlCCancellation(cancellation);
         var start = await Waiting.ForAsync(
-            $"{(Create ? "Looking for" : "Downloading")} {settings.Path} on {Waiting.Registry(settings.Registry)}", () => _memory.StartChangeAsync(request, ctrlC.Token));
+            Create ? $"Checking {settings.Path} on {Waiting.Registry(settings.Registry)}" : $"Downloading {settings.Path} from {Waiting.Registry(settings.Registry)}",
+            () => _memory.StartChangeAsync(request, ctrlC.Token));
         if (start.Stopped is { } stopped)
             return MemoryChangePresenter.Render(stopped, Create, _catalog);
 
