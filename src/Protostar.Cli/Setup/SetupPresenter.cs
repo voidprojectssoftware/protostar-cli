@@ -31,8 +31,9 @@ internal static class SetupPresenter
     /// <summary>The interaction a setup run reports to, printing each step and prompting on this console.</summary>
     /// <param name="catalog">Names harnesses in failure messages.</param>
     /// <param name="pushCommand">The exact command that backs up sessions later, printed when the backup is skipped.</param>
+    /// <param name="registry">The <c>--registry</c> option, to name the registry while the backup waits for it.</param>
     /// <param name="record">Takes the agent push's capture record when it left nothing failed, as <c>agents push</c> does.</param>
-    public static SetupInteraction Interaction(IHarnessCatalog catalog, string pushCommand, Action<CaptureRecord> record) => new(
+    public static SetupInteraction Interaction(IHarnessCatalog catalog, string pushCommand, string? registry, Action<CaptureRecord> record) => new(
         step =>
         {
             if (step.AgentPush is { } agentPush)
@@ -40,7 +41,20 @@ internal static class SetupPresenter
             Step(step, catalog, pushCommand);
         },
         ConfirmBackup,
-        RunBackupAsync(catalog));
+        RunBackupAsync(catalog, registry));
+
+    /// <summary>What a running step is doing, for the waiting line; also used by <c>protostar sync</c>, whose steps these are.</summary>
+    internal static string Doing(SetupStep step, string registry) => step switch
+    {
+        SetupStep.SignIn => $"Checking your sign-in with {registry}",
+        SetupStep.Hooks => "Installing the capture hooks",
+        SetupStep.Cluster => $"Looking for this machine's cluster on {registry}",
+        SetupStep.Skills => $"Syncing skills with {registry} (1 of 3)",
+        SetupStep.Agents => $"Syncing agents with {registry} (2 of 3)",
+        SetupStep.Memory => $"Syncing memory with {registry} (3 of 3)",
+        SetupStep.Mcp => "Registering the MCP server with Claude Code",
+        _ => "Looking for sessions to back up",
+    };
 
     /// <summary>The <c>sessions push</c> command matching the options setup ran with.</summary>
     public static string PushCommand(string? registry, string? harnessHome) =>
@@ -130,6 +144,7 @@ internal static class SetupPresenter
     /// <param name="summaryFollows">Whether a summary will name what is left to the user, as sync's does, so the step only counts it.</param>
     internal static void Step(SetupStepResult step, IHarnessCatalog catalog, string pushCommand = "", bool summaryFollows = false)
     {
+        using var paused = Waiting.Pause();
         foreach (var line in StepLines(step, catalog, pushCommand, summaryFollows))
             Theme.Line(line);
 
@@ -482,15 +497,17 @@ internal static class SetupPresenter
 
     private static bool ConfirmBackup(SessionBacklog backlog)
     {
+        using var paused = Waiting.Pause();
         AnsiConsole.MarkupLine($"{Pending(backlog)}.");
         return AnsiConsole.Confirm("Back up now?", defaultValue: false);
     }
 
     private static Func<SessionBacklog, Func<IProgress<SessionSyncProgress>?, Task<SessionSyncResult>>, Task<SessionSyncResult>> RunBackupAsync(
-        IHarnessCatalog catalog) => async (backlog, sync) =>
+        IHarnessCatalog catalog, string? registry) => async (backlog, sync) =>
     {
+        using var paused = Waiting.Pause();
         AnsiConsole.MarkupLine($"{Pending(backlog)}. Backing them up now, newest first; Ctrl+C stops cleanly and the next push carries on.");
-        var result = await SessionsPresenter.WithProgressAsync(sync);
+        var result = await SessionsPresenter.WithProgressAsync(registry, sync);
         SessionsPresenter.RenderSync(result, catalog);
         return result;
     };

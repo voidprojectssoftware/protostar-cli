@@ -61,7 +61,7 @@ internal sealed class SkillsPullCommand : AsyncCommand<SkillsPullCommand.Setting
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var request = new SkillPullRequest(settings.Names, settings.Harness, settings.HarnessHome, settings.Registry, settings.Force, ProjectStart(settings), settings.Version);
-        var result = await _pull.PullAsync(request, cancellation);
+        var result = await Waiting.ForAsync($"Pulling skills from {Waiting.Registry(settings.Registry)}", () => _pull.PullAsync(request, cancellation));
         return SkillPullPresenter.RenderPull(result, _catalog);
     }
 

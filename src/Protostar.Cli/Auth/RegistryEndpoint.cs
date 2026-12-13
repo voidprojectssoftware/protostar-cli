@@ -29,6 +29,17 @@ internal static class RegistryEndpoint
         return new ResolvedRegistry(uri, source);
     }
 
+    /// <summary>The registry a request in this run gave up on because no answer came in time; <c>null</c> when none did.</summary>
+    public static Uri? TimedOut { get; private set; }
+
+    /// <summary>Records a request that failed with <paramref name="error"/> in <see cref="TimedOut"/> when it was a timeout.</summary>
+    /// <remarks>Not for a request the caller cancelled, which throws the same exception.</remarks>
+    public static void NoteTimeout(Exception? error, Uri registry)
+    {
+        if (error is OperationCanceledException)
+            TimedOut = registry;
+    }
+
     /// <summary>Stable credential key for a registry: scheme://host:port, no trailing slash.</summary>
     public static string CredentialKey(Uri registry) => registry.GetLeftPart(UriPartial.Authority);
 }

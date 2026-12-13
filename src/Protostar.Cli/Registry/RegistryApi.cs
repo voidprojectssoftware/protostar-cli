@@ -24,10 +24,10 @@ internal sealed partial class RegistryApi : IRegistryApi, IDisposable
     {
     }
 
-    /// <summary>Creates a client over <paramref name="handler"/>; tests pass a stub handler.</summary>
-    internal RegistryApi(HttpMessageHandler handler)
+    /// <summary>Creates a client over <paramref name="handler"/>; tests pass a stub handler and a short <paramref name="timeout"/>.</summary>
+    internal RegistryApi(HttpMessageHandler handler, TimeSpan? timeout = null)
     {
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+        _http = new HttpClient(handler) { Timeout = timeout ?? TimeSpan.FromSeconds(60) };
     }
 
     /// <inheritdoc />
@@ -43,6 +43,7 @@ internal sealed partial class RegistryApi : IRegistryApi, IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            RegistryEndpoint.NoteTimeout(ex, registry);
             return null;
         }
     }
@@ -80,6 +81,7 @@ internal sealed partial class RegistryApi : IRegistryApi, IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
             return new SkillPushOutcome(SkillPushStatus.Failed, null, $"Could not reach the registry: {ex.Message}");
         }
     }
@@ -174,6 +176,7 @@ internal sealed partial class RegistryApi : IRegistryApi, IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            RegistryEndpoint.NoteTimeout(ex, url);
             return (null, $"Could not reach the registry: {ex.Message}");
         }
     }

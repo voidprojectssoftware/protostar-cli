@@ -3,6 +3,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Setup;
 using Protostar.Cli.Sync;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -43,6 +44,13 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
         {
             Pick = new ClusterPick(settings.Name, settings.All),
         };
-        return SyncPresenter.Render(await _sync.RunAsync(scope, SyncPresenter.StepFinished(_catalog, CaptureRecords.Append), ctrlC.Token), scope.Pick);
+        var registry = Waiting.Registry(settings.Registry);
+        SyncResult result;
+        using (var waiting = Waiting.Start(SetupPresenter.Doing(SetupStep.SignIn, registry)))
+        {
+            result = await _sync.RunAsync(scope, SyncPresenter.StepFinished(_catalog, CaptureRecords.Append), ctrlC.Token,
+                step => waiting.Say(SetupPresenter.Doing(step, registry)));
+        }
+        return SyncPresenter.Render(result, scope.Pick);
     }
 }

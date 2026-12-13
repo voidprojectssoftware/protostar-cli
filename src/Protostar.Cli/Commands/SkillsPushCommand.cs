@@ -69,7 +69,7 @@ internal sealed class SkillsPushCommand : AsyncCommand<SkillsPushCommand.Setting
             settings.Force,
             settings.As);
 
-        var result = await _push.PushAsync(request, cancellation);
+        var result = await Waiting.ForAsync($"Backing up skills to {Waiting.Registry(settings.Registry)}", () => _push.PushAsync(request, cancellation));
         return SkillPushPresenter.Render(result, _catalog);
     }
 }

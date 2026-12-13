@@ -37,15 +37,21 @@ internal sealed class LoopbackBrowser : IBrowser
 
         // Skip the launch attempt on a display-less session: xdg-open can "succeed" with no browser
         // actually shown, which would otherwise hide the URL and strand a headless user.
-        var opened = _openBrowser && !IsHeadless() && BrowserLauncher.TryOpen(options.StartUrl);
+        // The launcher shares the terminal and may print to it, so no waiting line runs under it.
+        using (Waiting.Pause())
+        {
+            var opened = _openBrowser && !IsHeadless() && BrowserLauncher.TryOpen(options.StartUrl);
 
-        AnsiConsole.MarkupLine(opened
-            ? "Opening your browser to sign in. If it doesn't open, use the URL below, then return here."
-            : "Open this URL to sign in:");
+            AnsiConsole.MarkupLine(opened
+                ? "Opening your browser to sign in. If it doesn't open, use the URL below, then return here."
+                : "Open this URL to sign in:");
 
-        // Always print the URL raw (not through Spectre) so it is never word-wrapped, stays
-        // copy-pasteable, and is available even when we did open a browser.
-        Console.WriteLine(options.StartUrl);
+            // Always print the URL raw (not through Spectre) so it is never word-wrapped, stays
+            // copy-pasteable, and is available even when we did open a browser.
+            Console.WriteLine(options.StartUrl);
+        }
+
+        using var waiting = Waiting.Start("Waiting for your browser, Ctrl+C stops");
 
         await using var registration = cancellationToken.Register(() =>
         {

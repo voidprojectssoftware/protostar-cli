@@ -51,7 +51,17 @@ internal sealed class SignInService : ISignInService
         if (oidc is null)
             return new SessionCheck(registry, stored, SessionVerification.Unreachable, stored.Login);
 
-        var info = await oidc.GetUserInfoAsync(stored.AccessToken, cancellationToken);
+        UserInfoResult info;
+        try
+        {
+            info = await oidc.GetUserInfoAsync(stored.AccessToken, cancellationToken);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            RegistryEndpoint.NoteTimeout(ex, registry);
+            return new SessionCheck(registry, stored, SessionVerification.Unreachable, stored.Login);
+        }
+
         if (info.IsError)
             return new SessionCheck(registry, stored, SessionVerification.Rejected, stored.Login);
 
@@ -71,8 +81,9 @@ internal sealed class SignInService : ISignInService
             {
                 meta = await client.GetMetaAsync(cancellationToken);
             }
-            catch (HttpRequestException ex)
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
             {
+                RegistryEndpoint.NoteTimeout(ex, registry);
                 return Fail(SignInFailure.RegistryUnreachable, ex.Message);
             }
 
@@ -104,6 +115,12 @@ internal sealed class SignInService : ISignInService
         try
         {
             result = await oidc.LoginAsync(request, timeout.Token);
+        }
+        catch (OperationCanceledException ex) when (!timeout.IsCancellationRequested)
+        {
+            // The browser came back, and then the registry did not answer the code exchange.
+            RegistryEndpoint.NoteTimeout(ex, registry);
+            return Fail(SignInFailure.RegistryUnreachable, ex.Message);
         }
         catch (OperationCanceledException)
         {

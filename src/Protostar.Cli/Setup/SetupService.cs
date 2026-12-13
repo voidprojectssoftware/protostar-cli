@@ -66,6 +66,7 @@ internal sealed class SetupService : ISetupService
                 ? SetupSkip.RegistryUnreachable
                 : SetupSkip.NotSignedIn;
 
+        interaction.StepStarted(SetupStep.Hooks);
         Finish(InstallHooks(request.HarnessHome));
 
         var pullOnly = signIn.SessionCheck?.Token is { ReadOnly: true };
@@ -75,6 +76,7 @@ internal sealed class SetupService : ISetupService
         var whyNoSync = whyNotSignedIn;
         if (whyNotSignedIn == SetupSkip.None)
         {
+            interaction.StepStarted(SetupStep.Cluster);
             cluster = await _clusters.OpenAsync(new ClusterRequest(registry, request.Registry, request.HarnessHome, request.ProjectStart, new ClusterPick()), cancellationToken);
             scope = scope with { Cluster = cluster.Filter };
             if (cluster.Problem is not null)
@@ -84,14 +86,17 @@ internal sealed class SetupService : ISetupService
             }
         }
 
+        interaction.StepStarted(SetupStep.Skills);
         Finish(whyNoSync == SetupSkip.None
             ? await _sync.SkillsAsync(scope, cancellationToken)
             : new SetupStepResult(SetupStep.Skills, SetupOutcome.Skipped, whyNoSync));
 
+        interaction.StepStarted(SetupStep.Agents);
         Finish(whyNoSync == SetupSkip.None
             ? await _sync.AgentsAsync(scope, cancellationToken)
             : new SetupStepResult(SetupStep.Agents, SetupOutcome.Skipped, whyNoSync));
 
+        interaction.StepStarted(SetupStep.Memory);
         Finish(whyNoSync == SetupSkip.None
             ? await _sync.MemoryAsync(scope, cancellationToken)
             : new SetupStepResult(SetupStep.Memory, SetupOutcome.Skipped, whyNoSync));
@@ -101,8 +106,10 @@ internal sealed class SetupService : ISetupService
 
         Finish(new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, SetupSkip.NotAvailableYet));
 
+        interaction.StepStarted(SetupStep.Mcp);
         Finish(RegisterMcp(request.HarnessHome));
 
+        interaction.StepStarted(SetupStep.Sessions);
         Finish(await BackUpSessionsAsync(request, pullOnly ? SetupSkip.ReadOnlyToken : whyNotSignedIn, interaction, cancellationToken));
 
         return new SetupResult(registry, null, steps);

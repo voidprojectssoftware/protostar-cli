@@ -80,7 +80,7 @@ internal static class SignInPresenter
                 yield return $"[{Theme.Fail}]{detail}[/]";
                 break;
             case SignInFailure.TimedOut:
-                yield return $"[{Theme.Fail}]Timed out waiting for the browser sign-in.[/]";
+                yield return $"[{Theme.Fail}]Timed out waiting for the browser sign-in.[/]{(Waiting.Shown ? " Run the command again for a new link." : "")}";
                 break;
             case SignInFailure.Rejected:
                 yield return $"[{Theme.Fail}]Sign-in failed:[/] {detail}";

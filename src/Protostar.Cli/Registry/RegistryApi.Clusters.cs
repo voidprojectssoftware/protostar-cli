@@ -1,3 +1,4 @@
+using Protostar.Cli.Auth;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -75,6 +76,7 @@ internal sealed partial class RegistryApi : IClusterApi
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
             return new ClusterReply<T>(default, null, false);
         }
     }

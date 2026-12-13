@@ -30,6 +30,6 @@ internal sealed class StatusCommand : AsyncCommand<StatusCommand.Settings>
             return 1;
         }
 
-        return SignInPresenter.RenderStatus(await _signIn.CheckAsync(registry.Url, cancellation), registry.Source);
+        return SignInPresenter.RenderStatus(await Waiting.ForAsync($"Checking your sign-in with {Waiting.Registry(settings.Registry)}", () => _signIn.CheckAsync(registry.Url, cancellation)), registry.Source);
     }
 }

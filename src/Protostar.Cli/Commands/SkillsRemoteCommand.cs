@@ -55,7 +55,8 @@ internal sealed class SkillsRemoteCommand : AsyncCommand<SkillsRemoteCommand.Set
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var result = await _pull.CompareAsync(new SkillRemoteRequest(settings.Harness, settings.HarnessHome, settings.Registry, ProjectStart(settings), settings.Names, settings.Version), cancellation);
+        var request = new SkillRemoteRequest(settings.Harness, settings.HarnessHome, settings.Registry, ProjectStart(settings), settings.Names, settings.Version);
+        var result = await Waiting.ForAsync($"Looking for skills on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));
         return SkillPullPresenter.RenderRemote(result, _catalog);
     }
 

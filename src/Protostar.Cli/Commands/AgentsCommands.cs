@@ -86,7 +86,7 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
             return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), Console.Out, CaptureLog.Append, CaptureRecords.Append);
         }
 
-        return AgentPushPresenter.Render(await _push.PushAsync(request, cancellation), _catalog, CaptureRecords.Append);
+        return AgentPushPresenter.Render(await Waiting.ForAsync($"Backing up agents to {Waiting.Registry(settings.Registry)}", () => _push.PushAsync(request, cancellation)), _catalog, CaptureRecords.Append);
     }
 }
 
@@ -138,7 +138,7 @@ internal sealed class AgentsRemoteCommand : AsyncCommand<AgentsRemoteCommand.Set
     {
         var projectStart = settings.PersonalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();
         var request = new AgentRemoteRequest(settings.Harness, settings.HarnessHome, settings.Registry, projectStart, settings.Names, settings.Version);
-        return AgentPullPresenter.RenderRemote(await _pull.CompareAsync(request, cancellation), _catalog);
+        return AgentPullPresenter.RenderRemote(await Waiting.ForAsync($"Looking for agents on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation)), _catalog);
     }
 }
 
@@ -194,6 +194,6 @@ internal sealed class AgentsPullCommand : AsyncCommand<AgentsPullCommand.Setting
     {
         var projectStart = settings.PersonalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();
         var request = new AgentPullRequest(settings.Names, settings.Harness, settings.HarnessHome, settings.Registry, settings.Force, projectStart, settings.Version);
-        return AgentPullPresenter.RenderPull(await _pull.PullAsync(request, cancellation), _catalog);
+        return AgentPullPresenter.RenderPull(await Waiting.ForAsync($"Pulling agents from {Waiting.Registry(settings.Registry)}", () => _pull.PullAsync(request, cancellation)), _catalog);
     }
 }

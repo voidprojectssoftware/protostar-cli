@@ -60,6 +60,6 @@ internal sealed class SearchCommand : AsyncCommand<SearchCommand.Settings>
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var request = new SearchRequest(settings.Registry, settings.Query, settings.Kind, settings.Project, settings.Limit, Environment.CurrentDirectory);
-        return SearchPresenter.Render(await _search.SearchAsync(request, cancellation), request, _catalog, settings.Json);
+        return SearchPresenter.Render(await Waiting.ForAsync($"Searching {Waiting.Registry(settings.Registry)}", () => _search.SearchAsync(request, cancellation)), request, _catalog, settings.Json);
     }
 }

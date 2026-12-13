@@ -51,12 +51,12 @@ internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Set
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var found = await _changes.FindAsync(settings.Target(settings.Name), cancellation);
+        var found = await Waiting.ForAsync($"Looking for the agent on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name), cancellation));
         if (AgentChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
         if (AgentChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
             return declined;
-        return AgentChangePresenter.RenderDelete(await _changes.DeleteAsync(found.Target!, cancellation));
+        return AgentChangePresenter.RenderDelete(await Waiting.ForAsync($"Deleting the agent from {Waiting.Registry(settings.Registry)}", () => _changes.DeleteAsync(found.Target!, cancellation)));
     }
 }
 
@@ -85,10 +85,10 @@ internal sealed class AgentsRenameCommand : AsyncCommand<AgentsRenameCommand.Set
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var found = await _changes.FindAsync(settings.Target(settings.OldName), cancellation);
+        var found = await Waiting.ForAsync($"Looking for the agent on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.OldName), cancellation));
         if (AgentChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
-        return AgentChangePresenter.RenderRename(await _changes.RenameAsync(found.Target!, settings.NewName, cancellation));
+        return AgentChangePresenter.RenderRename(await Waiting.ForAsync($"Renaming the agent on {Waiting.Registry(settings.Registry)}", () => _changes.RenameAsync(found.Target!, settings.NewName, cancellation)));
     }
 }
 
@@ -138,6 +138,6 @@ internal sealed class AgentsDismissCommand : AsyncCommand<AgentsDismissCommand.S
     {
         var request = new AgentPullRequest(settings.Names, settings.Harness, settings.HarnessHome, settings.Registry,
             ProjectStart: settings.PersonalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory());
-        return AgentPullPresenter.RenderDismiss(await _pull.DismissAsync(request, cancellation), _catalog);
+        return AgentPullPresenter.RenderDismiss(await Waiting.ForAsync($"Checking the agent with {Waiting.Registry(settings.Registry)}", () => _pull.DismissAsync(request, cancellation)), _catalog);
     }
 }
