@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.7.0...v0.8.0) (2026-12-13)
+
+
+### Features
+
+* **cli:** help output uses the CLI's theme ([#198](https://github.com/voidprojectssoftware/protostar-cli/issues/198)) ([#199](https://github.com/voidprojectssoftware/protostar-cli/issues/199)) ([acdd4b5](https://github.com/voidprojectssoftware/protostar-cli/commit/acdd4b50c01f32e7ea7fa592b0e0f2faffe2f4de))
+* **cli:** sign in on a remote machine with an access token ([#197](https://github.com/voidprojectssoftware/protostar-cli/issues/197)) ([#200](https://github.com/voidprojectssoftware/protostar-cli/issues/200)) ([bd00330](https://github.com/voidprojectssoftware/protostar-cli/commit/bd0033033a31c823bf671f0d32f9018336cc7aff))
+
 ## [0.7.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.6.0...v0.7.0) (2026-12-13)
 
 
