@@ -13,6 +13,7 @@ internal interface IAgentApi
     /// <param name="content">The file's bytes.</param>
     /// <param name="project">The project folder a project agent lives in; <c>null</c> for a personal agent.</param>
     /// <param name="baseVersion">The registry version this copy was last synced from, 0 when it never synced one.</param>
+    /// <param name="machineId">This machine (<see cref="Sessions.IMachineIdentity"/>), sent as <c>machineId</c> so the registry credits a version pushed just after a session to that session only when it came from the session's machine (registry#96); <see cref="Guid.Empty"/> sends none. A registry from before that ignores it.</param>
     /// <param name="cancellationToken">Cancels the upload.</param>
     /// <remarks>
     /// The registry names the agent from the file's front matter. A stale push comes back as <see cref="AgentPushStatus.Stale"/>
@@ -20,7 +21,8 @@ internal interface IAgentApi
     /// <see cref="AgentPushStatus.Removed"/>. A registry without agents answers 404, which comes back as a refusal saying so.
     /// </remarks>
     Task<AgentPushOutcome> PushAgentAsync(
-        Uri registry, string accessToken, string relativePath, byte[] content, SkillProject? project, int baseVersion, CancellationToken cancellationToken);
+        Uri registry, string accessToken, string relativePath, byte[] content, SkillProject? project, int baseVersion, Guid machineId,
+        CancellationToken cancellationToken);
 
     /// <summary>Lists every one of the caller's agents, personal and project, with the names removed (<c>GET /v1/agents?includeProjects=true</c>).</summary>
     Task<RegistryAgentList> ListAgentsAsync(Uri registry, string accessToken, CancellationToken cancellationToken);

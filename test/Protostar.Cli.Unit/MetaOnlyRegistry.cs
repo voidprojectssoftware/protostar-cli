@@ -36,7 +36,7 @@ internal sealed class MetaOnlyRegistry : IRegistryApi
     }
 
     public Task<SkillPushOutcome> PushSkillAsync(
-        Uri registry, string accessToken, string name, IReadOnlyList<SkillUploadFile> files, SkillProject? project, int? baseVersion,
+        Uri registry, string accessToken, string name, IReadOnlyList<SkillUploadFile> files, SkillProject? project, int? baseVersion, Guid machineId,
         CancellationToken cancellationToken) => throw new NotSupportedException();
 
     public Task<RegistrySkillList> ListSkillsAsync(Uri registry, string accessToken, CancellationToken cancellationToken) => throw new NotSupportedException();

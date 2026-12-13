@@ -198,7 +198,7 @@ internal sealed class SkillEditService : ISkillEditService
         var target = draft.Target;
         var files = draft.Files.Select(f => f.RelativePath == Manifest ? f with { Content = edited } : f).ToList();
         var project = target.ProjectFacts is { } facts ? new SkillProject(_machine.Get().Id, facts) : null;
-        var pushed = await _registry.PushSkillAsync(target.Registry, target.AccessToken, target.Skill.Name, files, project, draft.Version, cancellationToken);
+        var pushed = await _registry.PushSkillAsync(target.Registry, target.AccessToken, target.Skill.Name, files, project, draft.Version, _machine.Get().Id, cancellationToken);
         if (!pushed.Succeeded)
             return new SkillEditResult(draft, EditOutcome.Refused, pushed);
 

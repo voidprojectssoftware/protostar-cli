@@ -1660,7 +1660,7 @@ public sealed class SkillPushServiceTests : IDisposable
         public Func<string, int?, SkillPushOutcome>? Answer { get; set; }
 
         public Task<SkillPushOutcome> PushSkillAsync(
-            Uri registry, string accessToken, string name, IReadOnlyList<SkillUploadFile> files, SkillProject? project, int? baseVersion,
+            Uri registry, string accessToken, string name, IReadOnlyList<SkillUploadFile> files, SkillProject? project, int? baseVersion, Guid machineId,
             CancellationToken cancellationToken)
         {
             Pushed.Add((name, accessToken, files, project));
@@ -1879,7 +1879,7 @@ public sealed class RegistryApiTests
         var handler = new StubHandler(_ => Json(HttpStatusCode.Created, """{"status":"created","version":3}"""));
         using var api = new RegistryApi(handler);
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(new SkillPushOutcome(SkillPushStatus.Created, 3, null), outcome);
         Assert.Equal(HttpMethod.Post, handler.Method);
@@ -1900,7 +1900,7 @@ public sealed class RegistryApiTests
         var machine = Guid.NewGuid();
         var facts = ProjectFacts.NotGit("/w/a", "/w/a");
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "deploy", Files, new SkillProject(machine, facts), null, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "deploy", Files, new SkillProject(machine, facts), null, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(new SkillPushOutcome(SkillPushStatus.Created, 1, null, projectId, "github.com/acme/a"), outcome);
         Assert.Contains("name=project", handler.Body);
@@ -1909,12 +1909,35 @@ public sealed class RegistryApiTests
     }
 
     [Fact]
+    public async Task A_push_names_this_machine_so_the_registry_credits_it_only_to_this_machines_sessions()
+    {
+        var handler = new StubHandler(_ => Json(HttpStatusCode.Created, """{"status":"created","version":1}"""));
+        using var api = new RegistryApi(handler);
+        var machine = Guid.NewGuid();
+
+        await api.PushSkillAsync(Registry, "tok", "deploy", Files, null, null, machine, CancellationToken.None);
+
+        Assert.Contains($"name=machineId\r\n\r\n{machine}", handler.Body);
+    }
+
+    [Fact]
+    public async Task A_push_without_a_machine_id_sends_no_machine_field()
+    {
+        var handler = new StubHandler(_ => Json(HttpStatusCode.Created, """{"status":"created","version":1}"""));
+        using var api = new RegistryApi(handler);
+
+        await api.PushSkillAsync(Registry, "tok", "deploy", Files, null, null, Guid.Empty, CancellationToken.None);
+
+        Assert.DoesNotContain("name=machineId", handler.Body);
+    }
+
+    [Fact]
     public async Task A_global_push_sends_no_project_field()
     {
         var handler = new StubHandler(_ => Json(HttpStatusCode.Created, """{"status":"created","version":1}"""));
         using var api = new RegistryApi(handler);
 
-        await api.PushSkillAsync(Registry, "tok", "deploy", Files, null, null, CancellationToken.None);
+        await api.PushSkillAsync(Registry, "tok", "deploy", Files, null, null, Guid.Empty, CancellationToken.None);
 
         Assert.DoesNotContain("name=project", handler.Body);
     }
@@ -1964,11 +1987,11 @@ public sealed class RegistryApiTests
         var handler = new StubHandler(_ => Json(HttpStatusCode.Created, """{"status":"created","version":3}"""));
         using var api = new RegistryApi(handler);
 
-        await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, 2, CancellationToken.None);
+        await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, 2, Guid.Empty, CancellationToken.None);
         Assert.Contains("name=baseVersion", handler.Body);
         Assert.Contains("\r\n\r\n2\r\n", handler.Body);
 
-        await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, CancellationToken.None);
+        await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, Guid.Empty, CancellationToken.None);
         Assert.DoesNotContain("baseVersion", handler.Body);
     }
 
@@ -1979,7 +2002,7 @@ public sealed class RegistryApiTests
         var body = $$"""{"type":"https://protostar.dev/problems/stale-skill-version","title":"changed here and in the registry","status":409,"currentVersion":3,"projectId":"{{projectId}}"}""";
         using var api = new RegistryApi(new StubHandler(_ => Json(HttpStatusCode.Conflict, body, "application/problem+json")));
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, 1, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, 1, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(new SkillPushOutcome(SkillPushStatus.Stale, 3, "changed here and in the registry", projectId), outcome);
     }
@@ -1990,7 +2013,7 @@ public sealed class RegistryApiTests
         var body = """{"type":"https://protostar.dev/problems/skill-renamed","title":"renamed","status":409,"lastVersion":2,"renamedTo":"hello","projectId":null}""";
         using var api = new RegistryApi(new StubHandler(_ => Json(HttpStatusCode.Conflict, body, "application/problem+json")));
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "greet-user", Files, null, 1, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "greet-user", Files, null, 1, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(new SkillPushOutcome(SkillPushStatus.Removed, 2, "renamed", RenamedTo: "hello"), outcome);
     }
@@ -2001,7 +2024,7 @@ public sealed class RegistryApiTests
         var body = """{"type":"https://protostar.dev/problems/skill-deleted","title":"deleted","status":409,"lastVersion":4}""";
         using var api = new RegistryApi(new StubHandler(_ => Json(HttpStatusCode.Conflict, body, "application/problem+json")));
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "tidy", Files, null, 3, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "tidy", Files, null, 3, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(new SkillPushOutcome(SkillPushStatus.Removed, 4, "deleted"), outcome);
     }
@@ -2043,7 +2066,7 @@ public sealed class RegistryApiTests
     {
         using var api = new RegistryApi(new StubHandler(_ => Json(HttpStatusCode.Conflict, """{"title":"something else","status":409}""", "application/problem+json")));
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, 1, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, 1, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(new SkillPushOutcome(SkillPushStatus.Refused, null, "something else"), outcome);
     }
@@ -2053,7 +2076,7 @@ public sealed class RegistryApiTests
     {
         using var api = new RegistryApi(new StubHandler(_ => Json(HttpStatusCode.OK, """{"status":"unchanged","version":2}""")));
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(new SkillPushOutcome(SkillPushStatus.Unchanged, 2, null), outcome);
     }
@@ -2067,7 +2090,7 @@ public sealed class RegistryApiTests
         var body = $$"""{"title":"{{title}}","status":{{(int)status}}}""";
         using var api = new RegistryApi(new StubHandler(_ => Json(status, body, "application/problem+json")));
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(new SkillPushOutcome(SkillPushStatus.Refused, null, title), outcome);
     }
@@ -2077,7 +2100,7 @@ public sealed class RegistryApiTests
     {
         using var api = new RegistryApi(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized)));
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(SkillPushStatus.Failed, outcome.Status);
         Assert.Contains("auth login", outcome.Message);
@@ -2088,7 +2111,7 @@ public sealed class RegistryApiTests
     {
         using var api = new RegistryApi(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.BadGateway)));
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(SkillPushStatus.Failed, outcome.Status);
         Assert.Contains("502", outcome.Message);
@@ -2099,7 +2122,7 @@ public sealed class RegistryApiTests
     {
         using var api = new RegistryApi(new StubHandler(_ => throw new HttpRequestException("connection refused")));
 
-        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, CancellationToken.None);
+        var outcome = await api.PushSkillAsync(Registry, "tok", "alpha", Files, null, null, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(SkillPushStatus.Failed, outcome.Status);
         Assert.Contains("connection refused", outcome.Message);

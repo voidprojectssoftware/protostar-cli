@@ -483,12 +483,29 @@ public sealed class AgentPushTests : IDisposable
             };
         }));
 
-        var outcome = await api.PushAgentAsync(Registry, "tok", "review/reviewer.md", "---\nname: r\n---\n"u8.ToArray(), null, 3, CancellationToken.None);
+        var outcome = await api.PushAgentAsync(Registry, "tok", "review/reviewer.md", "---\nname: r\n---\n"u8.ToArray(), null, 3, Guid.Empty, CancellationToken.None);
 
         Assert.Equal(new AgentPushOutcome(AgentPushStatus.Stale, 4, "stale"), outcome);
         Assert.Contains("filename=\"review/reviewer.md\"", body);
         Assert.Contains("name=baseVersion\r\n\r\n3", body);
         Assert.DoesNotContain("name=project", body);
+        Assert.DoesNotContain("name=machineId", body);
+    }
+
+    [Fact]
+    public async Task The_api_names_this_machine_so_the_registry_credits_the_push_only_to_this_machines_sessions()
+    {
+        string? body = null;
+        using var api = new RegistryApi(new Stub(async request =>
+        {
+            body = await request.Content!.ReadAsStringAsync();
+            return new HttpResponseMessage(HttpStatusCode.Created) { Content = new StringContent("{\"version\":1}", Encoding.UTF8, "application/json") };
+        }));
+        var machine = Guid.NewGuid();
+
+        await api.PushAgentAsync(Registry, "tok", "reviewer.md", "---\nname: r\n---\n"u8.ToArray(), null, 0, machine, CancellationToken.None);
+
+        Assert.Contains($"name=machineId\r\n\r\n{machine}", body);
     }
 
     [Fact]
@@ -496,7 +513,7 @@ public sealed class AgentPushTests : IDisposable
     {
         using var api = new RegistryApi(new Stub(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))));
 
-        var outcome = await api.PushAgentAsync(Registry, "tok", "r.md", [], null, 0, CancellationToken.None);
+        var outcome = await api.PushAgentAsync(Registry, "tok", "r.md", [], null, 0, Guid.Empty, CancellationToken.None);
 
         Assert.Equal("This registry is too old for agent backups. Update the registry.", outcome.Message);
     }
