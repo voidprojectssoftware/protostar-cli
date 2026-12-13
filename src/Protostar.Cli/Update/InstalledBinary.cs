@@ -87,6 +87,18 @@ internal sealed class InstalledBinary
         TryDelete(aside);
     }
 
+    /// <summary>Deletes a download that was not installed, or leaves it for the next update when the system will not let go of it.</summary>
+    public static void DeleteDownload(string path)
+    {
+        try
+        {
+            WithRetries(path, () => File.Delete(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     /// <summary>Deletes previous versions that nothing runs any more.</summary>
     public void DeleteOldVersions() => DeleteAll("old");
 
@@ -115,7 +127,7 @@ internal sealed class InstalledBinary
     }
 
     /// <summary>Deletes a file, or leaves it for a later run when it is in use.</summary>
-    public static void TryDelete(string path)
+    private static void TryDelete(string path)
     {
         try
         {
@@ -126,17 +138,19 @@ internal sealed class InstalledBinary
         }
     }
 
-    // A virus scanner opens a new executable for a moment, and Windows refuses to rename it meanwhile.
-    private static void MoveWithRetries(string from, string to)
+    private static void MoveWithRetries(string from, string to) => WithRetries(from, () => File.Move(from, to));
+
+    // Windows refuses to rename or delete an executable for a moment after it ran, and while a virus scanner reads it.
+    private static void WithRetries(string path, Action action)
     {
         for (var left = 20; ; left--)
         {
             try
             {
-                File.Move(from, to);
+                action();
                 return;
             }
-            catch (Exception ex) when (left > 0 && ex is IOException or UnauthorizedAccessException && File.Exists(from))
+            catch (Exception ex) when (left > 0 && ex is IOException or UnauthorizedAccessException && File.Exists(path))
             {
                 Thread.Sleep(100);
             }

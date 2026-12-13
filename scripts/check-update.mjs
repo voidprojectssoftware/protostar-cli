@@ -72,7 +72,8 @@ const sha256 = file => createHash('sha256').update(fs.readFileSync(file)).digest
 function environment(dir, extra = {}) {
   const env = { ...process.env };
   for (const name of Object.keys(env))
-    if (/^(PROTOSTAR_|CLAUDE_|CI$|NO_COLOR$)/.test(name)) delete env[name];
+    // Spectre colours even a pipe under GitHub Actions, which no user's machine does.
+    if (/^(PROTOSTAR_|CLAUDE_|GITHUB_|CI$|NO_COLOR$)/.test(name)) delete env[name];
   return { ...env, HOME: dir, USERPROFILE: dir, PROTOSTAR_CONFIG_DIR: path.join(dir, 'config'), PROTOSTAR_CLAUDE: path.join(dir, 'none'), ...extra };
 }
 
@@ -291,7 +292,7 @@ const scenarios = {
     going = false;
     await Promise.all(hammer);
     assert.equal(code, 0, output);
-    assert.ok(seen[OLD] > 0 && seen[NEW] > 0 && seen.cut <= hammer.length);
+    assert.ok(seen[OLD] > 0 && seen[NEW] > 0 && seen.cut <= hammer.length, JSON.stringify(seen));
     return `${seen[OLD]} starts got ${OLD}, ${seen[NEW]} got ${NEW}, ${seen.cut} were starting at the moment of the swap and stopped`;
   },
 

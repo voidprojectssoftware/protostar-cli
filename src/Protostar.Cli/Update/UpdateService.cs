@@ -119,7 +119,7 @@ internal sealed class UpdateService : IUpdateService
         }
         finally
         {
-            InstalledBinary.TryDelete(download);
+            InstalledBinary.DeleteDownload(download);
         }
     }
 
