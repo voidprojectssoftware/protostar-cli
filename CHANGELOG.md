@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.8.1...v0.9.0) (2026-12-13)
+
+
+### Features
+
+* **memory:** a pull tells the registry which files each checkout took, so memory list names every machine holding them (registry[#101](https://github.com/voidprojectssoftware/protostar-cli/issues/101)) ([#209](https://github.com/voidprojectssoftware/protostar-cli/issues/209)) ([f078c41](https://github.com/voidprojectssoftware/protostar-cli/commit/f078c410060d341eba1c82e184f1b5d40eb42c13))
+
 ## [0.8.1](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.8.0...v0.8.1) (2026-12-13)
 
 
