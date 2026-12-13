@@ -325,6 +325,43 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Equal(project, _registry.ContentAsked.Single());
     }
 
+    [Fact]
+    public async Task Pull_tells_a_registry_that_records_pulls_which_files_the_checkout_now_holds_and_not_the_ones_it_kept()
+    {
+        var here = Checkout("protostar");
+        var folder = Project(here, here);
+        var project = _registry.RemoteProject("protostar", here, ("MEMORY.md", "index"), ("new.md", "fresh"), ("port.md", "port 1234"));
+        Memory(folder, "MEMORY.md", "index");
+        Memory(folder, "port.md", "port 9999, edited here");
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryPulledCopies];
+
+        await Pull();
+
+        var report = Assert.Single(_registry.PulledReports);
+        Assert.Equal(project, report.Project);
+        Assert.Equal(here, report.Facts.MainWorktree ?? report.Facts.Directory);
+        Assert.Equal([("MEMORY.md", 1), ("new.md", 1)], report.Files.OrderBy(f => f.Path, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Pull_records_nothing_with_a_read_only_token_or_on_a_registry_that_does_not_list_the_feature()
+    {
+        var here = Checkout("protostar");
+        Project(here, here);
+        _registry.RemoteProject("protostar", here, ("MEMORY.md", "index"));
+
+        _registry.Capabilities = null;
+        await Pull();
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent];
+        await Pull();
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryPulledCopies];
+        _session = SessionLookups.ReadOnlyToken(Registry);
+        var result = await Pull();
+
+        Assert.True(result.Complete);
+        Assert.Empty(_registry.PulledReports);
+    }
+
     // A checkout no transcript records, as after a clone: `sub` is a folder inside it, and `child` another checkout below it.
     private (string Here, string Sub, string Child) FreshCheckout()
     {
@@ -1298,6 +1335,21 @@ public sealed class MemorySyncTests : IDisposable
 
         public List<Guid> ContentAsked { get; } = [];
 
+        /// <summary>What <c>/v1/meta</c> lists; <c>null</c> for a registry from before the list.</summary>
+        public string[]? Capabilities { get; set; }
+
+        /// <summary>Each report of a pull: the project, the checkout's facts, and the files with their versions.</summary>
+        public List<(Guid Project, ProjectFacts Facts, List<(string Path, int Version)> Files)> PulledReports { get; } = [];
+
+        public Task<ApiResult<bool>> RecordPulledMemoryAsync(
+            Uri registry, string accessToken, Guid machineId, Guid projectId, ProjectFacts facts, IReadOnlyList<PulledMemoryFile> files,
+            CancellationToken cancellationToken)
+        {
+            Calls++;
+            PulledReports.Add((projectId, facts, [.. files.Select(f => (f.Path, f.Version))]));
+            return Task.FromResult(ApiResult<bool>.Success(true));
+        }
+
         /// <summary>A project with memory whose checkouts resolve by <paramref name="folder"/> (their main worktree).</summary>
         public Guid RemoteProject(string name, string folder, params (string Path, string Text)[] files)
         {
@@ -1493,7 +1545,7 @@ public sealed class MemorySyncTests : IDisposable
         public Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken)
         {
             Calls++;
-            return Task.FromResult<RegistryMeta?>(new RegistryMeta { ApiMajors = [1] });
+            return Task.FromResult<RegistryMeta?>(new RegistryMeta { ApiMajors = [1], Capabilities = Capabilities });
         }
 
         public Task<ApiResult<bool>> RegisterMachineAsync(Uri registry, string accessToken, Guid id, string name, string operatingSystem, CancellationToken cancellationToken)

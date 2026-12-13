@@ -28,6 +28,18 @@ internal sealed partial class RegistryApi : IMemoryApi
     }
 
     /// <inheritdoc />
+    public async Task<ApiResult<bool>> RecordPulledMemoryAsync(
+        Uri registry, string accessToken, Guid machineId, Guid projectId, ProjectFacts facts, IReadOnlyList<PulledMemoryFile> files,
+        CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Post, registry, $"/v1/memory/{projectId}/pulled", accessToken);
+        request.Content = JsonContent.Create(
+            new { machineId, project = facts, files = files.Select(f => new { path = f.Path, version = f.Version }) },
+            options: TranscriptJson.Options);
+        return await SendAsync(request, _ => Task.FromResult(true), cancellationToken, machineId);
+    }
+
+    /// <inheritdoc />
     public async Task<ApiResult<IReadOnlyList<RemoteMemoryProject>>> ListMemoryProjectsAsync(Uri registry, string accessToken, CancellationToken cancellationToken)
     {
         using var request = Request(HttpMethod.Get, registry, "/v1/memory", accessToken);
