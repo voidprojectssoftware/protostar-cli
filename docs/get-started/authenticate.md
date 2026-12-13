@@ -111,7 +111,11 @@ Paste the printed command on the remote machine:
 ```console
 $ protostar auth login --registry https://registry.example --token protostar_pat_...
 ✓ Signed in to https://registry.example as octocat with the access token 'vm-dev-01' (until 2027-03-13 10:00).
+This machine is 'vm-dev-01' in the registry, as is everything else that uses the token.
 ```
+
+A browser sign-in started on a machine with no display, or in an SSH session, says the same in one line, with the two
+commands to run.
 
 The registry checks the token before anything is saved, and a wrong, revoked or expired token saves nothing. Once
 signed in, every command, `sync` and the capture hooks work as after a browser sign-in, and the machine is the token's:
@@ -160,6 +164,8 @@ the server — so the callback can't reach the CLI. Forward the port over SSH fi
 ```bash
 ssh -L <port>:localhost:<port> you@server   # then open the printed URL locally
 ```
+
+Signing the server in with an access token needs no forwarded port: see [Remote machines](#remote-machines).
 :::
 
 ## Check your status and sign out
