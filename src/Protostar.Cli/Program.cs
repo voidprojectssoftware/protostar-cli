@@ -288,8 +288,8 @@ app.Configure(config =>
     });
 });
 
-// Spectre fails on an option before the first command while parsing, before the interceptor could run.
-if (OptionGuard.CheckRoot(args, commandNames) is { } misplaced)
+// Spectre fails on an option before the first command, and on a lone `-` value, while parsing, before the interceptor could run.
+if ((OptionGuard.CheckRoot(args, commandNames) ?? OptionGuard.CheckLoneDash(args)) is { } misplaced)
 {
     AnsiConsole.MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(misplaced)}");
     return -1;

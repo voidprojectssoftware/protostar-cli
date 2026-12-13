@@ -47,6 +47,42 @@ public sealed class OptionGuardTests
         Assert.StartsWith("--project, -H go after the subcommand", error);
     }
 
+    [Theory]
+    [InlineData("skills create notes --from - --registry X", "protostar skills create notes --from=- --registry X")]
+    [InlineData("memory edit notes.md --from -", "protostar memory edit notes.md --from=-")]
+    public void A_lone_dash_after_an_option_is_refused_with_the_value_joined_on(string typed, string corrected)
+    {
+        var error = OptionGuard.CheckLoneDash(typed.Split(' '));
+
+        Assert.NotNull(error);
+        Assert.StartsWith("--from - is not read: write --from=- as one word", error);
+        Assert.EndsWith(corrected, error);
+    }
+
+    [Fact]
+    public void A_lone_dash_line_quotes_a_name_with_a_space()
+    {
+        var error = OptionGuard.CheckLoneDash(["skills", "create", "two words", "--from", "-"]);
+
+        Assert.EndsWith("Run:" + Environment.NewLine + "  protostar skills create 'two words' --from=-", error);
+    }
+
+    [Fact]
+    public void A_lone_dash_with_a_name_no_quoting_carries_says_the_fix_in_words()
+    {
+        var error = OptionGuard.CheckLoneDash(["skills", "create", "it's", "--from", "-"]);
+
+        Assert.Equal("--from - is not read: write --from=- as one word for standard input. Type the command again with --from=- in place of --from -.", error);
+    }
+
+    [Theory]
+    [InlineData("skills create notes --from=-")]
+    [InlineData("skills create - --from x")]
+    [InlineData("-")]
+    [InlineData("skills push -f -")]
+    public void A_dash_that_is_already_a_value_or_not_after_a_long_option_passes(string typed) =>
+        Assert.Null(OptionGuard.CheckLoneDash(typed.Split(' ')));
+
     [Fact]
     public void Prints_no_line_when_a_value_cannot_be_quoted_safely()
     {

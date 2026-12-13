@@ -535,7 +535,7 @@ up but not added to it; the command to add it is printed.
 
 | Option | Description |
 |---|---|
-| `--from <FILE>` | Take the `SKILL.md` from FILE, or from standard input with `-`. No editor opens. |
+| `--from <FILE>` | Take the `SKILL.md` from FILE, or from standard input with `--from=-` (one word: a separate `-` is not read as its value). No editor opens. |
 | `--project <DIR>` | Create a skill of this folder's project, in the checkout's `.claude/skills`. Without it the skill is global. |
 | `--harness-home`, `--registry` | As for `skills push`. |
 
@@ -556,7 +556,7 @@ registry's stored bytes, never the redacted text.
 
 | Option | Description |
 |---|---|
-| `--from <FILE>` | Take the new `SKILL.md` from FILE, or from standard input with `-`. |
+| `--from <FILE>` | Take the new `SKILL.md` from FILE, or from standard input with `--from=-` (one word: a separate `-` is not read as its value). |
 | `--project <DIR>`, `--personal-only`, `--registry`, `--harness-home` | As for `skills rename`. |
 
 ### `protostar skills pull [NAME...]`
@@ -811,7 +811,7 @@ Edit the registry's agent in a text editor and push it, with the rules of
 [`skills edit`](#protostar-skills-edit-name): refused over unpushed local changes,
 nothing sent when nothing changed, a changed `name:` line refused (use
 `agents rename`), a refused push keeps your file and prints its path, and this
-machine's copy follows afterwards. `--from FILE` (or `-`) takes the file without an
+machine's copy follows afterwards. `--from FILE` (or `--from=-` for standard input) takes the file without an
 editor.
 
 ### `protostar agents pull [NAME...]`
@@ -1359,7 +1359,7 @@ refused. There is no `memory delete` yet.
 | Option | Description |
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | The project, as for `memory show`. `.` (the default) also finds a project that has no memory yet. |
-| `--from <FILE>` | Take the new content from this file, or from standard input with `--from=-` (written as one word: a separate `-` is not read as its value), and open no editor. |
+| `--from <FILE>` | Take the new content from this file, or from standard input with `--from=-` (one word: a separate `-` is not read as its value), and open no editor. |
 | `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
 
 The exit code is `0` when the file was stored or nothing needed sending, and `1`

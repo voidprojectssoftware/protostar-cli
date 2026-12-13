@@ -60,6 +60,14 @@ public sealed partial class CliSteps : IDisposable
     public async Task WhenIRunWith(string argLine) =>
         _result = await CliRunner.RunAsync(SubstituteArgs(argLine));
 
+    // The command line the last run printed after "Run:", run as printed: its words split on spaces, so it must need no quoting.
+    [When("I run the line it suggests, with {string} on standard input")]
+    public async Task WhenIRunTheSuggestedLine(string stdin)
+    {
+        var line = WhitespaceRun().Replace(Output, " ").Split("Run: protostar ", 2)[1].Trim();
+        _result = await CliRunner.RunAsync(line.Split(' '), stdin);
+    }
+
     [When("I run the installed protostar with {string}")]
     public async Task WhenIRunTheInstalledProtostarWith(string argLine) =>
         _result = await CliRunner.RunBinaryAsync(Sandbox.InstalledBinary, SubstituteArgs(argLine));

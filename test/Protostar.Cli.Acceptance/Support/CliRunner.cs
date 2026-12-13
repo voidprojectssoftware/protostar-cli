@@ -35,6 +35,15 @@ public static class CliRunner
     public static Task<BufferedCommandResult> RunAsync(IEnumerable<string> args) =>
         RunBinaryAsync(BinaryPath, args);
 
+    /// <summary>Runs the binary with <paramref name="stdin"/> piped in and then closed.</summary>
+    public static async Task<BufferedCommandResult> RunAsync(IEnumerable<string> args, string stdin) =>
+        await CliWrap.Cli.Wrap(BinaryPath)
+            .WithArguments(args)
+            .WithEnvironmentVariables(Isolated)
+            .WithStandardInputPipe(PipeSource.FromString(stdin))
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync();
+
     /// <summary>
     /// Runs an arbitrary protostar binary (e.g. one a prior step installed into a sandbox) as a
     /// child process. Used to exercise self-uninstall, where the running binary must be the one
