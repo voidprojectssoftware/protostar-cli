@@ -59,6 +59,22 @@ public sealed class OptionGuardTests
         Assert.EndsWith(corrected, error);
     }
 
+    [Fact]
+    public void A_lone_dash_line_quotes_a_name_with_a_space()
+    {
+        var error = OptionGuard.CheckLoneDash(["skills", "create", "two words", "--from", "-"]);
+
+        Assert.EndsWith("Run:" + Environment.NewLine + "  protostar skills create 'two words' --from=-", error);
+    }
+
+    [Fact]
+    public void A_lone_dash_with_a_name_no_quoting_carries_says_the_fix_in_words()
+    {
+        var error = OptionGuard.CheckLoneDash(["skills", "create", "it's", "--from", "-"]);
+
+        Assert.Equal("--from - is not read: write --from=- as one word for standard input. Type the command again with --from=- in place of --from -.", error);
+    }
+
     [Theory]
     [InlineData("skills create notes --from=-")]
     [InlineData("skills create - --from x")]

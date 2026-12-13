@@ -81,23 +81,6 @@ internal sealed class OptionGuard : ICommandInterceptor
     /// which is after the subcommand whether the command is a branch or not. A version flag first is left to Spectre,
     /// which prints the version whatever follows.
     /// </remarks>
-    /// <summary>The error for an option given <c>-</c> as a separate word (<c>--from -</c>), or null when there is none.</summary>
-    /// <remarks>
-    /// Spectre reads a lone <c>-</c> as an option with no name and fails with only that, so the line that works, with the
-    /// value joined on (<c>--from=-</c>), is given instead. Runs before Spectre parses, like <see cref="CheckRoot"/>.
-    /// </remarks>
-    internal static string? CheckLoneDash(IReadOnlyList<string> args)
-    {
-        var at = Enumerable.Range(1, Math.Max(0, args.Count - 1)).FirstOrDefault(i => args[i] == "-" && args[i - 1].StartsWith("--") && !args[i - 1].Contains('='));
-        if (at == 0)
-            return null;
-
-        var option = args[at - 1];
-        var corrected = args.Take(at - 1).Append($"{option}=-").Concat(args.Skip(at + 1));
-        return $"{option} - is not read: write {option}=- as one word for standard input. Run:{Environment.NewLine}  " +
-            string.Join(' ', corrected.Prepend("protostar").Select(Quote));
-    }
-
     internal static string? CheckRoot(IReadOnlyList<string> args, IReadOnlyCollection<string> commandNames)
     {
         if (args.Count < 2 || !args[0].StartsWith('-') || args[0] is "-v" or "--version")
@@ -113,6 +96,26 @@ internal sealed class OptionGuard : ICommandInterceptor
 
         var leading = args.Take(at).ToList();
         return Message(leading.Where(t => t.StartsWith('-')).ToList(), args.Skip(at).Concat(leading));
+    }
+
+    /// <summary>The error for an option given <c>-</c> as a separate word (<c>--from -</c>), or null when there is none.</summary>
+    /// <remarks>
+    /// Spectre reads a lone <c>-</c> as an option with no name and fails with only that, so the line that works, with the
+    /// value joined on (<c>--from=-</c>), is given instead. Runs before Spectre parses, like <see cref="CheckRoot"/>.
+    /// </remarks>
+    internal static string? CheckLoneDash(IReadOnlyList<string> args)
+    {
+        var at = Enumerable.Range(1, Math.Max(0, args.Count - 1)).FirstOrDefault(i => args[i] == "-" && args[i - 1].StartsWith("--") && !args[i - 1].Contains('='));
+        if (at == 0)
+            return null;
+
+        var option = args[at - 1];
+        var corrected = args.Take(at - 1).Append($"{option}=-").Concat(args.Skip(at + 1)).ToList();
+        var what = $"{option} - is not read: write {option}=- as one word for standard input.";
+        // Every word typed is quoted; a word no quoting carries leaves the fix in words, as Message does.
+        return ShellWord.Line($"protostar {corrected}") is { } line
+            ? $"{what} Run:{Environment.NewLine}  {line}"
+            : $"{what} Type the command again with {option}=- in place of {option} -.";
     }
 
     /// <summary>
