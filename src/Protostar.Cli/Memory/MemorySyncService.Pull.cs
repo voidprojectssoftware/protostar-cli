@@ -186,6 +186,9 @@ internal sealed partial class MemorySyncService
             list.Add(checkout);
         }
 
+        // Telling the registry what each checkout took is a write, so a read-only token pulls without it (cli#158).
+        var recordPulls = !session.ReadOnlyToken &&
+            (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryPulledCopies) == CapabilitySupport.Listed;
         var folders = new List<MemoryPullFolder>();
         var notHere = new List<MemoryPullAbsent>();
         foreach (var project in remote.OrderBy(p => p.ProjectName, StringComparer.Ordinal))
@@ -202,9 +205,20 @@ internal sealed partial class MemorySyncService
             foreach (var target in targets.OrderBy(t => t.Directory, StringComparer.Ordinal))
             {
                 var folder = target.Memory.MemoryFolderFor(target.Location, target.Directory);
-                folders.Add(content.Ok
-                    ? WriteFolder(registry, session.MachineId, project.ProjectName, target, folder, content.Value!)
-                    : new MemoryPullFolder(project.ProjectName, target.Directory, folder, 0, 0, 0, [], content.Error));
+                if (!content.Ok)
+                {
+                    folders.Add(new MemoryPullFolder(project.ProjectName, target.Directory, folder, 0, 0, 0, [], content.Error));
+                    continue;
+                }
+
+                var (written, taken) = WriteFolder(registry, session.MachineId, project.ProjectName, target, folder, content.Value!);
+                folders.Add(written);
+                if (!recordPulls)
+                    continue;
+                // So memory list names this machine as holding them (registry#101). Not worth failing a pull over: the
+                // files are written, and the next pull, which finds them up to date, reports them again.
+                foreach (var batch in taken.Chunk(MaxPulledPerReport))
+                    await _api.RecordPulledMemoryAsync(registry, session.AccessToken, session.MachineId, project.ProjectId, target.Facts, batch, cancellationToken);
             }
         }
 
@@ -269,16 +283,21 @@ internal sealed partial class MemorySyncService
 
     // ── writing ───────────────────────────────────────────────────────────────────
 
-    private MemoryPullFolder WriteFolder(Uri registry, Guid machineId, string projectName, Checkout checkout, string root, RemoteMemoryContent content)
+    // The most files one report of a pull carries, as the registry accepts per request (as many as a push).
+    private const int MaxPulledPerReport = 100;
+
+    // Also returns the files the folder now holds at the registry's version, for the registry to record (registry#101).
+    private (MemoryPullFolder Folder, IReadOnlyList<PulledMemoryFile> Taken) WriteFolder(
+        Uri registry, Guid machineId, string projectName, Checkout checkout, string root, RemoteMemoryContent content)
     {
         var directory = checkout.Directory;
         // The memory folder and the project folder above it must be real folders: writing through a link could land anywhere.
         if ((LinkAt(root) ?? LinkAt(Path.GetDirectoryName(root)!)) is { } link)
-            return new FolderWrite(root, machineId, directory, []).Result(projectName, $"'{link}' is a symbolic link, and protostar never writes through links.");
+            return (new FolderWrite(root, machineId, directory, []).Result(projectName, $"'{link}' is a symbolic link, and protostar never writes through links."), []);
 
         using var held = _ledger.TryLock(registry, root);
         if (held is null)
-            return new FolderWrite(root, machineId, directory, []).Result(projectName, "Another protostar process is using this memory folder.");
+            return (new FolderWrite(root, machineId, directory, []).Result(projectName, "Another protostar process is using this memory folder."), []);
 
         var write = new FolderWrite(root, machineId, directory, new Dictionary<string, MemoryLedgerEntry>(_ledger.Get(registry, root), StringComparer.Ordinal));
         string? error = null;
@@ -324,7 +343,7 @@ internal sealed partial class MemorySyncService
 
         // Which checkout this is, so a push from anywhere can file the folder before a transcript in it says so (cli#180).
         _ledger.Save(registry, root, write.Entries, MemoryCheckout.Of(checkout.Facts));
-        return write.Result(projectName, error);
+        return (write.Result(projectName, error), write.Taken);
     }
 
     /// <summary>Brings one project's registry memory into one local memory folder, keeping count of what it did.</summary>
@@ -334,6 +353,7 @@ internal sealed partial class MemorySyncService
         private readonly Guid _machineId;
         private readonly string _directory;
         private readonly List<MemoryPullNote> _notes = [];
+        private readonly List<PulledMemoryFile> _taken = [];
         private int _written;
         private int _updated;
         private int _upToDate;
@@ -348,6 +368,9 @@ internal sealed partial class MemorySyncService
 
         /// <summary>The folder's ledger entries, updated as files are taken.</summary>
         public Dictionary<string, MemoryLedgerEntry> Entries { get; }
+
+        /// <summary>The files this folder now holds at the registry's version: written, fast-forwarded, restored or found equal.</summary>
+        public IReadOnlyList<PulledMemoryFile> Taken => _taken;
 
         public MemoryPullFolder Result(string projectName, string? error) =>
             new(projectName, _directory, _root, _written, _updated, _upToDate, [.. _notes.OrderBy(n => n.Path, StringComparer.Ordinal)], error);
@@ -599,6 +622,7 @@ internal sealed partial class MemorySyncService
         {
             var (size, modified) = Stat(target);
             Entries[file.Path] = new MemoryLedgerEntry(sha, size, modified, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false);
+            _taken.Add(new PulledMemoryFile(file.Path, file.Version));
         }
 
         private void Confirm(MemoryLedgerEntry entry, string target)

@@ -38,6 +38,16 @@ internal interface IMemoryApi
     /// <remarks>What <c>memory edit</c> opens: never the redacted text, which would save markers over real values. An unknown project or path comes back with <see cref="ApiResult{T}.MemoryUnknown"/> set.</remarks>
     Task<ApiResult<RemoteMemoryFile>> GetMemoryFileAsync(Uri registry, string accessToken, Guid projectId, string path, CancellationToken cancellationToken);
 
+    /// <summary><c>POST /v1/memory/{projectId}/pulled</c>: records the files one checkout took in a pull, each at the version it downloaded.</summary>
+    /// <param name="facts">The checkout's facts, which name the folder its copy is filed by, as for a push.</param>
+    /// <remarks>
+    /// Needs the <c>memory-pulled-copies</c> capability, and a token that may write. The registry records only a file's
+    /// current version, so a report racing a newer push records nothing for that file and the next pull reports again.
+    /// </remarks>
+    Task<ApiResult<bool>> RecordPulledMemoryAsync(
+        Uri registry, string accessToken, Guid machineId, Guid projectId, ProjectFacts facts, IReadOnlyList<PulledMemoryFile> files,
+        CancellationToken cancellationToken);
+
     /// <summary><c>PUT /v1/memory/{projectId}/files</c>: creates (<paramref name="baseVersion"/> <c>null</c>) or edits one memory file.</summary>
     /// <remarks>Needs the <c>memory-write</c> capability. A refusal the registry explains (a stale base, a path in use) comes back as an answer, not an error.</remarks>
     Task<ApiResult<MemoryWriteAnswer>> WriteMemoryFileAsync(
@@ -89,7 +99,8 @@ internal sealed record RemoteMemoryListedFile
     /// <summary>Every version the registry keeps, oldest first.</summary>
     [JsonPropertyName("versions")] public IReadOnlyList<RemoteMemoryVersion> Versions { get; init; } = [];
 
-    /// <summary>One per machine and folder that has sent the file. A machine that only pulled it has none.</summary>
+    /// <summary>One per machine and folder that has sent the file, or recorded a pull of it.</summary>
+    /// <remarks>A machine that only pulled the file has one only when its CLI and the registry record pulls (<c>memory-pulled-copies</c>).</remarks>
     [JsonPropertyName("copies")] public IReadOnlyList<RemoteMemoryCopy> Copies { get; init; } = [];
 
     /// <summary>When a version was added or a copy changed.</summary>
@@ -169,6 +180,11 @@ internal sealed record RemoteMemoryCopy
     /// <summary>When the file was found deleted there; <c>null</c> while it is present.</summary>
     [JsonPropertyName("deletedAt")] public DateTimeOffset? DeletedAt { get; init; }
 }
+
+/// <summary>One memory file a pull took: it is in the checkout now at <paramref name="Version"/>.</summary>
+/// <param name="Path">Its path within the memory folder, with <c>/</c> separators.</param>
+/// <param name="Version">The registry version the pull downloaded.</param>
+internal sealed record PulledMemoryFile(string Path, int Version);
 
 /// <summary>One memory file to back up.</summary>
 /// <param name="Path">Its path within the memory folder, with <c>/</c> separators.</param>

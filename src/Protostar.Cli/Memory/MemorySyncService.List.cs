@@ -76,8 +76,10 @@ internal sealed record MemoryListResult(
 /// or ranks what two machines' versions say: it reports which version each has.
 /// </para>
 /// <para>
-/// The registry keeps a copy only for a machine that sent the file, so another machine that pulled a file and never
-/// changed it is not listed. This machine's own pulled files are, from its ledger.
+/// The registry keeps a copy for a machine that sent the file, and for one whose pull recorded that it took the file
+/// (registry#101, the <c>memory-pulled-copies</c> capability). A machine that pulled with an older CLI, from an older
+/// registry, or with a read-only access token recorded nothing, so it is listed only once it sends the file. This
+/// machine's own pulled files are listed either way, from its ledger.
 /// </para>
 /// <para>
 /// The registry's answer is used whole or not at all: when any request fails, only this machine's files are listed,
