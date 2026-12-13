@@ -34,17 +34,19 @@ internal static class Theme
     public static string NothingYet => Symbol(Muted, "-", "-");
     public static string Failed => Symbol(Fail, "✗", "x");
 
-    /// <summary>The help output's styles, so `--help` reads like the rest of the CLI.</summary>
+    /// <summary>The help output's styles, so <c>--help</c> reads like the rest of the CLI.</summary>
     /// <remarks>
     /// Headings are bold, names to type (commands, examples) in the accent, and the placeholders that stand for a value
-    /// muted. Option names keep the terminal's colour: Spectre has no style for them. Spectre leaves every style out where
-    /// there is no colour, so piped and <c>NO_COLOR</c> help is plain text.
+    /// muted. Option names keep the terminal's colour: Spectre has no style for them. Headings are bold only where output is
+    /// <see cref="Decorated"/>, because <c>NO_COLOR</c> drops colours and keeps bold.
     /// </remarks>
     public static HelpProviderStyle Help
     {
         get
         {
-            var heading = new Style(decoration: Decoration.Bold);
+            // Spectre refuses a style with neither colour nor decoration, so an undecorated heading gets a colour, which
+            // NO_COLOR and a pipe drop.
+            var heading = Decorated ? new Style(decoration: Decoration.Bold) : Style.Parse(Muted);
             var name = Style.Parse(Accent);
             var placeholder = Style.Parse(Muted);
             return new HelpProviderStyle

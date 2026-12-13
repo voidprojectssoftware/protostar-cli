@@ -29,6 +29,9 @@ public static class CliRunner
     /// <summary>What <c>PROTOSTAR_CONFIG_DIR</c> is for the scenario's runs, instead of <see cref="ConfigDir"/>; <c>null</c> by default.</summary>
     public static readonly AsyncLocal<string?> ConfigDirOverride = new();
 
+    /// <summary>Whether the scenario's runs have <c>NO_COLOR</c> set; unset by default, whatever the developer's shell has.</summary>
+    public static readonly AsyncLocal<bool> NoColor = new();
+
     /// <summary>Absolute path to the protostar binary under test.</summary>
     public static string BinaryPath => LazyBinary.Value;
 
@@ -104,6 +107,7 @@ public static class CliRunner
     private static void Isolated(CliWrap.Builders.EnvironmentVariablesBuilder env) => env
         .Set("PROTOSTAR_CONFIG_DIR", ConfigDirOverride.Value ?? LazyConfigDir.Value)
         .Set("PROTOSTAR_TOKEN", AccessToken.Value)
+        .Set("NO_COLOR", NoColor.Value ? "1" : null)
         .Set("PROTOSTAR_CLAUDE", Path.Combine(LazyConfigDir.Value, "no-claude-here"));
 
     private static string ResolveBinary()

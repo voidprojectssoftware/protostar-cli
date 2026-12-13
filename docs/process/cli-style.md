@@ -64,6 +64,19 @@ Tests draw it with a fixed seed through `Mark.Draw`.
 - **End with one closing line** that says where things stand.
 - Tables are for lists of items with the same fields. Use `TableBorder.Rounded`, which Spectre degrades itself.
 
+## Help
+
+Spectre draws `--help`; `Theme.Help` gives it the palette, set once in `Program.cs`. There is no help provider of our own.
+
+- **Headings** (`USAGE:`, `OPTIONS:`) are bold.
+- **Commands and examples,** what you type, are `Accent`.
+- **Placeholders** for a value (`<NAME>`, `[OPTIONS]`, `<DIR>`) are `Muted`.
+- **Option names** keep the terminal's colour, since Spectre has no style for them, and descriptions are plain.
+- **Descriptions keep their full stops.** Most have more than one sentence, so write each as sentences, ending with one.
+- **No mark,** not even at the root: it has its three places. Hidden commands (`IsHidden()`) stay out.
+- Spectre wraps help at the terminal's width, so it reads at 80 columns. Piped and `NO_COLOR` help is plain text, and
+  headings are bold only where output is `Theme.Decorated`, because `NO_COLOR` drops colours but not bold.
+
 ## Waiting
 
 A command that talks to the registry says what it is waiting for, on one line of standard error:
