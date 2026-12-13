@@ -2,8 +2,8 @@ using System.Text;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
-using Protostar.Cli.Harness;
 using Protostar.Cli.Harness.ClaudeCode;
+using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -258,7 +258,7 @@ internal sealed class SkillEditService : ISkillEditService
             .Where(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase) && (s.Scope == SkillScope.Global) == (request.ProjectStart is null))
             .ToList();
         if (here.Count > 0)
-            return Fail(SkillPullRunFailure.NameRefused, $"There is already a skill named '{here[0].Name}' here, at {here[0].Path}. Use `protostar skills edit {Quote(name)}`, or pick another name.", registry);
+            return Fail(SkillPullRunFailure.NameRefused, $"There is already a skill named '{here[0].Name}' here, at {here[0].Path}. Use {ShellWord.Inline($"protostar skills edit {name}")}, or pick another name.", registry);
         if (Directory.Exists(path) || File.Exists(path))
             return Fail(SkillPullRunFailure.NameRefused, $"{path} already exists, and create never overwrites anything. Pick another name.", registry);
 
@@ -285,7 +285,7 @@ internal sealed class SkillEditService : ISkillEditService
 
         bool InScope(Guid? id) => facts is null ? id is null : projectId is { } p && id == p;
         if (skills.FirstOrDefault(s => InScope(s.ProjectId) && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) is { } live)
-            return Fail(SkillPullRunFailure.NameRefused, $"The registry already has {scope} skill '{live.Name}'. Use `protostar skills edit {Quote(live.Name)}`, or `protostar skills pull {Quote(live.Name)}` to bring it here.", registry);
+            return Fail(SkillPullRunFailure.NameRefused, $"The registry already has {scope} skill '{live.Name}'. Use {ShellWord.Inline($"protostar skills edit {live.Name}")}, or {ShellWord.Inline($"protostar skills pull {live.Name}")} to bring it here.", registry);
         if ((list.Removed ?? []).FirstOrDefault(r => InScope(r.ProjectId) && string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)) is { } removed)
         {
             return Fail(SkillPullRunFailure.NameRefused, removed.RenamedTo is { } to
@@ -345,6 +345,4 @@ internal sealed class SkillEditService : ISkillEditService
     }
 
     private static string? NameOf(byte[] content) => FrontMatter(content).Name;
-
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
 }

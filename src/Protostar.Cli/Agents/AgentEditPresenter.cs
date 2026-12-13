@@ -1,5 +1,5 @@
-using System.Text;
 using System.Text.Json.Nodes;
+using System.Text;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sessions;
@@ -60,8 +60,8 @@ internal static class AgentEditPresenter
         if (start.Edited.Count > 0)
         {
             Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not edited:[/] this machine's copy has changes that were never pushed. Push them with " +
-                $"{Command($"protostar agents push {Quote(start.Find.Target!.Agent.Name)}")} or drop them with " +
-                $"{Command($"protostar agents pull {Quote(start.Find.Target!.Agent.Name)} --force")} first.");
+                $"{Paste($"protostar agents push {start.Find.Target!.Agent.Name}")} or drop them with " +
+                $"{Paste($"protostar agents pull {start.Find.Target!.Agent.Name} --force")} first.");
             foreach (var copy in start.Edited)
                 Theme.Line($"  [{Theme.Muted}]{Markup.Escape(copy.Path)}[/]");
             return 1;
@@ -95,7 +95,7 @@ internal static class AgentEditPresenter
                 AnsiConsole.MarkupLine(
                     $"{Theme.Failed}[{Theme.Fail}]Not sent:[/] the `name:` line now says {(result.NewName is { } n ? $"'{Markup.Escape(n)}'" : "nothing")}, which would rename the agent.");
                 Theme.Line(result.NewName is { } newName
-                    ? $"To rename it, run {Command($"protostar agents rename {Quote(name)} {Quote(newName)}")}, then edit it again."
+                    ? $"To rename it, run {Paste($"protostar agents rename {name} {newName}")}, then edit it again."
                     : "Put the `name:` line back to edit it.");
                 Kept(result.Draft.Path);
                 return 1;
@@ -112,7 +112,7 @@ internal static class AgentEditPresenter
                     : $"{Theme.Failed}[{Theme.Fail}]The registry refused the edit:[/] {Markup.Escape(push.Message ?? push.Status.ToString())}");
                 Kept(result.Draft.Path);
                 if (push.Status == Registry.AgentPushStatus.Stale)
-                    Theme.Line($"Run {Command($"protostar agents edit {Quote(name)}")} again to edit v{push.Version}, and copy your changes across from the kept file.");
+                    Theme.Line($"Run {Paste($"protostar agents edit {name}")} again to edit v{push.Version}, and copy your changes across from the kept file.");
                 return 1;
         }
 
@@ -154,7 +154,7 @@ internal static class AgentEditPresenter
         if (AgentPushPresenter.FailureMessage(push, catalog) is { } failure)
         {
             Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not backed up: {Markup.Escape(failure)}[/]");
-            Theme.Line($"The file stays. Back it up later with {Command($"protostar agents push {Quote(name)}")}.");
+            Theme.Line($"The file stays. Back it up later with {Paste($"protostar agents push {name}")}.");
             return 1;
         }
 
@@ -162,14 +162,14 @@ internal static class AgentEditPresenter
         if (entry is null || !entry.Outcome.Succeeded)
         {
             Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not backed up:[/] {(entry is null ? "push did not find the file." : Markup.Escape(entry.Outcome.Message ?? entry.Outcome.Status.ToString()))}");
-            Theme.Line($"The file stays. Back it up later with {Command($"protostar agents push {Quote(name)}")}.");
+            Theme.Line($"The file stays. Back it up later with {Paste($"protostar agents push {name}")}.");
             return 1;
         }
 
         if (result.Cluster is { } cluster)
         {
             AnsiConsole.MarkupLine($"Backed up, but not in the cluster {Markup.Escape(cluster)}. To add it:");
-            Theme.Line($"  {Command($"protostar cluster add {cluster} agent:{Quote(name)}")}");
+            Theme.Line($"  {Paste($"protostar cluster add {cluster} {"agent:" + name}")}");
         }
 
         AnsiConsole.MarkupLine($"{Theme.Done}Created [{Theme.Accent}]{Markup.Escape(name)}[/] and backed it up as v{entry.Outcome.Version}.");
@@ -230,5 +230,6 @@ internal static class AgentEditPresenter
 
     private static string Command(string command) => $"[{Theme.Accent}]{Markup.Escape(command)}[/]";
 
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
+    // A command with a name in it, quoted for any shell; in words when the name cannot be.
+    private static string Paste(FormattableString command) => Command(ShellWord.Line(command) ?? ShellWord.Words(command));
 }

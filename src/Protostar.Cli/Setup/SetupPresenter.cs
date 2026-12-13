@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
@@ -240,17 +241,17 @@ internal static class SetupPresenter
     // say what to do; changed both ways and local changes come with no message.
     private static IEnumerable<string> WaysOut(string kind, string name, int? version, bool changedBoth, bool localChanges, bool canPush)
     {
-        var quoted = Markup.Escape(name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name);
+        string Way(string format) => Markup.Escape(ShellWord.Line(FormattableStringFactory.Create(format, name)) ?? ShellWord.Words(FormattableStringFactory.Create(format, name)));
         string[] ways = !canPush ? (!changedBoth && !localChanges ? [] :
             [
                 "It cannot be backed up with a read-only access token.",
-                $"take the registry's:  [{Theme.Accent}]protostar {kind}s pull {quoted} --force[/] [{Theme.Muted}](overwrites your copy here)[/]",
+                $"take the registry's:  [{Theme.Accent}]{Way($"protostar {kind}s pull {{0}} --force")}[/] [{Theme.Muted}](overwrites your copy here)[/]",
             ])
             : changedBoth ? SkillPushPresenter.WaysOut(kind, name, version)
             : localChanges ?
             [
-                $"back it up:    [{Theme.Accent}]protostar {kind}s push {quoted}[/]",
-                $"overwrite it:  [{Theme.Accent}]protostar {kind}s pull {quoted} --force[/]",
+                $"back it up:    [{Theme.Accent}]{Way($"protostar {kind}s push {{0}}")}[/]",
+                $"overwrite it:  [{Theme.Accent}]{Way($"protostar {kind}s pull {{0}} --force")}[/]",
             ]
             : [];
         return ways.Select(w => $"  {w}");

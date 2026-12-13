@@ -1,5 +1,5 @@
-using System.Text;
 using System.Text.Json.Nodes;
+using System.Text;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
@@ -62,7 +62,7 @@ internal static class SkillEditPresenter
         if (start.Edited.Count > 0)
         {
             Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not edited:[/] this machine's copy has changes that were never pushed. Push them with " +
-                $"{Command($"protostar skills push {Quote(name)}")} or drop them with {Command($"protostar skills pull {Quote(name)} --force")} first.");
+                $"{Paste($"protostar skills push {name}")} or drop them with {Paste($"protostar skills pull {name} --force")} first.");
             foreach (var copy in start.Edited)
                 Theme.Line($"  [{Theme.Muted}]{Markup.Escape(copy.Path)}[/]");
             return 1;
@@ -94,7 +94,7 @@ internal static class SkillEditPresenter
                 Theme.Line(
                     $"{Theme.Failed}[{Theme.Fail}]Not sent:[/] the `name:` line now says {(result.NewName is { } n ? $"'{Markup.Escape(n)}'" : "nothing")}, which would rename the skill.");
                 Theme.Line(result.NewName is { } newName
-                    ? $"To rename it, run {Command($"protostar skills rename {Quote(name)} {Quote(newName)}")}, then edit it again."
+                    ? $"To rename it, run {Paste($"protostar skills rename {name} {newName}")}, then edit it again."
                     : "Put the `name:` line back to edit it.");
                 Kept(result.Draft.Path);
                 return 1;
@@ -111,7 +111,7 @@ internal static class SkillEditPresenter
                     : $"{Theme.Failed}[{Theme.Fail}]The registry refused the edit:[/] {Markup.Escape(push.Message ?? push.Status.ToString())}");
                 Kept(result.Draft.Path);
                 if (push.Status == SkillPushStatus.Stale)
-                    Theme.Line($"Run {Command($"protostar skills edit {Quote(name)}")} again to edit v{push.Version}, and copy your changes across from the kept file.");
+                    Theme.Line($"Run {Paste($"protostar skills edit {name}")} again to edit v{push.Version}, and copy your changes across from the kept file.");
                 return 1;
         }
 
@@ -155,14 +155,14 @@ internal static class SkillEditPresenter
         {
             Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not backed up:[/] " + Markup.Escape(
                 SkillPushPresenter.FailureMessage(push, catalog) ?? entry?.Outcome.Message ?? "push did not find the skill."));
-            Theme.Line($"The folder stays. Back it up later with {Command($"protostar skills push {Quote(name)}")}.");
+            Theme.Line($"The folder stays. Back it up later with {Paste($"protostar skills push {name}")}.");
             return 1;
         }
 
         if (result.Cluster is { } cluster)
         {
             AnsiConsole.MarkupLine($"Backed up, but not in the cluster {Markup.Escape(cluster)}. To add it:");
-            Theme.Line($"  {Command($"protostar cluster add {cluster} skill:{Quote(name)}")}");
+            Theme.Line($"  {Paste($"protostar cluster add {cluster} {"skill:" + name}")}");
         }
 
         AnsiConsole.MarkupLine($"{Theme.Done}Created [{Theme.Accent}]{Markup.Escape(name)}[/] and backed it up as v{entry.Outcome.Version}.");
@@ -253,5 +253,6 @@ internal static class SkillEditPresenter
 
     private static string Command(string command) => $"[{Theme.Accent}]{Markup.Escape(command)}[/]";
 
-    private static string Quote(string name) => name.Any(char.IsWhiteSpace) ? $"\"{name}\"" : name;
+    // A command with a name in it, quoted for any shell; in words when the name cannot be.
+    private static string Paste(FormattableString command) => Command(ShellWord.Line(command) ?? ShellWord.Words(command));
 }

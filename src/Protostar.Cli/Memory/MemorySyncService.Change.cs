@@ -156,7 +156,7 @@ internal sealed partial class MemorySyncService
             {
                 return Stop(file.MemoryUnknown || file.Refused
                     ? new MemoryChangeResult(MemoryChangeOutcome.NotFound, SessionSyncFailure.None,
-                        $"{project.Name} has no memory file {path}. Create it with `protostar memory create {path}`.", registry) { Path = path, ProjectName = project.Name }
+                        $"{project.Name} has no memory file {path}. Create it with {ShellWord.Inline($"protostar memory create {path}")}.", registry) { Path = path, ProjectName = project.Name }
                     : MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, file.Error, registry, path) with { ProjectName = project.Name });
             }
 
