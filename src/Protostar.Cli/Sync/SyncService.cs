@@ -16,7 +16,8 @@ internal interface ISyncService
 {
     /// <summary>Checks the stored session, settles the cluster, then runs the skills, agents and memory steps in that order, reporting each as it finishes.</summary>
     /// <remarks>Every step runs even when an earlier one failed, so a registry that drops mid-run, or a refusal, is named without hiding the rest.</remarks>
-    Task<SyncResult> RunAsync(SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken);
+    /// <param name="stepStarted">Told the cluster (<see cref="SetupStep.Cluster"/>) and each step as it begins.</param>
+    Task<SyncResult> RunAsync(SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken, Action<SetupStep>? stepStarted = null);
 }
 
 /// <summary>Why a sync did not run its steps.</summary>
@@ -94,7 +95,7 @@ internal sealed class SyncService : ISyncService
     }
 
     /// <inheritdoc />
-    public async Task<SyncResult> RunAsync(SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken)
+    public async Task<SyncResult> RunAsync(SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken, Action<SetupStep>? stepStarted = null)
     {
         Uri registry;
         try
@@ -120,15 +121,20 @@ internal sealed class SyncService : ISyncService
 
         // Not tried at all, rather than refused once per step: the summary says it once.
         var pullOnly = check.Token is { ReadOnly: true };
+        stepStarted?.Invoke(SetupStep.Cluster);
         var cluster = await _clusters.OpenAsync(new ClusterRequest(registry, scope.Registry, scope.HarnessHome, scope.ProjectStart, scope.Pick), cancellationToken);
         if (cluster.Problem is not null)
             return new SyncResult(registry, SyncStop.NoCluster, null, []) { ClusterProblem = cluster.Problem };
 
         scope = scope with { PullOnly = pullOnly, Cluster = cluster.Filter };
         var steps = new List<SetupStepResult>();
-        foreach (var step in new Func<SyncScope, CancellationToken, Task<SetupStepResult>>[] { _steps.SkillsAsync, _steps.AgentsAsync, _steps.MemoryAsync })
+        foreach (var (step, run) in new (SetupStep, Func<SyncScope, CancellationToken, Task<SetupStepResult>>)[]
         {
-            var result = await step(scope, cancellationToken);
+            (SetupStep.Skills, _steps.SkillsAsync), (SetupStep.Agents, _steps.AgentsAsync), (SetupStep.Memory, _steps.MemoryAsync),
+        })
+        {
+            stepStarted?.Invoke(step);
+            var result = await run(scope, cancellationToken);
             steps.Add(result);
             stepFinished(result);
         }

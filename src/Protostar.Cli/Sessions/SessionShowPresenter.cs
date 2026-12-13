@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 using Spectre.Console;
@@ -79,15 +80,24 @@ internal static class SessionShowPresenter
                 var next = reading.MoveNextAsync();
                 if (!next.IsCompleted)
                     writer?.Flush();
-                var more = await next;
+                bool more;
+                IReadOnlyList<UsedSkill>? used = null;
+                IReadOnlyList<SessionAgent>? delegated = null;
+                using (next.IsCompleted && headed ? null : Waiting.Start($"Reading the session from {RegistryEndpoint.CredentialKey(session.Registry)}"))
+                {
+                    more = await next;
+                    // The skills and agents are awaited once the download has answered, so their requests run alongside
+                    // it rather than before it, and they are written before the first message.
+                    if (!headed)
+                    {
+                        used = skills is null ? null : await skills;
+                        delegated = agents is null ? null : await agents;
+                    }
+                }
 
-                // The skills and agents are awaited once the download has answered, so their requests run alongside it
-                // rather than before it, and they are written before the first message.
                 if (!headed)
                 {
                     headed = true;
-                    var used = skills is null ? null : await skills;
-                    var delegated = agents is null ? null : await agents;
                     if (view is null)
                         SessionsJson.WriteObject(SessionsJson.SessionRecord(session.Detail.Transcript, used, delegated));
                     else

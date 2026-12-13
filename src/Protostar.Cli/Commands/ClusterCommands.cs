@@ -38,7 +38,7 @@ internal sealed class ClusterListCommand : AsyncCommand<ClusterListCommand.Setti
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        ClusterPresenter.RenderList(await _clusters.ListAsync(settings.Registry, cancellation), settings.Json, _catalog);
+        ClusterPresenter.RenderList(await Waiting.ForAsync($"Looking for clusters on {Waiting.Registry(settings.Registry)}", () => _clusters.ListAsync(settings.Registry, cancellation)), settings.Json, _catalog);
 }
 
 /// <summary><c>protostar cluster show NAME</c>: a cluster's members under their current names.</summary>
@@ -57,7 +57,7 @@ internal sealed class ClusterShowCommand : AsyncCommand<ClusterShowCommand.Setti
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        ClusterPresenter.RenderShow(await _clusters.ShowAsync(settings.Registry, settings.Name, cancellation), settings.Json, _catalog);
+        ClusterPresenter.RenderShow(await Waiting.ForAsync($"Looking for the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.ShowAsync(settings.Registry, settings.Name, cancellation)), settings.Json, _catalog);
 }
 
 /// <summary><c>protostar cluster create NAME</c>: an empty cluster.</summary>
@@ -76,7 +76,7 @@ internal sealed class ClusterCreateCommand : AsyncCommand<ClusterCreateCommand.S
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        ClusterPresenter.RenderCreated(await _clusters.CreateAsync(settings.Registry, settings.Name, cancellation), _catalog);
+        ClusterPresenter.RenderCreated(await Waiting.ForAsync($"Creating the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.CreateAsync(settings.Registry, settings.Name, cancellation)), _catalog);
 }
 
 /// <summary><c>protostar cluster rename OLD NEW</c>: the members stay.</summary>
@@ -99,7 +99,7 @@ internal sealed class ClusterRenameCommand : AsyncCommand<ClusterRenameCommand.S
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        ClusterPresenter.RenderRenamed(settings.OldName, await _clusters.RenameAsync(settings.Registry, settings.OldName, settings.NewName, cancellation), _catalog);
+        ClusterPresenter.RenderRenamed(settings.OldName, await Waiting.ForAsync($"Renaming the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.RenameAsync(settings.Registry, settings.OldName, settings.NewName, cancellation)), _catalog);
 }
 
 /// <summary><c>protostar cluster delete NAME</c>: deletes the group, never what is in it.</summary>
@@ -119,10 +119,10 @@ internal sealed class ClusterDeleteCommand : AsyncCommand<ClusterDeleteCommand.S
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var found = await _clusters.ShowAsync(settings.Registry, settings.Name, cancellation);
+        var found = await Waiting.ForAsync($"Looking for the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.ShowAsync(settings.Registry, settings.Name, cancellation));
         if (ClusterPresenter.ConfirmDelete(found, settings.Yes, Console.IsInputRedirected, _catalog) is { } stopped)
             return stopped;
-        return ClusterPresenter.RenderDeleted(settings.Name, await _clusters.DeleteAsync(settings.Registry, settings.Name, cancellation), _catalog);
+        return ClusterPresenter.RenderDeleted(settings.Name, await Waiting.ForAsync($"Deleting the cluster from {Waiting.Registry(settings.Registry)}", () => _clusters.DeleteAsync(settings.Registry, settings.Name, cancellation)), _catalog);
     }
 }
 
@@ -149,7 +149,7 @@ internal sealed class ClusterAddCommand : AsyncCommand<ClusterMembersSettings>
 
     protected override async Task<int> ExecuteAsync(CommandContext context, ClusterMembersSettings settings, CancellationToken cancellation) =>
         ClusterPresenter.RenderAdded(
-            await _clusters.AddAsync(settings.Registry, settings.Name, settings.Items, Directory.GetCurrentDirectory(), cancellation), settings.Typed("add"), _catalog);
+            await Waiting.ForAsync($"Adding to the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.AddAsync(settings.Registry, settings.Name, settings.Items, Directory.GetCurrentDirectory(), cancellation)), settings.Typed("add"), _catalog);
 }
 
 /// <summary><c>protostar cluster remove NAME ITEM...</c>: takes items out of the cluster and deletes none of them.</summary>
@@ -162,5 +162,5 @@ internal sealed class ClusterRemoveCommand : AsyncCommand<ClusterMembersSettings
 
     protected override async Task<int> ExecuteAsync(CommandContext context, ClusterMembersSettings settings, CancellationToken cancellation) =>
         ClusterPresenter.RenderRemoved(
-            await _clusters.RemoveAsync(settings.Registry, settings.Name, settings.Items, Directory.GetCurrentDirectory(), cancellation), settings.Typed("remove"), _catalog);
+            await Waiting.ForAsync($"Removing from the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.RemoveAsync(settings.Registry, settings.Name, settings.Items, Directory.GetCurrentDirectory(), cancellation)), settings.Typed("remove"), _catalog);
 }

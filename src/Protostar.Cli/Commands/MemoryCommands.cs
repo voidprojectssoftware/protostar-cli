@@ -32,7 +32,7 @@ internal sealed class MemoryPushCommand : AsyncCommand<MemoryPushCommand.Setting
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         using var ctrlC = new CtrlCCancellation(cancellation);
-        var result = await _memory.PushAsync(new MemoryPushRequest(settings.Registry, settings.HarnessHome), ctrlC.Token);
+        var result = await Waiting.ForAsync($"Backing up memory to {Waiting.Registry(settings.Registry)}", () => _memory.PushAsync(new MemoryPushRequest(settings.Registry, settings.HarnessHome), ctrlC.Token));
         return MemoryPresenter.RenderPush(result, _catalog);
     }
 }
@@ -77,7 +77,7 @@ internal sealed class MemoryPullCommand : AsyncCommand<MemoryPullCommand.Setting
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         using var ctrlC = new CtrlCCancellation(cancellation);
-        var result = await _memory.PullAsync(new MemoryPullRequest(settings.Registry, settings.HarnessHome, settings.Scan), ctrlC.Token);
+        var result = await Waiting.ForAsync($"Pulling memory from {Waiting.Registry(settings.Registry)}", () => _memory.PullAsync(new MemoryPullRequest(settings.Registry, settings.HarnessHome, settings.Scan), ctrlC.Token));
         return MemoryPresenter.RenderPull(result, _catalog);
     }
 }
@@ -112,7 +112,7 @@ internal sealed class MemoryListCommand : AsyncCommand<MemoryListCommand.Setting
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var request = new MemoryListRequest(settings.Registry, settings.HarnessHome, settings.Project, settings.Local, Environment.CurrentDirectory);
-        return MemoryBrowsePresenter.RenderList(await _memory.ListAsync(request, cancellation), request, _catalog, settings.Json);
+        return MemoryBrowsePresenter.RenderList(await Waiting.ForAsync($"Looking for memory on {Waiting.Registry(settings.Registry)}", () => _memory.ListAsync(request, cancellation)), request, _catalog, settings.Json);
     }
 }
 
@@ -157,6 +157,6 @@ internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Setting
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var request = new MemoryReadRequest(settings.Registry, settings.Project, settings.Path, settings.Version, Environment.CurrentDirectory);
-        return MemoryBrowsePresenter.RenderShow(await _reader.ReadAsync(request, cancellation), request, _catalog, settings.Json);
+        return MemoryBrowsePresenter.RenderShow(await Waiting.ForAsync($"Reading the memory file from {Waiting.Registry(settings.Registry)}", () => _reader.ReadAsync(request, cancellation)), request, _catalog, settings.Json);
     }
 }

@@ -51,7 +51,11 @@ internal sealed record SetupRequest(
 internal sealed record SetupInteraction(
     Action<SetupStepResult> StepFinished,
     Func<SessionBacklog, bool> ConfirmBackup,
-    Func<SessionBacklog, Func<IProgress<SessionSyncProgress>?, Task<SessionSyncResult>>, Task<SessionSyncResult>> RunBackup);
+    Func<SessionBacklog, Func<IProgress<SessionSyncProgress>?, Task<SessionSyncResult>>, Task<SessionSyncResult>> RunBackup)
+{
+    /// <summary>Called as each step begins, so a slow one can be named while it runs.</summary>
+    public Action<SetupStep> StepStarted { get; init; } = _ => { };
+}
 
 /// <summary>The steps of a setup run, in the order they run.</summary>
 internal enum SetupStep

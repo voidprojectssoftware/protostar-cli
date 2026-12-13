@@ -50,7 +50,7 @@ internal sealed class TokenCreateCommand : AsyncCommand<TokenCreateCommand.Setti
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        AccessTokenPresenter.RenderCreated(await _tokens.CreateAsync(settings.Registry, settings.Name!, settings.ReadOnly, settings.Lifetime!.Value, cancellation));
+        AccessTokenPresenter.RenderCreated(await Waiting.ForAsync($"Creating the access token on {Waiting.Registry(settings.Registry)}", () => _tokens.CreateAsync(settings.Registry, settings.Name!, settings.ReadOnly, settings.Lifetime!.Value, cancellation)));
 }
 
 /// <summary><c>protostar auth token list</c>: the user's access tokens, never with their values.</summary>
@@ -68,7 +68,7 @@ internal sealed class TokenListCommand : AsyncCommand<TokenListCommand.Settings>
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        AccessTokenPresenter.RenderList(await _tokens.ListAsync(settings.Registry, cancellation), settings.Json);
+        AccessTokenPresenter.RenderList(await Waiting.ForAsync($"Looking for access tokens on {Waiting.Registry(settings.Registry)}", () => _tokens.ListAsync(settings.Registry, cancellation)), settings.Json);
 }
 
 /// <summary><c>protostar auth token revoke NAME</c>: stops a token working, from its next request on.</summary>
@@ -86,5 +86,5 @@ internal sealed class TokenRevokeCommand : AsyncCommand<TokenRevokeCommand.Setti
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        AccessTokenPresenter.RenderRevoked(await _tokens.RevokeAsync(settings.Registry, settings.Name, cancellation));
+        AccessTokenPresenter.RenderRevoked(await Waiting.ForAsync($"Revoking the access token on {Waiting.Registry(settings.Registry)}", () => _tokens.RevokeAsync(settings.Registry, settings.Name, cancellation)));
 }

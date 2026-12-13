@@ -64,6 +64,34 @@ Tests draw it with a fixed seed through `Mark.Draw`.
 - **End with one closing line** that says where things stand.
 - Tables are for lists of items with the same fields. Use `TableBorder.Rounded`, which Spectre degrades itself.
 
+## Waiting
+
+A command that talks to the registry says what it is waiting for, on one line of standard error:
+
+```
+✦ Looking for skills on https://registry.example
+✦ Looking for skills on https://registry.example. Still waiting, 14 s
+```
+
+`Waiting` does all of it. Wrap the call in the command, not in the service:
+
+```csharp
+var result = await Waiting.ForAsync($"Looking for skills on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));
+```
+
+- **Say what is happening and name the registry:** "Looking for", "Pulling", "Backing up", in the present tense, without
+  a full stop. After ten seconds the line adds the time by itself.
+- **It shows only when something is slow,** after 300 ms, and is gone before the result prints. Never add a "done" line.
+- **Several steps:** `Waiting.Start`, then `Say` for each step, with a count when one is known, as `sync` does.
+- **Print or ask in the middle only under `Waiting.Pause()`:** a finished step, a question, a progress bar, or a child
+  process that shares the terminal. Otherwise the line is drawn over it.
+- **It never shows** when output or errors are redirected, with `--json`, `NO_COLOR` or `TERM=dumb`. Hooks, `capture` and
+  `mcp` do not use it. There is nothing to check in the command.
+- **Every request has a timeout.** When one runs out, `RegistryEndpoint.NoteTimeout` records it and the command ends with
+  what to try next.
+
+The session backup is the one progress bar, because it alone knows how many bytes are left.
+
 ## Words
 
 - Short, plain sentences, in the present or past tense. Say "this machine", "the registry", "checkout".

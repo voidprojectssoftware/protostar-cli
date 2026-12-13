@@ -77,6 +77,7 @@ internal sealed partial class RegistryApi : ITranscriptApi
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
             return new AppendResult(AppendStatus.Failed, null, $"Could not reach the registry: {ex.Message}");
         }
     }
@@ -142,7 +143,7 @@ internal sealed partial class RegistryApi : ITranscriptApi
             if (response.IsSuccessStatusCode)
             {
                 var body = await response.Content.ReadAsStreamAsync(cancellationToken);
-                return ApiResult<Stream>.Success(new ResponseStream(body, response));
+                return ApiResult<Stream>.Success(new ResponseStream(body, response, _http.Timeout));
             }
 
             using (response)
@@ -155,6 +156,7 @@ internal sealed partial class RegistryApi : ITranscriptApi
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
             response?.Dispose();
             return ApiResult<Stream>.Fail($"Could not reach the registry: {ex.Message}");
         }
@@ -184,8 +186,9 @@ internal sealed partial class RegistryApi : ITranscriptApi
 
     private sealed record AgentsBody(IReadOnlyList<SessionAgent>? Agents);
 
-    // The response body, which ends the response when disposed.
-    private sealed class ResponseStream(Stream body, HttpResponseMessage response) : Stream
+    // The response body, which ends the response when disposed. HttpClient's own timeout ends with the headers here, so
+    // each read has one too: without it a registry that stops sending part way would be waited for endlessly.
+    private sealed class ResponseStream(Stream body, HttpResponseMessage response, TimeSpan timeout) : Stream
     {
         public override bool CanRead => true;
         public override bool CanSeek => false;
@@ -193,7 +196,21 @@ internal sealed partial class RegistryApi : ITranscriptApi
         public override long Length => throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override int Read(byte[] buffer, int offset, int count) => body.Read(buffer, offset, count);
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => body.ReadAsync(buffer, cancellationToken);
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            idle.CancelAfter(timeout);
+            try
+            {
+                return await body.ReadAsync(buffer, idle.Token);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                RegistryEndpoint.NoteTimeout(ex, response.RequestMessage!.RequestUri!);
+                throw new IOException($"the registry sent nothing for {timeout.TotalSeconds:0} seconds.", ex);
+            }
+        }
+
         public override void Flush() { }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
@@ -245,6 +262,7 @@ internal sealed partial class RegistryApi : ITranscriptApi
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
             return ApiResult<T>.Fail($"Could not reach the registry: {ex.Message}");
         }
     }

@@ -36,6 +36,7 @@ internal sealed partial class RegistryApi : IAgentApi
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
             return new AgentPushOutcome(AgentPushStatus.Failed, null, $"Could not reach the registry: {ex.Message}");
         }
     }
