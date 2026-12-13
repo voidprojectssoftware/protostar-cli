@@ -109,6 +109,23 @@ internal static class Draft
         }
     }
 
+    /// <summary>Returns <paramref name="path"/> when the draft differs from <paramref name="original"/>, so work in it is kept; otherwise discards it and returns <c>null</c>.</summary>
+    public static string? KeepIfChanged(string path, byte[] original)
+    {
+        try
+        {
+            if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(original))
+                return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return path;
+        }
+
+        Discard(path);
+        return null;
+    }
+
     /// <summary>The bytes <c>--from</c> names: a file, or standard input for <c>-</c>; <c>null</c> with the reason when it cannot be read.</summary>
     public static (byte[]? Content, string? Problem) ReadFrom(string from)
     {

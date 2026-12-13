@@ -5,7 +5,7 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar skills list`, `protostar agents list`, `protostar memory list` and `show`, `protostar cluster list` and `show`,
+The `protostar sessions` commands, `protostar skills list` and `show`, `protostar agents list` and `show`, `protostar memory list` and `show`, `protostar cluster list` and `show`,
 `protostar search` and `protostar status` take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
@@ -21,6 +21,8 @@ codes. The output without `--json` is unchanged.
 | `protostar sessions show` | [JSON Lines](#sessions-show): a session record, then one record per message, one per line, as the session downloads. |
 | `protostar skills list` | One JSON array of [skill records](#skills-list-and-agents-list). |
 | `protostar agents list` | One JSON array of [agent records](#skills-list-and-agents-list). |
+| `protostar skills show` | One JSON object, the [skill](#skills-show-and-agents-show). |
+| `protostar agents show` | One JSON object, the [agent](#skills-show-and-agents-show). |
 | `protostar memory list` | One JSON array of [memory file records](#memory-list). |
 | `protostar memory show` | One JSON object, the [memory file](#memory-show). |
 | `protostar cluster list` | One JSON array of [cluster records](#cluster-list-and-cluster-show). |
@@ -261,6 +263,25 @@ with `--local` or because the registry could not be asked, has neither.
 
 When the registry cannot be asked, the array still lists this machine's items, the
 error object goes to standard error, and the exit code is `1`.
+
+## `skills show` and `agents show` {#skills-show-and-agents-show}
+
+One JSON object. From the registry its text is redacted; with `--local` it is this
+machine's file as it is.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | string | `skill` or `agent`. |
+| `name` | string | The name. |
+| `scope` | string | `global` or `project` for a skill, `personal` or `project` for an agent. |
+| `project` | string | The project's name, for a project item read from the registry. |
+| `version` | integer | The version shown. Absent with `--local`. |
+| `redacted` | boolean | `true` when read from the registry, else absent. |
+| `path` | string | With `--local`: the skill's folder or the agent's file. |
+| `file` | string | Agents only: the path relative to the agents folder. |
+| `description` | string | Agents only: the description. |
+| `content` | string | Agents only: the file's text. |
+| `files` | array | Skills only: one object per file, `SKILL.md` first by path order, with `path`, `size` in bytes, and `content` as text, or `binary: true` and no content for a file that is not text. |
 
 ## `memory show`
 

@@ -182,7 +182,10 @@ internal static class SkillEditPresenter
             record["redacted"] = true;
         record["files"] = new JsonArray([.. files.Select(f =>
         {
-            var file = new JsonObject { ["path"] = f.Path, ["size"] = f.Size };
+            var file = new JsonObject { ["path"] = f.Path };
+            // A file the registry left out of a redacted read has no size here worth giving.
+            if (!f.Binary)
+                file["size"] = f.Size;
             if (f.Binary || !IsText(f.Content))
                 file["binary"] = true;
             else

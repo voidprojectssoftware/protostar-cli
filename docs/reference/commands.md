@@ -502,6 +502,63 @@ leave alone.
 | `--json` | Print one JSON array of [skill records](./json-output.md#skills-list-and-agents-list) instead of a table. |
 | `--registry <URL>` | Registry to read. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
+### `protostar skills show NAME`
+
+Print a skill's `SKILL.md` from the registry, with secrets replaced by markers such
+as `[redacted:github-token]`, and name its other files (a file that is not text is
+named and left out). The skill is found as `rename` finds it: this folder's
+project's skill of that name, else the global one. `--local` prints this machine's
+copy instead, unredacted, without contacting the registry. Use `pull` to get the
+stored bytes.
+
+| Option | Description |
+|---|---|
+| `--version <N>` | Show version N instead of the current one. |
+| `--local` | This machine's copy, without the registry. |
+| `--json` | Print one JSON object, the [skill](./json-output.md#skills-show-and-agents-show). |
+| `--project <DIR>`, `--personal-only`, `--registry` | As for `skills rename`. |
+
+Needs a registry with the `skill-redacted-read` capability; an older one is refused
+by name.
+
+### `protostar skills create NAME`
+
+Write a new skill, a folder holding one `SKILL.md`, where `push` finds it, and back
+it up in the same step. Without `--from`, a text editor opens on the smallest valid
+`SKILL.md` (its name, and a description to fill in). The editor is `$VISUAL`, then
+`$EDITOR`, then the system's default (nano or vi, Notepad, TextEdit), which is only
+used on a terminal. Create never overwrites anything, and refuses a name already used
+here or in the registry, or deleted or renamed away there, as `push --as` does. A
+`SKILL.md` whose `name:` is not NAME, or that has no description, is refused and
+your file is kept. On a machine that keeps to a cluster, a new global skill is backed
+up but not added to it; the command to add it is printed.
+
+| Option | Description |
+|---|---|
+| `--from <FILE>` | Take the `SKILL.md` from FILE, or from standard input with `-`. No editor opens. |
+| `--project <DIR>` | Create a skill of this folder's project, in the checkout's `.claude/skills`. Without it the skill is global. |
+| `--harness-home`, `--registry` | As for `skills push`. |
+
+### `protostar skills edit NAME`
+
+Edit the registry skill's `SKILL.md` in a text editor (chosen as for `create`) and
+push it as the next version. Only `SKILL.md` is edited, and the command says so;
+every other file of the version is pushed again unchanged. The edit starts from the
+registry's stored bytes, never the redacted text.
+
+- Refused while this machine's copy has changes that were never pushed: push them,
+  or drop them with `pull --force`, first.
+- Nothing changed: nothing is sent.
+- A changed `name:` line is refused and points at `skills rename`.
+- The push is based on the version downloaded. If the registry moved on meanwhile it
+  refuses, and the edited file is kept and its path printed. `edit` has no `--force`.
+- Afterwards this machine's copy follows, by `pull`'s rules.
+
+| Option | Description |
+|---|---|
+| `--from <FILE>` | Take the new `SKILL.md` from FILE, or from standard input with `-`. |
+| `--project <DIR>`, `--personal-only`, `--registry`, `--harness-home` | As for `skills rename`. |
+
 ### `protostar skills pull [NAME...]`
 
 Install or update skills from your registry on this machine. With no names, every
@@ -732,6 +789,30 @@ left out of `--help`.
 | `--local` | Only this machine's agents, without contacting the registry. |
 | `--json` | Print one JSON array of [agent records](./json-output.md#skills-list-and-agents-list) instead of a table. |
 | `-H, --harness`, `--harness-home`, `--registry` | As for `skills list`. |
+
+### `protostar agents show NAME`
+
+Print an agent's file from the registry with secrets redacted. The agent is found as
+`agents rename` finds it. `--local` prints this machine's file instead, without
+contacting the registry. `--version N` shows an earlier version, and `--json` prints
+one [JSON object](./json-output.md#skills-show-and-agents-show).
+
+### `protostar agents create NAME`
+
+Write a new agent as `NAME.md` in the personal agents folder (or, with
+`--project <DIR>`, that checkout's `.claude/agents`) and back it up in one step. It
+works as [`skills create`](#protostar-skills-create-name) does: an editor or
+`--from`, never over an existing file, never a name in use or removed, and the
+`name:` and `description:` lines must be there.
+
+### `protostar agents edit NAME`
+
+Edit the registry's agent in a text editor and push it, with the rules of
+[`skills edit`](#protostar-skills-edit-name): refused over unpushed local changes,
+nothing sent when nothing changed, a changed `name:` line refused (use
+`agents rename`), a refused push keeps your file and prints its path, and this
+machine's copy follows afterwards. `--from FILE` (or `-`) takes the file without an
+editor.
 
 ### `protostar agents pull [NAME...]`
 

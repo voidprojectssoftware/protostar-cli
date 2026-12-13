@@ -117,7 +117,7 @@ internal sealed class AgentsCreateCommand : AsyncCommand<AgentsCreateCommand.Set
         {
             draft = Draft.Create($"{settings.Name}.md", check.Template);
             if (_editor.Edit(draft) is { } problem)
-                return AgentEditPresenter.RenderEditorProblem(problem, draft);
+                return AgentEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template));
             content = File.ReadAllBytes(draft);
         }
 
@@ -174,7 +174,7 @@ internal sealed class AgentsEditCommand : AsyncCommand<AgentsEditCommand.Setting
         }
         else if (_editor.Edit(draft.Path) is { } problem)
         {
-            return AgentEditPresenter.RenderEditorProblem(problem, draft.Path);
+            return AgentEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft.Path, draft.Original));
         }
 
         var projectStart = settings.PersonalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();

@@ -119,7 +119,7 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         {
             draft = Draft.Create(SkillEditService.Manifest, check.Template);
             if (_editor.Edit(draft) is { } problem)
-                return SkillEditPresenter.RenderEditorProblem(problem, draft);
+                return SkillEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template));
             manifest = File.ReadAllBytes(draft);
         }
 
@@ -177,7 +177,7 @@ internal sealed class SkillsEditCommand : AsyncCommand<SkillsEditCommand.Setting
         }
         else if (_editor.Edit(draft.Path) is { } problem)
         {
-            return SkillEditPresenter.RenderEditorProblem(problem, draft.Path);
+            return SkillEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft.Path, draft.Original));
         }
 
         var projectStart = settings.GlobalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();
