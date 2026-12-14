@@ -815,7 +815,7 @@ internal static class SetupPresenter
             .Select(e => SkillLine(e, showHarness) + NewFrom(step, e.Name, e.Project, e.Status == SkillPullStatus.Installed));
         return
         [
-            Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(Pulled(SkillPullStatus.OtherProject))),
+            Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(pull.Entries.Count(e => e.Status == SkillPullStatus.OtherProject && !e.InACheckout))),
             .. Capped(pushLines.ToList(), "protostar skills list"),
             .. Capped(pullLines.ToList(), "protostar skills list"),
             .. new[] { push?.Warning, pull.Warning }.OfType<string>().Distinct().Select(w => $"[{Theme.Warn}]{Markup.Escape(w)}[/]"),
@@ -871,7 +871,7 @@ internal static class SetupPresenter
             .Select(e => AgentLine(e) + NewFrom(step, e.Name, e.Project, e.Status == AgentPullStatus.Installed));
         return
         [
-            Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(Pulled(AgentPullStatus.OtherProject))),
+            Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(pull.Entries.Count(e => e.Status == AgentPullStatus.OtherProject && !e.InACheckout))),
             .. Capped(pushLines.ToList(), "protostar agents list"),
             .. Capped(pullLines.ToList(), "protostar agents list"),
             .. new[] { push?.Warning, pull.Warning }.OfType<string>().Distinct().Select(w => $"[{Theme.Warn}]{Markup.Escape(w)}[/]"),

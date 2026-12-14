@@ -1665,6 +1665,20 @@ public sealed class SetupServiceTests
         Assert.Contains("\n    in /repos/acme-web:\n", text);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Setups_skills_line_counts_as_left_only_what_no_checkout_here_holds(bool inACheckout, bool left)
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _skills.Others.Add(SkillPullStatus.OtherProject);
+        _skills.InACheckout = inACheckout;
+
+        await Run(yes: true, canAsk: false);
+
+        Assert.Equal(left, StepText(SetupStep.Skills, summaryFollows: false).Contains("1 left for other projects' checkouts."));
+    }
+
     private static (SetupOutcome, SetupSkip) Outcome(SetupResult result, SetupStep step) =>
         result.Steps.Single(s => s.Step == step) is var s ? (s.Outcome, s.Skip) : default;
 
