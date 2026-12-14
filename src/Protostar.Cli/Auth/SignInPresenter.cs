@@ -1,3 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
+using Protostar.Cli.Status;
 using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 
@@ -57,11 +62,23 @@ internal static class SignInPresenter
             $"[{Theme.Muted}]on one that is signed in, then[/] [{Theme.Accent}]{Markup.Escape(ShellWord.Inline($"protostar auth login --registry {url} --token-stdin"))}[/] [{Theme.Muted}]here.[/]";
     }
 
-    /// <summary>Renders <c>auth status</c>; exits 0, since "not logged in" is an answer, not an error, unless the credential store could not be read.</summary>
+    /// <summary>Renders <c>auth status</c> and returns the exit code: 0 only when the registry accepted the sign-in, otherwise 1.</summary>
+    /// <remarks>
+    /// Not signed in, a refused sign-in, a registry that did not answer and an unreadable credentials file all exit 1, as
+    /// <c>protostar status</c> does for the same states, so a script can test a sign-in with the exit code alone.
+    /// </remarks>
     /// <param name="check">The session check.</param>
     /// <param name="source">Where the registry checked was chosen, shown so a surprising registry can be traced.</param>
-    public static int RenderStatus(SessionCheck check, RegistrySource source)
+    /// <param name="json">Print one JSON object, the sign-in as <c>protostar status --json</c> gives it, instead of the text.</param>
+    public static int RenderStatus(SessionCheck check, RegistrySource source, bool json = false)
     {
+        var exit = check.Verification == SessionVerification.Verified ? 0 : 1;
+        if (json)
+        {
+            SessionsJson.WriteObject(StatusJson(check, source));
+            return exit;
+        }
+
         var authority = Markup.Escape(Authority(check.Registry));
         var login = Markup.Escape(check.Login ?? "(unknown)");
         switch (check.Verification)
@@ -90,7 +107,7 @@ internal static class SignInPresenter
             case SessionVerification.Unreadable:
                 Theme.Line($"{Theme.Failed}[{Theme.Fail}]Could not tell whether this machine is signed in[/] to [{Theme.Muted}]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
                 Theme.Line($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
-                return 1;
+                return exit;
             case SessionVerification.Verified:
                 AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Logged in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
                 break;
@@ -101,8 +118,39 @@ internal static class SignInPresenter
         }
 
         Theme.Line($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
-        return 0;
+        return exit;
     }
+
+    /// <summary>The <c>auth status --json</c> object: <c>ok</c>, <c>registry</c>, <c>registrySource</c> and <c>signIn</c>, named as in <c>protostar status --json</c>.</summary>
+    internal static JsonObject StatusJson(SessionCheck check, RegistrySource source) => new()
+    {
+        ["ok"] = check.Verification == SessionVerification.Verified,
+        ["registry"] = Authority(check.Registry),
+        ["registrySource"] = Node(source),
+        ["signIn"] = Node(new
+        {
+            state = check.Verification switch
+            {
+                SessionVerification.Verified => SignInState.SignedIn,
+                SessionVerification.NoSession => SignInState.SignedOut,
+                SessionVerification.Rejected => SignInState.Rejected,
+                SessionVerification.Unreachable => SignInState.Unreachable,
+                _ => SignInState.Unreadable,
+            },
+            login = check.Verification == SessionVerification.NoSession ? null : check.Login,
+            problem = check.Verification == SessionVerification.Unreadable ? check.Problem : null,
+            accessToken = check.IsAccessToken
+                ? new
+                {
+                    name = check.Token?.Name, readOnly = check.Token?.ReadOnly, expiresAt = check.Token?.ExpiresAt,
+                    problem = check.Verification == SessionVerification.Unreadable ? null : check.Problem,
+                    source = check.FromEnvironment ? "environment" : "stored",
+                }
+                : null,
+        }),
+    };
+
+    private static JsonNode? Node<T>(T value) => JsonSerializer.SerializeToNode(value, TranscriptJson.Options);
 
     internal static string Describe(RegistrySource source) => source switch
     {
