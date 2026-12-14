@@ -77,7 +77,7 @@ Feature: Setting up a machine in one command
 
   Scenario Outline: setup refuses <arguments>
     When I run protostar with "setup --registry https://unused.invalid <arguments>"
-    Then the exit code is not 0
+    Then the exit code is 2
     And the output contains "<message>"
     And the output does not contain "hunter2"
 

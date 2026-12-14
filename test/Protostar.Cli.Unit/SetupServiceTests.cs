@@ -1134,6 +1134,7 @@ public sealed class SetupServiceTests
         var step = new SetupStepResult(SetupStep.Skills, SetupOutcome.NeedsDecision)
         {
             Skills = new SkillPullRunResult(SkillPullRunFailure.None, null, new Uri(Registry), [kept]),
+            SkillPush = new SkillPushRunResult(SkillPushRunFailure.None, null, new Uri(Registry), []),
             Checkouts = new CheckoutSearch(["/repos"], [new FoundCheckout("/repos/acme-web", Guid.NewGuid(), "acme-web")]),
         };
 
@@ -1516,6 +1517,7 @@ public sealed class SetupServiceTests
             return Task.FromResult(new ConfigRun<ConfigListing>(listing, true, SessionSyncFailure.None, null, new Uri(Registry), null));
         }
 
+        public bool Changed(string? registry, string? harnessHome) => true;
         public Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigRun<SnapshotContent>> ShowAsync(string? registry, string machine, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigRun<RemoteSnapshot>> FindAsync(string? registry, string machine, CancellationToken cancellationToken) => throw new NotSupportedException();
