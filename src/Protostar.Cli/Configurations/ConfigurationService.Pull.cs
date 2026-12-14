@@ -114,7 +114,11 @@ internal sealed partial class ConfigurationService
 
         var done = outcomes.Where(o => o.Done).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
         var written = ConfigApply.WrittenHashes(Harness, plan.Home, chosen.Where(i => done.Contains(i.Key)).Select(i => i.Write!), OperatingSystem.IsWindows());
-        var record = ConfigApply.Ledger(plan.Source.MachineName, plan.Version, DateTimeOffset.UtcNow, plan.SourceEntries, plan.HereEntries, written, plan.Ledger);
+        var record = ConfigApply.Ledger(plan.Source.MachineName, plan.Version, DateTimeOffset.UtcNow, plan.SourceEntries, plan.HereEntries, written, plan.Ledger) with
+        {
+            HeldBack = ConfigSecrets.HeldBackIn(plan.SourceEntries, key =>
+                plan.Items.FirstOrDefault(i => i.Key == key)?.Write?.Folder ?? plan.Ledger?.HeldBack.FirstOrDefault(h => h.Key == key && h.Folder is not null)?.Folder),
+        };
         var recorded = _ledger.Record(plan.Registry, plan.Location.ConfigDir, LedgerSource(plan.Source), record);
         return new ConfigPulled(plan, outcomes, recorded, force, flagged);
     }

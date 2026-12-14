@@ -191,3 +191,30 @@ internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Set
             _catalog);
     }
 }
+
+/// <summary><c>protostar config secrets</c>: fills in, from hidden prompts, the held-back values this machine lacks.</summary>
+internal sealed class ConfigSecretsCommand : Command<ConfigSecretsCommand.Settings>
+{
+    private readonly IConfigurationService _config;
+
+    public ConfigSecretsCommand(IConfigurationService config) => _config = config;
+
+    public sealed class Settings : CommandSettings
+    {
+        [CommandOption("--harness-home <DIR>")]
+        [Description("Fill in the Claude Code setup in this folder instead of ~/.claude.")]
+        public string? HarnessHome { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print the missing values' names and places as JSON, and ask nothing. Never prints a value.")]
+        public bool Json { get; init; }
+    }
+
+    protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        var found = _config.FindSecrets(settings.HarnessHome);
+        if (ConfigurationPresenter.RenderSecrets(found, settings.Json, Console.IsInputRedirected) is { } stopped)
+            return stopped;
+        return ConfigurationPresenter.RenderSecretsWritten(_config.WriteSecrets(found!, ConfigurationPresenter.AskSecrets(found!)));
+    }
+}

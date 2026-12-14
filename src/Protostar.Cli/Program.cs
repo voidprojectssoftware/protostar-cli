@@ -245,6 +245,8 @@ app.Configure(config =>
         configuration.AddCommand<ConfigPullCommand>("pull")
             .WithDescription("Apply another machine's setup to this one, after showing every change and asking. Secret values and protostar's own hooks stay as they are here.")
             .WithExample("config", "pull", "--machine", "laptop");
+        configuration.AddCommand<ConfigSecretsCommand>("secrets")
+            .WithDescription("Type in, at a hidden prompt, each secret value a pulled setup held back and this machine lacks. Values are written here only, never sent.");
         configuration.AddCommand<ConfigDeleteCommand>("delete")
             .WithDescription("Delete a machine's snapshot and its history. The machine's own files are not touched.");
     });

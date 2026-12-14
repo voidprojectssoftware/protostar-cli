@@ -26,6 +26,13 @@ internal interface IConfigLedger
     /// <summary>Replaces the record of <paramref name="source"/>. Best effort: a ledger that cannot be written is left as it was.</summary>
     /// <returns>Whether it was written.</returns>
     bool Record(Uri registry, string configDir, string source, ConfigLedgerSource record);
+
+    /// <summary>Every source applied into <paramref name="configDir"/>, from any registry, by its ledger key.</summary>
+    /// <remarks>What <c>config secrets</c> reads: it works on this machine alone, so it asks no registry which sources there are.</remarks>
+    IReadOnlyDictionary<string, ConfigLedgerSource> InFolder(string configDir);
+
+    /// <summary>Replaces the record under a key <see cref="InFolder"/> gave. Best effort, as <see cref="Record(Uri, string, string, ConfigLedgerSource)"/>.</summary>
+    bool Record(string key, ConfigLedgerSource record);
 }
 
 /// <summary>One source's last apply.</summary>
@@ -37,7 +44,46 @@ internal sealed record ConfigLedgerSource(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("version")] int Version,
     [property: JsonPropertyName("appliedAt")] DateTimeOffset AppliedAt,
-    [property: JsonPropertyName("entries")] IReadOnlyDictionary<string, ConfigLedgerEntry> Entries);
+    [property: JsonPropertyName("entries")] IReadOnlyDictionary<string, ConfigLedgerEntry> Entries)
+{
+    /// <summary>The values the source held back (names, never values), for <c>config secrets</c>; empty in a ledger written before 4.4.</summary>
+    [JsonPropertyName("heldBack")]
+    public IReadOnlyList<HeldBackSecret> HeldBack { get; init; } = [];
+}
+
+/// <summary>A value a source held back, by name and place: what <c>config secrets</c> may ask for, or must say it cannot fill.</summary>
+/// <param name="Key">The entry key, such as <c>mcp/github</c> or <c>settings/env/EDITOR</c>.</param>
+/// <param name="Place">Where the value goes: <see cref="SecretPlace"/> as its JSON name.</param>
+/// <param name="Name">For an <c>env</c> or header value, its name; <c>null</c> for a value held back by a pattern.</param>
+/// <param name="SecretType">For a value held back by a pattern (a whole file, or a string inside an entry), the pattern's type.</param>
+/// <param name="Folder">For a local-scope MCP server, this machine's checkout the pull wrote it in; never sent anywhere.</param>
+internal sealed record HeldBackSecret(
+    [property: JsonPropertyName("key")] string Key,
+    [property: JsonPropertyName("place")] SecretPlace Place,
+    [property: JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
+    [property: JsonPropertyName("secretType"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SecretType = null,
+    [property: JsonPropertyName("folder"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Folder = null);
+
+/// <summary>Where a held-back value goes on this machine.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SecretPlace>))]
+internal enum SecretPlace
+{
+    /// <summary>The <c>env</c> block of <c>settings.json</c>.</summary>
+    [JsonStringEnumMemberName("settingsEnv")]
+    SettingsEnv,
+
+    /// <summary>An MCP server's <c>env</c>.</summary>
+    [JsonStringEnumMemberName("mcpEnv")]
+    McpEnv,
+
+    /// <summary>An MCP server's <c>headers</c>.</summary>
+    [JsonStringEnumMemberName("mcpHeader")]
+    McpHeader,
+
+    /// <summary>Found by a secret pattern: a script held back whole, or a string inside an entry. Cannot be filled in.</summary>
+    [JsonStringEnumMemberName("entry")]
+    Entry,
+}
 
 /// <summary>One entry as it was after the last apply.</summary>
 /// <param name="Local">The hash of the entry on this machine just after the apply (<see cref="ConfigApply.EntryHash"/>).</param>
@@ -60,12 +106,23 @@ internal sealed class ConfigLedger : IConfigLedger
         Load().TryGetValue(Key(registry, configDir, source), out var record) ? record : null;
 
     /// <inheritdoc />
-    public bool Record(Uri registry, string configDir, string source, ConfigLedgerSource record)
+    public bool Record(Uri registry, string configDir, string source, ConfigLedgerSource record) =>
+        Record(Key(registry, configDir, source), record);
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, ConfigLedgerSource> InFolder(string configDir)
+    {
+        var folder = $"|{Folder(configDir)}|";
+        return Load().Where(p => p.Key.Contains(folder, StringComparison.Ordinal)).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public bool Record(string key, ConfigLedgerSource record)
     {
         try
         {
             var ledger = Load();
-            ledger[Key(registry, configDir, source)] = record;
+            ledger[key] = record;
             Directory.CreateDirectory(ProtostarPaths.ConfigDir());
             var temp = LedgerPath + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temp, JsonSerializer.Serialize(ledger, Options));
@@ -80,7 +137,9 @@ internal sealed class ConfigLedger : IConfigLedger
 
     // The registry, the harness folder written into, and the source, such as machine:ID.
     private static string Key(Uri registry, string configDir, string source) =>
-        $"{RegistryEndpoint.CredentialKey(registry)}|{Path.TrimEndingDirectorySeparator(Path.GetFullPath(configDir))}|{source}";
+        $"{RegistryEndpoint.CredentialKey(registry)}|{Folder(configDir)}|{source}";
+
+    private static string Folder(string configDir) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(configDir));
 
     private static Dictionary<string, ConfigLedgerSource> Load()
     {

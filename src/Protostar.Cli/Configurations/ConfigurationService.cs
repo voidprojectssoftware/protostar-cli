@@ -57,6 +57,20 @@ internal interface IConfigurationService
     /// <param name="flagged">Write the entries tied to the source's machine too.</param>
     ConfigPulled ApplyPull(PullPlan plan, bool force, bool flagged);
 
+    /// <summary>The held-back values this machine lacks, from what was pulled onto it; <c>null</c> when Claude Code is not here.</summary>
+    /// <param name="harnessHome">The <c>--harness-home</c> option.</param>
+    /// <remarks>Reads the apply ledger and this machine's files only. No registry is asked, so it works signed out and offline.</remarks>
+    SecretsFound? FindSecrets(string? harnessHome);
+
+    /// <summary>Writes the values typed for <paramref name="found"/> into this machine's setup, and nowhere else.</summary>
+    /// <param name="found">What was asked.</param>
+    /// <param name="values">The answers by key; an empty or absent one is skipped.</param>
+    /// <remarks>
+    /// Settings <c>env</c> values go into <c>settings.json</c>; MCP values through <c>claude mcp add-json</c> with the JSON on
+    /// standard input, as <c>config pull</c> writes a server. No outcome, command or problem it returns holds a typed value.
+    /// </remarks>
+    SecretsWritten WriteSecrets(SecretsFound found, IReadOnlyDictionary<string, string> values);
+
     /// <summary>Deletes the snapshot of <paramref name="machineId"/> with its history; the machine stays.</summary>
     Task<ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken);
 }
