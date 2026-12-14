@@ -15,6 +15,11 @@ using Xunit;
 namespace Protostar.Cli.Unit;
 
 /// <summary>Tests for the capture records the hooks write and for <c>protostar status</c>, which reads them.</summary>
+/// <remarks>
+/// In the collection of every other test that swaps the global <c>AnsiConsole.Console</c> (CliTableTests, LogoutTests,
+/// MemorySyncTests), so no two swap it at once: run in parallel, each wrote into the other's console (#282).
+/// </remarks>
+[Collection("ProtostarConfigDir")]
 public sealed class SyncStatusTests : IDisposable
 {
     private const string Registry = "https://registry.test";
