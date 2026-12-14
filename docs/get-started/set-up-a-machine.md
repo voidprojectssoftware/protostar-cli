@@ -20,12 +20,13 @@ output and `NO_COLOR` have neither.
 
 | Step | What it does | Same as |
 |---|---|---|
-| Sign-in | Signs you in to the registry in your browser, unless you already have a session the registry accepts | `protostar auth login` |
+| Sign-in | Signs you in to the registry in your browser, unless you already have a session the registry accepts. With `--token-stdin` (or `--token`), signs in with an access token instead | `protostar auth login` |
 | Hooks | Installs capture hooks into every harness it finds, so your skill use and sessions are captured | `protostar install-hooks --yes` |
+| Checkouts | Finds the checkouts of your projects already cloned here (see [Repos you have already cloned](#repos-you-have-already-cloned)); each then gets its project's skills, agents and memory. Not shown when it finds none | |
 | Skills | Backs up this machine's skills, then installs or updates your skills from the registry | `protostar skills push`, then `protostar skills pull` |
 | Agents | Backs up this machine's custom agents, then installs or updates yours from the registry, by the same rules as skills | `protostar agents push`, then `protostar agents pull` |
 | Memory | Backs up this machine's agent memory, then brings yours to each project checked out here, never losing a change made here | `protostar memories push`, then `protostar memories pull` |
-| Configuration | Not available yet: syncing harness configuration is still to come, so this step always says so | |
+| Configuration | Backs up this machine's Claude Code setup (not with a read-only access token), and names the other machines' setups with the command that previews one. It never applies one for you | `protostar configs push` |
 | MCP server | Registers `protostar mcp` with Claude Code at user scope, once, so your agents can search your history. Leaves an existing `protostar` server alone; without the `claude` command it prints the command to run | `claude mcp add --scope user protostar -- protostar mcp` |
 | Sessions | Offers to back up the sessions already on this machine | `protostar sessions push` |
 
@@ -66,11 +67,12 @@ $ protostar setup
   tidy: kept, removed from the registry: Deleted from the registry (at v1) after this copy last synced. This copy is kept: remove it if you no longer want it, or run `protostar skills push tidy --force` to restore it.
 ✓ Agents: already done. Nothing to push or pull.
 ✓ Memory: already done. Nothing to push or pull.
-- Configuration: skipped. Not available yet.
+✓ Configuration: already done. This machine's Claude Code setup is backed up (version 4). No other machine has backed up its setup yet.
 ✓ MCP server: already done. Claude Code already has a server named protostar; left as it is.
 ✓ Sessions: already done. All 3 transcripts backed up.
 
 ? Set up, but 2 skills need a decision. The Skills step above says how to settle each one.
+On this machine now: 5 skills, 2 agents and the memory of demo-app from the registry. Nothing was left.
 ```
 
 Once you have settled them, the next run says the machine is already set up.
@@ -92,8 +94,10 @@ https://localhost:7443/connect/authorize?...
   demo-app: 3 written (~/.claude/projects/-home-alice-work-demo-app/memory)
     notes.md: conflicted (here and on laptop). Kept this machine's; laptop's is beside it as notes.from-laptop.md, listed in MEMORY.md. Merge it by hand, then delete the copy.
   Memory with no checkout on this machine: other-app.
-    Clone one, then run `protostar sync` in it.
-- Configuration: skipped. Not available yet.
+    Clone one, then run `protostar sync` in it. If one is cloned already, name the folder it is in with `protostar setup --projects DIR`.
+✓ Configuration: done. Backed up this machine's Claude Code setup as version 1. Another machine's setup is in the registry: desktop.
+  Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:
+    protostar configs pull --machine desktop
 ✓ MCP server: done. Registered `protostar mcp` with Claude Code (user scope), so agents can search your history and memory.
 2 sessions, 817.6 KB not backed up yet. Backing them up now, newest first; Ctrl+C stops cleanly and the next push carries on.
 ...
@@ -101,6 +105,7 @@ https://localhost:7443/connect/authorize?...
   The capture hooks back up new activity from here on.
 
 ? Set up, but 1 memory file needs a decision. The Memory step above says how to settle it.
+On this machine now: 2 skills, 2 agents and the memory of demo-app from the registry. Left: the memory of 1 project with no checkout here; another machine's setup, which setup never applies for you.
 ```
 
 ## Backing up your existing sessions
@@ -127,12 +132,13 @@ $ protostar setup
 ✓ Skills: already done. Nothing to push or pull.
 ✓ Agents: already done. Nothing to push or pull.
 ✓ Memory: already done. Nothing to push or pull.
-- Configuration: skipped. Not available yet.
+✓ Configuration: already done. This machine's Claude Code setup is backed up (version 4). No other machine has backed up its setup yet.
 ✓ MCP server: already done. Claude Code already has a server named protostar; left as it is.
 ✓ Sessions: already done. All 3 transcripts backed up.
 
 ✓ This machine is already set up.
   Nothing changed.
+  On this machine now: 5 skills, 2 agents and the memory of demo-app from the registry. Nothing was left.
 ```
 
 Setup exits `0` when no step failed (a skipped step, or a skill that needs a
@@ -149,15 +155,50 @@ rest still run, so one run tells you everything that needs attention.
 | `-y`, `--yes` | Back up this machine's sessions without asking. |
 | `--no-browser` | Print the sign-in URL instead of opening a browser (for SSH or headless machines; see [Authenticate](./authenticate.md#headless-machines)). |
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider (for example `github`). |
+| `--token-stdin` | Sign in with an access token read from standard input instead of a browser: `protostar setup --token-stdin -y < token.txt`. See [Remote machines](authenticate.md#remote-machines). |
+| `--token <TOKEN>` | The same, with the token on the command line, where your shell history keeps it and `ps` shows it to other users. |
+| `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Use a non-default harness config root, as [install-hooks](./connect-your-harness.md#pointing-at-a-non-default-harness-location) does. |
 
 Project skills and project agents are pushed and pulled the same way the `skills`
-and `agents` push and pull commands handle them: only those of the project the
-current folder belongs to, installed into that checkout. Other projects' skills
+and `agents` push and pull commands handle them, for the project the current
+folder belongs to and for each checkout setup finds (below). Other projects' skills
 and agents are counted as "left for other projects' checkouts", and come with
-setup (or a pull) run in a checkout of their project. Run setup from your home
-folder to sync global skills and personal agents only. A registry that does not
+setup (or a pull) run in a checkout of their project. A registry that does not
 support agents yet skips the Agents step and says so, without failing setup.
+
+## Repos you have already cloned
+
+A new machine often has its repos cloned before protostar is installed. Setup
+looks for git checkouts in the folder you run it in and in each `--projects`
+folder, and two levels below each: run from your home folder, it finds
+`~/repos/acme-web`; run with `--projects ~/src`, it finds `~/src/work/acme-api`.
+It never looks deeper and never anywhere else. The registry says which of your
+projects each checkout is, by its first commit or its `origin` URL, so a fresh
+clone is recognised.
+
+```console
+$ cd ~ && protostar setup --token-stdin -y < token.txt
+✓ Sign-in: done. Signed in to https://registry.example as alice with the access token 'laptop' (until 2027-03-14 04:09).
+✓ Hooks: done. Claude Code: wrote capture hooks (~/.claude/settings.json)
+✓ Checkouts: found 2 checkouts of your projects in ~; each gets its project's skills, agents and memory.
+  github.com/acme/acme-web (~/repos/acme-web)
+  github.com/acme/data-pipeline (~/repos/data-pipeline)
+✓ Skills: done. Pulled: 3 installed.
+  greet: installed v1
+  deploy-web (github.com/acme/acme-web): installed v1
+  sql-style (github.com/acme/data-pipeline): installed v1
+...
+On this machine now: 3 skills and the memory of github.com/acme/acme-web and github.com/acme/data-pipeline from the registry. Left: another machine's setup, which setup never applies for you.
+```
+
+Each checkout found gets its project's skills, agents and memory by the rules
+of a pull: a file you changed there is kept, never overwritten, and the step
+says how to settle it and in which folder. Nothing is pushed from those
+checkouts; `protostar sync` run in one backs up what changes there. Project
+skills and agents written into a checkout show up in `git status` as untracked
+files. You need not commit them: protostar keeps them in step on the checkout's
+default branch.
 
 ## Keep machines level with `protostar sync`
 
@@ -194,7 +235,8 @@ with the command that adds it. `protostar sync --all` goes back to everything.
 See [Sync one cluster](../reference/commands.md#sync-one-cluster).
 
 On a remote machine, where the browser sign-in cannot come back, sign in with an access token:
-`protostar auth token create --name NAME` on a machine that is signed in prints the `auth login` command to paste there.
+`protostar auth token create --name NAME` on a machine that is signed in prints the token, and
+`protostar setup --token-stdin -y < token.txt` there signs in and sets the machine up in one step.
 See [Remote machines](authenticate.md#remote-machines). In a container, set
 [`PROTOSTAR_TOKEN`](../reference/configuration.md#access-tokens) instead of signing in.
 
