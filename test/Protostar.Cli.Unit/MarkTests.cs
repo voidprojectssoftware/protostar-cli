@@ -13,6 +13,28 @@ public sealed class MarkTests
         Assert.True(Enumerable.Range(0, 50).Select(seed => string.Join('\n', Draw(seed, glyphs: true))).Distinct().Count() > 45);
     }
 
+    [Fact]
+    public void Text_beside_the_mark_is_broken_between_words_to_fit_and_loses_none()
+    {
+        var lines = Mark.Fit(CliInfo.Tagline).ToList();
+
+        Assert.True(lines.Count > 1);
+        Assert.All(lines, l => Assert.True(l.Length <= Mark.TextWidth, l));
+        Assert.Equal(CliInfo.Tagline, string.Join(' ', lines));
+    }
+
+    [Fact]
+    public void Bare_protostar_on_a_machine_with_no_sign_in_says_what_it_is_and_to_start_with_setup()
+    {
+        var welcome = Markup.Remove(string.Join('\n', Commands.DefaultCommand.Lines(signedIn: false)));
+        var signedIn = Markup.Remove(string.Join('\n', Commands.DefaultCommand.Lines(signedIn: true)));
+
+        Assert.Contains("Start here: `protostar setup`", welcome);
+        Assert.DoesNotContain("protostar setup", signedIn);
+        Assert.Contains("`protostar sync`", signedIn);
+        Assert.All(Commands.DefaultCommand.Lines(signedIn: false), l => Assert.True(Markup.Remove(l).Length <= Mark.TextWidth, l));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

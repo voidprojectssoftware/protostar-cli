@@ -1276,7 +1276,7 @@ public sealed class SkillPushServiceTests : IDisposable
         var result = await sut.PushAsync(Request("hello") with { As = "zeta" }, CancellationToken.None);
 
         Assert.Equal(SkillPushRunFailure.InvalidAs, result.Failure);
-        Assert.Contains($"the global skill at {other.Path} is called 'Zeta'", result.Detail);
+        Assert.Contains($"the personal skill at {other.Path} is called 'Zeta'", result.Detail);
         Assert.Empty(api.Pushed);
     }
 
@@ -1396,7 +1396,7 @@ public sealed class SkillPushServiceTests : IDisposable
         var result = await sut.PushAsync(Request("hello") with { As = "zeta" }, CancellationToken.None);
 
         Assert.Equal(SkillPushRunFailure.InvalidAs, result.Failure);
-        Assert.Contains("the registry already has a global skill named 'zeta'", result.Detail);
+        Assert.Contains("the registry already has a personal skill named 'zeta'", result.Detail);
         Assert.Contains("such as 'zeta-3'", result.Detail);
         Assert.Empty(api.Pushed);
         Assert.True(Directory.Exists(hello.Path));

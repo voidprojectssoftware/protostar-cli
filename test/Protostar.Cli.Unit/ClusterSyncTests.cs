@@ -350,7 +350,7 @@ public sealed class ClusterSyncTests : IDisposable
         WriteAgent("helper", "x");
         var second = await Sync();
 
-        Assert.Contains("nothing was uploaded, because the access token in use is read-only", Summary(first));
+        Assert.Contains("nothing was uploaded, because the access token in use is read-only", Summary(first), StringComparison.OrdinalIgnoreCase);
         Assert.Equal("laptop", second.Cluster!.Name);
         Assert.DoesNotContain("helper", Summary(second));
         Assert.Empty(_agents.Pushed);

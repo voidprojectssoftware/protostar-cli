@@ -1226,7 +1226,7 @@ public sealed class SkillPullServiceTests : IDisposable
 
         var entry = Assert.Single(pull.Entries);
         Assert.Equal(SkillPullStatus.OtherProject, entry.Status);
-        Assert.Contains("global skills folder", entry.Message);
+        Assert.Contains("personal skills folder", entry.Message);
         Assert.False(Directory.Exists(Path.Combine(config, "skills")));
     }
 

@@ -32,6 +32,15 @@ public sealed class GroupedHelpTests
     }
 
     [Fact]
+    public void Root_help_opens_with_the_tagline_and_the_command_to_start_with()
+    {
+        var text = Help([]);
+
+        Assert.StartsWith("Backs up things.", text.TrimStart());
+        Assert.True(text.IndexOf("Start here: protostar setup", StringComparison.Ordinal) < text.IndexOf("USAGE:", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Subcommand_help_keeps_spectres_flat_list()
     {
         var text = Help(["skills", "--help"]);
@@ -40,6 +49,7 @@ public sealed class GroupedHelpTests
         Assert.Contains("push", text);
         Assert.DoesNotContain("START:", text);
         Assert.DoesNotContain("ENVIRONMENT:", text);
+        Assert.DoesNotContain("Start here", text);
     }
 
     [Fact]
@@ -67,7 +77,11 @@ public sealed class GroupedHelpTests
         {
             config.SetApplicationName("protostar");
             config.Settings.Console = console;
-            config.SetHelpProvider(new GroupedHelp(config.Settings, [new("Start", ["setup"]), new("Resources", ["skills"])], [new("PROTOSTAR_TOKEN", "An access token.")]));
+            config.SetHelpProvider(new GroupedHelp(config.Settings, [new("Start", ["setup"]), new("Resources", ["skills"])], [new("PROTOSTAR_TOKEN", "An access token.")])
+            {
+                Tagline = "Backs up things.",
+                StartHere = "protostar setup",
+            });
             config.AddCommand<Nothing>("setup").WithDescription("Set up.");
             config.AddCommand<Nothing>("stray").WithDescription("In no group.");
             config.AddCommand<Nothing>("capture").IsHidden();

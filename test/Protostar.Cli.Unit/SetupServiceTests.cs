@@ -819,6 +819,37 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
+    public async Task A_sync_that_brought_skills_down_closes_with_the_milestone_and_one_next_step()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _push.Status = SkillPushStatus.Unchanged;
+        _skills.Status = SkillPullStatus.Installed;
+        _agentPull.Status = AgentPullStatus.UpToDate;
+        _memory.Written = 0;
+
+        var lines = SyncPresenter.Summary(await Sync()).Select(Spectre.Console.Markup.Remove).ToList();
+
+        Assert.Equal(2, lines.Count);
+        Assert.Matches(@"^This machine is level with the registry: 1 skill came down\.$", lines[0]);
+        Assert.Equal("  New Claude Code sessions here pick it up.", lines[1]);
+    }
+
+    [Fact]
+    public async Task A_sync_that_backed_something_up_says_where_it_goes_next()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _push.Status = SkillPushStatus.Created;
+        _skills.Status = SkillPullStatus.UpToDate;
+        _agentPull.Status = AgentPullStatus.UpToDate;
+        _memory.Written = 0;
+
+        var lines = SyncPresenter.Summary(await Sync()).Select(Spectre.Console.Markup.Remove).ToList();
+
+        Assert.Contains("went up", lines[0]);
+        Assert.Equal("  Your other machines get it with `protostar sync`.", lines[^1]);
+    }
+
+    [Fact]
     public async Task Sync_with_nothing_to_do_says_level()
     {
         var summary = await QuietSummary();

@@ -819,7 +819,7 @@ internal sealed class SkillPushService : ISkillPushService
             b.ProjectRoot is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(b.ProjectRoot)),
             StringComparison.Ordinal));
 
-    private static string Describe(SkillScope scope) => scope.ToString().ToLowerInvariant();
+    private static string Describe(SkillScope scope) => SkillsPresenter.ScopeWord(scope);
 
     // The registry's names in one scope (a project, or global when ProjectId is null), or the failure that stops the run.
     private sealed record RegistryNames(Guid? ProjectId, IReadOnlyList<RegistrySkill> Skills, IReadOnlyList<RegistryRemovedSkill> Removed, SkillPushRunResult? Failure);
