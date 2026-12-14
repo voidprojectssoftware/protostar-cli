@@ -195,7 +195,7 @@ public sealed class WhoseItIsTests
         Assert.False(answer);
         var text = output.ToString();
         Assert.Contains("Another machine added 1 item since this machine last synced.", text);
-        Assert.Matches(@"\n    skill sofia-sql-style +from sofia-laptop\n", text);
+        Assert.Matches(@"\r?\n    skill sofia-sql-style +from sofia-laptop\r?\n", text);
         Assert.Contains("Install it here?", text);
     }
 
