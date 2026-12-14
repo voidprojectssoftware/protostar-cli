@@ -33,34 +33,22 @@ internal static class SkillsPresenter
             return 0;
         }
 
-        var table = new Table().Border(TableBorder.Rounded);
-        table.AddColumn("Scope");
-        table.AddColumn("Name");
-        table.AddColumn("Description");
+        var table = new CliTable()
+            .Column("Scope")
+            .Column("Name")
+            .Column("Description", CellFit.Text, drop: 1, max: 80);
         foreach (var skill in result.Skills)
         {
             // The placeholder is markup, so it must not be escaped; a real description must be.
             var description = skill.Description is null
                 ? $"[{Theme.Muted}](no description)[/]"
-                : Markup.Escape(Truncate(skill.Description));
+                : Markup.Escape(skill.Description);
             table.AddRow(
                 Markup.Escape(skill.Scope.ToString().ToLowerInvariant()),
                 Markup.Escape(skill.Name),
                 description);
         }
-        AnsiConsole.Write(table);
+        table.Write();
         return 0;
-    }
-
-    private const string Ellipsis = "...";
-
-    // internal (not private) so the unit suite can exercise the truncation edge cases directly.
-    internal static string Truncate(string text, int max = 80)
-    {
-        if (max <= 0) return string.Empty;
-        if (text.Length <= max) return text;
-        // Too narrow to fit any text plus the ellipsis: just return as many dots as fit.
-        if (max <= Ellipsis.Length) return Ellipsis[..max];
-        return text[..(max - Ellipsis.Length)] + Ellipsis;
     }
 }

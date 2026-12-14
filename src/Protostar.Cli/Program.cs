@@ -348,6 +348,11 @@ app.Configure(config =>
     });
 });
 
+// Spectre lays out for 80 columns when output is not a terminal and ignores COLUMNS, so a captured table wrapped every
+// cell (#255). Every line and table is laid out for this width instead.
+AnsiConsole.Profile.Width = CliTable.OutputWidth(
+    Environment.GetEnvironmentVariable("COLUMNS"), Console.IsOutputRedirected, AnsiConsole.Profile.Width);
+
 // Spectre fails on an option before the first command, and on a lone `-` value, while parsing, before the interceptor could run.
 if ((OptionGuard.CheckRoot(args, commandNames) ?? OptionGuard.CheckLoneDash(args)) is { } misplaced)
 {

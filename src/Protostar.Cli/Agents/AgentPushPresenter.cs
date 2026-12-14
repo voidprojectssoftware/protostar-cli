@@ -28,20 +28,18 @@ internal static class AgentPushPresenter
             return 0;
         }
 
-        var table = new Table().Border(TableBorder.Rounded);
-        table.AddColumn("Scope");
-        table.AddColumn("Name");
-        table.AddColumn("File");
-        table.AddColumn("Result");
+        var table = new CliTable().Column("Scope", CellFit.Path, drop: 1).Column("Name").Column("File", CellFit.Path, drop: 2, min: 16).Column("Result");
         foreach (var entry in result.Entries)
         {
             table.AddRow(
                 Markup.Escape(Scope(entry)),
                 Markup.Escape(entry.Agent.Name ?? "(no name)"),
                 Markup.Escape(entry.Agent.RelativePath),
-                Describe(entry.Outcome));
+                entry.Outcome is { Message: { } message, Status: not AgentPushStatus.Unchanged }
+                    ? Outcome(entry.Outcome) + table.Note(Markup.Escape(message))
+                    : Outcome(entry.Outcome));
         }
-        AnsiConsole.Write(table);
+        table.Write();
 
         var created = result.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Created);
         var unchanged = result.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Unchanged);
@@ -92,19 +90,24 @@ internal static class AgentPushPresenter
             Theme.Line($"  {way}");
     }
 
-    internal static string Describe(AgentPushOutcome outcome) => outcome.Status switch
+    internal static string Describe(AgentPushOutcome outcome) =>
+        outcome.Message is not { } message || outcome.Status == AgentPushStatus.Unchanged ? Outcome(outcome)
+        : outcome.Status == AgentPushStatus.Created ? $"{Outcome(outcome)} {Markup.Escape(message)}"
+        : $"{Outcome(outcome)}: {Markup.Escape(message)}";
+
+    // What a push did, as markup, without the message that explains it, which a table prints under itself.
+    private static string Outcome(AgentPushOutcome outcome) => outcome.Status switch
     {
-        AgentPushStatus.Created when outcome.Message is { } note => $"[{Theme.Ok}]new version v{outcome.Version}[/] {Markup.Escape(note)}",
         AgentPushStatus.Created => $"[{Theme.Ok}]new version v{outcome.Version}[/]",
         AgentPushStatus.Unchanged => $"[{Theme.Muted}]unchanged (v{outcome.Version})[/]",
-        AgentPushStatus.Stale => $"[{Theme.Fail}]changed here and in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[{Theme.Warn}]renamed to {Markup.Escape(renamedTo)} in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Removed => $"[{Theme.Warn}]deleted in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Skipped => $"[{Theme.Warn}]skipped:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Refused => $"[{Theme.Fail}]refused:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        AgentPushStatus.Conflict => $"[{Theme.Fail}]conflict:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        _ => $"[{Theme.Fail}]failed:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        AgentPushStatus.Stale => $"[{Theme.Fail}]changed here and in the registry[/]",
+        AgentPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[{Theme.Warn}]renamed to {Markup.Escape(renamedTo)} in the registry[/]",
+        AgentPushStatus.Removed => $"[{Theme.Warn}]deleted in the registry[/]",
+        AgentPushStatus.Skipped => $"[{Theme.Warn}]skipped[/]",
+        AgentPushStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here[/]",
+        AgentPushStatus.Refused => $"[{Theme.Fail}]refused[/]",
+        AgentPushStatus.Conflict => $"[{Theme.Fail}]conflict[/]",
+        _ => $"[{Theme.Fail}]failed[/]",
     };
 
     private static string Scope(AgentPushEntry entry) =>

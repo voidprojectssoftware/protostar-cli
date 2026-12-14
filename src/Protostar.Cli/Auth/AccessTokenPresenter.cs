@@ -58,7 +58,7 @@ internal static class AccessTokenPresenter
             return 0;
         }
 
-        var table = new Table().Border(TableBorder.Rounded).AddColumns("Name", "Access", "Created", "Expires");
+        var table = new CliTable().Column("Name").Column("Access").Column("Created", drop: 1).Column("Expires");
         foreach (var t in tokens)
         {
             table.AddRow(
@@ -68,7 +68,7 @@ internal static class AccessTokenPresenter
                 t.ExpiresAt <= DateTimeOffset.UtcNow ? $"[{Theme.Fail}]expired {Day(t.ExpiresAt)}[/]" : Day(t.ExpiresAt));
         }
 
-        AnsiConsole.Write(table);
+        table.Write();
         return 0;
     }
 

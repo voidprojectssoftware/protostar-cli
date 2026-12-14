@@ -89,7 +89,7 @@ internal static class SignInPresenter
                 break;
             case SessionVerification.Unreadable:
                 Theme.Line($"{Theme.Failed}[{Theme.Fail}]Could not tell whether this machine is signed in[/] to [{Theme.Muted}]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
-                AnsiConsole.MarkupLine($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
+                Theme.Line($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
                 return 1;
             case SessionVerification.Verified:
                 AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Logged in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
@@ -100,7 +100,7 @@ internal static class SignInPresenter
                 break;
         }
 
-        AnsiConsole.MarkupLine($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
+        Theme.Line($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
         return 0;
     }
 
@@ -108,7 +108,7 @@ internal static class SignInPresenter
     {
         RegistrySource.Flag => "--registry",
         RegistrySource.Environment => AuthConstants.RegistryEnvVar,
-        RegistrySource.ConfigFile => $"{ProtostarPaths.ConfigFile()} (saved by setup or auth login)",
+        RegistrySource.ConfigFile => $"{CliTable.FromHome(ProtostarPaths.ConfigFile())} (saved by setup or auth login)",
         _ => "the built-in default",
     };
 

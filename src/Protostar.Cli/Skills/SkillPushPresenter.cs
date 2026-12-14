@@ -26,18 +26,15 @@ internal static class SkillPushPresenter
             return 0;
         }
 
-        var table = new Table().Border(TableBorder.Rounded);
-        table.AddColumn("Scope");
-        table.AddColumn("Name");
-        table.AddColumn("Result");
+        var table = new CliTable().Column("Scope", CellFit.Path, drop: 1).Column("Name").Column("Result");
         foreach (var entry in result.Entries)
         {
             table.AddRow(
                 Markup.Escape(Scope(entry)),
                 Markup.Escape(entry.Skill.Name),
-                Describe(entry.Outcome));
+                entry.Outcome.Message is { } message ? Outcome(entry.Outcome) + table.Note(Markup.Escape(message)) : Outcome(entry.Outcome));
         }
-        AnsiConsole.Write(table);
+        table.Write();
 
         var created = result.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Created);
         var unchanged = result.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Unchanged);
@@ -102,20 +99,24 @@ internal static class SkillPushPresenter
     }
 
     // Markup for one skill's outcome. The registry's reason is escaped; the colour tags are not.
-    internal static string Describe(SkillPushOutcome outcome) => outcome.Status switch
+    internal static string Describe(SkillPushOutcome outcome) =>
+        outcome.Message is not { } message ? Outcome(outcome)
+        : outcome.Status is SkillPushStatus.Created or SkillPushStatus.Unchanged ? $"{Outcome(outcome)} {Markup.Escape(message)}"
+        : $"{Outcome(outcome)}: {Markup.Escape(message)}";
+
+    // What a push did, as markup, without the message that explains it, which a table prints under itself.
+    private static string Outcome(SkillPushOutcome outcome) => outcome.Status switch
     {
-        SkillPushStatus.Created when outcome.Message is { } note => $"[{Theme.Ok}]new version v{outcome.Version}[/] {Markup.Escape(note)}",
         SkillPushStatus.Created => $"[{Theme.Ok}]new version v{outcome.Version}[/]",
-        SkillPushStatus.Stale => $"[{Theme.Fail}]changed here and in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[{Theme.Warn}]renamed to {Markup.Escape(renamedTo)} in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Removed => $"[{Theme.Warn}]deleted in the registry:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Unchanged when outcome.Message is { } note => $"[{Theme.Muted}]unchanged (v{outcome.Version})[/] {Markup.Escape(note)}",
+        SkillPushStatus.Stale => $"[{Theme.Fail}]changed here and in the registry[/]",
+        SkillPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[{Theme.Warn}]renamed to {Markup.Escape(renamedTo)} in the registry[/]",
+        SkillPushStatus.Removed => $"[{Theme.Warn}]deleted in the registry[/]",
         SkillPushStatus.Unchanged => $"[{Theme.Muted}]unchanged (v{outcome.Version})[/]",
-        SkillPushStatus.Skipped => $"[{Theme.Warn}]skipped:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Refused => $"[{Theme.Fail}]refused:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        SkillPushStatus.Conflict => $"[{Theme.Fail}]conflict:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
-        _ => $"[{Theme.Fail}]failed:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        SkillPushStatus.Skipped => $"[{Theme.Warn}]skipped[/]",
+        SkillPushStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here[/]",
+        SkillPushStatus.Refused => $"[{Theme.Fail}]refused[/]",
+        SkillPushStatus.Conflict => $"[{Theme.Fail}]conflict[/]",
+        _ => $"[{Theme.Fail}]failed[/]",
     };
 
     // "global", or "project" with the registry project it was filed under when the registry said.

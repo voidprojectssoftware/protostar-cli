@@ -30,7 +30,7 @@ internal static class MemoryBrowsePresenter
             AnsiConsole.MarkupLine($"[{Theme.Muted}]In {Markup.Escape(folder)}, this folder's project.[/]");
 
         if (result.Projects.Count > 0)
-            AnsiConsole.Write(Table(result.Projects));
+            Table(result.Projects).Write();
 
         foreach (var skipped in result.Skipped.Where(s => !s.Shared))
             AnsiConsole.MarkupLine($"[{Theme.Warn}]Skipped[/] memory folder {Markup.Escape(skipped.Folder)}: {Markup.Escape(skipped.Reason)}");
@@ -67,13 +67,13 @@ internal static class MemoryBrowsePresenter
             SessionsJson.Code(result.Failure)!, SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog)!, [], json),
     };
 
-    private static Table Table(IReadOnlyList<MemoryListedProject> projects)
+    private static CliTable Table(IReadOnlyList<MemoryListedProject> projects)
     {
-        var table = new Table().Border(TableBorder.Rounded);
-        table.AddColumn("Project");
-        table.AddColumn("File");
-        table.AddColumn(new TableColumn("Versions").RightAligned());
-        table.AddColumn("Machines");
+        var table = new CliTable()
+            .Column("Project", CellFit.Path, min: 10)
+            .Column("File")
+            .Column("Versions", drop: 1, right: true)
+            .Column("Machines", CellFit.Text, min: 20);
         foreach (var project in projects)
         {
             foreach (var (index, file) in project.Files.Index())
@@ -98,7 +98,7 @@ internal static class MemoryBrowsePresenter
             name += $" ({SessionsPresenter.Short(copy.MachineId.ToString())})";
         var text = Markup.Escape(name) + (copy.ThisMachine ? $" [{Theme.Muted}](this machine)[/]" : "") + (copy.Version is { } v ? $" v{v}" : "");
         if (all.Count(c => c.MachineId == copy.MachineId) > 1)
-            text += $" [{Theme.Muted}]{Markup.Escape(copy.Folder)}[/]";
+            text += $" [{Theme.Muted}]{Markup.Escape(CliTable.FromHome(copy.Folder))}[/]";
         if (copy.DeletedAt is not null)
             return text + $" [{Theme.Muted}]deleted there[/]";
         return text + copy.State switch

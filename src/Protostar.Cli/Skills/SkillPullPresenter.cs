@@ -80,29 +80,27 @@ internal static class SkillPullPresenter
 
         var showHarness = result.Skills.Select(s => s.Harness.Id).Distinct().Count() > 1;
         var showProject = result.Skills.Any(s => s.Project is not null);
-        var table = new Table().Border(TableBorder.Rounded);
+        var table = new CliTable();
         if (showHarness)
-            table.AddColumn("Harness");
+            table.Column("Harness", drop: 1);
         if (showProject)
-            table.AddColumn("Project");
-        table.AddColumn("Name");
-        table.AddColumn("Registry");
-        table.AddColumn("This machine");
-        table.AddColumn("Description");
+            table.Column("Project", CellFit.Path, drop: 3);
+        table.Column("Name").Column("Registry").Column("This machine").Column("Description", CellFit.Text, drop: 2, max: 60);
         foreach (var skill in result.Skills)
         {
-            var cells = new List<string>();
+            var cells = new List<CliCell>();
             if (showHarness)
                 cells.Add(Markup.Escape(skill.Harness.Id));
             if (showProject)
                 cells.Add(Project(skill.Project));
             cells.Add(Markup.Escape(skill.Name));
             cells.Add(skill.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
-            cells.Add(Describe(skill, result.Version));
-            cells.Add(Markup.Escape(SkillsPresenter.Truncate(skill.Remote?.Description ?? string.Empty, 60)));
+            var (state, note) = Parts(skill, result.Version);
+            cells.Add(note is null ? state : state + table.Note(Markup.Escape(note)));
+            cells.Add(Markup.Escape(skill.Remote?.Description ?? string.Empty));
             table.AddRow(cells.ToArray());
         }
-        AnsiConsole.Write(table);
+        table.Write();
 
         var pullable = result.Skills.Count(s => s.State is SkillSyncState.NotInstalled or SkillSyncState.UpdateAvailable);
         if (result.Version is { } version)
@@ -151,27 +149,25 @@ internal static class SkillPullPresenter
 
         var showHarness = result.Entries.Select(e => e.Harness.Id).Distinct().Count() > 1;
         var showProject = result.Entries.Any(e => e.Project is not null);
-        var table = new Table().Border(TableBorder.Rounded);
+        var table = new CliTable();
         if (showHarness)
-            table.AddColumn("Harness");
+            table.Column("Harness", drop: 1);
         if (showProject)
-            table.AddColumn("Project");
-        table.AddColumn("Name");
-        table.AddColumn("Result");
-        table.AddColumn("Path");
+            table.Column("Project", CellFit.Path, drop: 3);
+        table.Column("Name").Column("Result").Column("Path", CellFit.Path, drop: 2, min: 16);
         foreach (var entry in result.Entries)
         {
-            var cells = new List<string>();
+            var cells = new List<CliCell>();
             if (showHarness)
                 cells.Add(Markup.Escape(entry.Harness.Id));
             if (showProject)
                 cells.Add(Project(entry.Project));
             cells.Add(Markup.Escape(entry.Name));
-            cells.Add(Describe(entry));
-            cells.Add($"[{Theme.Muted}]{Markup.Escape(entry.Path)}[/]");
+            cells.Add(entry.Message is { } message ? Outcome(entry) + table.Note(Markup.Escape(message)) : Outcome(entry));
+            cells.Add($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(entry.Path))}[/]");
             table.AddRow(cells.ToArray());
         }
-        AnsiConsole.Write(table);
+        table.Write();
 
         int Of(SkillPullStatus status) => result.Entries.Count(e => e.Status == status && !e.Dismissed);
         AnsiConsole.MarkupLine($"From [{Theme.Muted}]{Markup.Escape(authority)}[/]: " + Theme.Counts(
@@ -209,10 +205,25 @@ internal static class SkillPullPresenter
     }
 
     // The states whose text does not already carry the note get it after, when there is one (cli#95's notes on whose a copy is).
-    internal static string Describe(SkillComparison skill, int? version = null) =>
-        skill.Note is { } note && skill.State is SkillSyncState.UpToDate or SkillSyncState.UpdateAvailable or SkillSyncState.LocalOnly
-            ? $"{State(skill, version)} {Markup.Escape(note)}"
-            : State(skill, version);
+    internal static string Describe(SkillComparison skill, int? version = null)
+    {
+        var (state, note) = Parts(skill, version);
+        var labelled = skill.State is SkillSyncState.Conflict or SkillSyncState.OtherProject or SkillSyncState.RemovedInRegistry;
+        return labelled ? $"{state}: {Markup.Escape(note ?? string.Empty)}"
+            : note is null ? state
+            : $"{state} {Markup.Escape(note)}";
+    }
+
+    // The state as markup, and the note that explains it, which a table prints under itself.
+    private static (string State, string? Note) Parts(SkillComparison skill, int? version) => skill.State switch
+    {
+        SkillSyncState.Conflict => ($"[{Theme.Fail}]conflict[/]", skill.Note),
+        SkillSyncState.OtherProject => ($"[{Theme.Muted}]other project[/]", skill.Note),
+        SkillSyncState.RemovedInRegistry when skill.Remote is not null => ($"[{Theme.Warn}]a new skill took this name[/]", skill.Note),
+        SkillSyncState.RemovedInRegistry => ($"[{Theme.Warn}]gone from the registry[/]", skill.Note),
+        SkillSyncState.UpToDate or SkillSyncState.UpdateAvailable or SkillSyncState.LocalOnly => (State(skill, version), skill.Note),
+        _ => (State(skill, version), null),
+    };
 
     private static string State(SkillComparison skill, int? version) => skill.State switch
     {
@@ -227,34 +238,33 @@ internal static class SkillPullPresenter
         SkillSyncState.ChangedBoth => skill.LocalVersion is { } based and > 0
             ? $"[{Theme.Fail}]changed here and in the registry[/] (this copy is based on v{based})"
             : $"[{Theme.Fail}]changed here and in the registry[/]",
-        SkillSyncState.Conflict => $"[{Theme.Fail}]conflict:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
-        SkillSyncState.OtherProject => $"[{Theme.Muted}]other project:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
-        SkillSyncState.RemovedInRegistry when skill.Remote is not null => $"[{Theme.Warn}]a new skill took this name:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
-        SkillSyncState.RemovedInRegistry => $"[{Theme.Warn}]gone from the registry:[/] {Markup.Escape(skill.Note ?? string.Empty)}",
         _ => $"[{Theme.Muted}]only here (not backed up)[/]",
     };
 
     private static string Project(string? project) => project is null ? $"[{Theme.Muted}]global[/]" : Markup.Escape(project);
 
-    internal static string Describe(SkillPullEntry entry)
+    internal static string Describe(SkillPullEntry entry) =>
+        entry.Message is not { } message ? Outcome(entry)
+        : entry.Status is SkillPullStatus.Conflict or SkillPullStatus.OtherProject or SkillPullStatus.FollowedRename
+            or SkillPullStatus.RemovedInRegistry or SkillPullStatus.OffDefaultBranch ? $"{Outcome(entry)}: {Markup.Escape(message)}"
+        : $"{Outcome(entry)} {Markup.Escape(message)}";
+
+    // What a pull did, as markup, without the message that explains it, which a table prints under itself.
+    private static string Outcome(SkillPullEntry entry) => entry.Status switch
     {
-        var text = entry.Status switch
-        {
-            SkillPullStatus.Installed => $"[{Theme.Ok}]installed v{entry.Version}[/]",
-            SkillPullStatus.ChangedBoth => $"[{Theme.Warn}]kept: changed here and in the registry[/]",
-            SkillPullStatus.Updated => $"[{Theme.Ok}]updated to v{entry.Version}[/]",
-            SkillPullStatus.UpToDate => $"[{Theme.Muted}]up to date (v{entry.Version})[/]",
-            SkillPullStatus.LocalChanges => $"[{Theme.Warn}]kept: has local changes[/]",
-            SkillPullStatus.Conflict => $"[{Theme.Fail}]conflict:[/]",
-            SkillPullStatus.OtherProject => $"[{Theme.Muted}]not here:[/]",
-            SkillPullStatus.FollowedRename => $"[{Theme.Ok}]followed the rename:[/]",
-            SkillPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry:[/]",
-            SkillPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry:[/]",
-            SkillPullStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here:[/]",
-            _ => $"[{Theme.Fail}]failed[/]",
-        };
-        return entry.Message is { } message ? $"{text} {Markup.Escape(message)}" : text;
-    }
+        SkillPullStatus.Installed => $"[{Theme.Ok}]installed v{entry.Version}[/]",
+        SkillPullStatus.ChangedBoth => $"[{Theme.Warn}]kept: changed here and in the registry[/]",
+        SkillPullStatus.Updated => $"[{Theme.Ok}]updated to v{entry.Version}[/]",
+        SkillPullStatus.UpToDate => $"[{Theme.Muted}]up to date (v{entry.Version})[/]",
+        SkillPullStatus.LocalChanges => $"[{Theme.Warn}]kept: has local changes[/]",
+        SkillPullStatus.Conflict => $"[{Theme.Fail}]conflict[/]",
+        SkillPullStatus.OtherProject => $"[{Theme.Muted}]not here[/]",
+        SkillPullStatus.FollowedRename => $"[{Theme.Ok}]followed the rename[/]",
+        SkillPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry[/]",
+        SkillPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry[/]",
+        SkillPullStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here[/]",
+        _ => $"[{Theme.Fail}]failed[/]",
+    };
 
     private static string Authority(Uri? registry) => registry?.GetLeftPart(UriPartial.Authority) ?? string.Empty;
 

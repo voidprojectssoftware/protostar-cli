@@ -80,14 +80,14 @@ internal static partial class ConfigurationPresenter
             return 0;
         }
 
-        var table = new Table().Border(TableBorder.Rounded).AddColumns("Machine", "System", "Version", "Entries", "Backed up");
+        var table = new CliTable().Column("Machine").Column("System", drop: 1).Column("Version").Column("Entries", drop: 2).Column("Backed up");
         foreach (var s in snapshots)
         {
             var name = Markup.Escape(s.MachineName) + (s.MachineId == thisMachine ? $" [{Theme.Muted}](this machine)[/]" : "");
             table.AddRow(name, Markup.Escape(s.OperatingSystem), $"{s.Version}", $"{s.Entries}", s.PushedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
         }
 
-        AnsiConsole.Write(table);
+        table.Write();
         return 0;
     }
 
@@ -106,10 +106,10 @@ internal static partial class ConfigurationPresenter
         AnsiConsole.MarkupLine(
             $"[{Theme.Accent}]{Markup.Escape(content.MachineName)}[/] ({Markup.Escape(content.OperatingSystem)}), version {content.Version}, " +
             $"backed up {content.PushedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}.");
-        var table = new Table().Border(TableBorder.Rounded).AddColumns("Entry", "Kind", "Value");
+        var table = new CliTable().Column("Entry").Column("Kind", drop: 1).Column("Value", CellFit.Text, min: 16);
         foreach (var entry in content.Document["entries"]?.AsArray().OfType<JsonObject>() ?? [])
             table.AddRow(Markup.Escape(entry["key"]?.GetValue<string>() ?? ""), Markup.Escape(entry["kind"]?.GetValue<string>() ?? ""), Summary(entry));
-        AnsiConsole.Write(table);
+        table.Write();
         return 0;
     }
 
