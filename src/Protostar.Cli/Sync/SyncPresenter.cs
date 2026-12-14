@@ -72,6 +72,7 @@ internal static class SyncPresenter
         var decisionCount = steps.Sum(s => s.Decisions);
         var notBackedUp = result.NotBackedUp;
         var leftOut = LeftOut(steps);
+        var kept = steps.SelectMany(s => s.KeptLocalChanges).ToList();
 
         var registry = $"[{Theme.Muted}]({Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority))})[/]";
         var cluster = result.Cluster;
@@ -82,7 +83,7 @@ internal static class SyncPresenter
             .. cluster is null ? [] : ClusterPresenter.NewsLines(cluster),
             .. result.ForgotCluster is { } forgot ? new[] { $"This machine no longer keeps to the cluster {ClusterPresenter.Name(forgot)}: it syncs everything." } : [],
         ];
-        if (up is null && down is null && failed.Count + decisionCount + notBackedUp.Count + leftOut.Count == 0)
+        if (up is null && down is null && failed.Count + decisionCount + notBackedUp.Count + leftOut.Count + kept.Count == 0)
         {
             return result.PullOnly
                 ? [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine {has} {registry}.", $"Nothing was uploaded, {ReadOnlyToken}", .. clusterNews]
@@ -92,6 +93,8 @@ internal static class SyncPresenter
         var lines = new List<string> { $"[bold]Summary[/] {registry}{(cluster is null ? "" : $", cluster {ClusterPresenter.Name(cluster.Name)}")}" };
         if (result.PullOnly)
             lines.Add($"  Up: nothing was uploaded, {ReadOnlyToken}");
+        if (kept.Count > 0)
+            lines.Add($"  Kept here: {Markup.Escape(string.Join(", ", kept))}, with local changes that stay on this machine.");
         if (up is not null)
             lines.Add($"  Up: {up}.");
         if (down is not null)
