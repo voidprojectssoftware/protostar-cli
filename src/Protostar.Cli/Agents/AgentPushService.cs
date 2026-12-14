@@ -486,6 +486,7 @@ internal sealed class AgentPushService : IAgentPushService
         var basis = gone || elsewhere ? null : Synced(registry, agent);
         var based = basis?.Version ?? 0;
         var project = ProjectOf(agent);
+        using var source = PushSource.Begin(agent.Path);
 
         var outcome = await _api.PushAgentAsync(registry, accessToken, agent.RelativePath, content, project, based, _machine.Get().Id, cancellationToken);
         var replaced = false;

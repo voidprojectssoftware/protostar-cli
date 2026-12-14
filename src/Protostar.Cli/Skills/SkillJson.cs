@@ -35,14 +35,14 @@ internal static class SkillJson
     public static JsonNode CompareRecord(SkillComparison skill) => JsonSerializer.SerializeToNode(
         new Row(
             "skill", skill.Name, skill.Harness.Id, skill.Project is null ? "global" : "project", skill.Project, skill.State,
-            skill.Remote?.Version, skill.LocalVersion, skill.LocalPath, skill.Remote?.Description, skill.Note, skill.Remote?.Id),
+            skill.Remote?.Version, skill.LocalVersion, skill.LocalPath, skill.Remote?.Description, skill.Note, skill.Remote?.Id, skill.Remote?.Provenance),
         TranscriptJson.Options)!;
 
     /// <summary>A skill found on this machine, not compared with anything.</summary>
     public static JsonNode LocalRecord(DiscoveredSkill skill) => JsonSerializer.SerializeToNode(
         new Row(
             "skill", skill.Name, null, skill.Scope == SkillScope.Global ? "global" : "project", null, null,
-            null, null, skill.Path, skill.Description, null, null),
+            null, null, skill.Path, skill.Description, null, null, null),
         TranscriptJson.Options)!;
 
     /// <summary>The error code for a failure that stopped <c>skills push</c> before it sent anything, or <c>null</c> for none.</summary>
@@ -75,7 +75,7 @@ internal static class SkillJson
 
     private sealed record Row(
         string Type, string Name, string? Harness, string Scope, string? Project, SkillSyncState? State,
-        int? RegistryVersion, int? LocalVersion, string? Path, string? Description, string? Note, Guid? Id);
+        int? RegistryVersion, int? LocalVersion, string? Path, string? Description, string? Note, Guid? Id, RegistryProvenance? Provenance);
 
     private sealed record PushRow(
         string Type, string Name, string Scope, Guid? ProjectId, string? Project, string Path, SkillPushStatus Result, int? Version, string? RenamedTo,

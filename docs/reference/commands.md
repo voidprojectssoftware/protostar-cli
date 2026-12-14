@@ -632,8 +632,9 @@ stored bytes.
 | `--project <DIR>`, `--personal-only`, `--registry` | As for `skills rename`. |
 | `--id <ID>` | The skill's id, as `skills list` prints it, instead of NAME. It finds the skill wherever it is filed, under whatever name it has now. Not with `--local`. Needs a registry that lists `skill-ids`. |
 
-The header names the skill's id. Needs a registry with the `skill-redacted-read` capability; an older one is refused
-by name.
+The header names the skill's id and, from a registry that records where each version came from (capability
+`version-provenance`), the machine that sent the version as it was then and its system, as `from vm-dev-01 (ubuntu
+24.04)`. Needs a registry with the `skill-redacted-read` capability; an older one is refused by name.
 
 ### `protostar skills create NAME`
 
@@ -753,21 +754,24 @@ deleted skill, the delete. Needs a registry that lists versions (capability
 $ protostar skills history rounding
 rounding
 skill · personal · https://localhost:7774
-╭─────────┬──────────────────┬───────────┬───────────╮
-│ Version │ When             │ Machine   │ Change    │
-├─────────┼──────────────────┼───────────┼───────────┤
-│ v3      │ 2026-12-14 03:38 │ vm-dev-01 │ edited    │
-│ v2      │ 2026-12-14 03:38 │ -         │ renamed ¹ │
-│ v2      │ 2026-12-14 03:37 │ vm-dev-01 │ edited    │
-│ v1      │ 2026-12-14 03:37 │ vm-dev-01 │ created   │
-╰─────────┴──────────────────┴───────────┴───────────╯
+╭─────────┬──────────────────┬───────────────────────────┬───────────╮
+│ Version │ When             │ Machine                   │ Change    │
+├─────────┼──────────────────┼───────────────────────────┼───────────┤
+│ v3      │ 2026-12-14 03:38 │ WIN-DESK windows 11 26100 │ edited    │
+│ v2      │ 2026-12-14 03:38 │ -                         │ renamed ¹ │
+│ v2      │ 2026-12-14 03:37 │ vm-dev-01 ubuntu 24.04    │ edited    │
+│ v1      │ 2026-12-14 03:37 │ vm-dev-01                 │ created   │
+╰─────────┴──────────────────┴───────────────────────────┴───────────╯
 ¹ from money-math to rounding
 3 versions. `protostar skills show rounding --version 1` reads one. `protostar skills diff rounding 2 3` compares two.
 ```
 
 A rename keeps every version, so its row shows the version that was current
-then. A machine the registry knows only by id shows the id's first characters,
-and `-` means the pushing client did not say. A skill deleted from the registry
+then. The machine is named as it was when the version was pushed, with the
+system it ran (`ubuntu 24.04`, `windows 11 26100`) from a registry that records
+where each version came from (capability `version-provenance`); a version pushed
+before that shows the machine alone. A machine the registry knows only by id
+shows the id's first characters, and `-` means the pushing client did not say. A skill deleted from the registry
 still has a history: the delete, then each version's number with no time,
 machine or content, which the delete removed. Which skill a name means works as
 for `rename`. `--json` prints the registry's answer as one object.
@@ -981,7 +985,7 @@ which `agents show`, `edit`, `rename` and `delete` take with `--id` instead of t
 ### `protostar agents show [NAME]`
 
 Print an agent's file from the registry with secrets redacted, with its id in the
-header. The agent is found as `agents rename` finds it, or by `--id <ID>` (needs
+header and, as for `skills show`, the machine and system the version came from. The agent is found as `agents rename` finds it, or by `--id <ID>` (needs
 `agent-ids`), wherever it is filed. `--local` prints this machine's file instead, without
 contacting the registry. `--version N` shows an earlier version, and `--json` prints
 one [JSON object](./json-output.md#skills-show-and-agents-show).
@@ -1897,12 +1901,15 @@ here.
 ```console
 $ protostar memories show dns.md --project alpha
 dns.md
-github.com/example/alpha · v2 · from desktop · id 3c1e542b-8170-46ce-adc4-39b9d47ecb34
+github.com/example/alpha · v2 · from desktop (windows 11 26100) · id 3c1e542b-8170-46ce-adc4-39b9d47ecb34
 
 # DNS
 
 Records go in through the API, with token [redacted:github-token].
 ```
+
+`from` names the machine that sent the version as it was then, with its system, from a
+registry that records where each version came from (capability `version-provenance`).
 
 The registry redacts the secrets it recognises. One that cannot redact memory is
 refused, and nothing is read from it (see

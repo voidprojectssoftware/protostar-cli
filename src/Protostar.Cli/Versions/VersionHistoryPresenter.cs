@@ -128,12 +128,24 @@ internal static class VersionHistoryPresenter
         return 0;
     }
 
-    private static string Machine(RegistryHistoryEntry entry) => entry.Machine switch
+    // The machine's name as it was when the version was pushed, else as it is now, then the system it ran, where the registry kept it.
+    private static string Machine(RegistryHistoryEntry entry)
     {
-        null => $"[{Theme.Muted}]-[/]",
-        { Name: { } name } => $"[{Theme.Accent}]{Markup.Escape(name)}[/]",
-        { Id: var id } => $"[{Theme.Muted}]{id.ToString()[..8]}[/]",
-    };
+        var machine = (entry.Provenance?.MachineName ?? entry.Machine?.Name, entry.Machine?.Id ?? entry.Provenance?.MachineId) switch
+        {
+            ({ } name, _) => $"[{Theme.Accent}]{Markup.Escape(name)}[/]",
+            (null, { } id) => $"[{Theme.Muted}]{id.ToString()[..8]}[/]",
+            _ => null,
+        };
+        var system = entry.Provenance?.System is { } known ? $"[{Theme.Muted}]{Markup.Escape(known)}[/]" : null;
+        return (machine, system) switch
+        {
+            ({ } m, { } s) => $"{m} {s}",
+            ({ } m, null) => m,
+            (null, { } s) => s,
+            _ => $"[{Theme.Muted}]-[/]",
+        };
+    }
 
     private static string Change(RegistryHistoryEntry entry, CliTable table) => entry.Change switch
     {

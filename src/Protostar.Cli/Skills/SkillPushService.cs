@@ -623,6 +623,7 @@ internal sealed class SkillPushService : ISkillPushService
         var basis = gone || disowned is not null ? null : Synced(registry, skill);
         var based = basis is null ? 0 : basis.Version;
         var project = ProjectOf(skill);
+        using var source = PushSource.Begin(skill.Path);
 
         var outcome = await _registry.PushSkillAsync(registry, accessToken, skill.Name, files, project, based, _machine.Get().Id, cancellationToken);
         var replacedCurrent = false;
