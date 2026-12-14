@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
@@ -248,13 +249,20 @@ public sealed class SyncStatusTests : IDisposable
     [Fact]
     public async Task A_registry_that_does_not_answer_is_given_up_on_after_the_probe_timeout()
     {
-        var sut = Service(signIn: new FakeSignIn { Hangs = true });
-        var clock = System.Diagnostics.Stopwatch.StartNew();
+        // The probe is timed by a clock the test moves, not the wall clock a loaded runner stretches (#282).
+        var time = new FakeTimeProvider();
+        var sut = Service(signIn: new FakeSignIn { Hangs = true }, time: time);
 
-        var status = await sut.CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+        var checking = sut.CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        time.Advance(SyncStatusService.ProbeTimeout - TimeSpan.FromMilliseconds(1));
+        Assert.False(checking.IsCompleted, "It gave up on the registry before the probe timeout.");
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        // Bounded only so that a probe which never gives up fails the test rather than hanging it.
+        var status = await checking.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(SignInState.Unreachable, status.SignIn);
-        Assert.True(clock.Elapsed < SyncStatusService.ProbeTimeout + TimeSpan.FromSeconds(2), $"took {clock.Elapsed}");
         Assert.Contains(SyncProblem.RegistryUnreachable, status.Problems);
     }
 
@@ -304,23 +312,16 @@ public sealed class SyncStatusTests : IDisposable
         Assert.Empty(status.Problems);
         Assert.False(SyncStatusPresenter.ToJson(status)["hooksChosen"]!.GetValue<bool>());
         var output = new StringWriter();
-        var previous = Spectre.Console.AnsiConsole.Console;
-        Spectre.Console.AnsiConsole.Console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
+        var console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
         {
             Ansi = Spectre.Console.AnsiSupport.No,
             ColorSystem = Spectre.Console.ColorSystemSupport.NoColors,
             Out = new Spectre.Console.AnsiConsoleOutput(output),
             Interactive = Spectre.Console.InteractionSupport.No,
         });
-        Spectre.Console.AnsiConsole.Console.Profile.Width = 1000;
-        try
-        {
+        console.Profile.Width = 1000;
+        using (FlowConsole.Capture(console))
             Assert.Equal(0, SyncStatusPresenter.Render(status, json: false));
-        }
-        finally
-        {
-            Spectre.Console.AnsiConsole.Console = previous;
-        }
 
         var text = output.ToString();
         Assert.Contains("fake: not installed (optional: `protostar install-hooks` backs up as you work)", text);
@@ -452,9 +453,9 @@ public sealed class SyncStatusTests : IDisposable
     private static SyncStatusService Service(
         bool signedIn = true, FakeSignIn? signIn = null, HookChange hooks = HookChange.Removed, FakeLedger? ledger = null,
         IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0, IEnvironmentToken? token = null, ClusterStanding? cluster = null,
-        FakeTokens? tokens = null) =>
+        FakeTokens? tokens = null, TimeProvider? time = null) =>
         new(tokens ?? new FakeTokens(signedIn), token ?? EnvironmentTokens.None, signIn ?? new FakeSignIn(), new FakeHooks(hooks), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
-            new FakeClusterChoice { Standing = cluster }, () => records ?? []);
+            new FakeClusterChoice { Standing = cluster }, () => records ?? [], time ?? TimeProvider.System);
 
     private static readonly string UnreadablePath = Path.Combine(Path.GetTempPath(), "held", "credentials.json");
 

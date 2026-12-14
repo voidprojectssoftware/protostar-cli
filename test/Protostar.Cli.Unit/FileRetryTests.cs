@@ -25,22 +25,38 @@ public sealed class FileRetryTests : IDisposable
     }
 
     [Fact]
-    public async Task A_replace_waits_for_a_reader_of_the_old_file_to_let_go()
+    public void A_replace_waits_for_a_reader_of_the_old_file_to_let_go()
     {
         var (source, target) = Files();
-        using var reader = HoldOpen(target);
+        var reader = HoldOpen(target);
 
         // The failure the issue saw: on Windows a plain move over a file someone is reading is refused.
         if (OperatingSystem.IsWindows())
             Assert.Throws<UnauthorizedAccessException>(() => File.Move(source, target, overwrite: true));
 
-        var replace = Task.Run(() => FileRetry.Replace(source, target));
-        await Task.Delay(300);
-        reader.Dispose();
-        await replace;
+        // The reader lets go once the replace has been refused, not after a delay: a delay raced the retries, and on a
+        // loaded runner the release came after the last of them (#282).
+        var refusals = 0;
+        using (FileRetry.OnRefused(() =>
+        {
+            refusals++;
+            reader.Dispose();
+        }))
+        {
+            try
+            {
+                FileRetry.Replace(source, target);
+            }
+            finally
+            {
+                reader.Dispose();
+            }
+        }
 
         Assert.Equal("new", File.ReadAllText(target));
         Assert.False(File.Exists(source));
+        // On Windows it was refused while the reader held the file and waited for it; elsewhere nothing refuses.
+        Assert.Equal(OperatingSystem.IsWindows() ? 1 : 0, refusals);
     }
 
     [Fact]

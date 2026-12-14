@@ -8,6 +8,11 @@ using Xunit;
 namespace Protostar.Cli.Unit;
 
 /// <summary>When telemetry is on, where it goes, how long it may hold a process, and what a span is called (ADR 0006).</summary>
+/// <remarks>
+/// In HookTelemetryTests' collection: a session started here sets the global <see cref="CliActivity.Root"/>, and run beside
+/// those tests it replaced the root they were asserting on (#282).
+/// </remarks>
+[Collection(nameof(HookTelemetryTests))]
 public sealed class CliTelemetryTests
 {
     private static Func<string, string?> Env(params (string Name, string Value)[] set) =>
