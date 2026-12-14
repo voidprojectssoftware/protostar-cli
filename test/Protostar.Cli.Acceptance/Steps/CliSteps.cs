@@ -132,7 +132,7 @@ public sealed partial class CliSteps : IDisposable
     }
 
     // Features run in parallel and all add to the one credentials file: unlocked, one scenario's write drops another's session.
-    private static readonly Lock Credentials = new();
+    internal static readonly Lock Credentials = new();
 
     // Shared by every scenario through the one config dir, so each scenario that stores a session uses its own registry.
     [Given(@"a stored session for ""(\S+)"" whose access token is (current|expired)")]

@@ -8,9 +8,11 @@ title: Let your agents search your history
 Your coding agent can search everything you have backed up, from every project
 and machine, and read how past work was done: "find the session where we added
 the EF Core migration and do it the same way", or "what did we learn about DNS
-records in the homelab repo". `protostar mcp` serves your sessions and memory to
-the agent as MCP tools. They only read: there is no tool that changes or deletes
-anything.
+records in the homelab repo". `protostar mcp` gives the agent the registry's MCP
+tools, signed in as this machine. Against a current registry those read and
+change everything the registry keeps (skills, agents, memory, sessions, clusters,
+projects and configurations); against an older one they only read your sessions,
+memory and agents.
 
 ## Before you start
 
@@ -40,7 +42,57 @@ your default, pass it to the server:
 Other MCP clients start it the same way: the command is `protostar mcp`, and it
 speaks MCP over standard input and output.
 
-## The tools
+## What it serves
+
+When it starts, `protostar mcp` asks the registry what it can do.
+
+**A registry that lists `mcp-endpoint`** serves MCP itself, at `/mcp`. Then
+`protostar mcp` passes every request through to it, so your agent sees exactly
+the tools the registry lists (`claude mcp list` shows them once connected), with
+the registry's descriptions, and gets new ones as the registry gains them. Each
+tool says whether it reads, changes or deletes. A delete removes one item, and
+only when its `confirm` argument names it in full (the memory file's whole path,
+the skill's `project/name`, the session's whole id); the matching `preview_delete_`
+tool says first what would go.
+
+The one argument it changes is `project: "."`: it becomes the id of the project
+of the folder the agent runs in, which the registry cannot see. A folder nothing
+was backed up from yet has no project, and the call says so.
+
+It signs in as this machine. A stored access token is sent as it is. A browser
+sign-in from `protostar auth login` holds a second token, for `/mcp` only, from
+the same browser visit; a sign-in from an older protostar has none, and the
+server then serves the local tools below and tells the agent (and standard error)
+to run `protostar auth login` again. Restart the agent afterwards: it keeps the
+tools it started with.
+
+**An older registry, or one that is not answering when the agent starts,** gets
+the local tools below, which only read.
+
+## Without the CLI
+
+On a machine without protostar, or for a client other than Claude Code, add the
+registry's endpoint directly. With an access token
+(`protostar auth token create --name NAME` on a machine that is signed in):
+
+```console
+$ claude mcp add --transport http protostar https://registry.example/mcp --header "Authorization: Bearer protostar_pat_..."
+```
+
+Or sign in with the browser as the registry's own MCP client:
+
+```console
+$ claude mcp add --transport http --client-id protostar-mcp protostar https://registry.example/mcp
+```
+
+Neither resolves `project: "."`: name the project instead.
+
+## The local tools
+
+These are the tools `protostar mcp` serves against a registry without `mcp-endpoint`.
+The registry's own `search`, `list_sessions`, `get_session`, `get_session_skills`,
+`get_session_agents`, `get_memory` and `get_agent` take the same arguments and
+return the same fields.
 
 | Tool | Arguments | What it returns |
 |---|---|---|
@@ -84,9 +136,14 @@ An agent's context is finite, so one result is at most 80,000 characters of JSON
 
 ## When a call fails
 
-A failed call is a tool error, never a crash: the server keeps running. The error
-text is the same object `--json` writes, with the same codes, so an agent can
-branch on `code`:
+A failed call is a tool error, never a crash: the server keeps running. Through
+the registry's endpoint, the error text is the registry's problem (`type`,
+`title`, `status`), the same `type` the HTTP API returns; `protostar mcp` adds
+`folder-project-unknown` (for `project: "."` in a folder with no project yet) and
+`registry-unreachable`.
+
+From the local tools, the error text is the same object `--json` writes, with the
+same codes, so an agent can branch on `code`:
 
 ```json
 {"error":{"code":"not_signed_in","message":"Not signed in to https://registry.example. Run `protostar setup` to sign in and set this machine up."}}

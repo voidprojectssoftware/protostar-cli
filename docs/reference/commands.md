@@ -2520,20 +2520,30 @@ $ protostar search '"DNS records"' --kind memory --project homelab --json
 
 ## `protostar mcp`
 
-Serve your backed-up sessions, memory and custom agents to coding agents as MCP tools, over
-standard input and output. Register it with your agent rather than running it
-yourself. [`protostar setup`](#protostar-setup) does this for Claude Code; by hand:
+Give coding agents the registry's MCP tools over standard input and output, signed in as this machine. Register it
+with your agent rather than running it yourself. [`protostar setup`](#protostar-setup) does this for Claude Code; by
+hand:
 
 ```console
 $ claude mcp add --scope user protostar -- protostar mcp
 ```
 
-It serves six read-only tools, `search`, `list_sessions`, `get_session`,
-`get_session_skills`, `get_memory` and `get_agent`, with no tool that changes anything. Everything they return is
-redacted by the registry, and one result is at most 80,000 characters, with long
-sessions paged. It uses the stored sign-in, resolved on every call, and keeps
-standard output for the protocol alone. See
-[Let your agents search your history](../guides/agents-search-history.md).
+When it starts, it asks the registry for its capabilities:
+
+- **A registry that lists `mcp-endpoint`:** it forwards `tools/list` and `tools/call` to the registry's `/mcp`, so the
+  agent gets every tool the registry serves: reading, creating, editing, renaming, moving and deleting skills, agents,
+  memory, sessions, clusters, projects and configurations. A delete names the item in full in `confirm`. The tools and
+  their descriptions are the registry's; `protostar mcp` adds none. The one thing it changes on the way is
+  `project: "."`, which becomes the id of the project of the folder the agent runs in (the registry cannot see that
+  folder). It signs in with the stored access token as it is, or with a browser sign-in's token for `/mcp`, which
+  [`protostar auth login`](#protostar-auth-login) gets in the same browser visit. A sign-in from before that has none:
+  the local tools run, and the server's instructions and standard error say to run `protostar auth login` again.
+- **An older registry, or one it cannot reach or connect to:** it serves its own read-only tools, `search`,
+  `list_sessions`, `get_session`, `get_session_skills`, `get_session_agents`, `get_memory` and `get_agent`. Everything
+  they return is redacted by the registry, and one result is at most 80,000 characters, with long sessions paged.
+
+Either way it keeps standard output for the protocol alone, and a running agent keeps the tools it started with until
+it restarts. See [Let your agents search your history](../guides/agents-search-history.md).
 
 | Option | Description |
 |---|---|
@@ -2761,6 +2771,13 @@ registry that does not answer, saves nothing and says why. The token is stored i
 sign-in is, and this machine is the token's (its name, in the registry). When the browser sign-in starts on a machine
 with no display, or in an SSH session, it prints the two commands of this route on one line.
 See [Remote machines](../get-started/authenticate.md#remote-machines).
+
+A browser sign-in to a registry that lists `mcp-browser-sign-in` signs in twice in the same browser visit, with nothing
+more to click: once for the registry's HTTP API, and once with `resource=<registry>/mcp` for
+[`protostar mcp`](#protostar-mcp), because the registry accepts a token issued for `/mcp` there and nowhere else. Both
+are kept in `credentials.json`, and each is renewed with its own refresh token (the one for `/mcp` with the resource
+named again). If the second one does not come back, the sign-in still succeeds, and `protostar mcp` serves its local
+tools until you sign in again.
 
 ### `protostar auth status`
 

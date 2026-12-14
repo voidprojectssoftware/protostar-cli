@@ -21,7 +21,20 @@ internal static class HistoryServer
         "list_sessions to browse, and get_memory to read a project's memory. Secrets are redacted.";
 
     /// <summary>Serves until standard input closes or <paramref name="cancellationToken"/> fires, and returns the exit code.</summary>
-    public static async Task<int> RunAsync(HistoryTools tools, CancellationToken cancellationToken)
+    public static Task<int> RunAsync(HistoryTools tools, CancellationToken cancellationToken, string? note = null)
+    {
+        var options = new McpServerOptions
+        {
+            ServerInfo = new Implementation { Name = "protostar", Version = CliInfo.Version },
+            ServerInstructions = note is null ? Instructions : $"{Instructions} {note}",
+            ToolCollection = [.. Tools(tools)],
+        };
+        return ServeAsync(options, cancellationToken);
+    }
+
+    /// <summary>Serves <paramref name="options"/> on standard input and output, with standard output kept for the protocol.</summary>
+    /// <remarks>Shared with <see cref="RegistryProxy"/>, so both servers keep standard output the same way.</remarks>
+    internal static async Task<int> ServeAsync(McpServerOptions options, CancellationToken cancellationToken)
     {
         var protocol = Console.OpenStandardOutput();
         Console.SetOut(Console.Error);
@@ -29,13 +42,6 @@ internal static class HistoryServer
 
         // Every tool needs the folder, and a tool that throws tells the client only that it did. Not starting gives the reason.
         _ = ProtostarPaths.ConfigDir();
-
-        var options = new McpServerOptions
-        {
-            ServerInfo = new Implementation { Name = "protostar", Version = CliInfo.Version },
-            ServerInstructions = Instructions,
-            ToolCollection = [.. Tools(tools)],
-        };
 
         await using var transport = new StreamServerTransport(Console.OpenStandardInput(), protocol, "protostar");
         await using var server = McpServer.Create(transport, options);

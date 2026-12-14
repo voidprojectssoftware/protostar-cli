@@ -27,7 +27,7 @@ output and `NO_COLOR` have neither.
 | Agents | Backs up this machine's custom agents, then installs or updates yours from the registry, by the same rules as skills | `protostar agents push`, then `protostar agents pull` |
 | Memory | Backs up this machine's agent memory, then brings yours to each project checked out here, never losing a change made here | `protostar memories push`, then `protostar memories pull` |
 | Configuration | Names the [named configurations](../reference/commands.md#protostar-configs) and the other machines' setups, with the command that previews one, then backs up this machine's Claude Code setup (not with a read-only access token). On a terminal, when one other machine's setup is the obvious match, it shows what that would change here and asks whether to apply it, no by default; otherwise it never applies one for you | `protostar configs push` |
-| MCP server | Registers `protostar mcp` with Claude Code at user scope, once, so your agents can search your history. Leaves an existing `protostar` server alone; without the `claude` command it prints the command to run | `claude mcp add --scope user protostar -- protostar mcp` |
+| MCP server | Registers `protostar mcp` with Claude Code at user scope, once, so your agents get the registry's tools (search, read and change your skills, agents, memory and more; read-only tools against an older registry). Leaves an existing `protostar` server alone; without the `claude` command it prints the command to run | `claude mcp add --scope user protostar -- protostar mcp` |
 | Sessions | Offers to back up the sessions already on this machine | `protostar sessions push` |
 
 Hooks go in before skills are pulled, so a skill you use the moment it arrives
