@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http.Headers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OpenTelemetry;
@@ -25,15 +26,24 @@ internal static class TelemetryPipeline
     /// <summary>The MCP SDK's source, whose server span (<c>tools/call search</c>) is each request's root in <c>mcp</c>.</summary>
     public const string McpSourceName = "Experimental.ModelContextProtocol";
 
-    /// <summary>Starts building both providers on the thread pool and returns at once.</summary>
+    /// <summary>Starts building both providers on the thread pool, and asks the collector whether it is there, and returns at once.</summary>
     /// <remarks>
+    /// <para>
     /// Building them costs a short process most of what telemetry costs (about 150 ms on the dev VM, ADR 0006's probe),
     /// so they are built while <c>Program</c> sets up the command, each on its own thread, and
     /// <see cref="ITelemetrySession.Begin"/> waits for them before the root span starts.
+    /// </para>
+    /// <para>
+    /// The question (<see cref="Probe"/>) is what lets a hook leave quickly when the collector is not answering: without it
+    /// a hook always waited out its whole deadline at exit, on top of building the providers, which a black-holed
+    /// collector made 430 to 480 ms at the median and up to 1050 ms against ADR 0006's 450 ms (cli#263, cli#268).
+    /// </para>
     /// </remarks>
     public static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot)
     {
+        var asked = Stopwatch.GetTimestamp();
         var protocol = Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable));
+        var probe = protocol == OtlpExportProtocol.HttpProtobuf ? Task.Run(() => Probe(endpoint, deadline)) : null;
 
         // mcp has no root: the MCP SDK's server span for each request is the root of its own trace (ADR 0006).
         string[] sources = hasRoot ? [CliActivity.SourceName] : [CliActivity.SourceName, McpSourceName];
@@ -49,9 +59,73 @@ internal static class TelemetryPipeline
             options.SetResourceBuilder(Resource());
             options.IncludeFormattedMessage = true;
             options.AddOtlpExporter(exporter => Configure(exporter, endpoint, protocol, "v1/logs", deadline));
-        })));
+        })).Prepared());
 
-        return new Session(tracer, loggers, deadline, hasRoot);
+        return new Session(tracer, loggers, deadline, hasRoot, probe, asked);
+    }
+
+    /// <summary>Whether the collector answers at all: sends it an empty trace export and says whether any HTTP answer came back.</summary>
+    /// <remarks>
+    /// <para>
+    /// An empty <c>ExportTraceServiceRequest</c> is a valid OTLP request with nothing in it (zero bytes of protobuf), so a
+    /// collector answers it 200 and records nothing. Any status counts as an answer: a 401 from a collector that wants a
+    /// key it was not given is still a collector that is there. It is sent as the exporter would send it (the signal's
+    /// URL and the configured headers), over <see cref="UntracedHttp"/>, so it makes no span and carries no trace context.
+    /// </para>
+    /// <para>
+    /// False when the connection is refused, unreachable or reset, or nothing comes back within <paramref name="deadline"/>.
+    /// Only for <c>http/protobuf</c>; with <c>grpc</c> there is no question, and the process waits its whole deadline.
+    /// </para>
+    /// </remarks>
+    internal static async Task<bool> Probe(TelemetryEndpoint endpoint, TimeSpan deadline)
+    {
+        try
+        {
+            using var http = new HttpClient(UntracedHttp.Handler()) { Timeout = deadline };
+            using var request = new HttpRequestMessage(HttpMethod.Post, SignalEndpoint(endpoint.Endpoint, OtlpExportProtocol.HttpProtobuf, "v1/traces"))
+            {
+                Content = new ByteArrayContent([]),
+            };
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/x-protobuf");
+            foreach (var (name, value) in HeaderPairs(ProbeHeaders(endpoint)))
+                request.Headers.TryAddWithoutValidation(name, value);
+
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception)
+        {
+            // Not there, or not answering: the process will not wait for it at exit.
+            return false;
+        }
+    }
+
+    // The headers the trace exporter sends: from the variables with the variable's endpoint, from config.json with the setting's.
+    private static string? ProbeHeaders(TelemetryEndpoint endpoint) => endpoint.FromEnvironment
+        ? Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_TRACES_HEADERS") ?? Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_HEADERS")
+        : endpoint.Headers;
+
+    /// <summary>The name and value pairs of an OTLP header list (<c>key1=value1,key2=value2</c>, values percent-encoded), skipping malformed entries.</summary>
+    internal static IEnumerable<(string Name, string Value)> HeaderPairs(string? list)
+    {
+        foreach (var entry in (list ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var equals = entry.IndexOf('=');
+            if (equals <= 0)
+                continue;
+            var name = entry[..equals].Trim();
+            var value = Uri.UnescapeDataString(entry[(equals + 1)..].Trim());
+            if (name.Length > 0)
+                yield return (name, value);
+        }
+    }
+
+    // The CLI's logger is made with the factory, on the thread pool, so its first use on the command's thread is not
+    // where the logging provider's code is compiled (about 25 ms on the dev VM). LoggerFactory keeps it by category.
+    private static ILoggerFactory Prepared(this ILoggerFactory loggers)
+    {
+        loggers.CreateLogger(CliLog.Category);
+        return loggers;
     }
 
     /// <summary>The protocol from <c>OTEL_EXPORTER_OTLP_PROTOCOL</c>: <c>grpc</c> when it says so, otherwise <c>http/protobuf</c>.</summary>
@@ -183,17 +257,23 @@ internal static class TelemetryPipeline
         private readonly Task<ILoggerFactory> _loggers;
         private readonly TimeSpan _deadline;
         private readonly bool _hasRoot;
+        private readonly Task<bool>? _probe;
+        private readonly long _asked;
         private Activity? _root;
         private ILogger? _log;
         private string _command = "";
         private bool _threw;
 
-        public Session(Task<TracerProvider> tracer, Task<ILoggerFactory> loggers, TimeSpan deadline, bool hasRoot)
+        /// <param name="probe">Whether the collector answered <see cref="Probe"/>, or <c>null</c> when it was not asked.</param>
+        /// <param name="asked">When it was asked, as a <see cref="Stopwatch"/> timestamp.</param>
+        public Session(Task<TracerProvider> tracer, Task<ILoggerFactory> loggers, TimeSpan deadline, bool hasRoot, Task<bool>? probe, long asked)
         {
             _tracer = tracer;
             _loggers = loggers;
             _deadline = deadline;
             _hasRoot = hasRoot;
+            _probe = probe;
+            _asked = asked;
         }
 
         public ILoggerFactory Loggers => Built(_loggers) ?? NullLoggerFactory.Instance;
@@ -249,8 +329,10 @@ internal static class TelemetryPipeline
         /// <remarks>
         /// Both providers shut down at once, each given the whole deadline, and the process waits for both no longer
         /// than that: two shutdowns one after the other each waited out its own timeout against a black-holed
-        /// collector (798 ms in ADR 0006's probe). The batch threads are background threads, so what has not been sent
-        /// by then is dropped when the process exits: no retry, no queue on disk.
+        /// collector (798 ms in ADR 0006's probe). A collector that has not answered <see cref="Probe"/> is waited for
+        /// only until the deadline counted from start-up, and one that could not be reached not at all, so a dead
+        /// collector costs a hook little more than building the providers. The batch threads are background threads,
+        /// so what has not been sent by then is dropped when the process exits: no retry, no queue on disk.
         /// </remarks>
         public void Dispose()
         {
@@ -264,15 +346,35 @@ internal static class TelemetryPipeline
                 built.Result.Dispose();
             }, TaskScheduler.Default);
             var logs = _loggers.ContinueWith(built => built.Result.Dispose(), TaskScheduler.Default);
+            var sent = Task.WhenAll(traces, logs);
             try
             {
-                var left = _deadline - started.Elapsed;
-                Task.WaitAll([traces, logs], left > TimeSpan.Zero ? left : TimeSpan.Zero);
+                // A collector that has not answered the probe gets no longer than the deadline counted from when it was
+                // asked, at start-up, and one that could not be reached at all gets no wait. Waiting the whole deadline
+                // from here as well is what cost a hook its build time plus 300 ms against a dead collector (cli#268).
+                if (_probe is not null && !Answered(_probe))
+                {
+                    var unanswered = Least(_deadline - Stopwatch.GetElapsedTime(_asked), _deadline - started.Elapsed);
+                    Task.WaitAny([sent, _probe], unanswered);
+                    if (!Answered(_probe))
+                        return;
+                }
+
+                sent.Wait(Least(_deadline - started.Elapsed, _deadline));
             }
             catch (AggregateException)
             {
                 // A provider that failed to build or to shut down has nothing more to send.
             }
+        }
+
+        private static bool Answered(Task<bool> probe) => probe.IsCompletedSuccessfully && probe.Result;
+
+        // The shorter of two spans of time left, never below zero.
+        private static TimeSpan Least(TimeSpan one, TimeSpan other)
+        {
+            var least = one < other ? one : other;
+            return least > TimeSpan.Zero ? least : TimeSpan.Zero;
         }
 
         private static T? Built<T>(Task<T> building)

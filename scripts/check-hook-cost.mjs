@@ -5,6 +5,7 @@
 //   node scripts/check-hook-cost.mjs                    publish as edge.yml does, then measure
 //   node scripts/check-hook-cost.mjs --binary <path>    measure a binary already published
 //   node scripts/check-hook-cost.mjs --runs 30          runs per invocation (default 30)
+//   node scripts/check-hook-cost.mjs --no-namespace     use the host's network even where unshare -rn is allowed
 //
 // Each invocation is run once to warm up, then the runs are interleaved: every round runs each invocation once, in an
 // order rotated each round, so load that drifts during the check falls on all of them alike. Wall time includes
@@ -16,10 +17,11 @@
 // runs have the host's network and every address protostar could reach is pinned: the registry is unroutable and the
 // OTLP endpoint is one of this script's receivers or the black-holed address. The table says which was used.
 //
-// Black holes: a collector that never answers is measured two ways when it can be. "silent" is a local listener that
-// accepts the connection and never answers a request. "unroutable" is 10.255.255.1, whose connection attempt is never
-// answered at all; it is used only when a probe shows it really black-holes (a refused or unreachable address fails
-// fast and would hide a deadline bug), which it does not inside the namespace.
+// Black holes: a collector that never answers is measured two ways. "silent" is a local listener that accepts the
+// connection and never answers a request (a hung collector). "unroutable" is 10.255.255.1, whose connection attempt is
+// never answered at all (a host that is gone, or a firewall that drops). Inside the namespace it is routed to the
+// loopback, which drops packets for an address it does not have. It is used only when a probe shows it really
+// black-holes: a refused or unreachable address fails fast and would hide a deadline bug.
 //
 // Everything happens in a temp folder with its own HOME and PROTOSTAR_CONFIG_DIR. Telemetry goes nowhere but the
 // script's own receivers and the black-holed address.
@@ -51,9 +53,9 @@ if (process.platform === 'win32') {
 
 if (!inside) {
   const binary = option('--binary') ? path.resolve(option('--binary')) : publish();
-  if (canIsolate()) {
+  if (!args.includes('--no-namespace') && canIsolate()) {
     // Re-run this script in a network namespace of its own, with its loopback up, to measure.
-    const result = spawnSync('unshare', ['-rn', 'sh', '-c', 'ip link set lo up && exec "$0" "$@"',
+    const result = spawnSync('unshare', ['-rn', 'sh', '-c', 'ip link set lo up && ip route add 10.255.255.0/24 dev lo && exec "$0" "$@"',
       process.execPath, script, '--inside', '--binary', binary, '--runs', String(runs), '--isolation', 'network namespace (unshare -rn)'],
       { stdio: 'inherit' });
     process.exit(result.status ?? 1);
@@ -104,7 +106,7 @@ async function measure(binary, isolation) {
     invocation.times = [];
     await run(binary, invocation);
   }
-  const answeredBefore = answering.requests;
+  const tracesBefore = answering.traces;
   const connectedBefore = silent.connections;
 
   for (let round = 0; round < runs; round++) {
@@ -134,7 +136,9 @@ async function measure(binary, isolation) {
   ];
   const problems = [];
   // A receiver that heard nothing means telemetry never turned on, and the numbers measure nothing.
-  if (answering.requests - answeredBefore < runs) problems.push(`the answering receiver got ${answering.requests - answeredBefore} requests in ${runs} runs`);
+  // The hook's span may miss its deadline now and then on a slow runner, which ADR 0006 allows; most must arrive.
+  const delivered = answering.traces - tracesBefore;
+  if (delivered < runs / 2) problems.push(`the answering receiver got the hook's spans from ${delivered} of ${runs} runs`);
   if (silent.connections - connectedBefore < runs) problems.push(`the silent receiver got ${silent.connections - connectedBefore} connections in ${runs} runs`);
   const failed = [...invocations].filter(i => i.failure).map(i => `${i.name}: ${i.failure}`);
   problems.push(...failed);
@@ -143,7 +147,7 @@ async function measure(binary, isolation) {
   const lines = [
     `### Hook cost (ADR 0006), ${runs} runs each, interleaved, after one warm-up`,
     '',
-    `Isolation: ${isolation}. Black hole: silent local listener${unroutable ? `, and ${BLACK_HOLE} (probed: it black-holes)` : `; ${BLACK_HOLE} not used (probed: it does not black-hole here)`}. Load average: ${os.loadavg().map(l => l.toFixed(2)).join(', ')} on ${os.cpus().length} CPUs.`,
+    `Isolation: ${isolation}. Black hole: silent local listener${unroutable ? `, and ${BLACK_HOLE} (probed: it black-holes)` : `; ${BLACK_HOLE} not used (probed: it does not black-hole here)`}. Spans delivered to the answering receiver: ${delivered} of ${runs} runs. Load average: ${os.loadavg().map(l => l.toFixed(2)).join(', ')} on ${os.cpus().length} CPUs.`,
     '',
     '| Invocation | p50 | p90 | max |',
     '|---|---|---|---|',
@@ -201,13 +205,15 @@ function run(binary, invocation) {
   });
 }
 
-// An OTLP receiver that answers every request 200, as a collector would.
+// An OTLP receiver that answers every request 200, as a collector would. It counts the trace exports that carried
+// something (protostar also asks with an empty one at start-up, to learn whether the collector is there).
 function answeringReceiver() {
-  const receiver = { requests: 0 };
+  const receiver = { traces: 0 };
   receiver.server = http.createServer((req, res) => {
-    req.resume();
+    let bytes = 0;
+    req.on('data', chunk => { bytes += chunk.length; });
     req.on('end', () => {
-      receiver.requests++;
+      if (req.url.endsWith('/v1/traces') && bytes > 0) receiver.traces++;
       res.writeHead(200, { 'content-type': 'application/x-protobuf' }).end();
     });
   });
