@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
@@ -29,7 +30,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         public string? Registry { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Back up this machine's sessions without asking. Without it, setup asks on a terminal and skips the backup otherwise.")]
+        [Description("Back up this machine's sessions, and apply its cluster's configuration, without asking. Without it, setup asks on a terminal and skips both otherwise.")]
         public bool Yes { get; init; }
 
         [CommandOption("--no-browser")]
@@ -90,6 +91,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             var interaction = SetupPresenter.Interaction(_catalog, SetupPresenter.PushCommand(settings.Registry, settings.HarnessHome), settings.Registry, CaptureRecords.Append) with
             {
                 StepStarted = step => waiting.Say(SetupPresenter.Doing(step, registry)),
+                ConfirmConfiguration = ConfigurationPresenter.AskForCluster(settings.Yes, !request.CanAsk),
             };
             result = await _setup.RunAsync(request, interaction, ctrlC.Token);
         }

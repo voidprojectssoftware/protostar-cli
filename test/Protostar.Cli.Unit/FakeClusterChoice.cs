@@ -16,7 +16,10 @@ internal sealed class FakeClusterChoice : IClusterChoice
 
     public ClusterFilter? Hook { get; set; }
 
-    public Task<ClusterOpening> OpenAsync(ClusterRequest request, CancellationToken cancellationToken) => Task.FromResult(new ClusterOpening(Problem: Problem));
+    /// <summary>The configuration the cluster carries.</summary>
+    public Protostar.Cli.Registry.RemoteClusterMember? Configuration { get; set; }
+
+    public Task<ClusterOpening> OpenAsync(ClusterRequest request, CancellationToken cancellationToken) => Task.FromResult(new ClusterOpening(Report: Report, Problem: Problem) { Configuration = Configuration });
 
     public ClusterReport? Finish(ClusterOpening opening, IReadOnlyList<SetupStepResult> steps) => Problem is null ? Report : null;
 

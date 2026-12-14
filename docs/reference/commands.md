@@ -1,3 +1,6 @@
+| `-y`, `--yes` | Apply the cluster's configuration without asking, after its preview. Needed when input is not a terminal. |
+| The cluster's configuration | Applied last, as [`configs pull NAME`](#protostar-configs) applies it: the preview, then one question. See below. |
+| `configuration:NAME` | A [named configuration](#protostar-configs), by its name or its id. A cluster carries at most one, and `sync` applies it. |
 ---
 sidebar_position: 1
 title: Command reference
@@ -161,6 +164,27 @@ the cluster: from everything, or from another cluster.
   run `protostar sync OTHER` or `protostar sync --all`.
 - The choice is per registry and per machine. Commands you name items to, such as `skills push` and `agents pull`, are
   not limited by it.
+
+#### A cluster's configuration
+
+When the cluster carries a [named configuration](#protostar-configs), `sync` applies it after skills, agents and memory,
+exactly as `protostar configs pull NAME` would: it shows what would change, then asks once. Plain `sync` with no cluster
+never applies a configuration, and the capture hooks never do.
+
+- **Nothing to change:** the step is done, and nothing is asked.
+- **`--yes`:** applied without asking, after the preview. This is how a container syncs.
+- **No terminal and no `--yes`:** nothing is written. The summary names the change as a decision with the commands that
+  settle it, and `sync` exits `1`.
+- **A conflict** (changed here and in the configuration since the last apply) is never forced. It is left as it is here,
+  and the summary gives `protostar configs pull NAME --force`.
+- Secret values stay this machine's. One the configuration names and this machine lacks is listed for
+  `protostar configs secrets`. Protostar's own hooks in `settings.json` are never touched.
+- A configuration renamed in the registry stays in the cluster and is applied under its new name; this machine's record of
+  what it applied follows it, since it is kept by id. One deleted from the registry, or taken out of the cluster, is
+  named once as taken out: what it wrote here stays, and nothing more is applied.
+- With a read-only access token the configuration is still applied: applying only reads the registry.
+
+`setup` does the same on a machine that keeps to a cluster, just before it backs up this machine's setup (so the backup holds what was applied), and its `--yes` also answers this question. With `sync --json` nothing is previewed or asked: `--yes` applies, and without it nothing is written and the summary's `decisions` say so.
 
 | Argument or option | Description |
 |---|---|
@@ -707,8 +731,9 @@ stored bytes.
 | `--project <DIR>`, `--personal-only`, `--registry` | As for `skills rename`. |
 | `--id <ID>` | The skill's id, as `skills list` prints it, instead of NAME. It finds the skill wherever it is filed, under whatever name it has now. Not with `--local`. Needs a registry that lists `skill-ids`. |
 
-The header names the skill's id. Needs a registry with the `skill-redacted-read` capability; an older one is refused
-by name.
+The header names the skill's id and, from a registry that records where each version came from (capability
+`version-provenance`), the machine that sent the version as it was then and its system, as `from vm-dev-01 (ubuntu
+24.04)`. Needs a registry with the `skill-redacted-read` capability; an older one is refused by name.
 
 ### `protostar skills create NAME`
 
@@ -828,21 +853,24 @@ deleted skill, the delete. Needs a registry that lists versions (capability
 $ protostar skills history rounding
 rounding
 skill · personal · https://localhost:7774
-╭─────────┬──────────────────┬───────────┬───────────╮
-│ Version │ When             │ Machine   │ Change    │
-├─────────┼──────────────────┼───────────┼───────────┤
-│ v3      │ 2026-12-14 03:38 │ vm-dev-01 │ edited    │
-│ v2      │ 2026-12-14 03:38 │ -         │ renamed ¹ │
-│ v2      │ 2026-12-14 03:37 │ vm-dev-01 │ edited    │
-│ v1      │ 2026-12-14 03:37 │ vm-dev-01 │ created   │
-╰─────────┴──────────────────┴───────────┴───────────╯
+╭─────────┬──────────────────┬───────────────────────────┬───────────╮
+│ Version │ When             │ Machine                   │ Change    │
+├─────────┼──────────────────┼───────────────────────────┼───────────┤
+│ v3      │ 2026-12-14 03:38 │ WIN-DESK windows 11 26100 │ edited    │
+│ v2      │ 2026-12-14 03:38 │ -                         │ renamed ¹ │
+│ v2      │ 2026-12-14 03:37 │ vm-dev-01 ubuntu 24.04    │ edited    │
+│ v1      │ 2026-12-14 03:37 │ vm-dev-01                 │ created   │
+╰─────────┴──────────────────┴───────────────────────────┴───────────╯
 ¹ from money-math to rounding
 3 versions. `protostar skills show rounding --version 1` reads one. `protostar skills diff rounding 2 3` compares two.
 ```
 
 A rename keeps every version, so its row shows the version that was current
-then. A machine the registry knows only by id shows the id's first characters,
-and `-` means the pushing client did not say. A skill deleted from the registry
+then. The machine is named as it was when the version was pushed, with the
+system it ran (`ubuntu 24.04`, `windows 11 26100`) from a registry that records
+where each version came from (capability `version-provenance`); a version pushed
+before that shows the machine alone. A machine the registry knows only by id
+shows the id's first characters, and `-` means the pushing client did not say. A skill deleted from the registry
 still has a history: the delete, then each version's number with no time,
 machine or content, which the delete removed. Which skill a name means works as
 for `rename`. `--json` prints the registry's answer as one object.
@@ -1056,7 +1084,7 @@ which `agents show`, `edit`, `rename` and `delete` take with `--id` instead of t
 ### `protostar agents show [NAME]`
 
 Print an agent's file from the registry with secrets redacted, with its id in the
-header. The agent is found as `agents rename` finds it, or by `--id <ID>` (needs
+header and, as for `skills show`, the machine and system the version came from. The agent is found as `agents rename` finds it, or by `--id <ID>` (needs
 `agent-ids`), wherever it is filed. `--local` prints this machine's file instead, without
 contacting the registry. `--version N` shows an earlier version, and `--json` prints
 one [JSON object](./json-output.md#skills-show-and-agents-show).
@@ -1585,7 +1613,7 @@ $ protostar machines
 
 ## `protostar clusters`
 
-Group some of your skills, agents and projects under a name, so a machine syncs only those: `protostar sync NAME`
+Group some of your skills, agents and projects, and at most one named configuration, under a name, so a machine syncs only those: `protostar sync NAME`
 makes the machine keep to the cluster from then on, and `protostar sync --all` goes back to everything. A cluster holds references: a member that is renamed
 stays in, and one that is deleted from the registry drops out. A new item that takes a deleted one's name does not join,
 and neither does one restored with `push --force`. A cluster cannot contain another cluster.
@@ -1647,6 +1675,20 @@ Run the one you mean:
 
 A project brings its own skills, agents and memory, so one of its skills or agents cannot be added by itself. The command
 says which project to add. Either every item is added or none is. Adding one that is already in the cluster is not an error.
+
+A cluster carries one configuration. Adding a second is refused, naming the one it has, with the two commands that
+replace it:
+
+```console
+$ protostar clusters add containers configuration:work
+The cluster 'containers' carries the configuration 'global', and a cluster carries only one. Remove 'global' from it first to carry 'work' instead. Nothing changed.
+A cluster carries one configuration. To carry work instead of global:
+  protostar clusters remove containers configuration:global
+  protostar clusters add containers configuration:work
+```
+
+It needs a registry that lists the `cluster-configurations` capability; an older one is refused by name before anything
+is sent.
 
 ### `protostar clusters remove <NAME> <ITEM...>`
 
@@ -1972,12 +2014,15 @@ here.
 ```console
 $ protostar memories show dns.md --project alpha
 dns.md
-github.com/example/alpha · v2 · from desktop · id 3c1e542b-8170-46ce-adc4-39b9d47ecb34
+github.com/example/alpha · v2 · from desktop (windows 11 26100) · id 3c1e542b-8170-46ce-adc4-39b9d47ecb34
 
 # DNS
 
 Records go in through the API, with token [redacted:github-token].
 ```
+
+`from` names the machine that sent the version as it was then, with its system, from a
+registry that records where each version came from (capability `version-provenance`).
 
 The registry redacts the secrets it recognises. One that cannot redact memory is
 refused, and nothing is read from it (see

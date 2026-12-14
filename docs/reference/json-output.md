@@ -284,6 +284,7 @@ with `--local` or because the registry could not be asked, has neither.
 | `file` | string | Agents only: the file's path relative to the agents folder. |
 | `description` | string | The description, from the registry or, when it was not asked, from the copy here. |
 | `note` | string | Why it is a conflict, whose it is, or what happened to it in the registry. |
+| `provenance` | object | Where the registry's current version came from: a [provenance](#provenance) object. Absent when the registry has none, or is older than `version-provenance`. |
 
 When the registry cannot be asked, the array still lists this machine's items, the
 error object goes to standard error, and the exit code is `1`. Each record then has
@@ -350,10 +351,12 @@ nothing on standard output and the error object on standard error.
 | `pullOnly` | boolean | `true` when the access token in use is read-only, so nothing was pushed. |
 | `cluster` | string | The cluster the sync kept to; absent when it synced everything. |
 | `forgotCluster` | string | The cluster `--all` made this machine forget. |
-| `steps` | array | `skills`, `agents` and `memory`, in that order; see below. |
-| `decisions` | array | What only you can settle: a pull record of each skill and agent (`changedBoth`, `localChanges`, `removedInRegistry`, `conflict`), and for memory `{"type":"memoryConflict","directory":...,"copy":...}`, the copy to merge and delete. |
+| `steps` | array | `skills`, `agents` and `memory`, in that order, then `clusterConfiguration` when the cluster carries one; see below. |
+| `decisions` | array | What only you can settle: a pull record of each skill and agent (`changedBoth`, `localChanges`, `removedInRegistry`, `conflict`), and for memory `{"type":"memoryConflict","directory":...,"copy":...}`, the copy to merge and delete. For the cluster's configuration, `{"type":"configurationNotApplied","configuration":...,"changes":N}` when it would change this machine and `--yes` was not given, and `{"type":"configurationConflict","configuration":...,"entries":N}` for entries changed both here and in it (`protostar configs pull NAME --force` settles them). |
 | `kept` | array | With a read-only access token: a pull record of each skill and agent with local changes, kept as they are. Not a decision. |
 | `notBackedUp` | array | Skills and agents the push refused, one sentence each. |
+
+The `clusterConfiguration` step has `step`, `outcome`, `skip` (`declined` never appears with `--json`, which asks nothing), `configuration` (its name), `version` (the one planned), `written` (the keys applied here) and `problems` when it could not be planned. With `--json` nothing is previewed or asked: `--yes` applies, and without it nothing is written.
 
 Each step has `step`, `outcome` (`done`, `alreadyDone`, `needsDecision`, `skipped`,
 `failed`), `skip` when skipped (`noHarness`, `registryTooOld`), `pushed` (the
@@ -418,6 +421,7 @@ machine's file as it is.
 | `description` | string | Agents only: the description. |
 | `content` | string | Agents only: the file's text. |
 | `files` | array | Skills only: one object per file, `SKILL.md` first by path order, with `path`, `size` in bytes, and `content` as text, or `binary: true` and no content for a file that is not text. |
+| `provenance` | object | Read from the registry: where this version came from, a [provenance](#provenance) object. Absent with `--local`, and from a registry older than `version-provenance`. |
 
 ## `memories show`
 
@@ -429,6 +433,25 @@ machine's file as it is.
 | `machineId`, `machineName` | string | The machine that first sent this version. `machineName` is absent once it is no longer registered. |
 | `deletedEverywhere` | boolean | `true` when every machine that had the file deleted it, else absent. |
 | `content` | string | The file's text, with secrets redacted by the registry. |
+| `provenance` | object | Where this version came from, a [provenance](#provenance) object. Absent from a registry older than `version-provenance`. |
+
+## Provenance {#provenance}
+
+Where one version came from, as the registry recorded it when it was pushed (registry ADR 0012). `skills list`,
+`agents list`, `skills show`, `agents show`, `memories show` and the `history` commands' versions carry it. Every
+field is `null` when unknown: a version pushed before the registry kept this has only `machineId`, and a push from an
+older protostar has only the machine's name and system as the machine registered itself.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `machineId` | string (UUID) | The machine that sent it. |
+| `machineName` | string | That machine's name at the time, which a later rename does not change. |
+| `operatingSystem` | string | `windows`, `macos` or `linux`. |
+| `operatingSystemVersion` | string | Its release: `11 26100` on Windows, `ubuntu 24.04` on Linux, `15.2` on macOS. |
+| `architecture` | string | `x64`, `arm64`, and so on. |
+| `cliVersion` | string | The protostar that pushed it. |
+| `harness`, `harnessVersion` | string | The harness the version belongs to (`claude-code`) and its version where protostar could tell it without running it. |
+| `source` | string | The folder or file pushed, home folder as `~`. |
 
 ## `clusters list` and `clusters show` {#cluster-list-and-cluster-show}
 
@@ -441,6 +464,7 @@ machine's file as it is.
 | `createdAt` | time | When it was created. |
 | `skills`, `agents` | array | The personal skills and personal agents in it: `id` and current `name` for each. |
 | `projects` | array | The projects in it, in the same form. Each brings its own skills, agents and memory, which are not listed here. |
+| `configurations` | array | The named configuration it carries, at most one, in the same form. `sync` applies it after a preview. Empty from a registry without `cluster-configurations`. |
 
 ## `machines`
 

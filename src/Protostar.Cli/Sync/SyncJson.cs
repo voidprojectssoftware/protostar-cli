@@ -68,6 +68,8 @@ internal static class SyncJson
         };
         if (step.Skip != SetupSkip.None)
             json["skip"] = Node(step.Skip);
+        if (step.ClusterConfiguration is { } applied)
+            return ClusterConfiguration(json, applied);
 
         var (pushed, pulled, problems) = step.Step switch
         {
@@ -107,6 +109,17 @@ internal static class SyncJson
         return json;
     }
 
+    // The cluster's configuration: which one, the keys written, and why nothing was when nothing was.
+    private static JsonObject ClusterConfiguration(JsonObject json, ClusterConfigurationResult applied)
+    {
+        json["configuration"] = applied.Configuration;
+        json["version"] = applied.Planned?.Value?.Version;
+        json["written"] = new JsonArray([.. (applied.Pulled?.Outcomes ?? []).Where(o => o.Done).Select(o => (JsonNode)JsonValue.Create(o.Key))]);
+        if (applied.Planned is { Value: null } failed)
+            json["problems"] = new JsonArray(JsonValue.Create(failed.Refusal?.Title ?? failed.Detail ?? "The configuration could not be planned."));
+        return json;
+    }
+
     // What only the user can settle, the same items the summary lists under "Needs a decision".
     private static IEnumerable<JsonNode> Decisions(SetupStepResult step) =>
     [
@@ -118,6 +131,12 @@ internal static class SyncJson
             ["directory"] = c.Directory,
             ["copy"] = Path.Combine(c.MemoryFolder, c.Copy),
         }),
+        .. (step.ClusterConfiguration is { Unasked: > 0 } unasked
+            ? [new JsonObject { ["type"] = "configurationNotApplied", ["configuration"] = unasked.Configuration, ["changes"] = unasked.Unasked }]
+            : Array.Empty<JsonNode>()),
+        .. (step.ClusterConfiguration is { Conflicts: > 0 } conflicted
+            ? [new JsonObject { ["type"] = "configurationConflict", ["configuration"] = conflicted.Configuration, ["entries"] = conflicted.Conflicts }]
+            : Array.Empty<JsonNode>()),
     ];
 
     // Local changes a pull-only sync kept, which are not decisions.

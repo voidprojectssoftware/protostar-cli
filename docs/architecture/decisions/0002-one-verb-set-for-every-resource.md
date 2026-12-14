@@ -39,7 +39,9 @@ Four rules hold everywhere:
    accident.
 3. **A name means what it means to `push` today:** a skill's or agent's name, a memory file's path in its project, a
    session's id or a unique start of it, a configuration's name (or `--machine M` for a machine's snapshot), a cluster's name.
-4. **Only `delete` and `config pull` ask first.** Scripts answer with `--yes`.
+4. **Only `delete`, `config pull` and a `sync` that would change configuration ask first.** Scripts answer with `--yes`.
+   (The third was added by cli#215, as registry ADR 0004 decided: a cluster that carries a configuration applies it on
+   `sync` and `setup` after the same preview `config pull` shows.)
 
 ### The verb table
 
@@ -139,7 +141,8 @@ other command that changes something gets it: a script uses the exit code, then 
 
 ### Confirmation
 
-`delete` asks on every resource, and `config pull` asks after its preview. Nothing else in the table asks.
+`delete` asks on every resource, and `config pull` asks after its preview, as does a `sync` or `setup` whose cluster
+carries a configuration that would change this machine. Nothing else in the table asks.
 
 - `-y` or `--yes` answers yes. This is how scripts skip the question, and it is the only way.
 - Without a terminal and without `--yes`, the command changes nothing and exits `1`, as `skills delete` does today.

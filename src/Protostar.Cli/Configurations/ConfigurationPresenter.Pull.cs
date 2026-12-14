@@ -25,7 +25,13 @@ internal static partial class ConfigurationPresenter
         if (Failed(run, catalog) is { } failed)
             return failed;
 
-        var plan = run.Value!;
+        RenderPlan(run.Value!, force);
+        return null;
+    }
+
+    /// <summary>Shows what a plan would do, entry by entry, as <c>configs pull</c> and a sync of a cluster with a configuration show it.</summary>
+    public static void RenderPlan(PullPlan plan, bool force)
+    {
         var source = plan.Source.Name;
         AnsiConsole.MarkupLine(
             $"Pulling [{Theme.Accent}]{Markup.Escape(source)}[/] ({Markup.Escape(plan.Source.Describe)}, version {plan.Version}) " +
@@ -75,8 +81,28 @@ internal static partial class ConfigurationPresenter
         }.Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}");
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine(Markup.Escape(string.Join(", ", counts) + "."));
-        return null;
     }
+
+    /// <summary>How <c>sync</c> and <c>setup</c> ask about the configuration of the cluster they keep to: the preview, then the question <c>configs pull</c> asks.</summary>
+    /// <param name="yes"><c>--yes</c>: write without asking, as a container does.</param>
+    /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
+    /// <param name="json"><c>--json</c>: standard output holds only the result, so nothing is shown and nothing asked; <paramref name="yes"/> alone decides.</param>
+    public static Func<PullPlan, Sync.PullAnswer> AskForCluster(bool yes, bool inputRedirected, bool json = false) => plan =>
+    {
+        if (json)
+            return yes ? Sync.PullAnswer.Write : Sync.PullAnswer.NoTerminal;
+
+        using var paused = Waiting.Pause();
+        AnsiConsole.WriteLine();
+        RenderPlan(plan, force: false);
+        var (exit, flagged) = ConfirmPull(plan, yes, inputRedirected, force: false);
+        return exit switch
+        {
+            null => flagged ? Sync.PullAnswer.Write : Sync.PullAnswer.WriteUntied,
+            0 => Sync.PullAnswer.Declined,
+            _ => Sync.PullAnswer.NoTerminal,
+        };
+    };
 
     /// <summary>Asks whether to write the plan; returns the answers, or the exit code when nothing is to be written.</summary>
     /// <param name="plan">The plan shown.</param>

@@ -44,6 +44,7 @@ internal sealed record RegistryHistory(
 /// <param name="From">A rename's old name.</param>
 /// <param name="To">A rename's new name.</param>
 /// <param name="ContentAvailable">True when the version can be downloaded by its number.</param>
+/// <param name="Provenance">Where a version came from as it was then (registry ADR 0012); <c>null</c> from a registry from before <c>version-provenance</c>.</param>
 internal sealed record RegistryHistoryEntry(
     [property: JsonPropertyName("change")] string Change,
     [property: JsonPropertyName("version")] int Version,
@@ -52,7 +53,8 @@ internal sealed record RegistryHistoryEntry(
     [property: JsonPropertyName("machine")] RegistryHistoryMachine? Machine,
     [property: JsonPropertyName("from")] string? From,
     [property: JsonPropertyName("to")] string? To,
-    [property: JsonPropertyName("contentAvailable")] bool ContentAvailable)
+    [property: JsonPropertyName("contentAvailable")] bool ContentAvailable,
+    [property: JsonPropertyName("provenance")] RegistryProvenance? Provenance = null)
 {
     /// <summary>True for an entry that is a version (<c>created</c> or <c>edited</c>), not a rename or delete.</summary>
     [JsonIgnore]

@@ -96,6 +96,9 @@ internal sealed record RemoteAgentContent
 
     /// <summary>The file's bytes (base64 in JSON).</summary>
     [JsonPropertyName("content")] public byte[] Content { get; init; } = [];
+
+    /// <summary>Where this version came from (registry ADR 0012); <c>null</c> from a registry without <c>version-provenance</c>.</summary>
+    [JsonPropertyName("provenance")] public RegistryProvenance? Provenance { get; init; }
 }
 
 /// <summary>One agent in the caller's registry, described by its current version.</summary>
@@ -109,11 +112,12 @@ internal sealed record RemoteAgentContent
 /// <param name="Path">The current version's file path relative to the agents folder, with <c>/</c> separators, as it was pushed.</param>
 /// <remarks>
 /// <c>Id</c> is the agent's own id (registry ADR 0009), which a rename or a move to another project keeps; <c>null</c> from a
-/// registry older than <c>agent-ids</c>.
+/// registry older than <c>agent-ids</c>. <c>Provenance</c> is where the current version came from (registry ADR 0012); <c>null</c>
+/// from a registry older than <c>version-provenance</c>.
 /// </remarks>
 internal sealed record RegistryAgent(
     string Name, int Version, string ContentHash, Guid? ProjectId, string? ProjectName, int FirstVersion, string? Description = null, string? Path = null,
-    Guid? Id = null)
+    Guid? Id = null, RegistryProvenance? Provenance = null)
 {
     /// <summary>How a rename or delete names it in the route: its id when the registry gave one, else its name.</summary>
     public string Route => Id?.ToString() ?? Name;

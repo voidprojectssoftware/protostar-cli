@@ -110,11 +110,12 @@ internal sealed record SkillProject(Guid MachineId, ProjectFacts Facts);
 /// </param>
 /// <remarks>
 /// <c>Id</c> is the skill's own id (registry ADR 0009), which a rename or a move to another project keeps; <c>null</c> from a
-/// registry older than <c>skill-ids</c>.
+/// registry older than <c>skill-ids</c>. <c>Provenance</c> is where the current version came from (registry ADR 0012); <c>null</c>
+/// from a registry older than <c>version-provenance</c>.
 /// </remarks>
 internal sealed record RegistrySkill(
     string Name, string? Description, int Version, string ContentHash, DateTimeOffset UpdatedAt, Guid? ProjectId = null, string? ProjectName = null,
-    int FirstVersion = 1, Guid? Id = null)
+    int FirstVersion = 1, Guid? Id = null, RegistryProvenance? Provenance = null)
 {
     /// <summary>How a rename or delete names it in the route: its id when the registry gave one, else its name.</summary>
     public string Route => Id?.ToString() ?? Name;
@@ -193,7 +194,9 @@ internal sealed record RegistryRemovedSkill(string Name, Guid? ProjectId, int La
 internal sealed record RegistryRemovedVersion(int Version, string ContentHash);
 
 /// <summary>One version of a skill with every file's bytes.</summary>
-internal sealed record RegistrySkillContent(string Name, int Version, string ContentHash, IReadOnlyList<RegistrySkillFile> Files);
+/// <remarks><paramref name="Provenance"/> is where the version came from; <c>null</c> from a registry from before <c>version-provenance</c>.</remarks>
+internal sealed record RegistrySkillContent(
+    string Name, int Version, string ContentHash, IReadOnlyList<RegistrySkillFile> Files, RegistryProvenance? Provenance = null);
 
 /// <summary>One downloaded file.</summary>
 /// <param name="RelativePath">The path relative to the skill root, as the registry sent it (not yet validated).</param>

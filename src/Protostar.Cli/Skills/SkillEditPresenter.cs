@@ -25,13 +25,17 @@ internal static class SkillEditPresenter
         var files = content.Files.Select(f => (f.RelativePath, (long)f.Content.Length, f.Binary, f.Content)).ToList();
         if (json)
         {
-            SessionsJson.WriteObject(Record(content.Name, skill.ProjectId is null ? "global" : "project", skill.ProjectName, content.Version, null, true, files, skill.Id));
+            var record = Record(content.Name, skill.ProjectId is null ? "global" : "project", skill.ProjectName, content.Version, null, true, files, skill.Id);
+            if (RegistryProvenance.Json(content.Provenance) is { } provenance)
+                record["provenance"] = provenance;
+            SessionsJson.WriteObject(record);
             return 0;
         }
 
         Header(content.Name,
             $"{(skill.ProjectName is { } p ? $"project {p}" : "personal")} · v{content.Version}{(content.Version == skill.Version ? "" : $", not the current v{skill.Version}")} · secrets redacted" +
-            (skill.Id is { } id ? $" · id {id}" : ""));
+            (skill.Id is { } id ? $" · id {id}" : "") +
+            (RegistryProvenance.Compact(content.Provenance) is { } from ? $" · from {from}" : ""));
         Body(files);
         return 0;
     }
