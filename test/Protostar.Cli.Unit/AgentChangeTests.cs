@@ -247,6 +247,33 @@ public sealed class AgentChangeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_rename_leaves_a_file_git_tracks_where_it_is_and_points_at_git_mv()
+    {
+        var (onA, _) = await OnBothMachines("reviewer");
+        Git(_a.Agents, "init", "-q");
+        Git(_a.Agents, "add", "reviewer.md");
+
+        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
+
+        var copy = Assert.Single(result.Copies);
+        Assert.Equal((true, (string?)null), (copy.Renamed, copy.MovedTo));
+        Assert.Contains("git mv", copy.StayedBecause);
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(onA));
+    }
+
+    private static void Git(string directory, params string[] arguments)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        using var process = System.Diagnostics.Process.Start(start)!;
+        var error = process.StandardError.ReadToEnd();
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(process.ExitCode == 0, $"git {string.Join(' ', arguments)} failed: {error}");
+    }
+
+    [Fact]
     public async Task A_rename_leaves_a_file_named_otherwise_where_it_is_without_a_word()
     {
         var onA = Write(Path.Combine(_a.Agents, "mine.md"), FakeAgentApi.File("reviewer", "v1"));
