@@ -190,10 +190,10 @@ edge workflow publishes it, 30 runs each, no network but a local receiver where 
 
 | Budget | Today | Limit |
 |---|---|---|
-| Off: ignored hook p50 minus `--version` p50, same binary | 50 ms (CI, before 11.12's fix) | at most 100 ms |
-| On, receiver answering: ignored hook p50 minus the off p50 | 62 ms (CI, before the fix) | at most 300 ms |
-| On, receiver black-holed: any hook's max minus the off p50 | 374 ms (CI, before the fix) | at most 450 ms |
-| Off, against the base branch: ignored hook p50 minus the base's, same rounds (added with 11.12) | (11.12 measures) | at most 50 ms |
+| Off: ignored hook p50 minus `--version` p50, same binary | 56 ms (CI runner, 11.12) | at most 100 ms |
+| On, receiver answering: ignored hook p50 minus the off p50 | 27 ms (CI runner, 11.12) | at most 300 ms |
+| On, receiver black-holed: any hook's max minus the off p50 | 238 ms (CI runner, 11.12; 374 ms before its fix) | at most 450 ms |
+| Off, against the base branch: ignored hook p50 minus the base's, same rounds (added with 11.12) | -1 ms (CI runner, 11.12) | at most 50 ms |
 | A hook's own 15 s bound | unchanged | unchanged |
 
 Comparing against `--version` from the same run makes the off budget mostly independent of the runner's speed. It
