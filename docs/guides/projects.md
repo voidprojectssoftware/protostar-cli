@@ -26,9 +26,10 @@ called and wherever it lives. So these are all the same project:
 
 Remotes play no part in recognising a repo, so renaming or adding a remote, or
 moving the repo to another owner on GitHub, keeps it the same project. The
-remote is used only for the project's name: `git@github.com:example/demo-app.git`
-and `https://github.com/example/demo-app.git` both show as
-`github.com/example/demo-app`. A repo with no remote is named after its folder.
+remote is used only for the project's origin, which is shown next to its name:
+`git@github.com:example/demo-app.git` and `https://github.com/example/demo-app.git`
+both show as `github.com/example/demo-app`. A repo with no remote has its folder as
+its origin.
 
 **A folder that is not a git repo is recognised by this machine and its path.**
 It is a project of its own, named after the folder, and it works like any other.
@@ -59,6 +60,31 @@ Project skill files that git does not track stay in the folder when you switch
 branches, so an edit made on a feature branch is backed up the next time you sync
 on the default branch in that same checkout.
 
+## Project names
+
+Every project has a short name, such as `demo-app`, that you type wherever a
+project is asked for: `projects link`, `projects rename`, `--project` filters and
+cluster members. A new project is named after the last part of its origin
+(`github.com/example/demo-app` gives `demo-app`); when you already have a project
+of that name it gets `demo-app-2`, then `demo-app-3`. Memory nobody can place
+(a harness folder whose project is gone) gets the folder's last part with
+`-unplaced`, such as `zoe-unplaced`.
+
+The name is yours to change, and backups never change it:
+
+```console
+$ protostar projects rename demo-app-2 demo-fork
+Renamed the project to demo-fork. Its old name is free now, and nothing redirects from it.
+Project  demo-fork
+Origin   github.com/someone/demo-app
+Id       0b6f6c43-8a1d-4f9e-9d55-3c1f1f0e2a71
+```
+
+A name is 1 to 64 letters, digits, `.`, `_` or `-`, starting with a letter or
+digit. Uppercase is stored as lowercase, and no two of your projects can have the
+same name: a rename to a taken name is refused, and the message names the project
+that has it. `protostar projects list` shows every project's name and origin.
+
 ## Check which project a folder is in
 
 Run `protostar projects` in the folder (or pass `--dir <folder>`):
@@ -66,7 +92,8 @@ Run `protostar projects` in the folder (or pass `--dir <folder>`):
 ```console
 $ protostar projects
 Folder         /home/alice/src/demo-app
-Project        github.com/example/demo-app
+Project        demo-app
+Origin         github.com/example/demo-app
 Id             84ae7ab4-363a-4328-b80c-81c5f6495764
 Recognised by  the repo's root commit 720d3077c24b
 Git            root 720d3077c24b on refs/heads/main, origin
@@ -80,7 +107,8 @@ project is filed on this machine:
 ```console
 $ protostar projects --dir ~/src/demo-app/src
 Folder         /home/alice/src/demo-app/src
-Project        github.com/example/demo-app
+Project        demo-app
+Origin         github.com/example/demo-app
 Id             84ae7ab4-363a-4328-b80c-81c5f6495764
 Recognised by  the repo's root commit 720d3077c24b
 Subfolder      src
@@ -100,11 +128,11 @@ folder that is not a git repo, kept on two machines), link it:
 
 ```console
 $ cd ~/notes
-$ protostar projects link github.com/example/demo-app
-Linked this folder to github.com/example/demo-app. Its sessions moved with it.
+$ protostar projects link demo-app
+Linked this folder to demo-app. Its sessions moved with it.
 ```
 
-Give the project's id or its full name, as `protostar projects` shows it. The link
+Give the project's name or id, as `protostar projects list` shows them. The link
 belongs to this folder on this machine, and its sessions move with it. Run it on
 each machine whose folder should join.
 

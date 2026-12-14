@@ -175,16 +175,20 @@ internal static class MemoryProjects
         if (!projects.Ok)
             return (default, MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, projects.Error, registry));
 
-        // The registry's rule for a project filter: an id matches exactly, anything else is text in the name, ignoring case.
+        // The registry's rule for a project filter (registry ADR 0010): an id matches exactly, a whole short name picks that
+        // one project, and anything else is text in the name or the origin, ignoring case.
         var matches = Guid.TryParse(project, out var id)
             ? projects.Value!.Where(p => p.ProjectId == id).ToList()
-            : projects.Value!.Where(p => p.ProjectName.Contains(project, StringComparison.OrdinalIgnoreCase)).ToList();
+            : projects.Value!.Where(p => string.Equals(p.ProjectName, project, StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } named
+                ? named
+                : projects.Value!.Where(p => p.ProjectName.Contains(project, StringComparison.OrdinalIgnoreCase)
+                    || p.ProjectOrigin?.Contains(project, StringComparison.OrdinalIgnoreCase) == true).ToList();
         if (matches.Count == 0)
             return (default, MemoryReadResult.NotFound($"No project with memory matches '{project}'.", registry, projects.Value!));
         if (matches.Count > 1)
         {
-            // A name that is exactly one project's whole name picks it, so a project whose name another contains stays reachable.
-            var exact = matches.Where(p => string.Equals(p.ProjectName, project, StringComparison.OrdinalIgnoreCase)).ToList();
+            // A whole origin that is exactly one project's picks it, as the registry's does.
+            var exact = matches.Where(p => string.Equals(p.ProjectOrigin, project, StringComparison.OrdinalIgnoreCase)).ToList();
             if (exact.Count != 1)
                 return (default, new MemoryReadResult(MemoryReadOutcome.Ambiguous, SessionSyncFailure.None, null, registry, null, matches));
             matches = exact;

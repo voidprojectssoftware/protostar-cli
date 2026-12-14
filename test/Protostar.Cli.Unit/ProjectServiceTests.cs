@@ -347,6 +347,89 @@ public sealed class ProjectServiceTests : IDisposable
     }
 
     // A harness whose only agents are the test's, so no real harness folder is needed.
+    [Fact]
+    public async Task List_returns_the_projects_sorted_by_short_name()
+    {
+        _api.Listed.Add(new RemoteProjectListing { Name = "widget-2", Origin = "github.com/fork/widget" });
+        _api.Listed.Add(new RemoteProjectListing { Name = "widget", Origin = "github.com/acme/widget" });
+
+        var result = await Sut().ListAsync(Registry, CancellationToken.None);
+
+        Assert.Equal(ProjectFailure.None, result.Failure);
+        Assert.Equal(["widget", "widget-2"], result.Projects!.Select(p => p.Name));
+        Assert.Equal("github.com/acme/widget", result.Projects![0].Origin);
+    }
+
+    [Fact]
+    public async Task Rename_sends_the_project_and_the_new_name_as_typed()
+    {
+        var result = await Sut().RenameAsync(Registry, "widget-2", "Widget-Fork", CancellationToken.None);
+
+        Assert.Equal(ProjectFailure.None, result.Failure);
+        Assert.Equal(("widget-2", "Widget-Fork"), _api.LastRename);
+        Assert.Equal("widget-fork", result.Rename!.Project.Name);
+    }
+
+    [Fact]
+    public async Task A_refused_rename_carries_the_registrys_message_naming_the_holder()
+    {
+        _api.RenameError = "Another of your projects is named 'widget' (00000000-0000-0000-0000-000000000001). Rename that one first, or pick another name.";
+
+        var result = await Sut().RenameAsync(Registry, "widget-2", "widget", CancellationToken.None);
+
+        Assert.Equal(ProjectFailure.Refused, result.Failure);
+        Assert.Null(result.Rename);
+        Assert.Equal(_api.RenameError, result.Detail);
+    }
+
+    [Fact]
+    public async Task A_rename_the_registry_could_not_be_reached_for_is_a_failure_not_a_refusal()
+    {
+        _api.RenameError = "Could not reach the registry: connection refused";
+
+        var result = await Sut().RenameAsync(Registry, "widget-2", "widget", CancellationToken.None);
+
+        Assert.Equal(ProjectFailure.Failed, result.Failure);
+    }
+
+    [Fact]
+    public async Task A_read_only_token_is_refused_a_rename_before_it_is_sent_but_may_list()
+    {
+        _session = SessionLookups.ReadOnlyToken(Registry);
+        _api.Listed.Add(new RemoteProjectListing { Name = "widget", Origin = "github.com/acme/widget" });
+
+        var renamed = await Sut().RenameAsync(Registry, "widget", "w", CancellationToken.None);
+        var listed = await Sut().ListAsync(Registry, CancellationToken.None);
+
+        Assert.Equal(ProjectFailure.ReadOnlyToken, renamed.Failure);
+        Assert.Null(_api.LastRename);
+        Assert.Equal(ProjectFailure.None, listed.Failure);
+    }
+
+    [Fact]
+    public async Task A_registry_without_project_names_is_refused_before_a_rename_or_list_is_sent()
+    {
+        _meta.Meta = new RegistryMeta { ApiMajors = [1], Capabilities = [RegistryCapability.Projects] };
+
+        var renamed = await Sut().RenameAsync(Registry, "widget", "w", CancellationToken.None);
+        var listed = await Sut().ListAsync(Registry, CancellationToken.None);
+
+        Assert.Equal(ProjectFailure.Incompatible, renamed.Failure);
+        Assert.Equal("This registry is too old for listing and renaming projects. Update the registry.", renamed.Detail);
+        Assert.Equal(ProjectFailure.Incompatible, listed.Failure);
+        Assert.Equal(0, _api.Calls);
+    }
+
+    [Fact]
+    public async Task Show_still_works_on_a_registry_without_project_names()
+    {
+        _meta.Meta = new RegistryMeta { ApiMajors = [1], Capabilities = [RegistryCapability.Projects] };
+
+        var result = await Sut().ShowAsync(Registry, _folder, CancellationToken.None);
+
+        Assert.Equal(ProjectFailure.None, result.Failure);
+    }
+
     private sealed class AgentHarness(List<DiscoveredAgent> agents) : IHarness, IAgentCapability
     {
         public string Id => "fake";
@@ -406,6 +489,29 @@ public sealed class ProjectServiceTests : IDisposable
 
         public Task<ApiResult<ProjectLinkChange>> UnlinkFolderAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, CancellationToken cancellationToken) =>
             Task.FromResult(Record(machineId, facts, Unlinked));
+
+        /// <summary>What <c>GET /v1/projects</c> answers, in the registry's order.</summary>
+        public List<RemoteProjectListing> Listed { get; } = [];
+
+        /// <summary>When set, the rename is refused with this message.</summary>
+        public string? RenameError { get; set; }
+
+        public (string Project, string Name)? LastRename { get; private set; }
+
+        public Task<ApiResult<IReadOnlyList<RemoteProjectListing>>> ListProjectsAsync(Uri registry, string accessToken, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(Error is null ? ApiResult<IReadOnlyList<RemoteProjectListing>>.Success(Listed) : ApiResult<IReadOnlyList<RemoteProjectListing>>.Fail(Error));
+        }
+
+        public Task<ApiResult<ProjectRename>> RenameProjectAsync(Uri registry, string accessToken, string project, string name, CancellationToken cancellationToken)
+        {
+            Calls++;
+            LastRename = (project, name);
+            return Task.FromResult(RenameError is null
+                ? ApiResult<ProjectRename>.Success(new ProjectRename { Outcome = "renamed", Project = new RemoteProjectListing { Name = name.ToLowerInvariant(), Origin = "github.com/acme/widget" } })
+                : ApiResult<ProjectRename>.Fail(RenameError));
+        }
 
         private ApiResult<T> Record<T>(Guid machineId, ProjectFacts facts, T value)
         {

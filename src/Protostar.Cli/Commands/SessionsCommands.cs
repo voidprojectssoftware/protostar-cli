@@ -163,7 +163,7 @@ internal sealed class SessionsListCommand : AsyncCommand<SessionsListCommand.Set
     public sealed class Settings : LocalSessionsSettings
     {
         [CommandOption("-p|--project <ID|NAME>")]
-        [Description("Only sessions in this project: its id, or text in its name (for example the repo name).")]
+        [Description("Only sessions in this project: its name or id, or text in its name.")]
         public string? Project { get; init; }
 
         [CommandOption("--machine <ID>")]

@@ -102,7 +102,7 @@ internal sealed class MemoryListCommand : AsyncCommand<MemoryListCommand.Setting
     public sealed class Settings : MemorySettings
     {
         [CommandOption("-p|--project <ID|NAME|.>")]
-        [Description("Only this project: its id, text in its name (which may match several), or `.` for this folder's project.")]
+        [Description("Only this project: its name or id, text in its name or origin (which may match several), or `.` for this folder's project.")]
         public string? Project { get; init; }
 
         [CommandOption("--local")]
@@ -141,7 +141,7 @@ internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Setting
         public string Path { get; init; } = "";
 
         [CommandOption("-p|--project <ID|NAME|.>")]
-        [Description("The project: its id, text in its name, or `.` for this folder's project (the default). It need not be checked out here.")]
+        [Description("The project: its name or id, text in its name or origin, or `.` for this folder's project (the default). It need not be checked out here.")]
         public string? Project { get; init; }
 
         [CommandOption("--id <ID>")]
@@ -192,7 +192,7 @@ internal static class MemoryFileNamed
             : !string.IsNullOrWhiteSpace(named.Path) || named.Project is not null ? ValidationResult.Error("--id names the file on its own: give it without a path or --project.")
             : ValidationResult.Success()
         : string.IsNullOrWhiteSpace(named.Path) ? ValidationResult.Error("Give a memory file's path, or its --id. Run `protostar memories list` to see them.")
-        : named.Project is not null && string.IsNullOrWhiteSpace(named.Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
+        : named.Project is not null && string.IsNullOrWhiteSpace(named.Project) ? ValidationResult.Error("--project needs a name or id, text in a name, or `.`.")
         : ValidationResult.Success();
 
     /// <summary>The id given, already validated; <c>null</c> when the file is named by its path.</summary>
@@ -203,7 +203,7 @@ internal static class MemoryFileNamed
 internal abstract class MemoryChangeSettings : MemorySettings
 {
     [CommandOption("-p|--project <ID|NAME|.>")]
-    [Description("The project: its id, text in its name, or `.` for this folder's project (the default). It need not be checked out here.")]
+    [Description("The project: its name or id, text in its name or origin, or `.` for this folder's project (the default). It need not be checked out here.")]
     public string? Project { get; init; }
 
     [CommandOption("--from <FILE>")]
@@ -230,7 +230,7 @@ internal sealed class MemoryCreateSettings : MemoryChangeSettings
 
     public override ValidationResult Validate() =>
         string.IsNullOrWhiteSpace(Path) ? ValidationResult.Error("Give a memory file's path, such as notes.md.")
-        : Project is not null && string.IsNullOrWhiteSpace(Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
+        : Project is not null && string.IsNullOrWhiteSpace(Project) ? ValidationResult.Error("--project needs a name or id, text in a name, or `.`.")
         : ValidationResult.Success();
 }
 
@@ -333,7 +333,7 @@ internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Set
         public string Path { get; init; } = "";
 
         [CommandOption("-p|--project <ID|NAME|.>")]
-        [Description("The project: its id, text in its name, or `.` for this folder's project (the default). It need not be checked out here.")]
+        [Description("The project: its name or id, text in its name or origin, or `.` for this folder's project (the default). It need not be checked out here.")]
         public string? Project { get; init; }
 
         [CommandOption("--id <ID>")]

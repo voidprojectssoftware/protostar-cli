@@ -65,7 +65,7 @@ internal static class MemoryBrowsePresenter
         MemoryReadOutcome.NotFound => ShowError(
             SessionsJson.NotFound, $"{result.Detail} Run `protostar memories list` to see your projects and their files.", result.Candidates, json),
         MemoryReadOutcome.Ambiguous => ShowError(
-            MemoryJson.AmbiguousProject, $"'{request.Project}' matches more than one project with memory. Give its id.", result.Candidates, json),
+            MemoryJson.AmbiguousProject, $"'{request.Project}' matches more than one project with memory. Give its name or id.", result.Candidates, json),
         _ => ShowError(
             SessionsJson.Code(result.Failure)!, SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog)!, [], json),
     };
@@ -144,7 +144,7 @@ internal static class MemoryBrowsePresenter
 
         AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         foreach (var p in projects)
-            AnsiConsole.MarkupLine($"  {p.ProjectId}  {Markup.Escape(p.ProjectName)}");
+            AnsiConsole.MarkupLine($"  {p.ProjectId}  {Markup.Escape(p.ProjectName)}" + (p.ProjectOrigin is { Length: > 0 } origin && origin != p.ProjectName ? $"  [{Theme.Muted}]{Markup.Escape(origin)}[/]" : ""));
         return 1;
     }
 }

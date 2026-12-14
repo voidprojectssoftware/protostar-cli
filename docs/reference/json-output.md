@@ -25,6 +25,8 @@ codes. The output without `--json` is unchanged.
 | `protostar agents show` | One JSON object, the [agent](#skills-show-and-agents-show). |
 | `protostar memories list` | One JSON array of [memory file records](#memory-list). |
 | `protostar memories show` | One JSON object, the [memory file](#memory-show). |
+| `protostar projects list` | One JSON array of [project records](#projects-list-and-projects-rename). |
+| `protostar projects rename` | One JSON object, the [rename](#projects-list-and-projects-rename). |
 | `protostar clusters list` | One JSON array of [cluster records](#cluster-list-and-cluster-show). |
 | `protostar clusters show` | One JSON object, the [cluster](#cluster-list-and-cluster-show). |
 | `protostar machines` | One JSON array of [machine records](#machines). |
@@ -583,6 +585,25 @@ One object: the release notes built into this protostar.
 `protostar update` reads this from the version it installed, so these fields are a
 contract between versions.
 
+## `projects list` and `projects rename` {#projects-list-and-projects-rename}
+
+`projects list` prints one record per project, sorted by name:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string (UUID) | The project's id. |
+| `name` | string | Its short name, unique among your projects, which `projects rename` changes. |
+| `origin` | string | The remote or folder it was seen from, for display. |
+| `createdAt` | time | When the registry first saw it. |
+| `folders` | array | Each folder on each machine its sessions came from: `machineId`, `machine`, `folder`, `lastBackedUpAt`, and `linked` (`true` for a folder linked with `projects link`). |
+
+`projects rename` prints `outcome` (`renamed`, or `unchanged` when it already had
+the name) and `project`, a record as above. A name another of your projects has,
+a name that breaks the rule, or a project the registry does not know is the error
+`refused`, whose message is the registry's (a taken name names the project that
+has it). With a read-only access token nothing is sent: the error is
+`read_only_token`.
+
 ## Errors
 
 When a command fails, standard error holds one object:
@@ -603,13 +624,13 @@ codes add fields of their own, listed below.
 | `invalid_token` | `PROTOSTAR_TOKEN` holds something that is not a protostar access token at all (one starts with `protostar_pat_`), such as a truncated or mistyped value. | every command that has `session_expired` |
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
 | `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memories list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memories show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
-| `read_only_token` | The access token in use is read-only, so there is no push. | `sessions push`, `skills push`, `agents push`, `memories push` |
+| `read_only_token` | The access token in use is read-only, so there is no push. | `sessions push`, `skills push`, `agents push`, `memories push`, `projects rename` |
 | `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. | `auth token list` |
-| `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show` |
+| `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show`; `projects rename` |
 | `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
 | `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
-| `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` and `files`. Give the id. | `memories show`; MCP `get_memory` |
+| `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` (its short name), `origin` and `files`. Give its whole name or id. | `memories show`; MCP `get_memory` |
 | `ambiguous_agent` | More than one of your agents has that name (a personal and a project agent, or several projects). The error adds `agents`: objects with `name`, `projectId`, `project` and `version`. Give `project`. | MCP `get_agent` |
 | `incomplete` | The push ran, but some transcripts failed or were left part way; their records say which. | `sessions push` |
 | `interrupted` | Stopped with Ctrl+C. Nothing is lost; push again to carry on. | `sessions push`, `update` |

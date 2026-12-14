@@ -108,6 +108,9 @@ internal sealed record RemoteMemoryProject
     [JsonPropertyName("projectId")] public Guid ProjectId { get; init; }
     [JsonPropertyName("projectName")] public string ProjectName { get; init; } = "";
 
+    /// <summary>The remote or folder the project was seen from; <c>null</c> from a registry without project names, whose name is the origin.</summary>
+    [JsonPropertyName("projectOrigin")] public string? ProjectOrigin { get; init; }
+
     /// <summary>How many memory files it has, deleted ones included.</summary>
     [JsonPropertyName("files")] public int Files { get; init; }
 
