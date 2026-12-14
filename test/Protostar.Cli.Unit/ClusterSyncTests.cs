@@ -380,7 +380,7 @@ public sealed class ClusterSyncTests : IDisposable
         Assert.Equal(SetupOutcome.Done, result.Steps[^1].Outcome);
         Assert.Equal(["settings/model"], Assert.Single(_configurations.Applied).Keys);
         Assert.False(_configurations.Applied[0].Force);
-        Assert.Contains("Down: 1 skill and 1 configuration entry.", Summary(result));
+        Assert.Contains("1 skill and 1 configuration entry came down.", Summary(result));
     }
 
     [Fact]
