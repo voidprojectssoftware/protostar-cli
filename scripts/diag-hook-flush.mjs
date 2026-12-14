@@ -21,15 +21,12 @@ const binaries = [];
 for (let i = 0; i < args.length; i++) if (args[i] === '--binary') { const [name, file] = args[++i].split(/=(.*)/s); binaries.push({ name, file }); }
 const runs = Number(args[args.indexOf('--runs') + 1] || 30) || 30;
 
-// Each run sends to its own path, /r<id>/v1/traces, so runs at the same time are told apart.
-const requests = new Map();
-let nextId = 0;
+const requests = [];
 const server = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', c => chunks.push(c));
   req.on('end', () => {
-    const id = Number(/^\/r(\d+)\//.exec(req.url)?.[1]);
-    requests.get(id)?.push({ at: Date.now(), path: req.url, body: Buffer.concat(chunks) });
+    requests.push({ at: Date.now(), path: req.url, body: Buffer.concat(chunks) });
     res.writeHead(200, { 'content-type': 'application/x-protobuf' }).end();
   });
 });
@@ -40,7 +37,7 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'protostar-diag-'));
 const env = { ...process.env };
 for (const name of Object.keys(env)) if (/^(PROTOSTAR_|OTEL_|TRACEPARENT$|TRACESTATE$|CLAUDE_)/.test(name)) delete env[name];
 Object.assign(env, { HOME: home, USERPROFILE: home, PROTOSTAR_CONFIG_DIR: path.join(home, 'config'), PROTOSTAR_CLAUDE: path.join(home, 'none'),
-  PROTOSTAR_REGISTRY_URL: 'http://10.255.255.1:9' });
+  PROTOSTAR_REGISTRY_URL: 'http://10.255.255.1:9', OTEL_EXPORTER_OTLP_ENDPOINT: url });
 
 // The root span's end time (unix ms) in an ExportTraceServiceRequest: resource_spans(1) > scope_spans(2) > spans(2) > end_time_unix_nano(8).
 function endTimes(buffer) {
@@ -65,14 +62,11 @@ function endTimes(buffer) {
 
 function run(binary) {
   return new Promise(resolve => {
-    const id = nextId++;
-    const mine = [];
-    requests.set(id, mine);
+    requests.length = 0;
     const started = Date.now();
-    const child = spawn(binary.file, ['capture', '--hook', 'UserPromptSubmit'], { env: { ...env, OTEL_EXPORTER_OTLP_ENDPOINT: `${url}/r${id}` }, stdio: ['pipe', 'ignore', 'ignore'] });
+    const child = spawn(binary.file, ['capture', '--hook', 'UserPromptSubmit'], { env, stdio: ['pipe', 'ignore', 'ignore'] });
     child.on('close', () => {
       const exited = Date.now();
-      const requests = mine;
       const probe = requests.find(r => r.path.endsWith('/v1/traces') && r.body.length === 0);
       const span = requests.find(r => r.path.endsWith('/v1/traces') && r.body.length > 0);
       const end = span ? Math.max(...endTimes(span.body)) : undefined;
@@ -91,29 +85,13 @@ const stat = values => {
 };
 
 const lines = [`### Hook flush diagnostic (cli#302), ${runs} runs each, interleaved, ${os.cpus().length} CPUs, ${process.platform}`, ''];
-// unloaded: one hook at a time. concurrent: each round starts every binary twice at once (hooks beside each other, as
-// in a test suite). half / fully loaded: one hook at a time beside a busy loop on half / every CPU.
-const cpus = os.cpus().length;
-const conditions = [
-  { name: 'unloaded', burners: 0, copies: 0 },
-  { name: 'concurrent (every binary twice at once each round)', burners: 0, copies: 2 },
-  { name: `half loaded (busy loop on ${Math.ceil(cpus / 2)} of ${cpus} CPUs)`, burners: Math.ceil(cpus / 2), copies: 0 },
-  { name: `fully loaded (busy loop on every CPU)`, burners: cpus, copies: 0 },
-];
-for (const condition of conditions) {
-  const load = condition.name;
-  const burners = Array.from({ length: condition.burners }, () => fork(process.argv[1], ['--burn'], { stdio: 'ignore' }));
+for (const load of ['unloaded', 'loaded']) {
+  const burners = load === 'loaded' ? os.cpus().map(() => fork(process.argv[1], ['--burn'], { stdio: 'ignore' })) : [];
   if (burners.length) await new Promise(r => setTimeout(r, 1000));
   const results = new Map(binaries.map(b => [b, []]));
   for (const b of binaries) await run(b);
-  for (let round = 0; round < runs; round++) {
-    if (condition.copies) {
-      const started = binaries.flatMap(b => Array.from({ length: condition.copies }, () => run(b).then(r => results.get(b).push(r))));
-      await Promise.all(started);
-      continue;
-    }
+  for (let round = 0; round < runs; round++)
     for (let i = 0; i < binaries.length; i++) { const b = binaries[(i + round) % binaries.length]; results.get(b).push(await run(b)); }
-  }
   for (const burner of burners) burner.kill();
   lines.push(`**${load}** (p50 / p90 / max, ms; times from spawn)`, '',
     '| Binary | Delivered | Wall | Probe answered | Span arrived | Flush (span end to arrival) |', '|---|---|---|---|---|---|',
