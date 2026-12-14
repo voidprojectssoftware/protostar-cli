@@ -59,6 +59,10 @@ internal sealed record MemoryListedFile(string Path, int? Versions, DateTimeOffs
 
     /// <summary>Whether every version was erased from the registry (<c>memory delete --all-versions</c>).</summary>
     public bool Erased { get; init; }
+
+    /// <summary>The highest version number the registry keeps; <c>null</c> as for <c>Versions</c>.</summary>
+    /// <remarks>Not always <c>Versions</c>: a file created again after an erase is numbered after the erased versions.</remarks>
+    public int? Latest { get; init; }
 }
 
 /// <summary>A project's memory files, by path.</summary>
@@ -197,6 +201,7 @@ internal sealed partial class MemorySyncService
         {
             DeletedAt = file.DeletedAt,
             Erased = file.Erased,
+            Latest = file.Versions.Count == 0 ? null : file.Versions.Max(v => v.Version),
         };
     }
 
@@ -208,9 +213,10 @@ internal sealed partial class MemorySyncService
         {
             var file = files.GetValueOrDefault(path) ?? new MemoryListedFile(path, null, null, []);
             int? version = state is MemoryLocalState.BackedUp or MemoryLocalState.Changed or MemoryLocalState.DeletedHere ? plan.Entries[path].Version : null;
-            // Versions are numbered from 1 without gaps, so a number past the count is one the registry does not hold.
+            // A number past the highest the registry keeps is one it does not hold. Numbers have no gaps, except below a file
+            // created again after an erase, which starts after the erased ones.
             // An erased file has no versions left, which is not the registry losing this one.
-            var missing = asked && state == MemoryLocalState.BackedUp && !file.Erased && !(version <= file.Versions);
+            var missing = asked && state == MemoryLocalState.BackedUp && !file.Erased && !(version <= (file.Latest ?? file.Versions));
             var copy = new MemoryCopy(machine.Id, machine.Name, folder.Directory, version, null, true, missing ? MemoryLocalState.Missing : state);
             files[path] = file with { Copies = [.. file.Copies.Where(c => !(c.ThisMachine && c.Folder == folder.Directory)), copy] };
         }

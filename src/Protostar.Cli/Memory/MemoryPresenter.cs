@@ -49,8 +49,10 @@ internal static class MemoryPresenter
         var projects = result.Folders.Count(f => f.Uploaded + f.Deleted > 0);
         if (result.Folders.Count == 0)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]No agent memory found on this machine.[/]");
-        else if (uploaded + deleted == 0 && result.Complete)
+        else if (uploaded + deleted == 0 && result.Complete && result.Folders.All(f => f.Erased.Count == 0))
             AnsiConsole.MarkupLine($"Memory for {SessionsPresenter.Count(result.Folders.Count, "project")} was already up to date in [{Theme.Muted}]{authority}[/].");
+        else if (uploaded + deleted == 0 && result.Complete)
+            AnsiConsole.MarkupLine($"Nothing else to back up for {SessionsPresenter.Count(result.Folders.Count, "project")} in [{Theme.Muted}]{authority}[/].");
         else
             AnsiConsole.MarkupLine(
                 $"Backed up {SessionsPresenter.Count(uploaded, "file")} for {SessionsPresenter.Count(projects, "project")} from [{Theme.Muted}]{machine}[/]" +

@@ -50,6 +50,9 @@ internal sealed record MemoryDeleteResult(MemoryDeleteOutcome Outcome, SessionSy
 
     public string? ProjectName { get; init; }
 
+    /// <summary>The <c>--project</c> the command was given, for the commands it prints.</summary>
+    public string Project { get; init; } = ".";
+
     /// <summary>The versions kept after a delete, or erased.</summary>
     public int Versions { get; init; }
 
@@ -128,7 +131,7 @@ internal sealed partial class MemorySyncService
         var request = target.Request;
         var result = new MemoryDeleteResult(MemoryDeleteOutcome.Deleted, SessionSyncFailure.None, null, target.Registry)
         {
-            Path = request.Path, ProjectName = target.ProjectName, CopiesHere = target.CopiesHere,
+            Path = request.Path, Project = request.Project, ProjectName = target.ProjectName, CopiesHere = target.CopiesHere,
         };
         var answer = await _api.DeleteMemoryFileAsync(target.Registry, target.AccessToken, target.ProjectId, request.Path, request.AllVersions, cancellationToken);
         if (!answer.Ok)

@@ -30,8 +30,9 @@ internal static class MemoryDeletePresenter
         else
         {
             AnsiConsole.MarkupLine(
-                $"This deletes {path} in {project} from {registry} for every machine. Its {Versions(target.Versions)} stay in the registry: " +
-                $"{Markup.Escape(ShellWord.Inline($"protostar memory show {request.Path} --version {target.Versions}"))} still reads them, and an edit on any machine brings the file back.");
+                $"This deletes {path} in {project} from {registry} for every machine. Its {Versions(target.Versions)} {(target.Versions == 1 ? "stays" : "stay")} in the registry, " +
+                "and an edit on any machine brings the file back. Read one with:");
+            Theme.Line($"  {Markup.Escape(ShellWord.Inline(ShowCommand(request.Path, request.Project, target.Versions)))}");
             AnsiConsole.MarkupLine($"[{Theme.Warn}]Anything secret written in it stays too.[/] To erase every version instead, add --all-versions.");
         }
 
@@ -47,7 +48,7 @@ internal static class MemoryDeletePresenter
             return 1;
         }
 
-        if (AnsiConsole.Confirm(request.AllVersions ? $"Erase {path} and all {Versions(target.Versions)}?" : $"Delete {path}?", defaultValue: false))
+        if (AnsiConsole.Confirm(request.AllVersions ? $"Erase {path} with {Versions(target.Versions)}?" : $"Delete {path}?", defaultValue: false))
             return null;
         AnsiConsole.MarkupLine("Not deleted.");
         return 0;
@@ -61,8 +62,8 @@ internal static class MemoryDeletePresenter
         switch (result.Outcome)
         {
             case MemoryDeleteOutcome.Deleted:
-                Theme.Line($"{Theme.Done}Deleted {path} in {project} for every machine. Its {Versions(result.Versions)} are kept.");
-                Theme.Line($"  Read the last with {Markup.Escape(ShellWord.Inline($"protostar memory show {result.Path} --version {result.Versions}"))}.");
+                Theme.Line($"{Theme.Done}Deleted {path} in {project} for every machine. Its {Versions(result.Versions)} {(result.Versions == 1 ? "is" : "are")} kept.");
+                Theme.Line($"  Read the last with {Markup.Escape(ShellWord.Inline(ShowCommand(result.Path, result.Project, result.Versions)))}.");
                 Untouched(result);
                 return 0;
 
@@ -99,6 +100,10 @@ internal static class MemoryDeletePresenter
         if (result.CopiesHere.Count == 0)
             Theme.Line($"  [{Theme.Muted}]No local file was touched.[/]");
     }
+
+    // The project is named only when the command named one, so the line runs from wherever the delete did.
+    private static FormattableString ShowCommand(string path, string project, int version) =>
+        project == "." ? (FormattableString)$"protostar memory show {path} --version {version}" : $"protostar memory show {path} --project {project} --version {version}";
 
     private static string Versions(int count) => count == 1 ? "1 version" : $"{count} versions";
 }

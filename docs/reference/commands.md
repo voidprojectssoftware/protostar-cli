@@ -1270,7 +1270,8 @@ Skipped memory folder -tmp-scratch: No transcript records the folder it belongs
 to, so its project is unknown.
 ```
 
-**Versions** is how many versions the registry keeps, numbered from 1. Read any of
+**Versions** is how many versions the registry keeps, numbered from 1 (a file created again after
+[`memory delete --all-versions`](#protostar-memory-delete-path) is numbered after the erased ones). Read any of
 them with [`memory show --version`](#protostar-memory-show-path). **Machines** shows
 the version each machine last sent or pulled. A pull tells the registry which files it
 took, when the registry supports it (and not with a read-only access token); a machine that pulled with
@@ -1377,8 +1378,9 @@ machine.
 ```console
 $ protostar memory delete notes/old.md
 This deletes notes/old.md in github.com/example/alpha from registry.example for every
-machine. Its 3 versions stay in the registry: `protostar memory show notes/old.md
---version 3` still reads them, and an edit on any machine brings the file back.
+machine. Its 3 versions stay in the registry, and an edit on any machine brings the
+file back. Read one with:
+  `protostar memory show notes/old.md --version 3`
 Anything secret written in it stays too. To erase every version instead, add
 --all-versions.
 This machine keeps its copy at /home/me/.claude/projects/-home-me-src-alpha/memory/notes/old.md.
