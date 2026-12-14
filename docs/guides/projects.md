@@ -39,6 +39,26 @@ A shallow clone (`git clone --depth 1`) cannot be trusted to know its first
 commit, so it is matched by its remote once a full clone of that repo has been
 backed up, and by machine and path until then.
 
+## Project skills sync from the default branch
+
+Project skills and project agents sync only in a checkout that is on the repo's
+default branch. In a feature-branch checkout or worktree, or on a detached HEAD,
+`skills push`, `skills pull`, `agents push`, `agents pull`, `setup`, `sync` and the
+capture hook leave them alone: nothing is uploaded, nothing in the working tree is
+written, and nothing waits for a decision. Each command lists them with a line such
+as `not synced here: On branch feature/x; project skills sync only from main`, and
+the hook writes the same line to `~/.protostar/capture.log`. Your global skills and
+personal agents sync from anywhere.
+
+The default branch is the one `origin/HEAD` points at. Without it, it is `main` or
+`master`, when exactly one of the two exists. When neither tells, the checkout
+syncs as before and the command says so once; `git remote set-head origin --auto`
+sets `origin/HEAD` from the remote.
+
+Project skill files that git does not track stay in the folder when you switch
+branches, so an edit made on a feature branch is backed up the next time you sync
+on the default branch in that same checkout.
+
 ## Check which project a folder is in
 
 Run `protostar project` in the folder (or pass `--dir <folder>`):

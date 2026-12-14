@@ -41,6 +41,7 @@ public sealed class SkillPushServiceTests : IDisposable
     // Registry skills the ledger records were synced from, listed by every registry Build makes.
     private readonly List<RegistrySkill> _inRegistry = [];
     private readonly FakeFacts _facts = new();
+    private FakeBranches _branches = new(new CheckoutBranch(BranchState.NotGit, null, null));
     private readonly FakeProjects _projects = new();
 
     private (ISkillPushService Sut, FakeRegistryApi Api) Build(
@@ -48,8 +49,51 @@ public sealed class SkillPushServiceTests : IDisposable
     {
         api ??= new FakeRegistryApi();
         api.Skills.AddRange(_inRegistry.Where(r => !api.Skills.Contains(r)));
-        var sut = new SkillPushService(new FakeSkillService(skills.ToList()), new FakeTokens(lookup ?? SessionLookups.Of(session)), api, new RegistryCapabilities(api), _ledger, _facts, new FakeMachine(), _projects);
+        var sut = new SkillPushService(new FakeSkillService(skills.ToList()), new FakeTokens(lookup ?? SessionLookups.Of(session)), api, new RegistryCapabilities(api), _ledger, _facts, new FakeMachine(), _projects, _branches);
         return (sut, api);
+    }
+
+    [Fact]
+    public async Task A_changed_project_skill_off_the_default_branch_is_not_sent_and_says_why()
+    {
+        _branches = new FakeBranches(new CheckoutBranch(BranchState.OffDefault, "feature/x", "main"));
+        var (sut, api) = Build([Skill("deploy", SkillScope.Project), Skill("alpha")], Session());
+
+        var result = await sut.PushAsync(Request(), CancellationToken.None);
+
+        var held = Assert.Single(result.Entries, e => e.Skill.Scope == SkillScope.Project);
+        Assert.Equal(SkillPushStatus.OffDefaultBranch, held.Outcome.Status);
+        Assert.Equal("On branch feature/x; project skills sync only from main.", held.Outcome.Message);
+        Assert.Equal("alpha", Assert.Single(api.Pushed).Name); // a global skill is not affected
+        Assert.True(result.Succeeded);
+        Assert.Null(result.Warning);
+    }
+
+    [Fact]
+    public async Task From_the_hook_an_off_branch_project_skill_costs_no_request()
+    {
+        _branches = new FakeBranches(new CheckoutBranch(BranchState.OffDefault, null, "main"));
+        var (sut, api) = Build([Skill("deploy", SkillScope.Project)], Session());
+
+        var result = await sut.PushAsync(Request() with { FromHook = true }, CancellationToken.None);
+
+        Assert.Equal("On a detached HEAD; project skills sync only from main.", Assert.Single(result.Entries).Outcome.Message);
+        Assert.Empty(api.Pushed);
+        Assert.Equal(0, api.MetaCalls);
+        Assert.Equal(0, api.ListCalls);
+    }
+
+    [Fact]
+    public async Task With_no_default_branch_to_tell_a_project_skill_is_pushed_as_before_and_the_run_says_so()
+    {
+        _branches = new FakeBranches(new CheckoutBranch(BranchState.DefaultUnknown, "trunk", null));
+        var (sut, api) = Build([Skill("deploy", SkillScope.Project)], Session());
+
+        var result = await sut.PushAsync(Request(), CancellationToken.None);
+
+        Assert.Equal(SkillPushStatus.Created, Assert.Single(result.Entries).Outcome.Status);
+        Assert.Single(api.Pushed);
+        Assert.StartsWith("Could not tell this repo's default branch", result.Warning);
     }
 
     [Fact]
@@ -1587,6 +1631,12 @@ public sealed class SkillPushServiceTests : IDisposable
 
         public Task<ApiResult<ProjectLinkChange>> UnlinkFolderAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+    }
+
+    /// <summary>Gives every folder the same branch.</summary>
+    internal sealed class FakeBranches(CheckoutBranch branch) : ICheckoutBranches
+    {
+        public CheckoutBranch Of(string folder) => branch;
     }
 
     /// <summary>Facts for a folder outside git, recording which folders were asked about.</summary>

@@ -49,11 +49,13 @@ internal sealed class AgentPushService : IAgentPushService
     private readonly IProjectFactsResolver _facts;
     private readonly IMachineIdentity _machine;
     private readonly IProjectApi _projects;
+    private readonly ICheckoutBranches _branches;
 
     public AgentPushService(
         IHarnessCatalog catalog, IAccessTokenProvider tokens, IAgentApi api, IRegistryCapabilities capabilities, IAgentLedger ledger,
-        IProjectFactsResolver facts, IMachineIdentity machine, IProjectApi projects)
+        IProjectFactsResolver facts, IMachineIdentity machine, IProjectApi projects, ICheckoutBranches branches)
     {
+        _branches = branches;
         _catalog = catalog;
         _tokens = tokens;
         _api = api;
@@ -91,6 +93,32 @@ internal sealed class AgentPushService : IAgentPushService
         }
 
         return changed;
+    }
+
+    // Takes every pending project agent whose checkout is off its default branch out of the uploads, as a row that says why
+    // (cli#78). Returns the note a run gives once when a pending project agent's checkout has no default branch to tell,
+    // which is then pushed as before; null when there is none.
+    private string? HoldOffBranch(IReadOnlyList<DiscoveredAgent> selected, List<(int Index, byte[] Content, string Hash)> pending, AgentPushEntry?[] entries)
+    {
+        string? unknown = null;
+        foreach (var (index, _, _) in pending.ToList())
+        {
+            var agent = selected[index];
+            if (agent.Scope != AgentScope.Project)
+                continue;
+            var branch = _branches.Of(agent.ProjectRoot ?? agent.Path);
+            if (branch.Holds("project agents") is { } held)
+            {
+                pending.RemoveAll(p => p.Index == index);
+                entries[index] = new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.OffDefaultBranch, null, held));
+            }
+            else
+            {
+                unknown ??= branch.Unknown("project agents");
+            }
+        }
+
+        return unknown;
     }
 
     private static AgentPushRunFailure Failure(SessionSyncFailure failure) => failure switch
@@ -257,6 +285,10 @@ internal sealed class AgentPushService : IAgentPushService
             }
         }
 
+        // Project agents sync only from a checkout on the default branch (cli#78). Settled here, before any request, so a
+        // feature-branch edit costs nothing. Unchanged copies still go on to be confirmed: that only reads.
+        var unknownBranch = HoldOffBranch(selected, pending, entries);
+
         var mustList = verify && (unconfirmed.Count > 0 || renamedHere.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null));
 
         // A copy no sync record vouches for may still be a byte-identical copy of an agent since deleted or renamed
@@ -267,6 +299,7 @@ internal sealed class AgentPushService : IAgentPushService
         AgentPushRunResult Done() => new(AgentPushRunFailure.None, null, registry, entries.OfType<AgentPushEntry>().ToList())
         {
             StillRefused = request.Names.Count == 0 ? [] : StillRefused(registry, discovered.Except(selected)),
+            Warning = unknownBranch,
         };
 
         if (pending.Count == 0 && !mustList)
@@ -433,6 +466,8 @@ internal sealed class AgentPushService : IAgentPushService
             }
         }
 
+        // A copy the list settled as this folder's project's joined the uploads after the first check.
+        unknownBranch ??= HoldOffBranch(selected, pending, entries);
         foreach (var (index, content, hash) in pending.OrderBy(p => p.Index))
             entries[index] = new AgentPushEntry(selected[index], await PushOneAsync(
                 registry, session.AccessToken, selected[index], content, hash, request.Force, gone.Contains(index), elsewhere.Contains(index), cancellationToken));

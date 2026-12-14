@@ -189,7 +189,10 @@ internal static class AgentPullPresenter
             (Of(AgentPullStatus.OtherProject), "left for other projects' checkouts", Theme.Muted),
             (Of(AgentPullStatus.FollowedRename), "renamed here to follow the registry", null),
             (Of(AgentPullStatus.RemovedInRegistry), "kept although deleted or renamed in the registry", Theme.Warn),
+            (Of(AgentPullStatus.OffDefaultBranch), "not written on this branch", Theme.Warn),
             (result.Entries.Count(e => e.Dismissed), "dismissed (kept here unsynced)", Theme.Muted)) + ".");
+        if (result.Warning is { } warning)
+            AnsiConsole.MarkupLine($"[{Theme.Warn}]{Markup.Escape(warning)}[/]");
         if (result.Entries.Any(e => e.Status == AgentPullStatus.LocalChanges))
             AnsiConsole.MarkupLine($"[{Theme.Muted}]Back up local changes with `protostar agents push`, or overwrite them with `protostar agents pull NAME --force`.[/]");
         foreach (var entry in result.Entries.Where(e => e.Status == AgentPullStatus.ChangedBoth))
@@ -250,6 +253,7 @@ internal static class AgentPullPresenter
             AgentPullStatus.FollowedRename => $"[{Theme.Ok}]followed the rename:[/]",
             AgentPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry:[/]",
             AgentPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry:[/]",
+            AgentPullStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here:[/]",
             _ => $"[{Theme.Fail}]failed[/]",
         };
         return entry.Message is { } message ? $"{text} {Markup.Escape(message)}" : text;

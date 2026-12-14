@@ -44,7 +44,7 @@ public sealed class SkillPullServiceTests : IDisposable
     {
         var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
         var catalog = new HarnessCatalog([harness]);
-        return new SkillPullService(catalog, new Tokens(lookup ?? SessionLookups.Of(noSession ? null : session ?? Session())), api, new RegistryCapabilities(api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine());
+        return new SkillPullService(catalog, new Tokens(lookup ?? SessionLookups.Of(noSession ? null : session ?? Session())), api, new RegistryCapabilities(api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches());
     }
 
     private static StoredToken Session(bool expired = false) => new()
@@ -1049,14 +1049,79 @@ public sealed class SkillPullServiceTests : IDisposable
     {
         var a = Repo("a");
         PublishProject(a, "deploy", 1);
+        // The worktree holds main, the default branch project skills sync from (cli#78); the main checkout moves aside.
+        Git(a, "switch", "-q", "-c", "side");
         var worktree = Path.Combine(_repos, "a-wt");
-        Git(a, "worktree", "add", "-q", worktree, "-b", "side");
+        Git(a, "worktree", "add", "-q", worktree, "main");
 
         var pull = await Build().PullAsync(Pull() with { ProjectStart = Path.Combine(worktree) }, CancellationToken.None);
 
         Assert.Equal(SkillPullStatus.Installed, Assert.Single(pull.Entries).Status);
         Assert.True(File.Exists(Path.Combine(ProjectSkill(worktree, "deploy"), "SKILL.md")));
         Assert.False(Directory.Exists(Path.Combine(a, ".claude")));
+    }
+
+    [Fact]
+    public async Task A_worktree_off_the_default_branch_gets_nothing_written_and_says_why()
+    {
+        var a = Repo("a");
+        PublishProject(a, "deploy", 1);
+        var worktree = Path.Combine(_repos, "a-wt");
+        Git(a, "worktree", "add", "-q", worktree, "-b", "feature/x");
+
+        var pull = await Build().PullAsync(Pull() with { ProjectStart = worktree }, CancellationToken.None);
+
+        var entry = Assert.Single(pull.Entries);
+        Assert.Equal(SkillPullStatus.OffDefaultBranch, entry.Status);
+        Assert.Equal("On branch feature/x; project skills sync only from main.", entry.Message);
+        Assert.False(Directory.Exists(Path.Combine(worktree, ".claude")));
+        Assert.True(pull.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_copy_edited_off_the_default_branch_is_not_a_decision_there()
+    {
+        var a = Repo("a");
+        PublishProject(a, "deploy", 1);
+        var worktree = Path.Combine(_repos, "a-wt");
+        Git(a, "worktree", "add", "-q", worktree, "-b", "feature/x");
+        Directory.CreateDirectory(ProjectSkill(worktree, "deploy"));
+        File.WriteAllText(Path.Combine(ProjectSkill(worktree, "deploy"), "SKILL.md"), Manifest("deploy", "edited on the branch"));
+
+        var pull = await Build().PullAsync(Pull() with { ProjectStart = worktree, Force = true }, CancellationToken.None);
+
+        Assert.Equal(SkillPullStatus.OffDefaultBranch, Assert.Single(pull.Entries).Status);
+        Assert.Equal(Manifest("deploy", "edited on the branch"), File.ReadAllText(Path.Combine(ProjectSkill(worktree, "deploy"), "SKILL.md")));
+    }
+
+    [Fact]
+    public async Task A_detached_head_gets_nothing_written()
+    {
+        var a = Repo("a");
+        PublishProject(a, "deploy", 1);
+        Git(a, "switch", "-q", "--detach");
+
+        var pull = await Build().PullAsync(Pull() with { ProjectStart = a }, CancellationToken.None);
+
+        var entry = Assert.Single(pull.Entries);
+        Assert.Equal(SkillPullStatus.OffDefaultBranch, entry.Status);
+        Assert.Equal("On a detached HEAD; project skills sync only from main.", entry.Message);
+        Assert.False(Directory.Exists(Path.Combine(a, ".claude")));
+    }
+
+    [Fact]
+    public async Task With_no_default_branch_to_tell_it_pulls_as_before_and_says_so_once()
+    {
+        var a = Repo("a");
+        PublishProject(a, "deploy", 1);
+        PublishProject(a, "lint", 1);
+        Git(a, "branch", "-q", "-m", "trunk");
+
+        var pull = await Build().PullAsync(Pull() with { ProjectStart = a }, CancellationToken.None);
+
+        Assert.All(pull.Entries, e => Assert.Equal(SkillPullStatus.Installed, e.Status));
+        Assert.Equal(2, pull.Entries.Count);
+        Assert.StartsWith("Could not tell this repo's default branch", pull.Warning);
     }
 
     [Fact]
@@ -1156,7 +1221,7 @@ public sealed class SkillPullServiceTests : IDisposable
         PublishProject(home, "deploy", 1);
 
         var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
-        var sut = new SkillPullService(new HarnessCatalog([harness]), new Tokens(SessionLookups.Of(Session())), _api, new RegistryCapabilities(_api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine());
+        var sut = new SkillPullService(new HarnessCatalog([harness]), new Tokens(SessionLookups.Of(Session())), _api, new RegistryCapabilities(_api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches());
         var pull = await sut.PullAsync(new SkillPullRequest([], null, config, Registry, ProjectStart: home), CancellationToken.None);
 
         var entry = Assert.Single(pull.Entries);
