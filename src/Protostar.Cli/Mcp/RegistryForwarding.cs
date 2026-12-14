@@ -47,6 +47,9 @@ internal sealed class RegistryForwarding : IRegistryForwarding
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
 
+    // The folder's project once found: the server runs in one folder, and a project's id does not change.
+    private FolderProject? _folder;
+
     public RegistryForwarding(
         IRegistryApi meta,
         RegistryApi api,
@@ -113,6 +116,9 @@ internal sealed class RegistryForwarding : IRegistryForwarding
     /// <inheritdoc />
     public async Task<FolderProject> ResolveFolderAsync(Uri registry, string directory, CancellationToken cancellationToken)
     {
+        if (_folder is { } found)
+            return found;
+
         var lookup = await _sessions.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } session })
             return new FolderProject(null, null, lookup.Problem ?? "This machine's sign-in could not be used to find the folder's project. Run `protostar auth login`.");
@@ -122,8 +128,12 @@ internal sealed class RegistryForwarding : IRegistryForwarding
         if (!resolved.Ok)
             return new FolderProject(null, null, $"Could not find the folder's project: {resolved.Error}");
         return resolved.Value!.ProjectId is { } id
-            ? new FolderProject(id, resolved.Value.Name, null)
-            : new FolderProject(null, resolved.Value.Name, $"The folder's project ({resolved.Value.Name}) has nothing in the registry yet.");
+            ? _folder = new FolderProject(id, resolved.Value.Name, null)
+            : new FolderProject(
+                null,
+                resolved.Value.Name,
+                $"This folder has no project in the registry yet (it would be {resolved.Value.Name}): nothing from it is backed up. " +
+                "Run `protostar sync` in it first, or name another project.");
     }
 }
 
