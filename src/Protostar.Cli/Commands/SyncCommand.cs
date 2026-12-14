@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Setup;
@@ -26,8 +27,12 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
     public sealed class Settings : MemorySettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("Sync only the skills, agents and projects in this cluster, now and in every later sync, setup and hook. Omit to keep to the cluster named last, or to sync everything when none was.")]
+        [Description("Sync only the skills, agents and projects in this cluster, and apply its configuration after a preview, now and in every later sync and setup (hooks never apply one). Omit to keep to the cluster named last, or to sync everything when none was.")]
         public string? Name { get; init; }
+
+        [CommandOption("-y|--yes")]
+        [Description("Apply the configuration of the cluster this machine keeps to without asking, after showing what it changes. Needed when input is not a terminal.")]
+        public bool Yes { get; init; }
 
         [CommandOption("--all")]
         [Description("Stop keeping to a cluster and sync everything again.")]
@@ -53,7 +58,8 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
         using (var waiting = Waiting.Start(SetupPresenter.Doing(SetupStep.SignIn, registry)))
         {
             result = await _sync.RunAsync(scope, SyncPresenter.StepFinished(_catalog, CaptureRecords.Append, settings.Json), ctrlC.Token,
-                step => waiting.Say(SetupPresenter.Doing(step, registry)));
+                step => waiting.Say(SetupPresenter.Doing(step, registry)),
+                ConfigurationPresenter.AskForCluster(settings.Yes, Console.IsInputRedirected || !AnsiConsole.Profile.Capabilities.Interactive, settings.Json));
         }
         return settings.Json ? SyncJson.Render(result, _catalog) : SyncPresenter.Render(result, scope.Pick);
     }

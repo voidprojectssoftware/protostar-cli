@@ -38,10 +38,15 @@ internal sealed record ClusterReply<T>(T? Value, ClusterRefusal? Refusal, bool O
 /// <param name="Title">The reason, for people.</param>
 /// <param name="Item">For an item's refusal, the item as it was sent.</param>
 /// <param name="Candidates">For an item's refusal, what may have been meant.</param>
-internal sealed record ClusterRefusal(string? Type, string Title, ClusterItem? Item = null, IReadOnlyList<ClusterCandidate>? Candidates = null)
+/// <param name="Configuration">For <see cref="ConfigurationTaken"/>, the configuration the cluster carries.</param>
+internal sealed record ClusterRefusal(
+    string? Type, string Title, ClusterItem? Item = null, IReadOnlyList<ClusterCandidate>? Candidates = null, RemoteClusterMember? Configuration = null)
 {
     public const string UnknownCluster = "https://protostar.dev/problems/unknown-cluster";
     public const string ItemAmbiguous = "https://protostar.dev/problems/cluster-item-ambiguous";
+
+    /// <summary>A second configuration was added to a cluster, which carries one (registry ADR 0004).</summary>
+    public const string ConfigurationTaken = "https://protostar.dev/problems/cluster-configuration-taken";
 }
 
 /// <summary>What a member of a cluster can be.</summary>
@@ -50,6 +55,9 @@ internal enum ClusterItemKind
     Skill,
     Agent,
     Project,
+
+    /// <summary>A named configuration; a cluster carries at most one, and <c>sync</c> applies it after a preview.</summary>
+    Configuration,
 }
 
 /// <summary>An item by name, and by kind when it is known.</summary>
@@ -76,9 +84,12 @@ internal sealed record RemoteCluster
 
     /// <summary>The projects in it, each with everything that belongs to it.</summary>
     [JsonPropertyName("projects")] public IReadOnlyList<RemoteClusterMember> Projects { get; init; } = [];
+
+    /// <summary>The configuration it carries, at most one; empty from a registry older than <c>cluster-configurations</c>.</summary>
+    [JsonPropertyName("configurations")] public IReadOnlyList<RemoteClusterMember> Configurations { get; init; } = [];
 }
 
-/// <summary>A member of a cluster: the skill's, agent's or project's id and current name.</summary>
+/// <summary>A member of a cluster: the skill's, agent's, project's or configuration's id and current name.</summary>
 internal sealed record RemoteClusterMember([property: JsonPropertyName("id")] Guid Id, [property: JsonPropertyName("name")] string Name);
 
 /// <summary>What adding or removing items did.</summary>

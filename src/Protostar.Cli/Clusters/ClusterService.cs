@@ -98,6 +98,14 @@ internal sealed class ClusterService : IClusterService
         RunAsync(registry, name, async (url, token) =>
         {
             var parsed = items.Select(ClusterItemSyntax.Parse).ToList();
+            if (parsed.Any(i => i.Kind == ClusterItemKind.Configuration))
+            {
+                // An older registry would answer that it has no such item, which reads as a typo rather than its age.
+                var check = await _capabilities.RequireListedAsync(url, cancellationToken, RegistryCapability.ClusterConfigurations);
+                if (!check.Ok)
+                    return Refused<ClusterChange>(check.Detail ?? "The registry is too old to keep a configuration in a cluster.");
+            }
+
             var here = new ClusterItem(ClusterItemKind.Project, ClusterItemSyntax.ThisFolder);
             if (parsed.Contains(here))
             {

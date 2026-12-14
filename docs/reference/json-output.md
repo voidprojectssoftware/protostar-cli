@@ -460,6 +460,7 @@ older protostar has only the machine's name and system as the machine registered
 | `createdAt` | time | When it was created. |
 | `skills`, `agents` | array | The personal skills and personal agents in it: `id` and current `name` for each. |
 | `projects` | array | The projects in it, in the same form. Each brings its own skills, agents and memory, which are not listed here. |
+| `configurations` | array | The named configuration it carries, at most one, in the same form. `sync` applies it after a preview. Empty from a registry without `cluster-configurations`. |
 
 ## `machines`
 

@@ -4,12 +4,14 @@ using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Harness.ClaudeCode;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
+using Protostar.Cli.Setup;
 using Protostar.Cli.Skills;
 using Protostar.Cli.Sync;
 using Spectre.Console;
@@ -35,6 +37,7 @@ public sealed class ClusterSyncTests : IDisposable
     private readonly Clusters _clusters = new();
     private readonly Store _store = new();
     private readonly SignedIn _signIn = new();
+    private readonly FakeConfigurations _configurations = new();
 
     public ClusterSyncTests()
     {
@@ -356,6 +359,167 @@ public sealed class ClusterSyncTests : IDisposable
         Assert.Empty(_agents.Pushed);
     }
 
+    // ── the cluster's configuration (cli#215) ──────────────────────────────────────
+
+    [Fact]
+    public async Task A_cluster_with_a_configuration_applies_it_last_after_its_preview()
+    {
+        _clusters.Add("containers", skills: ["brew"], configuration: "global");
+        _configurations.Entries.Add(("settings/model", ApplyStep.Change, false));
+        var asked = new List<string>();
+
+        var result = await Sync("containers", ask: plan =>
+        {
+            asked.Add(plan.Source.Name);
+            return PullAnswer.Write;
+        });
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(["global"], asked);
+        Assert.Equal(SetupStep.ClusterConfiguration, result.Steps[^1].Step);
+        Assert.Equal(SetupOutcome.Done, result.Steps[^1].Outcome);
+        Assert.Equal(["settings/model"], Assert.Single(_configurations.Applied).Keys);
+        Assert.False(_configurations.Applied[0].Force);
+        Assert.Contains("Down: 1 skill and 1 configuration entry.", Summary(result));
+    }
+
+    [Fact]
+    public async Task Without_a_terminal_and_without_yes_nothing_is_written_and_the_sync_exits_with_a_decision()
+    {
+        _clusters.Add("containers", configuration: "global");
+        _configurations.Entries.Add(("settings/model", ApplyStep.Add, false));
+
+        var result = await Sync("containers", ask: _ => PullAnswer.NoTerminal);
+
+        Assert.False(result.Succeeded);
+        Assert.Empty(_configurations.Applied);
+        Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[^1].Outcome);
+        var summary = Summary(result);
+        Assert.Contains("Configuration global: 1 change to this machine not written, as there was no terminal to ask on.", summary);
+        Assert.Contains("protostar configs pull global --yes", summary);
+    }
+
+    [Fact]
+    public async Task Entries_tied_to_another_machine_are_written_only_when_the_answer_says_so()
+    {
+        _clusters.Add("containers", configuration: "global");
+        _configurations.Entries.AddRange([("settings/model", ApplyStep.Add, false), ("hooks/Stop/0", ApplyStep.Add, true)]);
+
+        var result = await Sync("containers", ask: _ => PullAnswer.WriteUntied);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(["settings/model"], Assert.Single(_configurations.Applied).Keys);
+    }
+
+    [Fact]
+    public async Task Declining_writes_nothing_and_is_said_as_left_out()
+    {
+        _clusters.Add("containers", configuration: "global");
+        _configurations.Entries.Add(("settings/model", ApplyStep.Add, false));
+
+        var result = await Sync("containers", ask: _ => PullAnswer.Declined);
+
+        Assert.Empty(_configurations.Applied);
+        Assert.Contains("Configuration: you chose not to apply global, so it was not written.", Summary(result));
+    }
+
+    [Fact]
+    public async Task A_conflict_is_never_forced_and_is_left_as_a_decision_without_asking()
+    {
+        _clusters.Add("containers", configuration: "global");
+        _configurations.Entries.Add(("settings/model", ApplyStep.Conflict, false));
+        var asked = 0;
+
+        var result = await Sync("containers", ask: _ => { asked++; return PullAnswer.Write; });
+
+        Assert.Equal(0, asked);
+        Assert.Empty(_configurations.Applied);
+        Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[^1].Outcome);
+        Assert.Contains("protostar configs pull global --force", Summary(result));
+    }
+
+    [Fact]
+    public async Task Nothing_to_change_asks_nothing()
+    {
+        _clusters.Add("containers", configuration: "global");
+
+        var result = await Sync("containers", ask: _ => throw new InvalidOperationException("asked"));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(SetupOutcome.AlreadyDone, result.Steps[^1].Outcome);
+    }
+
+    [Fact]
+    public async Task Plain_sync_and_a_cluster_without_a_configuration_apply_none()
+    {
+        _configurations.Entries.Add(("settings/model", ApplyStep.Add, false));
+
+        var everything = await Sync();
+        var laptop = await Sync("laptop");
+
+        Assert.Empty(_configurations.Planned);
+        Assert.DoesNotContain(everything.Steps.Concat(laptop.Steps), s => s.Step == SetupStep.ClusterConfiguration);
+    }
+
+    [Fact]
+    public async Task A_configuration_taken_out_of_the_cluster_or_deleted_is_named_once_and_no_longer_applied()
+    {
+        _clusters.Add("containers", configuration: "global");
+        await Sync("containers");
+        var cluster = _clusters.All.Single(c => c.Name == "containers");
+        _clusters.All[_clusters.All.IndexOf(cluster)] = cluster with { Configurations = [] };
+
+        var second = await Sync();
+        var third = await Sync();
+
+        Assert.Equal(["global"], _configurations.Planned);
+        Assert.Contains("Taken out of the cluster: configuration global. What is here stays, and is no longer synced.", Summary(second));
+        Assert.DoesNotContain("Taken out", Summary(third));
+    }
+
+    [Fact]
+    public async Task A_renamed_configuration_is_applied_under_its_new_name()
+    {
+        _clusters.Add("containers", configuration: "global");
+        await Sync("containers");
+        var cluster = _clusters.All.Single(c => c.Name == "containers");
+        _clusters.All[_clusters.All.IndexOf(cluster)] = cluster with { Configurations = [cluster.Configurations[0] with { Name = "base" }] };
+
+        var second = await Sync();
+
+        Assert.Equal(["global", "base"], _configurations.Planned);
+        Assert.DoesNotContain("Taken out", Summary(second));
+    }
+
+    [Fact]
+    public async Task With_json_nothing_is_shown_and_the_step_names_what_was_written_or_left_as_a_decision()
+    {
+        _clusters.Add("containers", configuration: "global");
+        _configurations.Entries.Add(("settings/model", ApplyStep.Add, false));
+
+        var unasked = await Sync("containers", ask: ConfigurationPresenter.AskForCluster(yes: false, inputRedirected: true, json: true));
+        var applied = await Sync("containers", ask: ConfigurationPresenter.AskForCluster(yes: true, inputRedirected: true, json: true));
+
+        var decision = SyncJson.Object(unasked, Catalog)["decisions"]!.AsArray().Single()!;
+        Assert.Equal("configurationNotApplied", (string?)decision["type"]);
+        Assert.Equal("global", (string?)decision["configuration"]);
+        var step = SyncJson.Object(applied, Catalog)["steps"]!.AsArray().Single(s => (string?)s!["step"] == "clusterConfiguration")!;
+        Assert.Equal(["settings/model"], step["written"]!.AsArray().Select(k => (string?)k));
+    }
+
+    [Fact]
+    public async Task With_a_read_only_token_the_configuration_is_still_applied()
+    {
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+        _clusters.Add("containers", configuration: "global");
+        _configurations.Entries.Add(("settings/model", ApplyStep.Add, false));
+
+        var result = await Sync("containers", ask: _ => PullAnswer.Write);
+
+        Assert.True(result.Succeeded);
+        Assert.Single(_configurations.Applied);
+    }
+
     // ── this machine ──────────────────────────────────────────────────────────────
 
     private ClusterChoice Choice() => new(
@@ -370,14 +534,14 @@ public sealed class ClusterSyncTests : IDisposable
 
     private AgentPushService AgentPush() => new(Catalog, new Tokens(), _agents, Capabilities, _agentLedger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches());
 
-    private async Task<SyncResult> Sync(string? name = null, string? project = null, bool all = false)
+    private async Task<SyncResult> Sync(string? name = null, string? project = null, bool all = false, Func<PullPlan, PullAnswer>? ask = null)
     {
         var steps = new SyncSteps(
             SkillPush(), new SkillPullService(Catalog, new Tokens(), _skills, Capabilities, _skillLedger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches()),
             AgentPush(), new AgentPullService(Catalog, new Tokens(), _agents, Capabilities, _agentLedger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches()),
-            new NoMemory());
+            new NoMemory(), _configurations);
         return await new SyncService(_signIn, steps, Catalog, Choice()).RunAsync(
-            new SyncScope(RegistryUrl, Home, project) { Pick = new ClusterPick(name, all) }, _ => { }, CancellationToken.None);
+            new SyncScope(RegistryUrl, Home, project) { Pick = new ClusterPick(name, all) }, _ => { }, CancellationToken.None, confirmConfiguration: ask);
     }
 
     private Task<AgentPushRunResult> HookAgents(string? project = null) => AgentPush().PushAsync(
@@ -426,9 +590,10 @@ public sealed class ClusterSyncTests : IDisposable
 
         public bool TooOld { get; set; }
 
-        public void Add(string name, string[]? skills = null, string[]? agents = null) => All.Add(new RemoteCluster
+        public void Add(string name, string[]? skills = null, string[]? agents = null, string? configuration = null) => All.Add(new RemoteCluster
         {
             Id = Guid.NewGuid(), Name = name, Skills = Members(skills), Agents = Members(agents),
+            Configurations = Members(configuration is null ? [] : [configuration]),
         });
 
         private static RemoteClusterMember[] Members(string[]? names) => [.. (names ?? []).Select(n => new RemoteClusterMember(Guid.NewGuid(), n))];

@@ -72,7 +72,7 @@ internal sealed partial class RegistryApi : IClusterApi
                 ? await response.Content.ReadFromJsonAsync<ClusterProblem>(TranscriptJson.Options, cancellationToken)
                 : null;
             return new ClusterReply<T>(
-                default, new ClusterRefusal(problem?.Type, problem?.Title ?? Describe(response.StatusCode), problem?.Item, problem?.Candidates), false);
+                default, new ClusterRefusal(problem?.Type, problem?.Title ?? Describe(response.StatusCode), problem?.Item, problem?.Candidates, problem?.Configuration), false);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -81,5 +81,5 @@ internal sealed partial class RegistryApi : IClusterApi
         }
     }
 
-    private sealed record ClusterProblem(string? Type, string? Title, ClusterItem? Item, IReadOnlyList<ClusterCandidate>? Candidates);
+    private sealed record ClusterProblem(string? Type, string? Title, ClusterItem? Item, IReadOnlyList<ClusterCandidate>? Candidates, RemoteClusterMember? Configuration);
 }

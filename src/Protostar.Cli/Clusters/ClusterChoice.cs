@@ -48,6 +48,9 @@ internal sealed record ClusterOpening(ClusterFilter? Filter = null, ClusterRepor
 
     /// <summary>The record this run wrote, and for which registry.</summary>
     public (Uri Registry, ChosenCluster Chosen)? Saved { get; init; }
+
+    /// <summary>The configuration the cluster carries, which the run applies after its other steps; <c>null</c> for none.</summary>
+    public RemoteClusterMember? Configuration { get; init; }
 }
 
 /// <summary>What there is to say about the cluster after a run. Everything but the name is news, said in the run that finds it.</summary>
@@ -177,7 +180,9 @@ internal sealed class ClusterChoice : IClusterChoice
         }
 
         // Before anything is pushed or pulled: without the record, a hook would back up everything.
-        return _store.Save(registry, chosen) ? reconciled with { Filter = filter, Report = report } : Stop(NotWritten);
+        return _store.Save(registry, chosen)
+            ? reconciled with { Filter = filter, Report = report, Configuration = cluster.Configurations.FirstOrDefault() }
+            : Stop(NotWritten);
     }
 
     /// <inheritdoc />
@@ -287,7 +292,7 @@ internal sealed class ClusterChoice : IClusterChoice
             TakenOut =
             [
                 .. takenOut.Select(i => new ClusterItem(i.Kind, i.Name!)).Distinct(),
-                .. gone.Where(m => m.Kind == ClusterItemKind.Project).Select(m => new ClusterItem(m.Kind, m.Name)),
+                .. gone.Where(m => m.Kind is ClusterItemKind.Project or ClusterItemKind.Configuration).Select(m => new ClusterItem(m.Kind, m.Name)),
             ],
         })
         {
@@ -366,6 +371,7 @@ internal sealed class ClusterChoice : IClusterChoice
         .. cluster.Skills.Select(m => new ChosenMember(ClusterItemKind.Skill, m.Id, m.Name)),
         .. cluster.Agents.Select(m => new ChosenMember(ClusterItemKind.Agent, m.Id, m.Name)),
         .. cluster.Projects.Select(m => new ChosenMember(ClusterItemKind.Project, m.Id, m.Name)),
+        .. cluster.Configurations.Select(m => new ChosenMember(ClusterItemKind.Configuration, m.Id, m.Name)),
     ];
 
     private static bool IsNamed(IReadOnlyList<ChosenMember> members, LocalItem item) => members.Any(m => m.Kind == item.Kind && m.Name == item.Name);

@@ -16,6 +16,13 @@ Feature: Grouping skills, agents and projects into clusters
     And the output contains "This registry is too old for clusters"
     And the registry was asked only for its capabilities
 
+  Scenario: A registry without configurations in clusters is refused by name before a configuration is sent
+    Given I am signed in to a registry whose capabilities are "skills,projects,clusters,configurations"
+    When I run protostar with "clusters add containers configuration:global --registry {registry}"
+    Then the exit code is 1
+    And the output contains "This registry is too old for configurations in clusters"
+    And the registry was asked only for its capabilities
+
   Scenario: Showing a cluster needs a sign-in
     When I run protostar with "clusters show laptop --registry https://unused.invalid"
     Then the exit code is 1

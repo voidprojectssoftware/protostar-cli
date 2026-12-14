@@ -97,6 +97,7 @@ internal static class RegistryCapability
     public const string SnapshotIds = "snapshot-ids";
     public const string SkillVersions = "skill-versions";
     public const string AgentVersions = "agent-versions";
+    public const string ClusterConfigurations = "cluster-configurations";
 
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
@@ -141,6 +142,7 @@ internal static class RegistryCapability
         SnapshotIds => "naming harness setups by id",
         SkillVersions => "listing a skill's versions",
         AgentVersions => "listing an agent's versions",
+        ClusterConfigurations => "configurations in clusters",
         _ => capability,
     };
 }

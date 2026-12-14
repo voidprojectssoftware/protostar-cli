@@ -9,6 +9,7 @@ using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Skills;
+using Protostar.Cli.Sync;
 
 namespace Protostar.Cli.Setup;
 
@@ -75,6 +76,9 @@ internal sealed record SetupInteraction(
 {
     /// <summary>Called as each step begins, so a slow one can be named while it runs.</summary>
     public Action<SetupStep> StepStarted { get; init; } = _ => { };
+
+    /// <summary>Shows the plan for the cluster's configuration and answers it; without one, nothing is written, as without a terminal.</summary>
+    public Func<PullPlan, PullAnswer> ConfirmConfiguration { get; init; } = _ => PullAnswer.NoTerminal;
 }
 
 /// <summary>The steps of a setup run, in the order they run.</summary>
@@ -95,6 +99,10 @@ internal enum SetupStep
 
     /// <summary>Pushing this machine's memory, then bringing the registry's to this machine's checkouts.</summary>
     Memory,
+
+    /// <summary>Applying the configuration this machine's cluster carries, after a preview (cli#215). Not reported without one.</summary>
+    /// <remarks>Before <see cref="Configuration"/>, so setup's backup records what was applied.</remarks>
+    ClusterConfiguration,
 
     /// <summary>Backing up this machine's Claude Code setup, and naming the configurations and other machines' setups that could be applied here.</summary>
     Configuration,
@@ -227,6 +235,9 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The other machines' setups and the named configurations, for <see cref="SetupStep.Configuration"/>.</summary>
     public ConfigRun<ConfigListing>? OtherSetups { get; init; }
 
+    /// <summary>What was done with the configuration the cluster carries, for <see cref="SetupStep.ClusterConfiguration"/>.</summary>
+    public ClusterConfigurationResult? ClusterConfiguration { get; init; }
+
     /// <summary>The MCP server registration, for <see cref="SetupStep.Mcp"/>.</summary>
     public McpRegistrationResult? McpRegistration { get; init; }
 
@@ -278,7 +289,7 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     ];
 
     /// <summary>How many items in this step only the user can settle.</summary>
-    public int Decisions => SkillDecisions.Count + AgentDecisions.Count + MemoryDecisions.Count;
+    public int Decisions => SkillDecisions.Count + AgentDecisions.Count + MemoryDecisions.Count + (ClusterConfiguration?.Decisions ?? 0);
 }
 
 /// <summary>Every step's outcome, in order.</summary>
@@ -304,4 +315,7 @@ internal sealed record SetupResult(Uri? Registry, string? InvalidRegistry, IRead
 
     /// <summary>How many memory files were left as conflicts to merge by hand.</summary>
     public int MemoryDecisions => Steps.Sum(s => s.MemoryDecisions.Count);
+
+    /// <summary>How many choices the cluster's configuration left open.</summary>
+    public int ConfigurationDecisions => Steps.Sum(s => s.ClusterConfiguration?.Decisions ?? 0);
 }

@@ -32,9 +32,9 @@ internal static class ClusterPresenter
             return 0;
         }
 
-        var table = new CliTable().Column("Cluster").Column("Skills").Column("Agents").Column("Projects");
+        var table = new CliTable().Column("Cluster").Column("Skills").Column("Agents").Column("Projects").Column("Configuration");
         foreach (var c in clusters)
-            table.AddRow(Markup.Escape(c.Name), $"{c.Skills.Count}", $"{c.Agents.Count}", $"{c.Projects.Count}");
+            table.AddRow(Markup.Escape(c.Name), $"{c.Skills.Count}", $"{c.Agents.Count}", $"{c.Projects.Count}", Markup.Escape(c.Configurations.FirstOrDefault()?.Name ?? "none"));
         table.Write();
         return 0;
     }
@@ -59,7 +59,7 @@ internal static class ClusterPresenter
         }
 
         var table = new CliTable().Column("Kind").Column("Name");
-        foreach (var (kind, members) in new[] { ("skill", cluster.Skills), ("agent", cluster.Agents), ("project", cluster.Projects) })
+        foreach (var (kind, members) in new[] { ("skill", cluster.Skills), ("agent", cluster.Agents), ("project", cluster.Projects), ("configuration", cluster.Configurations) })
             foreach (var member in members)
                 table.AddRow(kind, Markup.Escape(member.Name));
         table.Write();
@@ -140,6 +140,15 @@ internal static class ClusterPresenter
     private static int RenderRefusedItem(ClusterRefusal refusal, ClusterMembersCommandLine typed)
     {
         AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(refusal.Title)} Nothing changed.[/]");
+        if (refusal is { Type: ClusterRefusal.ConfigurationTaken, Configuration: { } carried })
+        {
+            AnsiConsole.MarkupLine($"A cluster carries one configuration. To carry {Markup.Escape(refusal.Item!.Name)} instead of {Markup.Escape(carried.Name)}:");
+            var remove = typed with { Verb = "remove", Items = [$"{ClusterItemSyntax.Word(ClusterItemKind.Configuration)}:{carried.Name}"] };
+            foreach (var line in new[] { remove.Line(), typed.Line() })
+                Theme.Line($"  [{Theme.Accent}]{Markup.Escape(ShellWord.Line(line) ?? ShellWord.Words(line))}[/]");
+            return 1;
+        }
+
         var candidates = refusal.Candidates ?? [];
         if (candidates.Count == 0)
             return 1;
@@ -194,7 +203,7 @@ internal static class ClusterPresenter
         var n => $"Its {n} members stay in the registry: {Contents(cluster)}.",
     };
 
-    private static int Size(RemoteCluster cluster) => cluster.Skills.Count + cluster.Agents.Count + cluster.Projects.Count;
+    private static int Size(RemoteCluster cluster) => cluster.Skills.Count + cluster.Agents.Count + cluster.Projects.Count + cluster.Configurations.Count;
 
     /// <summary>"2 skills, 1 project", or "nothing".</summary>
     /// <summary>Why the cluster this machine keeps to cannot be used, then each way on, for <c>sync</c> and <c>setup</c>.</summary>
@@ -260,7 +269,7 @@ internal static class ClusterPresenter
 
     private static string Contents(RemoteCluster cluster)
     {
-        var parts = new[] { (cluster.Skills.Count, "skill"), (cluster.Agents.Count, "agent"), (cluster.Projects.Count, "project") }
+        var parts = new[] { (cluster.Skills.Count, "skill"), (cluster.Agents.Count, "agent"), (cluster.Projects.Count, "project"), (cluster.Configurations.Count, "configuration") }
             .Where(p => p.Count > 0)
             .Select(p => $"{p.Count} {p.Item2}{(p.Count == 1 ? "" : "s")}")
             .ToList();
@@ -272,6 +281,11 @@ internal static class ClusterPresenter
 /// <param name="Verb"><c>add</c> or <c>remove</c>.</param>
 internal sealed record ClusterMembersCommandLine(string Verb, string Cluster, IReadOnlyList<string> Items, string? Registry)
 {
+    /// <summary>This command line as it was typed.</summary>
+    public FormattableString Line() => Registry is null
+        ? FormattableStringFactory.Create($"protostar clusters {Verb} {{0}} {{1}}", Cluster, Items)
+        : FormattableStringFactory.Create($"protostar clusters {Verb} {{0}} {{1}} --registry {{2}}", Cluster, Items, Registry);
+
     /// <summary>The command line that says <paramref name="candidate"/> where this one said <paramref name="item"/>.</summary>
     public FormattableString With(ClusterItem item, ClusterCandidate candidate)
     {

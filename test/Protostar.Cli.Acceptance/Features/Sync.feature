@@ -8,6 +8,7 @@ Feature: Bringing a machine level with the others in one command
     Then the exit code is 0
     And the output contains "--registry"
     And the output contains "--harness-home"
+    And the output contains "--yes"
 
   Scenario: sync without a session says to run setup and syncs nothing
     Given a fake claude-code harness

@@ -37,6 +37,7 @@ public sealed class SetupServiceTests
     private readonly FakeClusterChoice _clusters = new();
     private readonly FakeCheckouts _checkouts = new();
     private readonly FakeConfiguration _configuration = new();
+    private readonly FakeConfigurations _configurations = new();
     private readonly List<string> _calls = [];
     private readonly List<SetupStepResult> _reported = [];
     private bool _answer;
@@ -563,6 +564,34 @@ public sealed class SetupServiceTests
         Assert.Equal([SetupStep.Memory, SetupStep.Cluster], result.Steps.Skip(4).Take(2).Select(s => s.Step));
         Assert.Contains("keep to the cluster laptop", StepText(SetupStep.Cluster, summaryFollows: false));
         Assert.Contains("`protostar clusters add laptop skill:fresh`", StepText(SetupStep.Cluster, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task Setup_applies_its_clusters_configuration_after_memory_and_without_a_terminal_leaves_it_as_a_decision()
+    {
+        _clusters.Report = new ClusterReport("containers");
+        _clusters.Configuration = new Protostar.Cli.Registry.RemoteClusterMember(Guid.NewGuid(), "global");
+        _configurations.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+
+        var result = await Run(yes: false);
+
+        var step = result.Steps.Single(s => s.Step == SetupStep.ClusterConfiguration);
+        Assert.Equal(SetupOutcome.NeedsDecision, step.Outcome);
+        Assert.Empty(_configurations.Applied);
+        Assert.Equal([SetupStep.ClusterConfiguration, SetupStep.Configuration], result.Steps.Select(s => s.Step).Where(s => s is SetupStep.ClusterConfiguration or SetupStep.Configuration));
+        Assert.Contains("1 configuration choice needs a decision", string.Join('\n', SetupPresenter.Closing(result).Lines));
+        Assert.Contains("protostar configs pull global --yes", StepText(SetupStep.ClusterConfiguration, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task Setup_without_a_clusters_configuration_applies_none()
+    {
+        _configurations.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+
+        var result = await Run(yes: true);
+
+        Assert.Empty(_configurations.Planned);
+        Assert.DoesNotContain(result.Steps, s => s.Step == SetupStep.ClusterConfiguration);
     }
 
     // ── protostar sync: the same steps, without sign-in, hooks, MCP or sessions ───────
@@ -1245,7 +1274,7 @@ public sealed class SetupServiceTests
         return await service.RunAsync(request, Interaction(), CancellationToken.None);
     }
 
-    private SyncSteps Steps() => new(_push, _skills, _agentPush, _agentPull, _memory);
+    private SyncSteps Steps() => new(_push, _skills, _agentPush, _agentPull, _memory, _configurations);
 
     private SetupInteraction Interaction() => new(
         _reported.Add,
