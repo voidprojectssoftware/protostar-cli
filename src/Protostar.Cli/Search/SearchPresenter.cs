@@ -73,19 +73,20 @@ internal static partial class SearchPresenter
 
     /// <summary>A hit as <c>search --json</c> prints it.</summary>
     /// <remarks>
-    /// <c>id</c> is a session's harness key, the id <c>sessions show</c> takes; memory has none, and is named by
-    /// <c>projectId</c> and <c>path</c>; an agent is named by <c>name</c> and <c>projectId</c>, with its <c>version</c> and
-    /// <c>description</c>, and has no machine. Fields a hit does not have are left out. The snippet keeps the registry's
-    /// « and » around each match.
+    /// <c>id</c> is the registry's id for what matched (registry ADR 0009): a session's, which <c>sessions show</c> takes, a
+    /// memory file's or an agent's; it is left out by a registry older than that. A session also has its harness
+    /// <c>key</c>, and a subagent its session's as <c>parentKey</c>. Memory is also named by <c>projectId</c> and
+    /// <c>path</c>; an agent by <c>name</c> and <c>projectId</c>, with its <c>version</c> and <c>description</c>, and has
+    /// no machine. Fields a hit does not have are left out. The snippet keeps the registry's « and » around each match.
     /// </remarks>
     public static JsonNode Record(SearchHit hit) => JsonSerializer.SerializeToNode(
         new HitRow(
-            hit.Kind, hit.Key, hit.Harness, hit.ParentKey, hit.Title, hit.Path, hit.Name, hit.Version, hit.Description, hit.ProjectId,
+            hit.Kind, hit.Id, hit.Key, hit.Harness, hit.ParentKey, hit.Title, hit.Path, hit.Name, hit.Version, hit.Description, hit.ProjectId,
             hit.ProjectName, hit.MachineId, hit.MachineName, hit.Date, hit.Snippet),
         TranscriptJson.Options)!;
 
     private sealed record HitRow(
-        string Kind, string? Id, string? Harness, string? ParentId, string? Title, string? Path, string? Name, int? Version,
+        string Kind, Guid? Id, string? Key, string? Harness, string? ParentKey, string? Title, string? Path, string? Name, int? Version,
         string? Description, Guid? ProjectId, string? Project, Guid? MachineId, string? MachineName, DateTimeOffset? Date, string Snippet);
 
     /// <summary>The snippet as runs of plain and matched text, its whitespace collapsed and cut to <paramref name="max"/> characters.</summary>

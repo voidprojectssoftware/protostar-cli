@@ -2473,7 +2473,7 @@ nothing backed up yet has no project, so it finds nothing.
 
 ```console
 $ protostar search '"DNS records"' --kind memory --project homelab --json
-[{"kind":"memory","path":"dns.md","projectId":"ecb56db5-bb0f-41d1-8a7f-4b476620727c","project":"github.com/example/homelab","machineId":"178aa838-787d-4a5c-82e3-009c277ccec5","machineName":"vm-dev-01","date":"2026-11-20T07:08:23.134151+00:00","snippet":"«DNS»\n\n«DNS» «records» are added with the Technitium API, never by editing zone files"}]
+[{"kind":"memory","id":"3f0c2a8e-6d4b-4e7a-9b1c-5a2e8d7f4c10","path":"dns.md","projectId":"ecb56db5-bb0f-41d1-8a7f-4b476620727c","project":"github.com/example/homelab","machineId":"178aa838-787d-4a5c-82e3-009c277ccec5","machineName":"vm-dev-01","date":"2026-11-20T07:08:23.134151+00:00","snippet":"«DNS»\n\n«DNS» «records» are added with the Technitium API, never by editing zone files"}]
 ```
 
 ## `protostar mcp`
