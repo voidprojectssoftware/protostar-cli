@@ -109,6 +109,12 @@ internal static class RegistryCapability
     /// <summary>The registry serves the file a new skill or agent starts from (registry#181).</summary>
     public const string CreateTemplates = "create-templates";
 
+    /// <summary>The registry serves MCP at <c>/mcp</c> (registry ADR 0007), so <c>protostar mcp</c> forwards to it.</summary>
+    public const string McpEndpoint = "mcp-endpoint";
+
+    /// <summary>A browser sign-in may ask for a token for <c>/mcp</c> with <c>resource</c> (registry#128).</summary>
+    public const string McpBrowserSignIn = "mcp-browser-sign-in";
+
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
     {
@@ -156,6 +162,8 @@ internal static class RegistryCapability
         RenameRewritesName => "renaming with the name line set",
         NameLookup => "looking names up",
         CreateTemplates => "create templates",
+        McpEndpoint => "the registry's MCP endpoint",
+        McpBrowserSignIn => "signing in to the registry's MCP endpoint",
         _ => capability,
     };
 }

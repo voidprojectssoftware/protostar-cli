@@ -63,7 +63,7 @@ public sealed class OtlpConnectionsTests
         connections.Dispose();
 
         // An ObjectDisposedException inside is the probe's to catch: nothing reaches the person running the hook.
-        var answered = await TelemetryPipeline.Probe(connections, new TelemetryEndpoint(receiver.Url, false));
+        var answered = await Task.Run(() => TelemetryPipeline.Probe(connections, new TelemetryEndpoint(receiver.Url, false)));
 
         Assert.False(answered);
     }
@@ -97,7 +97,7 @@ public sealed class OtlpConnectionsTests
         // pending gets half a deadline from exit (CliTelemetryTests), which on that runner was enough.
         var deadline = TimeSpan.FromMilliseconds(300);
         await using var receiver = await Receiver.Start(holdTheProbe: true);
-        var asking = TelemetryPipeline.Probe(new OtlpConnections(deadline), new TelemetryEndpoint(receiver.Url, false));
+        var asking = Task.Run(() => TelemetryPipeline.Probe(new OtlpConnections(deadline), new TelemetryEndpoint(receiver.Url, false)));
 
         await Task.Delay(deadline * 3);
         Assert.False(asking.IsCompleted, "The probe gave up while the collector was still there.");

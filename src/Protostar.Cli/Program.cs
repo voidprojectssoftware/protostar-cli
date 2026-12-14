@@ -126,6 +126,9 @@ services.AddSingleton<ISyncSteps, SyncSteps>();
 services.AddSingleton<INewItemFinder, NewItemFinder>();
 services.AddSingleton<IClaudeCommand, ClaudeCommand>();
 services.AddSingleton<IMcpRegistrar, McpRegistrar>();
+services.AddSingleton<IMcpTokenProvider, McpTokenProvider>();
+services.AddSingleton<IRegistryProbe, RegistryProbe>();
+services.AddSingleton<IRegistryForwarding, RegistryForwarding>();
 services.AddSingleton<ICheckoutFinder, CheckoutFinder>();
 services.AddSingleton<ISetupService, SetupService>();
 services.AddSingleton<ISyncService, SyncService>();
@@ -392,7 +395,7 @@ app.Configure(config =>
         .WithExample("search", "DNS", "--kind", "memory", "--project", ".");
 
     config.AddCommand<McpCommand>(Named("mcp"))
-        .WithDescription("Serve your backed-up sessions and memory to coding agents as read-only MCP tools, on stdio. `protostar setup` registers it with Claude Code; by hand: `claude mcp add --scope user protostar -- protostar mcp`.");
+        .WithDescription("Give coding agents the registry's MCP tools on stdio, signed in as this machine: reads, writes and deletes, with project \".\" meaning this folder's project. Against a registry too old for MCP, your backed-up sessions and memory as read-only tools. `protostar setup` registers it with Claude Code; by hand: `claude mcp add --scope user protostar -- protostar mcp`.");
 
     config.AddBranch(Named("memories"), memory =>
     {

@@ -181,22 +181,20 @@ to a CLI.
   answer counts, over `UntracedHttp`). At exit, a collector that has not answered it yet is waited for until the
   deadline counted from start-up or half the deadline from exit, whichever is later (a first request on a slow Windows
   runner took 130 to 220 ms by itself), and one that could not be reached not at all. A collector that answered gets the
-  whole deadline from exit, as before. With `grpc` nothing is asked and the whole deadline applies.
+  whole deadline from exit, as before. With `grpc` nothing is asked and the whole deadline applies. Two corrections
+  after it merged (cli#268's follow-up), when a busy CI runner dropped every hook's span: a hook that itself ran for
+  more than twice its deadline is on a busy machine, where the probe's silence says nothing, so it waits the whole
+  deadline from exit as with no probe; and the probe runs on a thread of its own with no timeout of its own, since on
+  the thread pool it waited behind the providers being built and shut down, and timing out made a slow answer look
+  like a refusal. On two cores with eight hooks at once, 24 of 24 spans arrived with these, 0 of 24 without.
 - **The probe warms the exporters' connection** (cli#302). With `http/protobuf` the probe and both exporters share one
   pool of connections (`OtlpConnections`), so the trace export at exit reuses the connection the probe opened, and the
   HTTP code the first request runs is already compiled. Each exporter has a client of its own over the pool, because an
   OTLP exporter cancels its client's pending requests at shutdown and the two providers shut down at once; the session
-  closes the pool once, after both are done. The probe has no timeout of its own: "could not be reached" means refused,
-  unreachable or reset, and a collector that has not answered yet is waited for by the rule above. Before, a probe that
-  gave up at the deadline counted a slow collector as gone and the hook dropped its span: on a Windows runner with
-  every CPU busy, the probe's connection was made 300 to 650 ms after it was asked, and no hook delivered its span.
+  closes the pool once, after both are done.
 - **A hook on a slow machine may export nothing.** Building the exporter and the first request to the collector come out
   of the same 300 ms, so where start-up is slow (Windows runners, framework-dependent builds under load) the hook's span
-  can be dropped, as this section allows; the pushes a hook starts have 5 s and are unaffected. Since cli#302 that takes
-  a collector that answers the probe later than half a deadline after exit: on a loaded Windows runner the hooks that
-  delivered nothing before (0 of 60 with eight hooks at once on 4 CPUs, 0 of 30 beside a busy loop on every CPU) all
-  delivered. It still happens: the acceptance scenario for a hook's span passed 7 of 8 runs on the Windows runner, and
-  in the eighth nothing reached the receiver, not even the probe, before the hook ended, so it stays Linux-only.
+  can be dropped, as this section allows; the pushes a hook starts have 5 s and are unaffected.
 
 ### The hook cost budget
 

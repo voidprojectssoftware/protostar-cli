@@ -279,7 +279,8 @@ public sealed class ClaudeCodeConfigurationTests : IDisposable
         Assert.Contains("file/statusline.py", keys);
         Assert.Contains("file/guard.py", keys);
         Assert.DoesNotContain("file/mcp.json", keys);
-        Assert.DoesNotContain(keys, k => k.StartsWith("mcp/", StringComparison.Ordinal) || k.StartsWith("plugin", StringComparison.Ordinal));
+        Assert.DoesNotContain(keys, k => k.StartsWith("mcp/", StringComparison.Ordinal));
+        Assert.Equal("""{"version":"1"}""", JsonNode.Parse(Entries(document)["plugin/one@market"])!["value"]!.ToJsonString());
         Assert.Equal(
             ["agentPushNotifEnabled", "attribution", "autoMode", "cleanupPeriodDays", "enabledPlugins", "extraKnownMarketplaces", "model", "modelSettings",
              "permissions", "skipDangerousModePermissionPrompt", "statusLine", "theme", "voice", "voiceEnabled"],

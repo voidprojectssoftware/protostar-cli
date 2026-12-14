@@ -3,8 +3,10 @@ Feature: Agents reach my history through an MCP server
   I want protostar's history and memory as MCP tools
   So that I can find and read past sessions and memory without parsing CLI output
 
-  `protostar mcp` speaks MCP over stdio, so standard output carries the protocol and nothing else. It serves read-only
-  tools only, and a call it cannot answer is a tool error with the --json error codes, never a crash.
+  `protostar mcp` speaks MCP over stdio, so standard output carries the protocol and nothing else. Against a registry
+  that lists mcp-endpoint it forwards to the registry's /mcp with this machine's sign-in, and resolves project "." to
+  this folder's project (registry ADR 0007). Against an older registry it serves its own read-only tools, and a call it
+  cannot answer is a tool error with the --json error codes, never a crash.
 
   Scenario: An agent lists the read-only tools, and a call while signed out is a tool error
     When an MCP client starts protostar with "mcp --registry https://not-signed-in.invalid"
@@ -26,3 +28,21 @@ Feature: Agents reach my history through an MCP server
     And the client ends the session
     Then the server exited 0, having written nothing but JSON-RPC to standard output
     And the receiver got 2 "tools/call search" spans, each the root of its own trace, with the registry requests of that call under it
+
+  Scenario: Against a registry with an MCP endpoint, the registry's tools are served, with this machine's sign-in
+    Given I am signed in to a registry that serves the MCP tools "search,create_memory,delete_memory", with a token for its MCP endpoint
+    When an MCP client starts protostar with "mcp --registry {registry}"
+    Then the server offers exactly the registry's tools "search,create_memory,delete_memory"
+    When the client calls "delete_memory" with project "." and confirm "notes/deploy.md"
+    Then the registry got "delete_memory" with project set to this folder's project id and confirm "notes/deploy.md"
+    When the client calls "search" with project "web"
+    Then the registry got "search" with project "web"
+    And every request to the MCP endpoint carried the MCP token, never the API token
+    And the server is still running, and wrote nothing but JSON-RPC to standard output
+
+  Scenario: A browser sign-in from before the MCP token runs the local tools and says why
+    Given I am signed in to a registry whose capabilities are "mcp-endpoint,search"
+    When an MCP client starts protostar with "mcp --registry {registry}"
+    Then the server offers exactly the tools "search,list_sessions,get_session,get_session_skills,get_session_agents,get_memory,get_agent", each read-only
+    And the server's instructions say why it cannot use the registry's MCP endpoint
+    And the registry was not asked for "POST /mcp"

@@ -51,7 +51,7 @@ internal static class TelemetryPipeline
     internal static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot, bool isHook, OtlpExportProtocol protocol, OtlpConnections? connections)
     {
         var asked = Stopwatch.GetTimestamp();
-        var probe = isHook && connections is not null ? Task.Run(() => Probe(connections, endpoint)) : null;
+        var probe = isHook && connections is not null ? Ask(connections, endpoint) : null;
 
         // mcp has no root: the MCP SDK's server span for each request is the root of its own trace (ADR 0006).
         string[] sources = hasRoot ? [CliActivity.SourceName] : [CliActivity.SourceName, McpSourceName];
@@ -82,21 +82,20 @@ internal static class TelemetryPipeline
     /// </para>
     /// <para>
     /// It goes over the connections the exporters use (<see cref="OtlpConnections"/>, cli#302), and reads the whole
-    /// answer, so once it is answered the connection is back in the pool, open, for the flush at exit.
+    /// answer, so once it is answered its connection is back in the pool, open, for the flush at exit.
     /// </para>
     /// <para>
-    /// False when the connection is refused, unreachable or reset. A collector that has not answered yet leaves it
-    /// pending, with no timeout of its own, so the exit waits for it as the session's <c>Dispose</c> says: on a loaded
-    /// Windows runner the connection alone was made 300 to 650 ms after it was asked, and a probe that gave up at the
-    /// deadline made the hook drop a span the collector was about to take (cli#302). The process's exit ends it. Only
-    /// for a hook, and only with <c>http/protobuf</c>; otherwise there is no question, and the process waits its whole
+    /// False when the connection is refused, unreachable or reset; it waits as long as the process lives for an answer.
+    /// Only for a hook, and only with <c>http/protobuf</c>; otherwise there is no question, and the process waits its whole
     /// deadline at exit.
     /// </para>
     /// </remarks>
-    internal static async Task<bool> Probe(OtlpConnections connections, TelemetryEndpoint endpoint)
+    internal static bool Probe(OtlpConnections connections, TelemetryEndpoint endpoint)
     {
         try
         {
+            // No timeout of its own: an answer that comes late still says the collector is there, and the thread ends
+            // with the process. Only a refused, unreachable or reset connection is a no.
             using var http = connections.Client();
             http.Timeout = Timeout.InfiniteTimeSpan;
             using var request = new HttpRequestMessage(HttpMethod.Post, SignalEndpoint(endpoint.Endpoint, OtlpExportProtocol.HttpProtobuf, "v1/traces"))
@@ -107,7 +106,7 @@ internal static class TelemetryPipeline
             foreach (var (name, value) in HeaderPairs(ProbeHeaders(endpoint)))
                 request.Headers.TryAddWithoutValidation(name, value);
 
-            using var response = await http.SendAsync(request).ConfigureAwait(false);
+            using var response = http.Send(request);
             return true;
         }
         catch (Exception)
@@ -115,6 +114,20 @@ internal static class TelemetryPipeline
             // Not there, or not answering: the process will not wait for it at exit.
             return false;
         }
+    }
+
+    /// <summary>Runs <see cref="Probe"/> on a thread of its own and returns at once with what it will say.</summary>
+    /// <remarks>
+    /// Not on the thread pool, and not asynchronous: at start-up the pool's few threads are building the providers, and at
+    /// exit they are blocked shutting them down, so a pool-bound probe on a busy machine with two cores did not even
+    /// connect before the hook gave up on it, and the hook's real span was dropped with it (0 of 60 hooks delivered,
+    /// against 60 of 60 before the probe; cli#268's follow-up). A thread of its own needs nothing from the pool.
+    /// </remarks>
+    private static Task<bool> Ask(OtlpConnections connections, TelemetryEndpoint endpoint)
+    {
+        var answer = new TaskCompletionSource<bool>();
+        new Thread(() => answer.SetResult(Probe(connections, endpoint))) { IsBackground = true, Name = "protostar telemetry probe" }.Start();
+        return answer.Task;
     }
 
     // The headers the trace exporter sends: from the variables with the variable's endpoint, from config.json with the setting's.
@@ -374,12 +387,18 @@ internal static class TelemetryPipeline
             var sent = Task.WhenAll(traces, logs);
             try
             {
-                // A collector that has not answered the probe yet is waited for until the deadline counted from when it
-                // was asked, at start-up, or half the deadline from here if that is later (a cold first request on a
-                // slow machine can take most of the deadline by itself), and one that could not be reached is not
-                // waited for. Waiting the whole deadline from here as well is what cost a hook its build time plus
-                // 300 ms against a dead collector (cli#268). Once it answers, the flush gets the rest of the deadline.
-                if (_probe is not null && !Answered(_probe))
+                // A collector that refused or reset the probe is not waited for. One that has not answered it yet is
+                // waited for until the deadline counted from when it was asked, at start-up, or half the deadline from
+                // here if that is later (a cold first request on a slow machine can take most of the deadline by
+                // itself). Waiting the whole deadline from here as well is what cost a hook its build time plus 300 ms
+                // against a dead collector (cli#268). Once it answers, the flush gets the rest of the deadline.
+                //
+                // Unless this process itself ran slowly (more than twice the deadline since start-up): then the machine
+                // is busy, the probe's silence says nothing about the collector, and the flush gets the whole deadline
+                // from here, as it would with no probe. Giving up early there dropped every hook's span on a busy
+                // runner (cli#268's follow-up: 0 of 24 hooks delivered on two cores with eight at once, 24 of 24 before).
+                var ranSlowly = Stopwatch.GetElapsedTime(_asked) > _deadline * 2;
+                if (_probe is not null && (_probe.IsCompleted || !ranSlowly) && !Answered(_probe))
                 {
                     var fromStartUp = _deadline - Stopwatch.GetElapsedTime(_asked);
                     var halfFromHere = (_deadline / 2) - started.Elapsed;
