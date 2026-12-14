@@ -15,11 +15,6 @@ using Xunit;
 namespace Protostar.Cli.Unit;
 
 /// <summary>Tests for the capture records the hooks write and for <c>protostar status</c>, which reads them.</summary>
-/// <remarks>
-/// In the collection of every other test that swaps the global <c>AnsiConsole.Console</c> (CliTableTests, LogoutTests,
-/// MemorySyncTests), so no two swap it at once: run in parallel, each wrote into the other's console (#282).
-/// </remarks>
-[Collection("ProtostarConfigDir")]
 public sealed class SyncStatusTests : IDisposable
 {
     private const string Registry = "https://registry.test";
@@ -317,23 +312,16 @@ public sealed class SyncStatusTests : IDisposable
         Assert.Empty(status.Problems);
         Assert.False(SyncStatusPresenter.ToJson(status)["hooksChosen"]!.GetValue<bool>());
         var output = new StringWriter();
-        var previous = Spectre.Console.AnsiConsole.Console;
-        Spectre.Console.AnsiConsole.Console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
+        var console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
         {
             Ansi = Spectre.Console.AnsiSupport.No,
             ColorSystem = Spectre.Console.ColorSystemSupport.NoColors,
             Out = new Spectre.Console.AnsiConsoleOutput(output),
             Interactive = Spectre.Console.InteractionSupport.No,
         });
-        Spectre.Console.AnsiConsole.Console.Profile.Width = 1000;
-        try
-        {
+        console.Profile.Width = 1000;
+        using (FlowConsole.Capture(console))
             Assert.Equal(0, SyncStatusPresenter.Render(status, json: false));
-        }
-        finally
-        {
-            Spectre.Console.AnsiConsole.Console = previous;
-        }
 
         var text = output.ToString();
         Assert.Contains("fake: not installed (optional: `protostar install-hooks` backs up as you work)", text);
