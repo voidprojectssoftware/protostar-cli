@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Text;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 
@@ -23,13 +24,17 @@ internal static class AgentEditPresenter
         var text = Encoding.UTF8.GetString(content.Content);
         if (json)
         {
-            SessionsJson.WriteObject(Record(content.Name, agent.ProjectId is null ? "personal" : "project", agent.ProjectName, content.Version, content.Path, null, content.Description, true, text, agent.Id));
+            var record = Record(content.Name, agent.ProjectId is null ? "personal" : "project", agent.ProjectName, content.Version, content.Path, null, content.Description, true, text, agent.Id);
+            if (RegistryProvenance.Json(content.Provenance) is { } provenance)
+                record["provenance"] = provenance;
+            SessionsJson.WriteObject(record);
             return 0;
         }
 
         Header(content.Name,
             $"{Scope(agent.ProjectName)} · v{content.Version}{(content.Version == agent.Version ? "" : $", not the current v{agent.Version}")} · {content.Path} · secrets redacted" +
-            (agent.Id is { } id ? $" · id {id}" : ""));
+            (agent.Id is { } id ? $" · id {id}" : "") +
+            (RegistryProvenance.Compact(content.Provenance) is { } from ? $" · from {from}" : ""));
         Body(text);
         return 0;
     }

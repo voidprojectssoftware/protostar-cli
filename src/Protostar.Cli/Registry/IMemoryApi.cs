@@ -239,6 +239,10 @@ internal sealed record RemoteMemoryFile
     /// <summary>That machine's name; <c>null</c> once it is no longer registered, or from an older registry.</summary>
     [JsonPropertyName("machineName")] public string? MachineName { get; init; }
 
+    /// <summary>Where this version came from as it was then: the machine's name and system (registry ADR 0012).</summary>
+    /// <remarks><c>null</c> from a registry without <c>version-provenance</c>; only a machine id for a version from before it.</remarks>
+    [JsonPropertyName("provenance")] public RegistryProvenance? Provenance { get; init; }
+
     /// <summary>Every version of the file with the version it was edited from, so a pull can tell which versions build on the one it has.</summary>
     /// <remarks>Empty from a registry older than protostar-cli#47.</remarks>
     [JsonPropertyName("history")] public IReadOnlyList<RemoteMemoryVersionBase> History { get; init; } = [];

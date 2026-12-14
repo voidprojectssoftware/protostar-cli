@@ -27,7 +27,8 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
     /// <summary>Creates a client over <paramref name="handler"/>; tests pass a stub handler and a short <paramref name="timeout"/>.</summary>
     internal RegistryApi(HttpMessageHandler handler, TimeSpan? timeout = null)
     {
-        _http = new HttpClient(handler) { Timeout = timeout ?? TimeSpan.FromSeconds(60) };
+        // Every push says where it comes from (registry ADR 0012); a registry from before ignores the header.
+        _http = new HttpClient(new ProvenanceHandler(handler)) { Timeout = timeout ?? TimeSpan.FromSeconds(60) };
     }
 
     /// <inheritdoc />
@@ -98,7 +99,7 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
 
         return new RegistrySkillList(
             skills.Where(s => s.Name is not null && s.ContentHash is not null)
-                .Select(s => new RegistrySkill(s.Name!, s.Description, s.Version, s.ContentHash!, s.UpdatedAt, s.ProjectId, s.ProjectName, s.FirstVersion ?? 1, s.Id))
+                .Select(s => new RegistrySkill(s.Name!, s.Description, s.Version, s.ContentHash!, s.UpdatedAt, s.ProjectId, s.ProjectName, s.FirstVersion ?? 1, s.Id, s.Provenance))
                 .ToList(),
             null,
             (body.Removed ?? []).Where(r => r.Name is not null)
@@ -137,7 +138,7 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
         var files = body.Files
             .Select(f => new RegistrySkillFile(f.Path ?? string.Empty, f.Sha256 ?? string.Empty, f.Content ?? [], f.Binary))
             .ToList();
-        return new RegistrySkillDownload(new RegistrySkillContent(body.Name, body.Version, body.ContentHash, files), null);
+        return new RegistrySkillDownload(new RegistrySkillContent(body.Name, body.Version, body.ContentHash, files, body.Provenance), null);
     }
 
     /// <inheritdoc />
@@ -296,6 +297,7 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
         [JsonPropertyName("projectName")] public string? ProjectName { get; init; }
         [JsonPropertyName("firstVersion")] public int? FirstVersion { get; init; }
         [JsonPropertyName("id")] public Guid? Id { get; init; }
+        [JsonPropertyName("provenance")] public RegistryProvenance? Provenance { get; init; }
     }
 
     private sealed record FilesResponse
@@ -304,6 +306,7 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
         [JsonPropertyName("version")] public int Version { get; init; }
         [JsonPropertyName("contentHash")] public string? ContentHash { get; init; }
         [JsonPropertyName("files")] public List<FileItem>? Files { get; init; }
+        [JsonPropertyName("provenance")] public RegistryProvenance? Provenance { get; init; }
     }
 
     private sealed record FileItem
