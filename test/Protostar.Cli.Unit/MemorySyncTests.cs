@@ -913,6 +913,39 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_push_sends_the_id_of_the_file_its_base_numbers()
+    {
+        var here = Checkout("alpha");
+        var folder = Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "v1"));
+        _registry.GiveIds(project);
+        await Pull();
+        Memory(folder, "port.md", "v2");
+
+        await Push();
+
+        Assert.Equal((1, _registry.IdOf(project, "port.md")), (_registry.SentBase["port.md"], _registry.SentId["port.md"]));
+    }
+
+    [Fact]
+    public async Task A_version_of_another_file_at_the_path_is_never_taken_for_one_that_builds_on_this_machines()
+    {
+        // After a link merged this folder's file into the target's (registry#160), the same numbers name other content.
+        var here = Checkout("alpha");
+        var folder = Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "mine"));
+        _registry.GiveIds(project);
+        await Pull();
+        _registry.Merged(project, "port.md", "the desktop's", "desktop");
+
+        var result = await Pull();
+
+        Assert.Equal("mine", File.ReadAllText(MemoryFile(here, "port.md")));
+        Assert.Equal("the desktop's", File.ReadAllText(MemoryFile(here, "port.from-desktop.md")));
+        Assert.Equal(MemoryPullNoteKind.Conflicted, Assert.Single(Assert.Single(result.Folders).Notes).Kind);
+    }
+
+    [Fact]
     public async Task A_file_changed_only_here_is_left_for_the_next_push_and_not_reported()
     {
         var here = Checkout("alpha");
@@ -1809,6 +1842,29 @@ public sealed class MemorySyncTests : IDisposable
 
         public void SameProject(string folder, Guid project) => _folders[folder] = project;
 
+        /// <summary>Gives every file of <paramref name="project"/> its id, as a registry with <c>memory-file-ids</c> answers it.</summary>
+        public void GiveIds(Guid project)
+        {
+            foreach (var file in _remote[project].Files.ToList())
+                Replace(project, file.Path, f => f with { Id = IdOf(project, f.Path) });
+        }
+
+        /// <summary>
+        /// Makes the file at <paramref name="path"/> another file, as when a link merges this folder's file into the target's
+        /// (registry#160): a new id, and <paramref name="text"/> as its version 2, edited from its own version 1.
+        /// </summary>
+        public void Merged(Guid project, string path, string text, string machine)
+        {
+            var bytes = Encoding.UTF8.GetBytes(text);
+            _ids[(project, path)] = Guid.NewGuid();
+            Replace(project, path, f => new RemoteMemoryFile
+            {
+                Id = _ids[(project, path)], Path = path, Version = 2, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)), Content = bytes,
+                MachineId = Guid.NewGuid(), MachineName = machine,
+                History = [new RemoteMemoryVersionBase { Version = 1 }, new RemoteMemoryVersionBase { Version = 2, Base = 1 }],
+            });
+        }
+
         /// <summary>Makes an earlier version, <paramref name="text"/> as <paramref name="version"/>, current again, as when the copy holding the newest is deleted.</summary>
         public void Revert(Guid project, string path, string text, int version)
         {
@@ -1968,6 +2024,9 @@ public sealed class MemorySyncTests : IDisposable
         /// <summary>The base version last sent for each path.</summary>
         public Dictionary<string, int?> SentBase { get; } = [];
 
+        /// <summary>The id each pushed file was last synced as, sent with its base.</summary>
+        public Dictionary<string, Guid?> SentId { get; } = [];
+
         public int Versions(string folder, string path) => _files[(folder, path)].Versions.Count;
 
         public bool IsDeleted(string folder, string path) => _files[(folder, path)].Deleted;
@@ -2016,6 +2075,7 @@ public sealed class MemorySyncTests : IDisposable
 
                 Sent[file.Path] = Encoding.UTF8.GetString(file.Content);
                 SentBase[file.Path] = file.BaseVersion;
+                SentId[file.Path] = file.Id;
                 var hash = Convert.ToHexString(SHA256.HashData(file.Content));
                 var (versions, _) = _files.GetValueOrDefault((folder, file.Path), ([], false));
                 var change = versions.Count == 0 ? "created" : versions.Contains(hash) ? "unchanged" : "versioned";

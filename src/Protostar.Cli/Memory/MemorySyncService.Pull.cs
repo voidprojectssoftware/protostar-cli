@@ -550,10 +550,12 @@ internal sealed partial class MemorySyncService
 
         // Follows each version's base back from the registry's version, and from the base. The number alone would take
         // a parallel edit for a newer one: a machine that never saw version 1 still sends version 2. A registry from
-        // before protostar-cli#47 sends no history, so then a higher number is all there is to go on.
+        // before protostar-cli#47 sends no history, so then a higher number is all there is to go on. A base recorded for another
+        // file (one merged into this since, or the path's file in the project the folder was in before a link, registry#160) numbers
+        // nothing here, so it is no base.
         private static Remote Since(RemoteMemoryFile file, MemoryLedgerEntry? entry)
         {
-            if (entry is null)
+            if (entry is null || (entry.Id is { } synced && file.Id is { } id && synced != id))
                 return Remote.Parallel;
             if (file.Version == entry.Version)
                 return Remote.Unchanged;
@@ -609,7 +611,7 @@ internal sealed partial class MemorySyncService
         private void Confirm(RemoteMemoryFile file, string target, string sha, MemoryLedgerEntry? entry)
         {
             var (size, modified) = Stat(target);
-            Entries[file.Path] = new MemoryLedgerEntry(sha, size, modified, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false);
+            Entries[file.Path] = new MemoryLedgerEntry(sha, size, modified, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false, Id: file.Id ?? entry?.Id);
             _taken.Add(new PulledMemoryFile(file.Path, file.Version));
         }
 
@@ -624,7 +626,7 @@ internal sealed partial class MemorySyncService
         // local file, finds it differs from that version, and sends it. The version is remembered as dismissed too, since
         // that push may answer with an older version and so lose the base (cli#167).
         private void Seen(RemoteMemoryFile file, string sha, MemoryLedgerEntry? entry) =>
-            Entries[file.Path] = new MemoryLedgerEntry(sha, file.Content.Length, DateTimeOffset.MinValue, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false, sha);
+            Entries[file.Path] = new MemoryLedgerEntry(sha, file.Content.Length, DateTimeOffset.MinValue, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false, sha, file.Id ?? entry?.Id);
 
         private static string HashOfText(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }

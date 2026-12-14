@@ -588,7 +588,9 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                     continue;
                 // The size is the file's, for the next plan's stat; the hash is of what was sent.
                 stats[pending.Path] = (read.Length, modified, Convert.ToHexStringLower(SHA256.HashData(content)));
-                files.Add(new MemoryUpload(pending.Path, content, !placing && entries.TryGetValue(pending.Path, out var synced) ? synced.Version : null));
+                files.Add(!placing && entries.TryGetValue(pending.Path, out var synced)
+                    ? new MemoryUpload(pending.Path, content, synced.Version, synced.Id)
+                    : new MemoryUpload(pending.Path, content));
             }
 
             ApiResult<MemoryPushResponse> result;
@@ -619,7 +621,8 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 if (stats.TryGetValue(file.Path, out var stat) && file.Version is { } version)
                 {
                     entries[file.Path] = new MemoryLedgerEntry(
-                        stat.Sha256, stat.Size, stat.Modified, version, DateTimeOffset.UtcNow, Dismissed: entries.GetValueOrDefault(file.Path)?.Dismissed);
+                        stat.Sha256, stat.Size, stat.Modified, version, DateTimeOffset.UtcNow, Dismissed: entries.GetValueOrDefault(file.Path)?.Dismissed,
+                        Id: file.Id ?? entries.GetValueOrDefault(file.Path)?.Id);
                     if (file.Change == "unchanged")
                         upToDate++;
                     else

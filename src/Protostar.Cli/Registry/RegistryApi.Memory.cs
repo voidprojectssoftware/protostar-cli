@@ -16,7 +16,7 @@ internal sealed partial class RegistryApi : IMemoryApi
         request.Content = JsonContent.Create(
             new
             {
-                machineId, project = facts, files = files.Select(f => new { path = f.Path, content = f.Content, baseVersion = f.BaseVersion }), deleted,
+                machineId, project = facts, files = files.Select(f => new { path = f.Path, content = f.Content, baseVersion = f.BaseVersion, id = f.Id }), deleted,
                 harnessFolder = harnessFolder is null ? null : new { harness = harnessFolder.Harness, name = harnessFolder.Name },
             },
             options: TranscriptJson.Options);

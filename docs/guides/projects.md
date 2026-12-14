@@ -133,8 +133,10 @@ Linked this folder to demo-app. Its sessions moved with it.
 ```
 
 Give the project's name or id, as `protostar projects list` shows them. The link
-belongs to this folder on this machine, and its sessions move with it. Run it on
-each machine whose folder should join.
+belongs to this folder on this machine, and its sessions and agent memory move
+with it. Run it on each machine whose folder should join. A memory file the project
+already has at the same path, typically `MEMORY.md`, is merged into the project's
+file with every version of both kept; tidy the text by hand afterwards.
 
 ### Unlink it again
 

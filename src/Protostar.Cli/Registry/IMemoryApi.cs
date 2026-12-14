@@ -251,7 +251,11 @@ internal sealed record MemoryHarnessFolder(string Harness, string Name);
 /// <param name="Path">Its path within the memory folder, with <c>/</c> separators.</param>
 /// <param name="Content">Its bytes.</param>
 /// <param name="BaseVersion">The version this machine last synced for the file, which it was edited from; <c>null</c> for a file new here.</param>
-internal sealed record MemoryUpload(string Path, byte[] Content, int? BaseVersion = null);
+/// <param name="Id">
+/// The id of the file <paramref name="BaseVersion"/> numbers; a registry with <c>memory-follows-link</c> ignores the base when
+/// that is no longer the file at this path (registry#160). <c>null</c> when this machine never learned it.
+/// </param>
+internal sealed record MemoryUpload(string Path, byte[] Content, int? BaseVersion = null, Guid? Id = null);
 
 /// <summary>What a memories push did, as the registry answers it.</summary>
 internal sealed record MemoryPushResponse
@@ -275,4 +279,7 @@ internal sealed record MemoryFileOutcome
 
     /// <summary>The version this machine's copy points at; <c>null</c> for <c>unknown</c>.</summary>
     [JsonPropertyName("version")] public int? Version { get; init; }
+
+    /// <summary>The file's own id (registry ADR 0009); <c>null</c> for <c>unknown</c>, and from a registry without <c>memory-file-ids</c>.</summary>
+    [JsonPropertyName("id")] public Guid? Id { get; init; }
 }
