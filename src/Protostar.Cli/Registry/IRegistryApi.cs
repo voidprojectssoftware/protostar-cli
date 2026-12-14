@@ -30,6 +30,7 @@ internal interface IRegistryApi
     /// <param name="baseVersion">
     /// The registry version this copy was last synced from, 0 when it never synced one, or <c>null</c> to send none.
     /// </param>
+    /// <param name="machineId">This machine (<see cref="Sessions.IMachineIdentity"/>), sent as <c>machineId</c> so the registry credits a version pushed just after a session to that session only when it came from the session's machine (registry#96); <see cref="Guid.Empty"/> sends none. A registry from before that ignores it.</param>
     /// <param name="cancellationToken">Cancels the upload.</param>
     /// <remarks>
     /// A registry from before project skills ignores <paramref name="project"/> and files the skill as global,
@@ -44,6 +45,7 @@ internal interface IRegistryApi
         IReadOnlyList<SkillUploadFile> files,
         SkillProject? project,
         int? baseVersion,
+        Guid machineId,
         CancellationToken cancellationToken);
 
     /// <summary>

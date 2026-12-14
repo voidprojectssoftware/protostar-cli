@@ -72,7 +72,7 @@ internal sealed class FakeAgentApi : IAgentApi
     }
 
     public Task<AgentPushOutcome> PushAgentAsync(
-        Uri registry, string accessToken, string relativePath, byte[] content, SkillProject? project, int baseVersion, CancellationToken cancellationToken)
+        Uri registry, string accessToken, string relativePath, byte[] content, SkillProject? project, int baseVersion, Guid machineId, CancellationToken cancellationToken)
     {
         Pushed.Add((relativePath, project));
         Bases.Add(baseVersion);
