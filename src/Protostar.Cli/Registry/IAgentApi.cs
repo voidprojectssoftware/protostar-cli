@@ -74,8 +74,9 @@ internal interface IAgentApi
     /// takes the file over the size limit.
     /// </remarks>
     /// <inheritdoc cref="RenameAgentAsync" path="/param"/>
+    /// <param name="machineId">This machine, kept on the version the rename stores, as a push's is (registry#215); <see cref="Guid.Empty"/> sends none.</param>
     Task<RegistryRename> RenameAgentSettingNameAsync(
-        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken) =>
+        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken, Guid machineId = default) =>
         Task.FromResult(new RegistryRename(null, null, false, "This registry client cannot rename agents that way."));
 
     /// <summary>Asks the registry which of the caller's agents <paramref name="name"/> means (<c>GET /v1/agents/lookup</c>, capability <c>name-lookup</c>).</summary>

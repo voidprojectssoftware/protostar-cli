@@ -488,6 +488,30 @@ machine's file as it is.
 | `content` | string | The file's text, with secrets redacted by the registry. |
 | `provenance` | object | Where this version came from, a [provenance](#provenance) object. Absent from a registry older than `version-provenance`. |
 
+## `skills history` and `agents history` {#skills-history-and-agents-history}
+
+One object: `id`, `kind` (`skill` or `agent`), `name`, `projectId`, `projectName`, `deleted`, `deletedAt` and `versions`,
+newest first, **one entry per version** (registry#215). A rename or delete is not an entry of its own: it is in the
+`events` of the version it happened at.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `deleted` | boolean | `true` when the name was deleted, so `versions` is what the registry kept: no times, machines or content. |
+| `deletedAt` | string | When it was deleted; absent for a live one. |
+| `versions[].change` | string | What the version did: `created`, `edited`, or `renamed` for the version a rename stored to set the item's own `name:` line. |
+| `versions[].version` | integer | Its number. |
+| `versions[].at` | string | When it was pushed; absent for a deleted item's version. |
+| `versions[].contentHash` | string | Its content hash. |
+| `versions[].machine` | object | `id`, and `name` when it is one of your registered machines. |
+| `versions[].from`, `versions[].to` | string | For `renamed`, the old and new names. |
+| `versions[].contentAvailable` | boolean | Whether it can still be read by its number. |
+| `versions[].provenance` | object | Where it came from, a [provenance](#provenance) object. |
+| `versions[].events` | array | What happened while it was current, oldest first, each `{change, at, from, to}`: a `renamed` that stored no version, and on a deleted item's last version the `deleted`. Empty or absent for none. |
+
+Recorded change: before registry#215 a rename and a delete were entries of their own in `versions`, `renamed` or `deleted`
+with the number of the version current then and no `contentHash`. The CLI now folds those into `events` whatever the
+registry, so the shape is the same against an older one.
+
 ## Provenance {#provenance}
 
 Where one version came from, as the registry recorded it when it was pushed (registry ADR 0012). `skills list`,

@@ -210,7 +210,8 @@ internal sealed class AgentChangeService : IAgentChangeService
         var check = await _capabilities.RequireAsync(target.Registry, cancellationToken);
         if (check.Supports(RegistryCapability.RenameRewritesName) == CapabilitySupport.Listed)
         {
-            var rewritten = await _api.RenameAgentSettingNameAsync(target.Registry, target.AccessToken, agent.Route, agent.RouteProjectId, newName, cancellationToken);
+            var rewritten = await _api.RenameAgentSettingNameAsync(
+                target.Registry, target.AccessToken, agent.Route, agent.RouteProjectId, newName, cancellationToken, _machine.Get().Id);
             if (!rewritten.Ok)
             {
                 return new AgentRenameResult(target, null, rewritten.Stale
