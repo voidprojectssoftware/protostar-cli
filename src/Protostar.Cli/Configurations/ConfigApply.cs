@@ -122,6 +122,14 @@ internal static partial class ConfigApply
             if (record is not null)
             {
                 var localNow = here.TryGetValue(entry.Key, out var ours) ? EntryHash(ours) : null;
+                if (localNow == record.Local && EntryHash(theirs) == record.Source)
+                {
+                    // Neither side changed since the last pull, which wrote what it could: the difference is a secret this
+                    // machine still lacks, listed again, not written again.
+                    secrets.AddRange(Build(entry.Key, entry.Kind, theirs, raw.GetValueOrDefault(entry.Key), home, sourceName).Missing);
+                    continue;
+                }
+
                 if (localNow != record.Local)
                 {
                     step = EntryHash(theirs) == record.Source ? ApplyStep.KeptHere : ApplyStep.Conflict;

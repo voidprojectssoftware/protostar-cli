@@ -131,12 +131,21 @@ internal sealed partial class ConfigurationService
         if (local.Count == 0)
             return new ConfigReply<IReadOnlyList<ApplyItem>>(items, null, true);
 
-        var folders = read.Folders.Concat(read.LocalMcpServers.Select(s => s.Folder)).Where(Directory.Exists);
-        var places = await PlaceFoldersAsync(registry, token, machineId, folders, cancellationToken);
-        if (places.Refusal is not null)
-            return new ConfigReply<IReadOnlyList<ApplyItem>>(default, places.Refusal, false);
+        // Folders that already have servers first; asked one by one, and no more once every project needed has a checkout.
+        var needed = local.Select(i => i.Key.Split('/')[1]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var folders = read.LocalMcpServers.Select(s => s.Folder).Concat(read.Folders).Distinct(StringComparer.Ordinal).Where(Directory.Exists);
+        var found = new List<FolderPlace>();
+        foreach (var folder in folders)
+        {
+            var place = await PlaceFoldersAsync(registry, token, machineId, [folder], cancellationToken);
+            if (place.Refusal is not null)
+                return new ConfigReply<IReadOnlyList<ApplyItem>>(default, place.Refusal, false);
+            found.AddRange(place.Value!.Values);
+            if (needed.All(id => found.Any(p => p.ProjectId?.ToString("D") is { } pid && string.Equals(pid, id, StringComparison.OrdinalIgnoreCase) && p.MainWorktree)))
+                break;
+        }
 
-        var checkouts = places.Value!.Values
+        var checkouts = found
             .Where(p => p.ProjectId is not null)
             .GroupBy(p => p.ProjectId!.Value)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.MainWorktree).ThenBy(p => p.Folder, StringComparer.Ordinal).First().Folder);

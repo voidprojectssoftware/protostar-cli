@@ -141,6 +141,19 @@ public sealed class ConfigApplyTests
     }
 
     [Fact]
+    public void An_entry_written_without_a_missing_secret_is_not_written_again_while_neither_side_changes()
+    {
+        var theirs = Mcp("mcp/notes", new JsonObject { ["command"] = "notes", ["env"] = new JsonObject { ["KEY"] = new JsonObject { ["heldBack"] = true } } });
+        var mine = Mcp("mcp/notes", new JsonObject { ["command"] = "notes", ["env"] = new JsonObject() });
+        var ledger = Ledger(("mcp/notes", mine, theirs, true));
+
+        var plan = Plan(Of(Diff("changed", mine, theirs)), [theirs], [mine], ledger, new HarnessConfigurationEntry("mcp/notes", "mcp-server", mine["value"]!.DeepClone()));
+
+        Assert.Empty(plan.Items);
+        Assert.Equal(["mcp/notes/env/KEY"], plan.MissingSecrets);
+    }
+
+    [Fact]
     public void A_held_back_file_a_redacted_value_and_an_unfillable_secret_are_not_written()
     {
         var heldFile = new JsonObject { ["key"] = "file/hooks/deploy.sh", ["kind"] = "file", ["heldBack"] = true, ["secretType"] = "github-token" };
