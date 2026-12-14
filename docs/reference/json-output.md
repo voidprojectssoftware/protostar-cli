@@ -509,12 +509,12 @@ One record per machine that registered with the registry, most recently seen fir
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | string (UUID) | The machine, as `sessions list --machine` takes it. |
-| `name`, `operatingSystem` | string | As the machine registered itself. |
+| `name`, `operatingSystem` | string | As the machine registered itself, or as `machines rename` named it since. |
 | `registeredAt`, `lastSeenAt` | time | When it first registered, and when it last registered or sent anything. |
 | `thisMachine` | boolean | Whether it is the machine the command ran on. |
 | `sessions` | object | `count`, the sessions the registry holds from it (at most 200), `more` (`true` when there are at least 200) and `lastActivityAt`, the newest one's, when it has any. |
 | `snapshot` | object | Its setup snapshot: `version`, `entries` and `pushedAt`. Left out when it has none. |
-| `memory` | object | `files`, the memory files it holds a copy of, and `projects`, how many projects they are in. |
+| `memory` | object | `files`, the memory files it backed up (sent a version of) and still holds, `projects`, how many projects they are in, and `pulled`, the files it holds only because it pulled them. Before cli#309 `files` counted pulled files too. |
 
 A part the registry does not offer, or did not answer, is left out, so a missing `sessions` or `memory` means unknown,
 not none; a registry without `config-snapshots` leaves `snapshot` out on every machine.
