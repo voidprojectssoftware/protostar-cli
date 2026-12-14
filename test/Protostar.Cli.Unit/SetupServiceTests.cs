@@ -752,7 +752,7 @@ public sealed class SetupServiceTests
 
         Assert.False(result.NothingChanged);
         Assert.Equal("This machine is set up.", lines[0]);
-        Assert.Equal("  From here the capture hooks back up your work as you go. Run `protostar sync` to bring in what your other machines add.", lines[1]);
+        Assert.Equal("  The hooks back up your work from here. `protostar sync` brings in what your other machines add.", lines[1]);
         Assert.StartsWith("  On this machine now:", lines[^1]);
         Assert.DoesNotContain(lines, l => l.Contains("again changes nothing"));
     }
@@ -765,7 +765,7 @@ public sealed class SetupServiceTests
 
         var lines = SetupPresenter.Closing(await Run(yes: true)).Lines.Select(Spectre.Console.Markup.Remove).ToList();
 
-        Assert.Equal("  Run `protostar sync` to bring in what your other machines add.", lines[1]);
+        Assert.Equal("  `protostar sync` brings in what your other machines add.", lines[1]);
     }
 
     [Fact]

@@ -125,9 +125,9 @@ internal static class SetupPresenter
     // What to do next on a machine just set up: work, since the hooks back it up, and sync to bring in other machines' changes.
     private static string NextStep(SetupResult result)
     {
-        var sync = $"Run [{Theme.Accent}]`protostar sync`[/] to bring in what your other machines add.";
+        var sync = $"[{Theme.Accent}]`protostar sync`[/] brings in what your other machines add.";
         var backsUp = !result.Steps.Any(s => s.NoHooks || s.Skip == SetupSkip.ReadOnlyToken || (s.SignIn?.Token ?? s.SessionCheck?.Token) is { ReadOnly: true });
-        return backsUp ? $"From here the capture hooks back up your work as you go. {sync}" : sync;
+        return backsUp ? $"The hooks back up your work from here. {sync}" : sync;
     }
 
     // Project skills and agents this run wrote into a checkout are new files there, which git lists as untracked. Said once.
