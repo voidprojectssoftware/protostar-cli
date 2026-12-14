@@ -202,7 +202,18 @@ internal sealed record RemoteMachine(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("operatingSystem")] string OperatingSystem,
     [property: JsonPropertyName("registeredAt")] DateTimeOffset RegisteredAt,
-    [property: JsonPropertyName("lastSeenAt")] DateTimeOffset LastSeenAt);
+    [property: JsonPropertyName("lastSeenAt")] DateTimeOffset LastSeenAt)
+{
+    /// <summary>The operating system the registry records for an MCP client that signed in to <c>/mcp</c> with write access.</summary>
+    public const string ConnectedAppSystem = "mcp-client";
+
+    /// <summary>Whether it is an MCP client (a connected app) rather than a computer.</summary>
+    /// <remarks>
+    /// Since registry#150 an MCP client that may write is registered as a machine named after the client, so its writes are
+    /// attributed. The registry has no kind field: the kind is its operating system, <see cref="ConnectedAppSystem"/>.
+    /// </remarks>
+    public bool ConnectedApp => string.Equals(OperatingSystem, ConnectedAppSystem, StringComparison.Ordinal);
+}
 
 /// <summary>Where a transcript's stored content ends in the registry.</summary>
 internal sealed record TranscriptPosition(int Revision, long Length);

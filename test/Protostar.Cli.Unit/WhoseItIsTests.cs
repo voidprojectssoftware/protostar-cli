@@ -72,18 +72,22 @@ public sealed class WhoseItIsTests
     }
 
     [Theory]
-    [InlineData(null, "")]
-    [InlineData(1, " Everything on this account is yours: 1 machine.")]
-    [InlineData(5, " Everything on this account is yours: 5 machines.")]
-    public void The_sign_in_says_whose_the_account_is(int? machines, string expected) =>
-        Assert.Equal(expected, SignInPresenter.Account(machines));
+    [InlineData(null, 0, "")]
+    [InlineData(0, 0, " Everything on this account is yours: no machines yet.")]
+    [InlineData(1, 0, " Everything on this account is yours: 1 machine.")]
+    [InlineData(5, 0, " Everything on this account is yours: 5 machines.")]
+    [InlineData(1, 1, " Everything on this account is yours: 1 machine and 1 connected app.")]
+    [InlineData(2, 3, " Everything on this account is yours: 2 machines and 3 connected apps.")]
+    [InlineData(0, 1, " Everything on this account is yours: 1 connected app, no machines yet.")]
+    public void The_sign_in_says_whose_the_account_is(int? machines, int apps, string expected) =>
+        Assert.Equal(expected, SignInPresenter.Account(machines is { } n ? new AccountMachineCount(n, apps) : null));
 
     [Fact]
     public void Auth_status_says_the_account_is_yours_with_its_machines()
     {
         var check = new SessionCheck(Registry, null, SessionVerification.Verified, "priya");
 
-        var output = Render(200, () => SignInPresenter.RenderStatus(check, RegistrySource.Flag, machines: 3));
+        var output = Render(200, () => SignInPresenter.RenderStatus(check, RegistrySource.Flag, machines: new AccountMachineCount(3)));
 
         Assert.Contains("Signed in to https://registry.test as priya. Everything on this account is yours: 3 machines.", output);
     }

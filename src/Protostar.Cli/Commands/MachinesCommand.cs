@@ -25,7 +25,7 @@ internal sealed class MachinesListCommand : AsyncCommand<MachinesListCommand.Set
         public string? Registry { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON array of machines, each with its id, instead of a table.")]
+        [Description("Print one JSON array of machines, each with its id and kind (computer, or mcp-client for a connected app), instead of a table.")]
         public bool Json { get; init; }
     }
 

@@ -3,6 +3,7 @@ using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Configurations;
 using Protostar.Cli.Hooks;
+using Protostar.Cli.Machines;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Projects;
@@ -240,8 +241,8 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The browser or access-token sign-in, for <see cref="SetupStep.SignIn"/> when one ran.</summary>
     public SignInResult? SignIn { get; init; }
 
-    /// <summary>For <see cref="SetupStep.SignIn"/> when signed in: how many machines the account has; <c>null</c> when not known.</summary>
-    public int? AccountMachines { get; init; }
+    /// <summary>For <see cref="SetupStep.SignIn"/> when signed in: how many machines and connected apps the account has; <c>null</c> when not known.</summary>
+    public AccountMachineCount? AccountMachines { get; init; }
 
     /// <summary>For <see cref="SetupStep.SignIn"/>: an access token was given, but the one in <c>PROTOSTAR_TOKEN</c> would still be used, so nothing was stored.</summary>
     public bool TokenOverridden { get; init; }

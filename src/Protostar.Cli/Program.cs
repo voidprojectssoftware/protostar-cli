@@ -334,7 +334,7 @@ app.Configure(config =>
 
     config.AddBranch(Named("machines"), machines =>
     {
-        machines.SetDescription("List every machine that backed something up: when it was last seen, and the sessions, setup snapshot and memory the registry holds from it.");
+        machines.SetDescription("List every machine that backed something up: when it was last seen, and the sessions, setup snapshot and memory the registry holds from it. Connected apps (MCP clients) are listed apart.");
         machines.SetDefaultCommand<MachinesListCommand>();
         machines.AddCommand<MachinesListCommand>("list")
             .WithDescription("List your machines and what the registry holds from each. The same as `protostar machines`.");

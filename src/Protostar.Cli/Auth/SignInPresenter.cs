@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Protostar.Cli.Machines;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Status;
@@ -76,8 +77,8 @@ internal static class SignInPresenter
     /// <param name="check">The session check.</param>
     /// <param name="source">Where the registry checked was chosen, shown so a surprising registry can be traced.</param>
     /// <param name="json">Print one JSON object, the sign-in as <c>protostar status --json</c> gives it, instead of the text.</param>
-    /// <param name="machines">How many machines the account has, said beside a verified sign-in; <c>null</c> when not known.</param>
-    public static int RenderStatus(SessionCheck check, RegistrySource source, bool json = false, int? machines = null)
+    /// <param name="machines">How many machines and connected apps the account has, said beside a verified sign-in; <c>null</c> when not known.</param>
+    public static int RenderStatus(SessionCheck check, RegistrySource source, bool json = false, AccountMachineCount? machines = null)
     {
         var exit = check.Verification == SessionVerification.Verified ? 0 : 1;
         if (json)
@@ -128,17 +129,19 @@ internal static class SignInPresenter
         return exit;
     }
 
-    /// <summary>What the account is, after a sign-in line: " Everything on this account is yours: 3 machines."; empty when the count is not known.</summary>
+    /// <summary>What the account is, after a sign-in line: " Everything on this account is yours: 1 machine and 1 connected app."; empty when the count is not known.</summary>
     /// <remarks>
     /// Council testers who all signed in "as dev" read each other's machines and items as strangers' (wave 3). On a real account
-    /// every machine is its owner's, and saying so with the count explains the names that lists and questions show.
+    /// every machine is its owner's, and saying so with the count explains the names that lists and questions show. Machines
+    /// are computers: an MCP client the registry registered as a machine is counted apart, so one laptop never reads as 2 (cli#331).
     /// </remarks>
-    internal static string Account(int? machines) => machines switch
+    internal static string Account(AccountMachineCount? count) => count switch
     {
         null => "",
-        0 => " Everything on this account is yours: no machines yet.",
-        1 => " Everything on this account is yours: 1 machine.",
-        var n => $" Everything on this account is yours: {n} machines.",
+        { Machines: 0, ConnectedApps: 0 } => " Everything on this account is yours: no machines yet.",
+        { Machines: 0, ConnectedApps: var apps } => $" Everything on this account is yours: {SessionsPresenter.Count(apps, "connected app")}, no machines yet.",
+        { ConnectedApps: 0, Machines: var n } => $" Everything on this account is yours: {SessionsPresenter.Count(n, "machine")}.",
+        var (n, apps) => $" Everything on this account is yours: {SessionsPresenter.Count(n, "machine")} and {SessionsPresenter.Count(apps, "connected app")}.",
     };
 
     /// <summary>The <c>auth status --json</c> object: <c>ok</c>, <c>registry</c>, <c>registrySource</c> and <c>signIn</c>, named as in <c>protostar status --json</c>.</summary>

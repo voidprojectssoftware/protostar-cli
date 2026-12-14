@@ -49,7 +49,7 @@ internal sealed class StatusCommand : AsyncCommand<StatusCommand.Settings>
         {
             var check = await _signIn.CheckAsync(registry.Url, cancellation);
             // Only text says whose the account is; --json keeps its shape.
-            int? machines = check.Verification == SessionVerification.Verified && !settings.Json ? await _machines.CountAsync(registry.Url, cancellation) : null;
+            var machines = check.Verification == SessionVerification.Verified && !settings.Json ? await _machines.CountAsync(registry.Url, cancellation) : null;
             return (check, machines);
         });
         return SignInPresenter.RenderStatus(check, registry.Source, settings.Json, machines);

@@ -14,13 +14,25 @@ Feature: Saying whose it is
       """
       [{"id":"6f1c2a8e-0000-4000-8000-000000000002","name":"priya-laptop","operatingSystem":"linux","registeredAt":"2026-12-01T10:00:00Z","lastSeenAt":"2026-12-14T10:00:00Z"},
        {"id":"6f1c2a8e-0000-4000-8000-000000000003","name":"old-laptop","operatingSystem":"linux","registeredAt":"2026-10-01T10:00:00Z","lastSeenAt":"2026-10-28T10:00:00Z"},
-       {"id":"6f1c2a8e-0000-4000-8000-000000000004","name":"sofia-laptop","operatingSystem":"linux","registeredAt":"2026-12-14T09:00:00Z","lastSeenAt":"2026-12-14T09:30:00Z"}]
+       {"id":"6f1c2a8e-0000-4000-8000-000000000004","name":"sofia-laptop","operatingSystem":"linux","registeredAt":"2026-12-14T09:00:00Z","lastSeenAt":"2026-12-14T09:30:00Z"},
+       {"id":"6f1c2a8e-0000-8000-8000-000000000005","name":"Claude Code (localhost)","operatingSystem":"mcp-client","registeredAt":"2026-12-13T09:00:00Z","lastSeenAt":"2026-12-14T08:00:00Z"}]
       """
 
-  Scenario: auth status says the account is yours, with how many machines it has
+  Scenario: auth status says the account is yours, with how many machines and connected apps it has
     When I run protostar with "auth status --registry {registry}"
     Then the exit code is 0
-    And the output, with line breaks joined, contains "as priya. Everything on this account is yours: 3 machines."
+    And the output, with line breaks joined, contains "as priya. Everything on this account is yours: 3 machines and 1 connected app."
+
+  Scenario: machines lists an MCP client under connected apps, and --json keeps it with its kind
+    When I run protostar with "machines --registry {registry}"
+    Then the exit code is 0
+    And the output contains "Connected apps"
+    And the output contains "Claude Code (localhost)"
+    And the output contains "3 machines and 1 connected app on"
+    When I run protostar with "machines --json --registry {registry}"
+    Then the exit code is 0
+    And the output contains '"kind":"mcp-client"'
+    And the output contains '"kind":"computer"'
 
   Scenario: skills list names the machine each skill came from, and leaves ids out unless --ids
     Given a fake claude-code harness
