@@ -5,8 +5,8 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar skills list` and `show`, `protostar agents list` and `show`, `protostar memories list` and `show`, `protostar clusters list` and `show`,
-`protostar search`, `protostar status` and `protostar changelog` take `--json`. With it
+The `protostar sessions` commands, `protostar skills list`, `show` and `push`, `protostar agents list`, `show` and `push`, `protostar memories list`, `show` and `push`, `protostar clusters list` and `show`,
+`protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update` and `protostar changelog` take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -28,7 +28,13 @@ codes. The output without `--json` is unchanged.
 | `protostar clusters list` | One JSON array of [cluster records](#cluster-list-and-cluster-show). |
 | `protostar clusters show` | One JSON object, the [cluster](#cluster-list-and-cluster-show). |
 | `protostar search` | One JSON array of [search hits](#search). |
+| `protostar skills push` | One JSON array of [skill push records](#skills-push-and-agents-push). |
+| `protostar agents push` | One JSON array of [agent push records](#skills-push-and-agents-push). |
+| `protostar memories push` | One JSON array of [memory folder records](#memories-push). |
+| `protostar sync` | One JSON object, the [sync](#sync). |
 | `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status). |
+| `protostar auth status` | One JSON object, the [sign-in](#auth-status). |
+| `protostar update` | One JSON object, the [update](#update). |
 | `protostar changelog` | One JSON object, the [release notes](#changelog). |
 
 ## The rules
@@ -241,9 +247,9 @@ Each copy has:
 | `deletedAt` | time | When the registry was told the file was deleted there. Absent while it is present. |
 | `state` | string | Only for a file on this machine: `backedUp`, `new`, `changed`, `deletedHere` (and the registry not told yet), `tooLarge`, `conflictCopy`, or `missing` (synced once, but the registry does not hold that version). |
 
-When the registry cannot be asked, the array still lists this machine's files, the
-error object goes to standard error, and the exit code is `1`. A state other than
-`backedUp` is not an error.
+When the registry cannot be asked, the array still lists this machine's files, each
+with `"complete": false`, the error object goes to standard error, and the exit code
+is `1`. A state other than `backedUp` is not an error.
 
 ## `skills list` and `agents list` {#skills-list-and-agents-list}
 
@@ -267,7 +273,118 @@ with `--local` or because the registry could not be asked, has neither.
 | `note` | string | Why it is a conflict, whose it is, or what happened to it in the registry. |
 
 When the registry cannot be asked, the array still lists this machine's items, the
-error object goes to standard error, and the exit code is `1`.
+error object goes to standard error, and the exit code is `1`. Each record then has
+`"complete": false`, so the list says it is partial on standard output too:
+`jq 'any(.[]; .complete == false)'`. A record from `--local`, which asked only this
+machine, has no `complete`. An empty array with exit code `1` means this machine has
+none either, so the error object is the only way to know more.
+
+## `skills push` and `agents push` {#skills-push-and-agents-push}
+
+One record per skill or agent file on this machine that the push looked at, in the
+order of the table. There is no progress display.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | string | `skill` or `agent`. |
+| `name` | string | The name. Absent for an agent file with no `name:` line. |
+| `scope` | string | `global` or `project` for a skill, `personal` or `project` for an agent. |
+| `projectId`, `project` | string | The project the registry filed a project item under. |
+| `path` | string | The skill's folder or the agent's file on this machine. |
+| `file` | string | Agents only: the file's path relative to the agents folder. |
+| `result` | string | `created`, `unchanged`, `refused`, `skipped` (an identical one went), `conflict` (a different one of the same name went), `stale` (changed here and in the registry), `removed` (deleted or renamed in the registry), `offDefaultBranch` or `failed`. |
+| `version` | integer | The registry's current version after the push; for `stale`, the registry's; for `removed`, its last. |
+| `renamedTo` | string | For `removed` by a rename, the name it has now. |
+| `message` | string | Why it was refused, skipped, stale, removed or failed, or a note on a success. |
+
+When the push could not start (not signed in, a read-only access token
+(`read_only_token`), no such skill), standard output is empty and the error object
+says why. When it ran but anything other than `created`, `unchanged`, `skipped` or
+`offDefaultBranch` happened, the array is printed and the error object is
+`incomplete`. The exit code is `1` in both cases.
+
+## `memories push`
+
+One record per memory folder the push looked at, then one `skippedFolder` record,
+as in [`memories list`](#memories-list), per folder it could not place.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `type` | string | `folder`, or `skippedFolder`. |
+| `folder` | string | The harness's name for the folder. |
+| `directory` | string | The checkout the memory belongs to. |
+| `project` | string | The registry's name for the project. Absent when nothing was sent. |
+| `uploaded`, `deleted`, `upToDate` | integer | Files sent, files recorded as deleted, files that needed nothing. |
+| `oversized` | array | Files too large to back up: `path` and `size`. |
+| `conflicts` | array | Conflict copies a pull left here to merge by hand; never backed up. |
+| `erased` | array | Files the registry refused because every version of them was erased. |
+| `placed` | boolean | `true` when this push moved a folder backed up under a stand-in to `project`. |
+| `error` | string | Why the folder was not (fully) backed up. |
+
+The error object is as for [`skills push`](#skills-push-and-agents-push), with `incomplete`
+when a folder has an `error`.
+
+## `sync`
+
+One object, printed when the sync has run its steps. A sync that stopped before them
+(not signed in, the registry unreachable, no harness, the cluster unusable) prints
+nothing on standard output and the error object on standard error.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ok` | boolean | Nothing failed, nothing was refused, and nothing needs a decision: exit code `0`. |
+| `registry` | string | The registry synced with. |
+| `pullOnly` | boolean | `true` when the access token in use is read-only, so nothing was pushed. |
+| `cluster` | string | The cluster the sync kept to; absent when it synced everything. |
+| `forgotCluster` | string | The cluster `--all` made this machine forget. |
+| `steps` | array | `skills`, `agents` and `memory`, in that order; see below. |
+| `decisions` | array | What only you can settle: a pull record of each skill and agent (`changedBoth`, `localChanges`, `removedInRegistry`, `conflict`), and for memory `{"type":"memoryConflict","directory":...,"copy":...}`, the copy to merge and delete. |
+| `kept` | array | With a read-only access token: a pull record of each skill and agent with local changes, kept as they are. Not a decision. |
+| `notBackedUp` | array | Skills and agents the push refused, one sentence each. |
+
+Each step has `step`, `outcome` (`done`, `alreadyDone`, `needsDecision`, `skipped`,
+`failed`), `skip` when skipped (`noHarness`, `registryTooOld`), `pushed` (the
+records of [`skills push`](#skills-push-and-agents-push), `agents push` or
+[`memories push`](#memories-push); absent when nothing was pushed), `pulled` and
+`problems` (why the push or pull could not run, as sentences). A pulled skill or
+agent has `type`, `name`, `harness`, `project`, `result` (`installed`, `updated`,
+`upToDate`, `localChanges`, `changedBoth`, `removedInRegistry`, `followedRename`,
+`conflict`, `otherProject`, `offDefaultBranch`, `failed`), `version`, `path`,
+`message` and `dismissed`. A pulled memory folder has `type` (`folder`), `project`,
+`directory`, `written`, `updated`, `upToDate`, `notes` (`path`, `kind`, `machines`,
+`detail`) and `error`.
+
+The exit code is `0` when `ok`, otherwise `1`. When a step failed or something was not
+backed up, the error object `incomplete` follows on standard error. Decisions alone
+write no error object, as pending work in `protostar status` does not.
+
+## `auth status` {#auth-status}
+
+One object: `ok`, `registry`, `registrySource` and `signIn`, with the names and
+values of [`protostar status --json`](commands.md#protostar-status): `signIn.state` is
+`signedIn`, `signedOut`, `rejected` (expired, revoked, or an access token the
+registry does not accept), `unreachable` or `unreadable`, with `login`, `problem` for
+`unreadable`, and `accessToken` (`name`, `readOnly`, `expiresAt`, `problem`, `source`)
+when an access token is in use. The exit code is `0` only for `signedIn`, otherwise `1`,
+with no error object: the state is the answer. An unusable registry URL is
+`invalid_registry` on standard error.
+
+## `update`
+
+One object about what `protostar update`, or `update --check`, did.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outcome` | string | `updated`, `alreadyNewest`, `available` (only with `--check`), `refused` (this protostar cannot update itself here), `failed` or `stopped`. |
+| `channel` | string | `stable` or `edge`. |
+| `from` | string | The version that ran. |
+| `to` | string | The newest version on the channel, when it was found out. |
+| `path` | string | The binary that was, or would have been, replaced. |
+| `problem` | string | Why it was refused or failed. |
+| `installer` | string | The install one-liner to use instead, when that is the way on. |
+
+`refused` adds the error object `cannot_update`, `failed` adds `update_failed`, and
+`stopped` adds `interrupted`. See [Exit codes](#exit-codes) for `update`'s own.
 
 ## `skills show` and `agents show` {#skills-show-and-agents-show}
 
@@ -464,10 +581,11 @@ codes add fields of their own, listed below.
 | `invalid_registry` | The registry URL (from `--registry`, the environment or the saved default) is not usable. | all |
 | `unknown_harness` | `--harness` names no harness that keeps sessions. | `sessions` |
 | `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memories list`, `show`; `clusters list`, `show`; `search` |
-| `session_expired` | The sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the access token in `PROTOSTAR_TOKEN` cannot be used, or the credentials file could not be read; the message says why. | as above |
+| `session_expired` | The sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the registry refuses the access token in `PROTOSTAR_TOKEN` (expired, revoked, unknown), or the credentials file could not be read; the message says why. | as above |
+| `invalid_token` | `PROTOSTAR_TOKEN` holds something that is not a protostar access token at all (one starts with `protostar_pat_`), such as a truncated or mistyped value. | every command that has `session_expired` |
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
 | `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memories list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memories show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
-| `read_only_token` | The access token in use is read-only, so there is no push. | `sessions push` |
+| `read_only_token` | The access token in use is read-only, so there is no push. | `sessions push`, `skills push`, `agents push`, `memories push` |
 | `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. | `auth token list` |
 | `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show` |
 | `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
@@ -476,19 +594,27 @@ codes add fields of their own, listed below.
 | `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` and `files`. Give the id. | `memories show`; MCP `get_memory` |
 | `ambiguous_agent` | More than one of your agents has that name (a personal and a project agent, or several projects). The error adds `agents`: objects with `name`, `projectId`, `project` and `version`. Give `project`. | MCP `get_agent` |
 | `incomplete` | The push ran, but some transcripts failed or were left part way; their records say which. | `sessions push` |
-| `interrupted` | Stopped with Ctrl+C. Nothing is lost; push again to carry on. | `sessions push` |
+| `interrupted` | Stopped with Ctrl+C. Nothing is lost; push again to carry on. | `sessions push`, `update` |
+| `incomplete` | The push or sync ran, but something was not backed up or a step failed; the records say which. | `sessions push`, `skills push`, `agents push`, `memories push`, `sync` |
+| `cannot_update` | This protostar cannot update itself where it is: a development build, no release binary for the platform, or a folder you cannot write to. | `update` |
+| `update_failed` | The update went wrong on the way; the old version is in place. | `update` |
+| `invalid_usage` | The command line was refused before anything ran: an unknown command or option, a misplaced option, a missing argument, or an invalid value such as `search --kind other`. Exit code `2`. | every command, when `--json` is anywhere on the command line |
+| `failed` | Something no command expected went wrong; the message says what. | every command |
 
-A misplaced or unknown option is refused before the command runs, as text on
-standard error with exit code `255`, whether or not `--json` is given.
+A refused command line goes to standard error, never standard output, with exit
+code `2`. With `--json` anywhere on the command line, wherever it was meant to go, the
+message is the error object `invalid_usage`; without it, the text for people.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| `0` | Success. For `sessions status`, everything is backed up. |
-| `1` | An error (with an error object), or for `sessions status` and `protostar status`, something pending or needing attention (no error object). |
+| `0` | Success. For `sessions status`, everything is backed up. For `auth status`, signed in. For `update --check`, this is the newest version. |
+| `1` | An error (with an error object), or for `sessions status`, `protostar status`, `auth status` and `sync`, something pending, not signed in, or needing a decision (no error object). |
+| `2` | The command line was refused (`invalid_usage`): an unknown command or option, a misplaced option, a missing argument, or an invalid value such as `search --kind other`. Before 0.13 this was `255`. `protostar capture`, which only harness hooks run, exits `1` instead, because Claude Code reads a hook's `2` as "block". |
+| `3` | `update` and `update --check`: this protostar cannot update itself, or check for one, where it is (`cannot_update`): a development build, or a folder you cannot write to. |
+| `100` | `update --check`: there is a newer version. As `dnf check-update` has it: not `0`, so a script can act on it, and not `1`, which is a failure to check. |
 | `130` | `sessions push` was stopped with Ctrl+C (`interrupted`). |
-| `255` | The command line was refused (an unknown or misplaced option, or an invalid value such as `search --kind other`). |
 
 Check the error object, not only the exit code, to tell a failure from pending
 work.
