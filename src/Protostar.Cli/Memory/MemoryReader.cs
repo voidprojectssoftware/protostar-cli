@@ -5,7 +5,7 @@ using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Memory;
 
-/// <summary>Reads a project's memory from the registry with secrets redacted, for <c>protostar memory show</c> and the MCP server.</summary>
+/// <summary>Reads a project's memory from the registry with secrets redacted, for <c>protostar memories show</c> and the MCP server.</summary>
 internal interface IMemoryReader
 {
     /// <summary>The memory files <paramref name="request"/> names, or why there are none to give.</summary>
@@ -128,7 +128,7 @@ internal sealed class MemoryReader : IMemoryReader
     }
 }
 
-/// <summary>Finds the project a memory command names, as <c>memory show</c>, <c>create</c> and <c>edit</c> take it.</summary>
+/// <summary>Finds the project a memory command names, as <c>memories show</c>, <c>create</c> and <c>edit</c> take it.</summary>
 internal static class MemoryProjects
 {
     /// <summary>Where the memory file <paramref name="id"/> names is filed now, or the result to stop with when the registry has no file by it.</summary>

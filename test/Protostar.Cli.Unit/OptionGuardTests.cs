@@ -34,9 +34,9 @@ public sealed class OptionGuardTests
     [Fact]
     public void Moves_an_option_value_along_with_its_option()
     {
-        var error = OptionGuard.Check(["project", "--dir", "/tmp/x", "link", "demo"], "link");
+        var error = OptionGuard.Check(["projects", "--dir", "/tmp/x", "link", "demo"], "link");
 
-        Assert.EndsWith("protostar project link --dir /tmp/x demo", error);
+        Assert.EndsWith("protostar projects link --dir /tmp/x demo", error);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class OptionGuardTests
 
     [Theory]
     [InlineData("skills create notes --from - --registry X", "protostar skills create notes --from=- --registry X")]
-    [InlineData("memory edit notes.md --from -", "protostar memory edit notes.md --from=-")]
+    [InlineData("memories edit notes.md --from -", "protostar memories edit notes.md --from=-")]
     public void A_lone_dash_after_an_option_is_refused_with_the_value_joined_on(string typed, string corrected)
     {
         var error = OptionGuard.CheckLoneDash(typed.Split(' '));
@@ -122,10 +122,10 @@ public sealed class OptionGuardTests
     public void Allows_options_on_a_branch_default_command()
     {
         Assert.Null(OptionGuard.Check(["skills", "--global-only"], "__default_command"));
-        Assert.Null(OptionGuard.Check(["project", "--dir", "push"], "__default_command"));
+        Assert.Null(OptionGuard.Check(["projects", "--dir", "push"], "__default_command"));
     }
 
-    private static readonly string[] Commands = ["setup", "install-hooks", "capture", "skills", "sessions", "project", "auth"];
+    private static readonly string[] Commands = ["setup", "install-hooks", "capture", "skills", "sessions", "projects", "auth"];
 
     [Fact]
     public void Refuses_an_option_before_a_branch_and_moves_it_after_the_subcommand()
@@ -147,10 +147,10 @@ public sealed class OptionGuardTests
     [Fact]
     public void Names_every_option_before_the_command_and_keeps_the_rest_in_order()
     {
-        var error = OptionGuard.CheckRoot(["--registry=X", "--harness-home", "/my home", "project", "link", "demo"], Commands);
+        var error = OptionGuard.CheckRoot(["--registry=X", "--harness-home", "/my home", "projects", "link", "demo"], Commands);
 
         Assert.StartsWith("--registry=X, --harness-home go after the subcommand", error);
-        Assert.EndsWith("protostar project link demo --registry=X --harness-home '/my home'", error);
+        Assert.EndsWith("protostar projects link demo --registry=X --harness-home '/my home'", error);
     }
 
     [Theory]

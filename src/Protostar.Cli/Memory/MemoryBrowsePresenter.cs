@@ -7,7 +7,7 @@ using Spectre.Console;
 
 namespace Protostar.Cli.Memory;
 
-/// <summary>The console face of <c>memory list</c> and <c>memory show</c>, as text or as <see cref="MemoryJson"/> records.</summary>
+/// <summary>The console face of <c>memories list</c> and <c>memories show</c>, as text or as <see cref="MemoryJson"/> records.</summary>
 internal static class MemoryBrowsePresenter
 {
     /// <summary>Renders the listing and returns the exit code: 0, or 1 when the registry could not be asked.</summary>
@@ -50,7 +50,7 @@ internal static class MemoryBrowsePresenter
             AnsiConsole.MarkupLine(
                 request.Project is { } project ? $"[{Theme.Muted}]No memory matches --project {Markup.Escape(project)}. Leave it out to see every project.[/]"
                 : request.LocalOnly ? $"[{Theme.Muted}]No agent memory found on this machine.[/]"
-                : $"[{Theme.Muted}]No memory backed up yet. Run `protostar memory push`.[/]");
+                : $"[{Theme.Muted}]No memory backed up yet. Run `protostar memories push`.[/]");
         }
         return 0;
     }
@@ -60,7 +60,7 @@ internal static class MemoryBrowsePresenter
     {
         MemoryReadOutcome.Found => ShowFile(result.Content!, result.Content!.Files.Single(), json),
         MemoryReadOutcome.NotFound => ShowError(
-            SessionsJson.NotFound, $"{result.Detail} Run `protostar memory list` to see your projects and their files.", result.Candidates, json),
+            SessionsJson.NotFound, $"{result.Detail} Run `protostar memories list` to see your projects and their files.", result.Candidates, json),
         MemoryReadOutcome.Ambiguous => ShowError(
             MemoryJson.AmbiguousProject, $"'{request.Project}' matches more than one project with memory. Give its id.", result.Candidates, json),
         _ => ShowError(

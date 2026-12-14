@@ -3,7 +3,7 @@ using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Clusters;
 
-/// <summary>How <c>cluster add</c> and <c>cluster remove</c> write an item: <c>NAME</c>, or <c>KIND:NAME</c> when the name alone is not enough.</summary>
+/// <summary>How <c>clusters add</c> and <c>clusters remove</c> write an item: <c>NAME</c>, or <c>KIND:NAME</c> when the name alone is not enough.</summary>
 /// <remarks>
 /// One prefix per item, rather than an option such as <c>--skill</c>, so that one command can take items of every kind and
 /// each says for itself what it is. Only the three known prefixes count; any other text with a colon is a name.

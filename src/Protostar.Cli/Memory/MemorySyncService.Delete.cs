@@ -22,7 +22,7 @@ internal sealed record MemoryDeleteTarget(
     MemoryDeleteRequest Request, Uri Registry, string AccessToken, Guid ProjectId, string ProjectName,
     int Versions, bool AlreadyDeleted, IReadOnlyList<string> CopiesHere);
 
-/// <summary>How a memory delete ended.</summary>
+/// <summary>How a memories delete ended.</summary>
 internal enum MemoryDeleteOutcome
 {
     /// <summary>Deleted for every machine; its versions are kept.</summary>
@@ -44,7 +44,7 @@ internal enum MemoryDeleteOutcome
     Failed,
 }
 
-/// <summary>How a memory delete ended, from <see cref="IMemorySyncService.FindDeleteAsync"/> or <see cref="IMemorySyncService.DeleteAsync"/>.</summary>
+/// <summary>How a memories delete ended, from <see cref="IMemorySyncService.FindDeleteAsync"/> or <see cref="IMemorySyncService.DeleteAsync"/>.</summary>
 internal sealed record MemoryDeleteResult(MemoryDeleteOutcome Outcome, SessionSyncFailure Failure, string? Detail, Uri? Registry)
 {
     public string Path { get; init; } = "";

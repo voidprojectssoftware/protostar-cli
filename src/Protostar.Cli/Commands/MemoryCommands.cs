@@ -7,7 +7,7 @@ using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
 
-/// <summary>Options shared by the <c>protostar memory</c> commands.</summary>
+/// <summary>Options shared by the <c>protostar memories</c> commands.</summary>
 internal class MemorySettings : SessionsSettings
 {
     [CommandOption("--harness-home <DIR>")]
@@ -15,7 +15,7 @@ internal class MemorySettings : SessionsSettings
     public string? HarnessHome { get; init; }
 }
 
-/// <summary><c>protostar memory push</c>: backs up the agent memory on this machine.</summary>
+/// <summary><c>protostar memories push</c>: backs up the agent memory on this machine.</summary>
 internal sealed class MemoryPushCommand : AsyncCommand<MemoryPushCommand.Settings>
 {
     private readonly IMemorySyncService _memory;
@@ -37,7 +37,7 @@ internal sealed class MemoryPushCommand : AsyncCommand<MemoryPushCommand.Setting
     }
 }
 
-/// <summary><c>protostar memory status</c>: which memory files on this machine are not backed up. Works offline.</summary>
+/// <summary><c>protostar memories status</c>: which memory files on this machine are not backed up. Works offline.</summary>
 internal sealed class MemoryStatusCommand : Command<MemoryStatusCommand.Settings>
 {
     private readonly IMemorySyncService _memory;
@@ -55,7 +55,7 @@ internal sealed class MemoryStatusCommand : Command<MemoryStatusCommand.Settings
         MemoryPresenter.RenderStatus(_memory.Status(settings.Registry, settings.HarnessHome), _catalog);
 }
 
-/// <summary><c>protostar memory pull</c>: brings the registry's memory to the local checkouts of each project.</summary>
+/// <summary><c>protostar memories pull</c>: brings the registry's memory to the local checkouts of each project.</summary>
 internal sealed class MemoryPullCommand : AsyncCommand<MemoryPullCommand.Settings>
 {
     private readonly IMemorySyncService _memory;
@@ -82,7 +82,7 @@ internal sealed class MemoryPullCommand : AsyncCommand<MemoryPullCommand.Setting
     }
 }
 
-/// <summary><c>protostar memory list</c>: the memory files of every project, and which machines hold each at which version.</summary>
+/// <summary><c>protostar memories list</c>: the memory files of every project, and which machines hold each at which version.</summary>
 internal sealed class MemoryListCommand : AsyncCommand<MemoryListCommand.Settings>
 {
     private readonly IMemorySyncService _memory;
@@ -116,7 +116,7 @@ internal sealed class MemoryListCommand : AsyncCommand<MemoryListCommand.Setting
     }
 }
 
-/// <summary><c>protostar memory show</c>: prints a memory file from the registry, with secrets redacted.</summary>
+/// <summary><c>protostar memories show</c>: prints a memory file from the registry, with secrets redacted.</summary>
 internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Settings>
 {
     private readonly IMemoryReader _reader;
@@ -132,7 +132,7 @@ internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Setting
     public sealed class Settings : SessionsSettings, IMemoryFileNamed
     {
         [CommandArgument(0, "[PATH]")]
-        [Description("The file's path in the project's memory folder, as `protostar memory list` shows it. Not given with --id.")]
+        [Description("The file's path in the project's memory folder, as `protostar memories list` shows it. Not given with --id.")]
         public string Path { get; init; } = "";
 
         [CommandOption("-p|--project <ID|NAME|.>")]
@@ -179,14 +179,14 @@ internal interface IMemoryFileNamed
 internal static class MemoryFileNamed
 {
     public const string IdDescription =
-        "The file's id, as `protostar memory list` and `memory show` print it, instead of its path and project. It finds the file wherever it is filed now.";
+        "The file's id, as `protostar memories list` and `memories show` print it, instead of its path and project. It finds the file wherever it is filed now.";
 
     public static ValidationResult Validate(IMemoryFileNamed named) =>
         named.Id is { } id
-            ? !Guid.TryParse(id, out _) ? ValidationResult.Error($"--id needs a memory file's full id, such as {Guid.Empty}; `protostar memory list` prints them.")
+            ? !Guid.TryParse(id, out _) ? ValidationResult.Error($"--id needs a memory file's full id, such as {Guid.Empty}; `protostar memories list` prints them.")
             : !string.IsNullOrWhiteSpace(named.Path) || named.Project is not null ? ValidationResult.Error("--id names the file on its own: give it without a path or --project.")
             : ValidationResult.Success()
-        : string.IsNullOrWhiteSpace(named.Path) ? ValidationResult.Error("Give a memory file's path, or its --id. Run `protostar memory list` to see them.")
+        : string.IsNullOrWhiteSpace(named.Path) ? ValidationResult.Error("Give a memory file's path, or its --id. Run `protostar memories list` to see them.")
         : named.Project is not null && string.IsNullOrWhiteSpace(named.Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
         : ValidationResult.Success();
 
@@ -194,7 +194,7 @@ internal static class MemoryFileNamed
     public static Guid? ParsedId(IMemoryFileNamed named) => named.Id is { } id ? Guid.Parse(id) : null;
 }
 
-/// <summary>Options shared by <c>protostar memory create</c> and <c>memory edit</c>.</summary>
+/// <summary>Options shared by <c>protostar memories create</c> and <c>memories edit</c>.</summary>
 internal abstract class MemoryChangeSettings : MemorySettings
 {
     [CommandOption("-p|--project <ID|NAME|.>")]
@@ -212,7 +212,7 @@ internal abstract class MemoryChangeSettings : MemorySettings
     public abstract Guid? FileId { get; }
 }
 
-/// <summary>Options of <c>protostar memory create</c>.</summary>
+/// <summary>Options of <c>protostar memories create</c>.</summary>
 internal sealed class MemoryCreateSettings : MemoryChangeSettings
 {
     [CommandArgument(0, "<PATH>")]
@@ -229,11 +229,11 @@ internal sealed class MemoryCreateSettings : MemoryChangeSettings
         : ValidationResult.Success();
 }
 
-/// <summary>Options of <c>protostar memory edit</c>.</summary>
+/// <summary>Options of <c>protostar memories edit</c>.</summary>
 internal sealed class MemoryEditSettings : MemoryChangeSettings, IMemoryFileNamed
 {
     [CommandArgument(0, "[PATH]")]
-    [Description("The file's path in the project's memory folder, as `protostar memory list` shows it. Not given with --id.")]
+    [Description("The file's path in the project's memory folder, as `protostar memories list` shows it. Not given with --id.")]
     public string Path { get; init; } = "";
 
     [CommandOption("--id <ID>")]
@@ -247,7 +247,7 @@ internal sealed class MemoryEditSettings : MemoryChangeSettings, IMemoryFileName
     public override ValidationResult Validate() => MemoryFileNamed.Validate(this);
 }
 
-/// <summary>Runs <c>memory create</c> and <c>memory edit</c>: the content from <c>--from</c> or the editor, then the change.</summary>
+/// <summary>Runs <c>memories create</c> and <c>memories edit</c>: the content from <c>--from</c> or the editor, then the change.</summary>
 internal abstract class MemoryChangeCommand<TSettings> : AsyncCommand<TSettings>
     where TSettings : MemoryChangeSettings
 {
@@ -298,7 +298,7 @@ internal abstract class MemoryChangeCommand<TSettings> : AsyncCommand<TSettings>
     }
 }
 
-/// <summary><c>protostar memory create</c>: starts a memory file in the registry, from an empty note.</summary>
+/// <summary><c>protostar memories create</c>: starts a memory file in the registry, from an empty note.</summary>
 internal sealed class MemoryCreateCommand : MemoryChangeCommand<MemoryCreateSettings>
 {
     public MemoryCreateCommand(IMemorySyncService memory, ITextEditor editor, IHarnessCatalog catalog)
@@ -309,7 +309,7 @@ internal sealed class MemoryCreateCommand : MemoryChangeCommand<MemoryCreateSett
     protected override bool Create => true;
 }
 
-/// <summary><c>protostar memory delete</c>: deletes a memory file from the registry for every machine, keeping or erasing its versions.</summary>
+/// <summary><c>protostar memories delete</c>: deletes a memory file from the registry for every machine, keeping or erasing its versions.</summary>
 internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Settings>
 {
     private readonly IMemorySyncService _memory;
@@ -324,7 +324,7 @@ internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Set
     public sealed class Settings : MemorySettings, IMemoryFileNamed
     {
         [CommandArgument(0, "[PATH]")]
-        [Description("The file's path in the project's memory folder, as `protostar memory list` shows it. Not given with --id.")]
+        [Description("The file's path in the project's memory folder, as `protostar memories list` shows it. Not given with --id.")]
         public string Path { get; init; } = "";
 
         [CommandOption("-p|--project <ID|NAME|.>")]
@@ -364,7 +364,7 @@ internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Set
     }
 }
 
-/// <summary><c>protostar memory edit</c>: changes the registry's version of a memory file in an editor.</summary>
+/// <summary><c>protostar memories edit</c>: changes the registry's version of a memory file in an editor.</summary>
 internal sealed class MemoryEditCommand : MemoryChangeCommand<MemoryEditSettings>
 {
     public MemoryEditCommand(IMemorySyncService memory, ITextEditor editor, IHarnessCatalog catalog)

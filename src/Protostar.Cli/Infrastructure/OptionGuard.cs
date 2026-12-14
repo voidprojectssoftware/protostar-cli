@@ -6,7 +6,7 @@ namespace Protostar.Cli.Infrastructure;
 /// <summary>Refuses an option that is misplaced or that the command does not declare, before anything runs.</summary>
 /// <remarks>
 /// <para>
-/// The branches (<c>skills</c>, <c>sessions</c>, <c>project</c>, <c>auth</c>) carry no options of their own; every
+/// The branches (<c>skills</c>, <c>sessions</c>, <c>projects</c>, <c>auth</c>) carry no options of their own; every
 /// option belongs to a subcommand. Spectre still accepts <c>protostar skills --global-only push</c>: it binds the
 /// option to the branch, finds no home for it, and drops it, so <c>push</c> ran against project skills too. Strict
 /// parsing would refuse it, but only as "Unknown option", which does not say the option is real and merely misplaced.

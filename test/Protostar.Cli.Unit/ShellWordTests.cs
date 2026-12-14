@@ -55,7 +55,7 @@ public sealed class ShellWordTests
     {
         var id = Guid.Parse("84ae7ab4-363a-4328-b80c-81c5f6495764");
 
-        Assert.Equal("protostar project link 84ae7ab4-363a-4328-b80c-81c5f6495764 --version 3", ShellWord.Line($"protostar project link {id} --version {3}"));
+        Assert.Equal("protostar projects link 84ae7ab4-363a-4328-b80c-81c5f6495764 --version 3", ShellWord.Line($"protostar projects link {id} --version {3}"));
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class ShellWordTests
     {
         string[] items = ["skill:notes", "agent:two words"];
 
-        Assert.Equal("protostar cluster add laptop skill:notes 'agent:two words'", ShellWord.Line($"protostar cluster add {"laptop"} {items}"));
+        Assert.Equal("protostar clusters add laptop skill:notes 'agent:two words'", ShellWord.Line($"protostar clusters add {"laptop"} {items}"));
     }
 
     [Fact]
@@ -84,9 +84,9 @@ public sealed class ShellWordTests
         string[] skill = ["skill:it's"], agent = ["agent:it's", "two words", "NEW-NAME"];
 
         Assert.Equal(
-            "the `cluster add` command with `laptop skill:NAME`, typing the name for NAME by hand (a quote or control character in it means no command is printed to paste)",
-            ShellWord.Inline($"protostar cluster add {"laptop"} {skill}"));
-        Assert.StartsWith("the `cluster add` command with `laptop agent:NAME 'two words' NEW-NAME`", ShellWord.Inline($"protostar cluster add {"laptop"} {agent}"));
+            "the `clusters add` command with `laptop skill:NAME`, typing the name for NAME by hand (a quote or control character in it means no command is printed to paste)",
+            ShellWord.Inline($"protostar clusters add {"laptop"} {skill}"));
+        Assert.StartsWith("the `clusters add` command with `laptop agent:NAME 'two words' NEW-NAME`", ShellWord.Inline($"protostar clusters add {"laptop"} {agent}"));
         Assert.StartsWith("the `agents rename` command with `NAME1 NAME2`, typing the names for NAME1 and NAME2 by hand", ShellWord.Inline($"protostar agents rename {"it's"} {"two\nlines"}"));
     }
 

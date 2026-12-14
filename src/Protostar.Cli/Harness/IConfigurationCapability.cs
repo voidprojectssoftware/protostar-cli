@@ -5,7 +5,7 @@ namespace Protostar.Cli.Harness;
 /// <summary>Capability: a harness whose setup (settings, hooks, MCP servers, instruction files) protostar can back up as a configuration document.</summary>
 /// <remarks>
 /// The harness says what its setup is, entry by entry, as it is on disk (registry ADR 0004), and writes entries back in its
-/// own files when a setup is applied (<c>config pull</c>). Both leave out what is protostar's own (its hooks, its MCP
+/// own files when a setup is applied (<c>configs pull</c>). Both leave out what is protostar's own (its hooks, its MCP
 /// server), which <c>setup</c> manages on every machine. Turning the entries into what may leave the machine (secret values
 /// held back, the home folder as <c>~</c>) and back is <see cref="Configurations.ConfigurationDocument"/>'s and
 /// <see cref="Configurations.ConfigApply"/>'s job, the same for every harness.

@@ -28,7 +28,7 @@ internal static class ClusterPresenter
 
         if (clusters.Count == 0)
         {
-            Theme.Line($"No clusters. Create one with {Command("protostar cluster create NAME")}.");
+            Theme.Line($"No clusters. Create one with {Command("protostar clusters create NAME")}.");
             return 0;
         }
 
@@ -148,7 +148,7 @@ internal static class ClusterPresenter
         foreach (var line in candidates.Select(c => typed.With(refusal.Item!, c)))
             Theme.Line($"  [{Theme.Accent}]{Markup.Escape(ShellWord.Line(line) ?? ShellWord.Words(line))}[/]");
         if (candidates.Any(c => !c.NameIsUnique))
-            Theme.Line($"Those projects have the same name. {Command("protostar project")} in a checkout shows its project's id.");
+            Theme.Line($"Those projects have the same name. {Command("protostar projects")} in a checkout shows its project's id.");
         return 1;
     }
 
@@ -173,12 +173,12 @@ internal static class ClusterPresenter
 
         AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(message)}[/]");
         if (run.Refusal?.Type == ClusterRefusal.UnknownCluster)
-            Theme.Line($"{Command("protostar cluster list")} shows the ones you have.");
+            Theme.Line($"{Command("protostar clusters list")} shows the ones you have.");
         return 1;
     }
 
     private static void AddHint(RemoteCluster cluster) =>
-        Theme.Line($"Add to it with {Paste($"protostar cluster add {cluster.Name} ITEM...")}.");
+        Theme.Line($"Add to it with {Paste($"protostar clusters add {cluster.Name} ITEM...")}.");
 
     internal static string Name(string cluster) => $"[{Theme.Accent}]{Markup.Escape(cluster)}[/]";
 
@@ -237,7 +237,7 @@ internal static class ClusterPresenter
     }
 
     private static string Add(ClusterReport report, params string[] items) =>
-        Paste(WithRegistry(report, "protostar cluster add {0} {1}", report.Name, items));
+        Paste(WithRegistry(report, "protostar clusters add {0} {1}", report.Name, items));
 
     private static FormattableString WithRegistry(ClusterReport report, string format, params object[] arguments) =>
         report.RegistryOption is { } url
@@ -261,7 +261,7 @@ internal static class ClusterPresenter
     }
 }
 
-/// <summary>A <c>cluster add</c> or <c>cluster remove</c> as it was typed, to print again with one item put right.</summary>
+/// <summary>A <c>clusters add</c> or <c>clusters remove</c> as it was typed, to print again with one item put right.</summary>
 /// <param name="Verb"><c>add</c> or <c>remove</c>.</param>
 internal sealed record ClusterMembersCommandLine(string Verb, string Cluster, IReadOnlyList<string> Items, string? Registry)
 {
@@ -270,7 +270,7 @@ internal sealed record ClusterMembersCommandLine(string Verb, string Cluster, IR
     {
         var items = Items.Select(i => ClusterItemSyntax.Parse(i) == item ? ClusterItemSyntax.Write(candidate) : i).Distinct().ToList();
         return Registry is null
-            ? FormattableStringFactory.Create($"protostar cluster {Verb} {{0}} {{1}}", Cluster, items)
-            : FormattableStringFactory.Create($"protostar cluster {Verb} {{0}} {{1}} --registry {{2}}", Cluster, items, Registry);
+            ? FormattableStringFactory.Create($"protostar clusters {Verb} {{0}} {{1}}", Cluster, items)
+            : FormattableStringFactory.Create($"protostar clusters {Verb} {{0}} {{1}} --registry {{2}}", Cluster, items, Registry);
     }
 }

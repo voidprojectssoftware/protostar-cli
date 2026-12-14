@@ -7,7 +7,7 @@ using Protostar.Cli.Skills;
 
 namespace Protostar.Cli.Projects;
 
-/// <summary>Shows which project a folder is in, and links or unlinks it: <c>protostar project</c>.</summary>
+/// <summary>Shows which project a folder is in, and links or unlinks it: <c>protostar projects</c>.</summary>
 /// <remarks>
 /// Facts come from <see cref="IProjectFactsResolver"/>, the resolver session backups use, and the registry answers
 /// with the matching that files sessions. So what this shows is where the folder's sessions go.

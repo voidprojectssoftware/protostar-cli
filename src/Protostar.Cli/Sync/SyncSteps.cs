@@ -38,7 +38,7 @@ internal interface ISyncSteps
     /// <summary>Pushes this machine's agents, then pulls the registry's, as <c>agents push</c> and <c>agents pull</c> do.</summary>
     Task<SetupStepResult> AgentsAsync(SyncScope scope, CancellationToken cancellationToken);
 
-    /// <summary>Pushes this machine's memory, then pulls the registry's, as <c>memory push</c> and <c>memory pull</c> do.</summary>
+    /// <summary>Pushes this machine's memory, then pulls the registry's, as <c>memories push</c> and <c>memories pull</c> do.</summary>
     Task<SetupStepResult> MemoryAsync(SyncScope scope, CancellationToken cancellationToken);
 }
 

@@ -11,7 +11,7 @@ using Xunit;
 namespace Protostar.Cli.Unit;
 
 /// <summary>
-/// Tests for <see cref="ConfigApply"/>: how <c>config pull</c> turns the registry's diff, this machine's ledger and its own
+/// Tests for <see cref="ConfigApply"/>: how <c>configs pull</c> turns the registry's diff, this machine's ledger and its own
 /// files into what it writes. The registry's classification is taken as given; these test only the machine's rules.
 /// </summary>
 public sealed class ConfigApplyTests

@@ -35,7 +35,7 @@ internal sealed record StoredCluster(ChosenCluster? Cluster, bool Readable = tru
 /// Full paths of the personal skills (folders) and agents (files) here that are neither pushed nor pulled: those that were
 /// here already when the machine took the cluster on, and those taken out of it since.
 /// </param>
-/// <param name="Mentioned">Full paths of the personal skills and agents made here since, whose <c>cluster add</c> command was already printed.</param>
+/// <param name="Mentioned">Full paths of the personal skills and agents made here since, whose <c>clusters add</c> command was already printed.</param>
 internal sealed record ChosenCluster(
     Guid Id, string Name, DateTimeOffset Since, IReadOnlyList<ChosenMember> Members, IReadOnlyList<string> LeftAlone, IReadOnlyList<string> Mentioned);
 

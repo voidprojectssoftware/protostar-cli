@@ -26,7 +26,7 @@ internal interface IMemoryApi
     Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory/{projectId}/content</c>: every memory file of the project with its current version's bytes.</summary>
-    /// <remarks>A registry from before memory pull answers with an error that says to update it.</remarks>
+    /// <remarks>A registry from before memories pull answers with an error that says to update it.</remarks>
     Task<ApiResult<RemoteMemoryContent>> GetMemoryContentAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory/{projectId}/content?redacted=true</c>: the project's memory files, or the one at <paramref name="path"/>, with secrets redacted.</summary>
@@ -41,7 +41,7 @@ internal interface IMemoryApi
         Uri registry, string accessToken, Guid projectId, string? path, int? version, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory/{projectId}/content?path=</c>: one memory file's current version, its stored bytes.</summary>
-    /// <remarks>What <c>memory edit</c> opens: never the redacted text, which would save markers over real values. An unknown project or path comes back with <see cref="ApiResult{T}.MemoryUnknown"/> set.</remarks>
+    /// <remarks>What <c>memories edit</c> opens: never the redacted text, which would save markers over real values. An unknown project or path comes back with <see cref="ApiResult{T}.MemoryUnknown"/> set.</remarks>
     Task<ApiResult<RemoteMemoryFile>> GetMemoryFileAsync(Uri registry, string accessToken, Guid projectId, string path, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memories/{id}</c>: where the memory file <paramref name="id"/> names is filed now (registry ADR 0009).</summary>
@@ -73,7 +73,7 @@ internal interface IMemoryApi
         Uri registry, string accessToken, Guid projectId, string path, bool allVersions, CancellationToken cancellationToken);
 }
 
-/// <summary>What the registry answered to a memory delete.</summary>
+/// <summary>What the registry answered to a memories delete.</summary>
 internal sealed record MemoryDeleteAnswer
 {
     /// <summary><c>deleted</c> (versions kept), <c>erased</c> (every version removed), or <c>unchanged</c> (it already was).</summary>
@@ -152,10 +152,10 @@ internal sealed record RemoteMemoryListedFile
     /// <summary>When a version was added or a copy changed.</summary>
     [JsonPropertyName("updatedAt")] public DateTimeOffset UpdatedAt { get; init; }
 
-    /// <summary>When the file was deleted from the registry for every machine (<c>memory delete</c>); <c>null</c> while it is not, and from a registry without <c>memory-delete</c>.</summary>
+    /// <summary>When the file was deleted from the registry for every machine (<c>memories delete</c>); <c>null</c> while it is not, and from a registry without <c>memory-delete</c>.</summary>
     [JsonPropertyName("deletedAt")] public DateTimeOffset? DeletedAt { get; init; }
 
-    /// <summary>Whether every version was erased (<c>memory delete --all-versions</c>): the file is then a marker with no versions.</summary>
+    /// <summary>Whether every version was erased (<c>memories delete --all-versions</c>): the file is then a marker with no versions.</summary>
     [JsonPropertyName("erased")] public bool Erased { get; init; }
 }
 
@@ -250,7 +250,7 @@ internal sealed record MemoryHarnessFolder(string Harness, string Name);
 /// <param name="BaseVersion">The version this machine last synced for the file, which it was edited from; <c>null</c> for a file new here.</param>
 internal sealed record MemoryUpload(string Path, byte[] Content, int? BaseVersion = null);
 
-/// <summary>What a memory push did, as the registry answers it.</summary>
+/// <summary>What a memories push did, as the registry answers it.</summary>
 internal sealed record MemoryPushResponse
 {
     [JsonPropertyName("projectId")] public Guid ProjectId { get; init; }

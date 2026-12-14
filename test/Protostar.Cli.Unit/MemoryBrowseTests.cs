@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Protostar.Cli.Unit;
 
-/// <summary>Contract tests for <c>memory list</c> and <c>memory show</c>, over a fixture Claude Code home and the real <see cref="RegistryApi"/> against a fake HTTP handler.</summary>
+/// <summary>Contract tests for <c>memories list</c> and <c>memories show</c>, over a fixture Claude Code home and the real <see cref="RegistryApi"/> against a fake HTTP handler.</summary>
 public sealed class MemoryBrowseTests : IDisposable
 {
     private const string Registry = "https://registry.test";

@@ -187,7 +187,7 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The push of this machine's memory, for <see cref="SetupStep.Memory"/> when signed in with more than a read-only access token; it runs before <see cref="MemoryPull"/>.</summary>
     public MemoryPushResult? MemoryPush { get; init; }
 
-    /// <summary>The memory pull, for <see cref="SetupStep.Memory"/> when signed in.</summary>
+    /// <summary>The memories pull, for <see cref="SetupStep.Memory"/> when signed in.</summary>
     public MemoryPullResult? MemoryPull { get; init; }
 
     /// <summary>The MCP server registration, for <see cref="SetupStep.Mcp"/>.</summary>

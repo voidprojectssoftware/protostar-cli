@@ -3,7 +3,7 @@ using Protostar.Cli.Harness;
 
 namespace Protostar.Cli.Configurations;
 
-/// <summary>A held-back value this machine has no value for, which <c>config secrets</c> asks for.</summary>
+/// <summary>A held-back value this machine has no value for, which <c>configs secrets</c> asks for.</summary>
 /// <param name="Key">How it is shown: <c>settings/env/NAME</c>, or the server's key with <c>/env/NAME</c> or <c>/headers/NAME</c>.</param>
 /// <param name="Entry">The entry it belongs to: <c>settings/env/NAME</c>, or the MCP server's key.</param>
 /// <param name="Place">Where it goes.</param>
@@ -18,7 +18,7 @@ internal sealed record MissingSecret(string Key, string Entry, SecretPlace Place
 /// <param name="Source">The source that held it back.</param>
 internal sealed record UnfillableSecret(string Key, string? SecretType, string Source);
 
-/// <summary>Which held-back values a source has (recorded at <c>config pull</c>), and which of them this machine lacks.</summary>
+/// <summary>Which held-back values a source has (recorded at <c>configs pull</c>), and which of them this machine lacks.</summary>
 /// <remarks>
 /// <para>
 /// Names only: the source never sent a value, and this works from the ledger and this machine's files alone, so nothing
@@ -131,7 +131,7 @@ internal static class ConfigSecrets
     /// <param name="values">The answers by <see cref="MissingSecret.Key"/>; a key without one is skipped.</param>
     /// <param name="read">This machine's setup as it is now, whose MCP servers get the values added.</param>
     /// <remarks>
-    /// An MCP server is written whole, as <c>config pull</c> writes one: its definition here with the new values added. Its
+    /// An MCP server is written whole, as <c>configs pull</c> writes one: its definition here with the new values added. Its
     /// <c>Shown</c> form, the only one a printed command carries, has every <c>env</c> and header value as a placeholder.
     /// </remarks>
     public static IReadOnlyList<ConfigurationWrite> Writes(IReadOnlyList<MissingSecret> missing, IReadOnlyDictionary<string, string> values, HarnessConfiguration read)

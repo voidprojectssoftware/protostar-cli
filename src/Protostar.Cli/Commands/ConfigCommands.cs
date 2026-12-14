@@ -7,7 +7,7 @@ using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
 
-/// <summary>The option every <c>protostar config</c> command takes.</summary>
+/// <summary>The option every <c>protostar configs</c> command takes.</summary>
 internal class ConfigSettings : CommandSettings
 {
     [CommandOption("--registry <URL>")]
@@ -19,14 +19,14 @@ internal class ConfigSettings : CommandSettings
 internal class MachineConfigSettings : ConfigSettings
 {
     [CommandOption("--machine <MACHINE>")]
-    [Description("The machine, by name or id, as `protostar config list` shows them.")]
+    [Description("The machine, by name or id, as `protostar configs list` shows them.")]
     public string? Machine { get; init; }
 
     public override ValidationResult Validate() =>
         string.IsNullOrWhiteSpace(Machine) ? ValidationResult.Error("Name the machine with --machine NAME.") : ValidationResult.Success();
 }
 
-/// <summary><c>protostar config push</c>: backs up this machine's Claude Code setup as its snapshot.</summary>
+/// <summary><c>protostar configs push</c>: backs up this machine's Claude Code setup as its snapshot.</summary>
 internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Settings>
 {
     private readonly IConfigurationService _config;
@@ -46,7 +46,7 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
             await Waiting.ForAsync($"Backing up this machine's setup to {Waiting.Registry(settings.Registry)}", () => _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation)), _catalog);
 }
 
-/// <summary><c>protostar config list</c>: every machine's snapshot.</summary>
+/// <summary><c>protostar configs list</c>: every machine's snapshot.</summary>
 internal sealed class ConfigListCommand : AsyncCommand<ConfigListCommand.Settings>
 {
     private readonly IConfigurationService _config;
@@ -69,7 +69,7 @@ internal sealed class ConfigListCommand : AsyncCommand<ConfigListCommand.Setting
     }
 }
 
-/// <summary><c>protostar config show --machine M</c>: one machine's snapshot, with secrets redacted.</summary>
+/// <summary><c>protostar configs show --machine M</c>: one machine's snapshot, with secrets redacted.</summary>
 internal sealed class ConfigShowCommand : AsyncCommand<ConfigShowCommand.Settings>
 {
     private readonly IConfigurationService _config;
@@ -94,7 +94,7 @@ internal sealed class ConfigShowCommand : AsyncCommand<ConfigShowCommand.Setting
             settings.Json, _catalog);
 }
 
-/// <summary><c>protostar config diff --machine A [--machine B]</c>: the registry's comparison of two machines, or of one with this machine as it is now.</summary>
+/// <summary><c>protostar configs diff --machine A [--machine B]</c>: the registry's comparison of two machines, or of one with this machine as it is now.</summary>
 internal sealed class ConfigDiffCommand : AsyncCommand<ConfigDiffCommand.Settings>
 {
     private readonly IConfigurationService _config;
@@ -105,7 +105,7 @@ internal sealed class ConfigDiffCommand : AsyncCommand<ConfigDiffCommand.Setting
     public sealed class Settings : ConfigSettings
     {
         [CommandOption("--machine <MACHINE>")]
-        [Description("A machine, by name or id, as `protostar config list` shows them. Give it twice to compare two machines; once to compare one with this machine as it is now.")]
+        [Description("A machine, by name or id, as `protostar configs list` shows them. Give it twice to compare two machines; once to compare one with this machine as it is now.")]
         public string[] Machines { get; init; } = [];
 
         [CommandOption("--harness-home <DIR>")]
@@ -127,7 +127,7 @@ internal sealed class ConfigDiffCommand : AsyncCommand<ConfigDiffCommand.Setting
             settings.Json, _catalog);
 }
 
-/// <summary><c>protostar config pull --machine M</c>: applies another machine's setup to this one, after a preview and a question.</summary>
+/// <summary><c>protostar configs pull --machine M</c>: applies another machine's setup to this one, after a preview and a question.</summary>
 internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Settings>
 {
     private readonly IConfigurationService _config;
@@ -165,7 +165,7 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
     }
 }
 
-/// <summary><c>protostar config delete --machine M</c>: drops a machine's snapshot and its history, after asking.</summary>
+/// <summary><c>protostar configs delete --machine M</c>: drops a machine's snapshot and its history, after asking.</summary>
 internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Settings>
 {
     private readonly IConfigurationService _config;
@@ -192,7 +192,7 @@ internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Set
     }
 }
 
-/// <summary><c>protostar config secrets</c>: fills in, from hidden prompts, the held-back values this machine lacks.</summary>
+/// <summary><c>protostar configs secrets</c>: fills in, from hidden prompts, the held-back values this machine lacks.</summary>
 internal sealed class ConfigSecretsCommand : Command<ConfigSecretsCommand.Settings>
 {
     private readonly IConfigurationService _config;

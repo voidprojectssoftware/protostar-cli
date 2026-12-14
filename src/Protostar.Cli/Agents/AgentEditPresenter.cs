@@ -169,7 +169,7 @@ internal static class AgentEditPresenter
         if (result.Cluster is { } cluster)
         {
             AnsiConsole.MarkupLine($"Backed up, but not in the cluster {Markup.Escape(cluster)}. To add it:");
-            Theme.Line($"  {Paste($"protostar cluster add {cluster} {"agent:" + name}")}");
+            Theme.Line($"  {Paste($"protostar clusters add {cluster} {"agent:" + name}")}");
         }
 
         AnsiConsole.MarkupLine($"{Theme.Done}Created [{Theme.Accent}]{Markup.Escape(name)}[/] and backed it up as v{entry.Outcome.Version}.");

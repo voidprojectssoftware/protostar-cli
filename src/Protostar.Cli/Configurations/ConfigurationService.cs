@@ -7,7 +7,7 @@ using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Configurations;
 
-/// <summary>Backs up this machine's harness setup as its snapshot, and lists, shows and deletes snapshots, for <c>protostar config</c>.</summary>
+/// <summary>Backs up this machine's harness setup as its snapshot, and lists, shows and deletes snapshots, for <c>protostar configs</c>.</summary>
 internal interface IConfigurationService
 {
     /// <summary>Sends this machine's snapshot, or nothing when the registry already holds the same one.</summary>
@@ -67,7 +67,7 @@ internal interface IConfigurationService
     /// <param name="values">The answers by key; an empty or absent one is skipped.</param>
     /// <remarks>
     /// Settings <c>env</c> values go into <c>settings.json</c>; MCP values through <c>claude mcp add-json</c> with the JSON on
-    /// standard input, as <c>config pull</c> writes a server. No outcome, command or problem it returns holds a typed value.
+    /// standard input, as <c>configs pull</c> writes a server. No outcome, command or problem it returns holds a typed value.
     /// </remarks>
     SecretsWritten WriteSecrets(SecretsFound found, IReadOnlyDictionary<string, string> values);
 
@@ -75,7 +75,7 @@ internal interface IConfigurationService
     Task<ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken);
 }
 
-/// <summary>The outcome of a <c>config</c> command.</summary>
+/// <summary>The outcome of a <c>configs</c> command.</summary>
 /// <param name="Value">The result, when <paramref name="Ok"/>.</param>
 /// <param name="Ok">Whether it was done.</param>
 /// <param name="Failure">Why the registry could not be asked; <see cref="SessionSyncFailure.None"/> when it or this machine refused instead.</param>
@@ -88,7 +88,7 @@ internal sealed record ConfigRun<T>(T? Value, bool Ok, SessionSyncFailure Failur
     public IReadOnlyList<RemoteSnapshot> Candidates { get; init; } = [];
 }
 
-/// <summary>What <c>config push</c> did.</summary>
+/// <summary>What <c>configs push</c> did.</summary>
 /// <param name="Sent">Whether a document was sent; <c>false</c> when the registry already held this one.</param>
 /// <param name="Created">Whether the registry stored a new version.</param>
 /// <param name="Version">The snapshot's version now.</param>
