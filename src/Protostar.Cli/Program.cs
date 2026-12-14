@@ -22,6 +22,7 @@ using Protostar.Cli.Search;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Setup;
 using Protostar.Cli.Skills;
+using Protostar.Cli.Versions;
 using Protostar.Cli.Status;
 using Protostar.Cli.Sync;
 using Protostar.Cli.Update;
@@ -97,6 +98,8 @@ services.AddSingleton<ISkillChangeService, SkillChangeService>();
 services.AddSingleton<ISkillEditService, SkillEditService>();
 services.AddSingleton<IAgentApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ISkillReadApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IVersionHistoryApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IVersionHistoryService, VersionHistoryService>();
 services.AddSingleton<IAgentService, AgentService>();
 services.AddSingleton<IAgentLedger, AgentLedger>();
 services.AddSingleton<IAgentPushService, AgentPushService>();
@@ -241,6 +244,10 @@ app.Configure(config =>
             .WithDescription("Edit the registry skill's SKILL.md in a text editor and push it; its other files are kept. Refused if this machine's copy has unpushed changes; a refused push keeps your file.");
         skills.AddCommand<SkillsPullCommand>("pull")
             .WithDescription("Install or update skills from the registry (all, or the named ones).");
+        skills.AddCommand<SkillsHistoryCommand>("history")
+            .WithDescription("List a skill's versions, newest first: when, from which machine, and whether it was created, edited, renamed or deleted.");
+        skills.AddCommand<SkillsDiffCommand>("diff")
+            .WithDescription("Compare two versions of a skill: a unified diff of SKILL.md and the other files that changed. Defaults to the previous version against the current one.");
         skills.AddCommand<SkillsRenameCommand>("rename")
             .WithDescription("Rename a skill in the registry, keeping its history; this machine's copies follow.");
         skills.AddCommand<SkillsDeleteCommand>("delete")
@@ -267,6 +274,10 @@ app.Configure(config =>
             .WithDescription("Edit the registry's agent in a text editor and push it. Refused if this machine's copy has unpushed changes; a refused push keeps your file.");
         agents.AddCommand<AgentsPullCommand>("pull")
             .WithDescription("Install or update agents from the registry on this machine (all, or the named ones). Never overwrites a local edit without --force.");
+        agents.AddCommand<AgentsHistoryCommand>("history")
+            .WithDescription("List an agent's versions, newest first: when, from which machine, and whether it was created, edited, renamed or deleted.");
+        agents.AddCommand<AgentsDiffCommand>("diff")
+            .WithDescription("Compare two versions of an agent: a unified diff of its file. Defaults to the previous version against the current one.");
         agents.AddCommand<AgentsRenameCommand>("rename")
             .WithDescription("Rename an agent in the registry, keeping its history; this machine's copies get the new `name:` line and stay where they are.");
         agents.AddCommand<AgentsDeleteCommand>("delete")

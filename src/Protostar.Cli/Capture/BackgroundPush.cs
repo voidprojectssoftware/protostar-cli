@@ -65,12 +65,79 @@ internal sealed class BackgroundPush : IBackgroundPush
 
     private static void Launch(ProcessStartInfo startInfo)
     {
-        using var child = Process.Start(startInfo) ?? throw new InvalidOperationException("The background push did not start.");
+        using var child = StartJoiningTrace(startInfo, TraceContext(Activity.Current), EnvironmentVariables.Instance)
+            ?? throw new InvalidOperationException("The background push did not start.");
         if (startInfo.RedirectStandardInput)
         {
             child.StandardInput.Close();
             child.StandardOutput.Close();
             child.StandardError.Close();
+        }
+    }
+
+    /// <summary>The variable that carries the W3C <c>traceparent</c> to a child process (the environment carrier specification).</summary>
+    internal const string TraceparentVariable = "TRACEPARENT";
+
+    /// <summary>The variable that carries the W3C <c>tracestate</c> to a child process.</summary>
+    internal const string TracestateVariable = "TRACESTATE";
+
+    /// <summary>The <c>traceparent</c> and <c>tracestate</c> of <paramref name="activity"/>; <c>null</c> when there is none (telemetry off).</summary>
+    internal static (string Traceparent, string? Tracestate)? TraceContext(Activity? activity)
+    {
+        if (activity is null || activity.TraceId == default || activity.SpanId == default)
+            return null;
+        var flags = activity.Recorded ? "01" : "00";
+        var state = string.IsNullOrEmpty(activity.TraceStateString) ? null : activity.TraceStateString;
+        return ($"00-{activity.TraceId.ToHexString()}-{activity.SpanId.ToHexString()}-{flags}", state);
+    }
+
+    /// <summary>Starts the child so that its root span is a child of <paramref name="context"/>, the hook's span (ADR 0006).</summary>
+    /// <param name="startInfo">How the child starts; on the shell path (<see cref="ProcessStartInfo.UseShellExecute"/>) its environment is never touched.</param>
+    /// <param name="context">The hook's trace context, or <c>null</c> when telemetry is off, which starts the child as before.</param>
+    /// <param name="ownEnvironment">This process's environment, which the shell path sets and restores.</param>
+    /// <remarks>
+    /// <para>
+    /// Unix (<c>UseShellExecute=false</c>): <c>TRACEPARENT</c> and <c>TRACESTATE</c> go into
+    /// <see cref="ProcessStartInfo.Environment"/>, the child's own copy, as the environment carrier specification asks.
+    /// A <c>TRACESTATE</c> the hook inherited and the hook's span does not carry is removed from the child's copy.
+    /// </para>
+    /// <para>
+    /// Windows (<c>UseShellExecute=true</c>): .NET throws <see cref="InvalidOperationException"/> when a shell start has
+    /// environment variables, and even reading <see cref="ProcessStartInfo.Environment"/> fills it in, so it is not
+    /// touched. The shell gives the child a copy of this process's environment instead, so the two variables are set in
+    /// this process immediately before the start and put back as they were right after, in a <c>finally</c> so a start
+    /// that throws restores them too. The specification advises against changing the parent's own environment; this
+    /// parent is a hook about to exit and nothing else reads the variables in between, which is why the deviation is
+    /// acceptable (ADR 0006, "Hooks and detached pushes").
+    /// </para>
+    /// </remarks>
+    internal static Process? StartJoiningTrace(ProcessStartInfo startInfo, (string Traceparent, string? Tracestate)? context, IEnvironmentVariables ownEnvironment)
+    {
+        if (context is not { } trace)
+            return Process.Start(startInfo);
+
+        if (!startInfo.UseShellExecute)
+        {
+            startInfo.Environment[TraceparentVariable] = trace.Traceparent;
+            if (trace.Tracestate is null)
+                startInfo.Environment.Remove(TracestateVariable);
+            else
+                startInfo.Environment[TracestateVariable] = trace.Tracestate;
+            return Process.Start(startInfo);
+        }
+
+        var previousParent = ownEnvironment.Get(TraceparentVariable);
+        var previousState = ownEnvironment.Get(TracestateVariable);
+        try
+        {
+            ownEnvironment.Set(TraceparentVariable, trace.Traceparent);
+            ownEnvironment.Set(TracestateVariable, trace.Tracestate);
+            return Process.Start(startInfo);
+        }
+        finally
+        {
+            ownEnvironment.Set(TraceparentVariable, previousParent);
+            ownEnvironment.Set(TracestateVariable, previousState);
         }
     }
 
@@ -155,4 +222,32 @@ internal sealed class BackgroundPush : IBackgroundPush
     [DllImport("libc", EntryPoint = "setsid")]
     private static extern int SetSid();
 #pragma warning restore SYSLIB1054
+}
+
+/// <summary>A process's own environment variables, read and written.</summary>
+/// <remarks>Separate so the set-and-restore of <see cref="BackgroundPush.StartJoiningTrace"/> can be checked with a fake.</remarks>
+internal interface IEnvironmentVariables
+{
+    /// <summary>The variable's value, or <c>null</c> when it is not set.</summary>
+    string? Get(string name);
+
+    /// <summary>Sets the variable, or removes it when <paramref name="value"/> is <c>null</c>.</summary>
+    void Set(string name, string? value);
+}
+
+/// <summary>This process's environment.</summary>
+internal sealed class EnvironmentVariables : IEnvironmentVariables
+{
+    /// <summary>The one instance.</summary>
+    public static readonly EnvironmentVariables Instance = new();
+
+    private EnvironmentVariables()
+    {
+    }
+
+    /// <inheritdoc />
+    public string? Get(string name) => Environment.GetEnvironmentVariable(name);
+
+    /// <inheritdoc />
+    public void Set(string name, string? value) => Environment.SetEnvironmentVariable(name, value);
 }

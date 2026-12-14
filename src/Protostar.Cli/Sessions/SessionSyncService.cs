@@ -129,6 +129,10 @@ internal sealed record SessionSyncResult(
     public bool Complete => Failure == SessionSyncFailure.None &&
         Transcripts.All(t => t.Status is TranscriptSyncStatus.UpToDate or TranscriptSyncStatus.Uploaded);
 
+    /// <summary>True when a hook's push did nothing because its throttle skipped the session, and retried nothing else.</summary>
+    public bool Throttled => Failure == SessionSyncFailure.None && Transcripts.Count > 0 && (Retried?.Count ?? 0) == 0 &&
+        Transcripts.All(t => t.Status == TranscriptSyncStatus.Skipped && t.Message == SessionSyncService.ThrottledMessage);
+
     public static SessionSyncResult Fail(SessionSyncFailure failure, string? detail, Uri? registry = null) => new(failure, detail, registry, []);
 }
 
@@ -607,7 +611,7 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     private static TranscriptSyncOutcome UpToDate(LocalTranscript transcript) =>
         new(transcript, TranscriptSyncStatus.UpToDate, 0, 0, false, null);
 
-    private const string ThrottledMessage = "Synced moments ago; waiting for the throttle window.";
+    internal const string ThrottledMessage = "Synced moments ago; waiting for the throttle window.";
 
     private bool Throttled(SessionSyncRequest request, UploadPlan plan) =>
         request.Throttle is { } throttle && plan.Entry is { Registered: true, LastAttemptAt: { } last } &&

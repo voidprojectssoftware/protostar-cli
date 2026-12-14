@@ -13,10 +13,18 @@ public sealed class McpSteps : IDisposable
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(30);
 
     private readonly List<string> _stdout = [];
+    private readonly StubRegistry _registry;
+    private readonly OtlpReceiver _otlp;
     private Process? _server;
     private int _nextId;
     private JsonNode? _tools;
     private JsonNode? _reply;
+
+    public McpSteps(StubRegistry registry, OtlpReceiver otlp)
+    {
+        _registry = registry;
+        _otlp = otlp;
+    }
 
     private Process Server => _server ?? throw new InvalidOperationException("No MCP server was started in this scenario.");
 
@@ -31,8 +39,16 @@ public sealed class McpSteps : IDisposable
             UseShellExecute = false,
         };
         foreach (var arg in argLine.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            start.ArgumentList.Add(arg);
+            start.ArgumentList.Add(arg == "{registry}" ? _registry.Url : arg);
         start.Environment["PROTOSTAR_CONFIG_DIR"] = CliRunner.ConfigDir;
+        // The scenario's telemetry variables, and none the test runner inherited.
+        foreach (var (name, value) in CliRunner.TelemetryEnvironment())
+        {
+            if (value is null)
+                start.Environment.Remove(name);
+            else
+                start.Environment[name] = value;
+        }
         _server = Process.Start(start)!;
         _server.ErrorDataReceived += (_, _) => { };
         _server.BeginErrorReadLine();
@@ -87,6 +103,38 @@ public sealed class McpSteps : IDisposable
     {
         Assert.False(Server.HasExited);
         Assert.All(_stdout, line => Assert.Equal("2.0", JsonNode.Parse(line)!["jsonrpc"]!.GetValue<string>()));
+    }
+
+    [When("the client ends the session")]
+    public void WhenTheClientEndsTheSession()
+    {
+        Server.StandardInput.Close();
+        Assert.True(Server.WaitForExit(TimeSpan.FromSeconds(30)), "The MCP server did not exit when its input closed.");
+        _stdout.AddRange(Server.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    }
+
+    [Then("the server exited 0, having written nothing but JSON-RPC to standard output")]
+    public void ThenTheServerExitedCleanly()
+    {
+        Assert.Equal(0, Server.ExitCode);
+        Assert.All(_stdout, line => Assert.Equal("2.0", JsonNode.Parse(line)!["jsonrpc"]!.GetValue<string>()));
+    }
+
+    // ADR 0006, "Not for protostar mcp": no process root, so each call's server span starts a trace, and the registry
+    // requests the call made are in that trace.
+    [Then("the receiver got {int} {string} spans, each the root of its own trace, with the registry requests of that call under it")]
+    public void ThenEachCallIsItsOwnTrace(int count, string name)
+    {
+        var calls = OtlpSpans.Read(_otlp.Exports).Where(s => s.Name == name).ToList();
+        Assert.True(calls.Count == count, $"The receiver got {calls.Count} '{name}' spans: {string.Join(", ", OtlpSpans.Read(_otlp.Exports).Select(s => s.Name))}");
+        Assert.All(calls, c => Assert.Equal("", c.ParentSpanId));
+        Assert.Equal(count, calls.Select(c => c.TraceId).Distinct().Count());
+        Assert.DoesNotContain(OtlpSpans.Read(_otlp.Exports), s => s.Name.StartsWith("protostar", StringComparison.Ordinal));
+
+        var traces = _registry.Traceparents.Select(t => Assert.IsType<string>(t).Split('-')[1]).ToList();
+        Assert.NotEmpty(traces);
+        Assert.All(traces, t => Assert.Contains(t, calls.Select(c => c.TraceId)));
+        Assert.All(calls, c => Assert.Contains(c.TraceId, traces));
     }
 
     private async Task<JsonNode> RequestAsync(string method, JsonObject parameters)

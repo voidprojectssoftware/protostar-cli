@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Infrastructure;
 using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
@@ -42,12 +43,24 @@ internal sealed class CaptureCommand : AsyncCommand<CaptureCommand.Settings>
         }
         catch (OperationCanceledException)
         {
+            CliActivity.HookHandled(hook, "failed", null);
             return CapturePresenter.RenderUnread(hook, Timeout, Console.Out, CaptureLog.Append);
         }
 
         var result = await _capture.HandleAsync(hook, payload, timeout.Token);
+        CliActivity.HookHandled(hook, ActionName(result.Action), result.Action is CaptureAction.SkillBackedUp or CaptureAction.Failed ? result.SkillName : null);
         return CapturePresenter.Render(hook, result, Console.Out, CaptureLog.Append, CaptureRecords.Append);
     }
+
+    /// <summary>The value of <c>protostar.capture.action</c> for <paramref name="action"/>.</summary>
+    internal static string ActionName(CaptureAction action) => action switch
+    {
+        CaptureAction.SkillBackedUp => "skill-backed-up",
+        CaptureAction.SessionHandedOff => "session-handed-off",
+        CaptureAction.ChangesHandedOff => "changes-handed-off",
+        CaptureAction.Failed => "failed",
+        _ => "ignored",
+    };
 
     // Only reads stdin when it is piped (a real hook invocation), so running this by hand in a terminal does not wait
     // for input. Console.In reads synchronously and ignores cancellation, so the read runs on the thread pool and is

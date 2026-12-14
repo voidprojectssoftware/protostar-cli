@@ -584,6 +584,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
     {
         var harnessFolder = folder.Facts is null || placing ? folder.HarnessFolder : null;
         var root = folder.Memory.MemoryPath!;
+        using var source = PushSource.Begin(root);
         var entries = plan.Entries;
         var uploaded = 0;
         var deleted = 0;

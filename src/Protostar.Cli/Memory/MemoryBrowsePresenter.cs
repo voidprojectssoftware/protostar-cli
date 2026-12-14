@@ -129,7 +129,7 @@ internal static class MemoryBrowsePresenter
         writer.Line(new Span(file.Path, "bold"));
         writer.Line(new Span(
             $"{project.ProjectName} · v{file.Version}{(file.Current ? "" : ", not the current version")}" +
-            $" · from {file.MachineName ?? "a machine no longer registered"}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}" +
+            $" · from {From(file)}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}" +
             (file.Id is { } id ? $" · id {id}" : ""), Theme.Muted));
         writer.Line();
         foreach (var line in Encoding.UTF8.GetString(file.Content).TrimEnd('\n').Split('\n'))
@@ -137,6 +137,11 @@ internal static class MemoryBrowsePresenter
         writer.Flush();
         return 0;
     }
+
+    // The machine as it was when the version was sent, with its system; the machine's name now from a registry from before that.
+    private static string From(RemoteMemoryFile file) =>
+        file.Provenance is { MachineName: not null } or { System: not null } ? RegistryProvenance.Compact(file.Provenance)!
+        : file.MachineName ?? "a machine no longer registered";
 
     private static int ShowError(string code, string message, IReadOnlyList<RemoteMemoryProject> projects, bool json)
     {

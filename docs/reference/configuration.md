@@ -65,6 +65,18 @@ is. Each command is one trace: a root span named for the command (`protostar ski
 request to the registry, and the registry's own spans under those, because each request carries a `traceparent`
 header. A command that exits with a code other than 0 is marked as an error, with its exit code.
 
+- **Hooks.** A hook is one trace too, `protostar capture`, which says which harness event it ran for
+  (`protostar.hook.event`), what it did (`protostar.capture.action`: `skill-backed-up`, `session-handed-off`,
+  `changes-handed-off`, `ignored` or `failed`) and, for a skill, the skill's name. The backups a hook starts in the
+  background (`sessions push`, `agents push`, `configs push`) are children of the hook's span in the same trace,
+  handed it through `TRACEPARENT`; a session push that the `Stop` hook's 30-second throttle skipped says
+  `protostar.outcome=skipped`. The background push starts after the hook has finished, so in a trace view it begins
+  after its parent ends.
+- **The MCP server** (`protostar mcp`) has no trace of its own, since it runs for as long as the agent's session. Each
+  request the agent makes is its own trace (`tools/call search`), or part of the agent's trace when the client sends a
+  `traceparent` in the request's `_meta`, with that tool's registry requests under it. Tool arguments and results are
+  not recorded.
+
 Telemetry is on when, in order:
 
 1. `OTEL_EXPORTER_OTLP_ENDPOINT` is set to an absolute `http` or `https` URL;
@@ -79,7 +91,7 @@ a command, and a variable that is set but invalid is not overridden by the file.
   version of protostar (`service.name` is `protostar`). Never command-line arguments, file contents, transcripts,
   memory, search text, tokens, your user name or host name, or paths under your home folder.
 - **What it costs:** with no endpoint, nothing: no OpenTelemetry code is loaded. With one, each command waits at most
-  2 seconds at exit to send what is left (a hook, 300 ms), and what does not make it in time is dropped, never retried
+  2 seconds at exit to send what is left (a hook, 300 ms; a background push and the MCP server, 5 seconds), and what does not make it in time is dropped, never retried
   and never printed. `OTEL_EXPORTER_OTLP_TIMEOUT` is ignored for that reason.
 - **The protocol** is `http/protobuf`, which collectors receive on port 4318, unless `OTEL_EXPORTER_OTLP_PROTOCOL` is
   `grpc` (port 4317). With `http/protobuf` the signal's path is added to the endpoint (`/v1/traces`, `/v1/logs`).

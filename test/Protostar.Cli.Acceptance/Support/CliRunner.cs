@@ -38,6 +38,10 @@ public static class CliRunner
     /// </summary>
     public static readonly AsyncLocal<IReadOnlyDictionary<string, string>?> Telemetry = new();
 
+    /// <summary>The scenario's telemetry variables, every one of them: a value, or <c>null</c> to remove what the test runner inherited.</summary>
+    public static IReadOnlyDictionary<string, string?> TelemetryEnvironment() =>
+        TelemetryVariables.ToDictionary(v => v, v => Telemetry.Value?.GetValueOrDefault(v));
+
     private static readonly string[] TelemetryVariables =
         ["OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_SDK_DISABLED", "TRACEPARENT", "TRACESTATE"];
 

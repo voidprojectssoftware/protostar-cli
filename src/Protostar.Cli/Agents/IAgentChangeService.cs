@@ -31,6 +31,11 @@ internal interface IAgentChangeService
     /// </remarks>
     Task<AgentDeleteResult> DeleteAsync(AgentTarget target, CancellationToken cancellationToken);
 
+    /// <summary>Removes this machine's copies <paramref name="copies"/> of an agent just deleted from the registry, and forgets their ledger records.</summary>
+    /// <remarks>Asked for after a delete (default no); the delete itself never touches a local file.</remarks>
+    /// <returns>Each copy's file, with why it could not be removed (<c>null</c> when it was).</returns>
+    IReadOnlyList<(string Path, string? Error)> RemoveCopies(Uri registry, IReadOnlyList<LocalAgentCopy> copies);
+
     /// <summary>Renames <paramref name="target"/>'s registry agent to <paramref name="newName"/>, then rewrites this machine's copies to match.</summary>
     /// <remarks>
     /// <para>
@@ -105,9 +110,12 @@ internal sealed record AgentRenameResult(
     AgentTarget Target, string? NewName, string? Error, IReadOnlyList<LocalAgentCopy> Edited, IReadOnlyList<LocalAgentRename> Copies);
 
 /// <summary>What a rename did to one local copy.</summary>
-/// <param name="Path">The agent file, which stays where it is.</param>
+/// <param name="Path">The agent file, where it was.</param>
 /// <param name="Renamed">True when its <c>name</c> line now says the new name.</param>
 /// <param name="Note">Why it was left as it was; <c>null</c> when renamed.</param>
 /// <param name="AlreadyNamed">Its <c>name</c> line already said the new name (renamed by editing the file), so only its record changed.</param>
 /// <param name="Edited">For <paramref name="AlreadyNamed"/>, it has other changes too, still to be pushed.</param>
-internal sealed record LocalAgentRename(string Path, bool Renamed, string? Note, bool AlreadyNamed = false, bool Edited = false);
+/// <param name="MovedTo">Where the file is now, when it was named after the old name and moved to the new one; <c>null</c> when it stayed.</param>
+/// <param name="StayedBecause">Why a file named after the old name stayed where it is; <c>null</c> otherwise.</param>
+internal sealed record LocalAgentRename(
+    string Path, bool Renamed, string? Note, bool AlreadyNamed = false, bool Edited = false, string? MovedTo = null, string? StayedBecause = null);

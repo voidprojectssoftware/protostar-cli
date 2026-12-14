@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Emit;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Xunit;
@@ -66,6 +67,32 @@ public sealed class TelemetryArchitectureTests
             .ToList();
 
         Assert.True(offenders.Count == 0, "Only TelemetryPipeline may use OpenTelemetry types:\n" + string.Join("\n", offenders));
+    }
+
+    [Fact]
+    public void Only_BackgroundPush_starts_this_executable_and_always_with_the_trace_context()
+    {
+        // ADR 0006: a protostar child joins its parent's trace through TRACEPARENT, which only BackgroundPush hands over.
+        static bool StartsAProcess(MethodBase c) =>
+            (c.DeclaringType == typeof(Process) && c.Name == nameof(Process.Start))
+            || (c is ConstructorInfo && c.DeclaringType == typeof(ProcessStartInfo));
+        static bool ReadsProcessPath(MethodBase c) =>
+            c.DeclaringType == typeof(Environment) && c.Name == "get_" + nameof(Environment.ProcessPath);
+
+        var elsewhere = Il.Methods(Cli)
+            .Where(m => !IsInside(m.DeclaringType, typeof(BackgroundPush)))
+            .Where(m => Il.Calls(m).Any(ReadsProcessPath) && Il.Calls(m).Any(StartsAProcess))
+            .Select(Il.Name)
+            .ToList();
+        Assert.True(elsewhere.Count == 0, "Start a protostar child through BackgroundPush, which hands it TRACEPARENT:\n" + string.Join("\n", elsewhere));
+
+        var starts = Il.Methods(Cli)
+            .Where(m => IsInside(m.DeclaringType, typeof(BackgroundPush)))
+            .Where(m => Il.Calls(m).Any(c => c.DeclaringType == typeof(Process) && c.Name == nameof(Process.Start)))
+            .Select(m => m.Name)
+            .Distinct()
+            .ToList();
+        Assert.Equal([nameof(BackgroundPush.StartJoiningTrace)], starts);
     }
 
     private static bool IsTagging(MethodBase method) =>
