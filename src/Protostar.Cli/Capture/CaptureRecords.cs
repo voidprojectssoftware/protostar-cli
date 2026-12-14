@@ -53,7 +53,7 @@ internal enum CaptureFailure
     Other,
 }
 
-/// <summary>One background backup's outcome, as kept in <c>capture-records.jsonl</c>.</summary>
+/// <summary>One backup's outcome, from a hook or a command the user ran, as kept in <c>capture-records.jsonl</c>.</summary>
 /// <param name="At">When the backup finished.</param>
 /// <param name="Kind">What was being backed up.</param>
 /// <param name="Ok">Whether everything it tried reached the registry.</param>
@@ -66,10 +66,15 @@ internal enum CaptureFailure
 /// On a backup that worked, something it did that a person should hear about although nothing failed, such as a skill
 /// filed in a project other than the one its copy last synced in (cli#129); <c>null</c> otherwise.
 /// </param>
+/// <param name="FromCommand">
+/// <c>true</c> when a command the user ran made the record (<c>setup</c>, <c>sync</c>, or a <c>push</c>), rather than a hook or
+/// the push a hook started; <c>null</c> otherwise, and in every record written before commands kept one (cli#307). Such a
+/// record says a backup worked, but not that the hooks were chosen.
+/// </param>
 /// <remarks>Never holds transcript or memory content: counts, kinds, timestamps and messages only.</remarks>
 internal sealed record CaptureRecord(
     DateTimeOffset At, CaptureKind Kind, bool Ok, string? Registry, int Items, long? Bytes = null,
-    CaptureFailure? Reason = null, string? Error = null, string? Note = null);
+    CaptureFailure? Reason = null, string? Error = null, string? Note = null, bool? FromCommand = null);
 
 /// <summary>
 /// Appends <see cref="CaptureRecord"/>s to <c>~/.protostar/capture-records.jsonl</c> and reads them back, so

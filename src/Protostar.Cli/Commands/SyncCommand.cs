@@ -31,7 +31,8 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
         public string? Name { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Apply the configuration of the cluster this machine keeps to without asking, after showing what it changes. Needed when input is not a terminal.")]
+        [Description("Install what another machine added since this machine last synced, and apply the configuration of the cluster this machine keeps to, without asking. " +
+            "Without a terminal the new items are installed and named with their machine, and the configuration is not applied.")]
         public bool Yes { get; init; }
 
         [CommandOption("--all")]
@@ -59,7 +60,8 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
         {
             result = await _sync.RunAsync(scope, SyncPresenter.StepFinished(_catalog, CaptureRecords.Append, settings.Json), ctrlC.Token,
                 step => waiting.Say(SetupPresenter.Doing(step, registry)),
-                ConfigurationPresenter.AskForCluster(settings.Yes, Console.IsInputRedirected || !AnsiConsole.Profile.Capabilities.Interactive, settings.Json));
+                ConfigurationPresenter.AskForCluster(settings.Yes, Console.IsInputRedirected || !AnsiConsole.Profile.Capabilities.Interactive, settings.Json),
+                settings.Yes || settings.Json || !Terminal.CanAsk ? null : SyncPresenter.AskNew);
         }
         return settings.Json ? SyncJson.Render(result, _catalog) : SyncPresenter.Render(result, scope.Pick);
     }

@@ -85,8 +85,9 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
         if (settings.FromHook)
             return await PushFromHookAsync(settings, cancellation);
 
-        return ConfigurationPresenter.RenderPushed(
-            await Waiting.ForAsync($"Backing up this machine's setup to {Waiting.Registry(settings.Registry)}", () => _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation)), _catalog);
+        var pushed = await Waiting.ForAsync($"Backing up this machine's setup to {Waiting.Registry(settings.Registry)}", () => _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation));
+        CapturePresenter.RecordSettled(pushed, CaptureRecords.Append);
+        return ConfigurationPresenter.RenderPushed(pushed, _catalog);
     }
 
     // The background push a capture hook starts when this machine's setup changed: silent, exit 0.

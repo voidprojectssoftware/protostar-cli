@@ -39,6 +39,11 @@ public sealed class SetupServiceTests
     private readonly FakeConfiguration _configuration = new();
     private readonly FakeConfigurations _configurations = new();
     private Protostar.Cli.Sync.PullAnswer _configurationAnswer = Protostar.Cli.Sync.PullAnswer.NoTerminal;
+    private Protostar.Cli.Sync.PullAnswer _offerAnswer = Protostar.Cli.Sync.PullAnswer.Declined;
+    private readonly List<string> _offered = [];
+    private readonly FakeNewItems _newItems = new();
+    private bool _newAnswer = true;
+    private int _askedNew;
     private readonly List<string> _calls = [];
     private readonly List<SetupStepResult> _reported = [];
     private bool _answer;
@@ -527,7 +532,7 @@ public sealed class SetupServiceTests
     [Fact]
     public async Task An_invalid_registry_stops_before_any_step()
     {
-        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration, _newItems);
         var request = new SetupRequest("not a url", null, new SignInOptions(null, false, TimeSpan.FromMinutes(5)), true, false, null);
 
         var result = await service.RunAsync(request, Interaction(), CancellationToken.None);
@@ -1153,12 +1158,12 @@ public sealed class SetupServiceTests
 
         var step = result.Steps.Single(s => s.Step == SetupStep.Configuration);
         Assert.Equal(SetupOutcome.Done, step.Outcome);
-        Assert.Equal(["configs push", "configs others"], _configuration.Calls);
+        Assert.Equal(["configs others", "configs push"], _configuration.Calls);
         var text = StepText(SetupStep.Configuration, summaryFollows: false);
         Assert.Contains("Backed up this machine's Claude Code setup as version 3.", text);
         Assert.Contains("In the registry: the setup of vm-dev-01.", text);
         Assert.Contains("protostar configs pull --machine vm-dev-01", text);
-        Assert.Contains("1 other machine's setup in the registry, which setup never applies for you", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
+        Assert.Contains("1 other machine's setup in the registry, not applied here", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
     }
 
     [Fact]
@@ -1179,7 +1184,7 @@ public sealed class SetupServiceTests
         Assert.Contains("Setup applies only the configuration your cluster carries (global)", text);
         var closing = Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result));
         Assert.Contains("the configuration global from the registry.", closing);
-        Assert.Contains("1 configuration in the registry, which setup never applies for you", closing);
+        Assert.Contains("1 configuration in the registry, not applied here", closing);
     }
 
     [Fact]
@@ -1206,6 +1211,207 @@ public sealed class SetupServiceTests
         await Run(yes: true);
 
         Assert.Contains("protostar configs pull --machine vm-dev-01", StepText(SetupStep.Configuration, summaryFollows: false));
+    }
+
+    // cli#307: setup offers the old machine's settings on a terminal, no by default, and never without one.
+
+    [Fact]
+    public async Task On_a_terminal_setup_offers_the_one_other_machines_setup_and_applies_it_on_yes_before_the_backup()
+    {
+        var oldLaptop = new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow);
+        _configuration.Others.Add(oldLaptop);
+        _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+        _offerAnswer = Protostar.Cli.Sync.PullAnswer.Write;
+
+        var result = await Run(yes: false, canAsk: true);
+
+        Assert.Equal(["configs others", $"configs plan {oldLaptop.MachineId}", "configs apply", "configs push"], _configuration.Calls);
+        Assert.Single(_offered);
+        var step = result.Steps.Single(s => s.Step == SetupStep.Configuration);
+        Assert.Equal(SetupOutcome.Done, step.Outcome);
+        var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.Contains("Applied old-laptop's setup here, version 3: 1 added.", text);
+        Assert.DoesNotContain("other machine's setup", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
+    }
+
+    [Fact]
+    public async Task Declining_the_offer_writes_nothing_and_keeps_the_hint()
+    {
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+        _offerAnswer = Protostar.Cli.Sync.PullAnswer.Declined;
+
+        var result = await Run(yes: false, canAsk: true);
+
+        Assert.Empty(_configuration.Plans.Applied);
+        Assert.Single(_offered);
+        var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.Contains("Not applied, as you chose.", text);
+        Assert.Contains("protostar configs pull --machine old-laptop", text);
+        Assert.Contains("1 other machine's setup in the registry, not applied here", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Without_a_terminal_or_with_yes_setup_never_applies_another_machines_setup(bool yes, bool canAsk)
+    {
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+        _offerAnswer = Protostar.Cli.Sync.PullAnswer.Write;
+
+        await Run(yes, canAsk);
+
+        Assert.Equal(["configs others", "configs push"], _configuration.Calls);
+        Assert.Empty(_offered);
+        var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.Contains("only when you say yes on a terminal", text);
+        Assert.Contains("protostar configs pull --machine old-laptop", text);
+    }
+
+    [Fact]
+    public void Only_the_one_other_setup_or_the_clearly_newest_is_offered()
+    {
+        RemoteSnapshot At(string name, int daysAgo) => new(Guid.NewGuid(), name, "linux", "claude-code", 1, "h", 1, 1, DateTimeOffset.UtcNow.AddDays(-daysAgo));
+        var old = At("old-laptop", 1);
+
+        Assert.Null(SetupOffer.Candidate([]));
+        Assert.Same(old, SetupOffer.Candidate([old]));
+        Assert.Same(old, SetupOffer.Candidate([old, At("retired", 60)]));
+        Assert.Null(SetupOffer.Candidate([old, At("desktop", 3)]));
+    }
+
+    [Fact]
+    public async Task With_a_read_only_access_token_the_configuration_step_is_skipped_not_already_done()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+
+        var result = await Run(yes: true);
+
+        Assert.Equal((SetupOutcome.Skipped, SetupSkip.ReadOnlyToken), Outcome(result, SetupStep.Configuration));
+        Assert.DoesNotContain("configs push", _configuration.Calls);
+        Assert.StartsWith("Configuration: skipped. Not backed up: the access token is read-only.", StepText(SetupStep.Configuration, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task A_machine_with_no_sessions_has_nothing_to_do_rather_than_already_done()
+    {
+        var result = await Run(yes: true);
+
+        Assert.StartsWith("Sessions: nothing to do. No session transcripts on this machine yet.", StepText(SetupStep.Sessions, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task Setup_that_could_not_reach_the_registry_does_not_say_nothing_from_it_is_here()
+    {
+        _signIn.Verification = SessionVerification.Unreachable;
+
+        var result = await Run(yes: true);
+
+        var last = Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result));
+        Assert.DoesNotContain("Nothing from the registry is on this machine", last);
+        Assert.StartsWith("What this machine has from the registry was not checked.", last);
+    }
+
+    [Fact]
+    public async Task Each_backup_setup_ran_is_recorded_for_status_as_a_commands()
+    {
+        _push.Status = SkillPushStatus.Created;
+        _memory.Uploaded = 1;
+        _sessions.Pending(("s1", TranscriptKind.Session, null, 100));
+        var records = new List<Protostar.Cli.Capture.CaptureRecord>();
+
+        var result = await Run(yes: true);
+        foreach (var step in result.Steps)
+            SetupPresenter.RecordSettled(step, records.Add);
+
+        Assert.Equal(
+            [Protostar.Cli.Capture.CaptureKind.Skills, Protostar.Cli.Capture.CaptureKind.Agents, Protostar.Cli.Capture.CaptureKind.Memory, Protostar.Cli.Capture.CaptureKind.Configuration, Protostar.Cli.Capture.CaptureKind.Sessions],
+            records.Select(r => r.Kind));
+        Assert.All(records, r => Assert.True(r is { Ok: true, FromCommand: true }));
+    }
+
+    [Fact]
+    public async Task Setup_json_has_one_record_per_step_with_its_outcome_and_message()
+    {
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _mcp.Outcome = McpRegistrationOutcome.NoClaudeCommand;
+
+        var result = await Run(yes: true);
+        var json = SetupJson.Object(result, new HarnessCatalog([]), $"protostar sessions push");
+
+        Assert.True(json["ok"]!.GetValue<bool>());
+        var steps = json["steps"]!.AsArray();
+        Assert.Equal(["signIn", "hooks", "skills", "agents", "memory", "configuration", "mcp", "sessions"], steps.Select(s => s!["step"]!.GetValue<string>()));
+        Assert.All(steps, s => Assert.False(string.IsNullOrEmpty(s!["message"]?.GetValue<string>())));
+        Assert.All(steps, s => Assert.DoesNotContain("[/]", s!["message"]!.GetValue<string>()));
+        var configuration = steps.Single(s => s!["step"]!.GetValue<string>() == "configuration")!;
+        Assert.Equal(3, configuration["backedUp"]!["version"]!.GetValue<int>());
+        Assert.Equal(["old-laptop"], configuration["otherMachines"]!.AsArray().Select(m => m!.GetValue<string>()));
+        Assert.Equal("skipped", steps.Single(s => s!["step"]!.GetValue<string>() == "mcp")!["outcome"]!.GetValue<string>());
+        Assert.Contains("claude mcp add", steps.Single(s => s!["step"]!.GetValue<string>() == "mcp")!["command"]!.GetValue<string>());
+        Assert.Empty(json["new"]!.AsArray());
+    }
+
+    // cli#307: what another machine added since the last sync is asked about once on a terminal, and named otherwise.
+
+    [Fact]
+    public async Task Sync_on_a_terminal_asks_once_and_a_no_leaves_the_new_items_in_the_registry()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _newItems.Items.Add(new NewItem(ClusterItemKind.Skill, "sofia-sql-style", null, null, "council-5"));
+        _newItems.Items.Add(new NewItem(ClusterItemKind.Agent, "sofia-sql-reviewer", null, null, "council-5"));
+        var asked = new List<IReadOnlyList<NewItem>>();
+
+        var result = await Sync(confirmNew: items =>
+        {
+            asked.Add(items);
+            return false;
+        });
+
+        Assert.Equal(2, Assert.Single(asked).Count);
+        Assert.Equal([("sofia-sql-style", (Guid?)null)], _skills.Requests.Single().Held);
+        Assert.Equal([("sofia-sql-reviewer", (Guid?)null)], _agentPull.Requests.Single().Held);
+        Assert.True(result.HeldNew);
+        var summary = Spectre.Console.Markup.Remove(string.Join('\n', SyncPresenter.Summary(result)));
+        Assert.Contains("sofia-sql-style: not installed, as you chose (new, from council-5). `protostar skills pull sofia-sql-style` installs it.", summary);
+        Assert.Contains("sofia-sql-reviewer: not installed, as you chose (new, from council-5). `protostar agents pull sofia-sql-reviewer` installs it.", summary);
+        Assert.All(SyncJson.Object(result, new HarnessCatalog([]))["new"]!.AsArray(), i => Assert.True(i!["declined"]!.GetValue<bool>()));
+    }
+
+    [Fact]
+    public async Task Sync_piped_installs_the_new_items_and_names_each_with_its_machine()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _skills.Status = SkillPullStatus.UpToDate;
+        _skills.Others.Add(SkillPullStatus.Installed);
+        _newItems.Items.Add(new NewItem(ClusterItemKind.Skill, "other0", null, null, "council-5"));
+
+        var result = await Sync();
+
+        Assert.Empty(_skills.Requests.Single().Held);
+        Assert.False(result.HeldNew);
+        Assert.Contains("other0: installed v1 (new, from council-5)", Spectre.Console.Markup.Remove(StepText(SetupStep.Skills, summaryFollows: true)));
+        var item = Assert.Single(SyncJson.Object(result, new HarnessCatalog([]))["new"]!.AsArray())!;
+        Assert.Equal(("skill", "other0", "council-5", false),
+            (item["type"]!.GetValue<string>(), item["name"]!.GetValue<string>(), item["machine"]!.GetValue<string>(), item["declined"]!.GetValue<bool>()));
+    }
+
+    [Fact]
+    public async Task Setup_asks_about_new_items_only_on_a_terminal_without_yes()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _newItems.Items.Add(new NewItem(ClusterItemKind.Skill, "sofia-sql-style", null, null, "council-5"));
+
+        await Run(yes: false, canAsk: false);
+        await Run(yes: true, canAsk: true);
+        Assert.Equal(0, _askedNew);
+
+        _newAnswer = false;
+        var asked = await Run(yes: false, canAsk: true);
+        Assert.Equal(1, _askedNew);
+        Assert.Contains("1 new item from other machines, as you chose", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(asked)));
     }
 
     [Fact]
@@ -1275,19 +1481,19 @@ public sealed class SetupServiceTests
         Assert.DoesNotContain("Nothing to do", summary);
     }
 
-    private async Task<SyncResult> Sync(string? projectStart = null)
+    private async Task<SyncResult> Sync(string? projectStart = null, Func<IReadOnlyList<NewItem>, bool>? confirmNew = null)
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SyncService(_signIn, Steps(), new HarnessCatalog(_harnesses), _clusters);
-        return await service.RunAsync(new SyncScope(Registry, "/harness", projectStart), _reported.Add, CancellationToken.None);
+        var service = new SyncService(_signIn, Steps(), new HarnessCatalog(_harnesses), _clusters, _newItems);
+        return await service.RunAsync(new SyncScope(Registry, "/harness", projectStart), _reported.Add, CancellationToken.None, confirmNew: confirmNew);
     }
 
     private async Task<SetupResult> Run(bool yes, bool canAsk = false, string? projectStart = null, string? token = null, string[]? projects = null)
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration, _newItems);
         var request = new SetupRequest(Registry, "/harness", new SignInOptions("dev", true, TimeSpan.FromMinutes(5)), yes, canAsk, projectStart)
         {
             Token = token,
@@ -1308,7 +1514,24 @@ public sealed class SetupServiceTests
         (_, sync) => sync(null))
     {
         ConfirmConfiguration = _ => _configurationAnswer,
+        OfferSetup = plan =>
+        {
+            _offered.Add(plan.Source.Name);
+            return _offerAnswer;
+        },
+        ConfirmNew = _ =>
+        {
+            _askedNew++;
+            return _newAnswer;
+        },
     };
+
+    private sealed class FakeNewItems : INewItemFinder
+    {
+        public List<NewItem> Items { get; } = [];
+
+        public Task<IReadOnlyList<NewItem>> FindAsync(SyncScope scope, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<NewItem>>([.. Items]);
+    }
 
     // ── fakes ─────────────────────────────────────────────────────────────────────
 
@@ -1635,8 +1858,20 @@ public sealed class SetupServiceTests
         public Task<ConfigRun<SnapshotContent>> ShowAsync(string? registry, string machine, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigRun<RemoteSnapshot>> FindAsync(string? registry, string machine, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigRun<ConfigDiff>> DiffAsync(string? registry, string? harnessHome, IReadOnlyList<ConfigSide> sides, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<ConfigRun<PullPlan>> PlanPullAsync(string? registry, string? harnessHome, ConfigSide source, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public ConfigPulled ApplyPull(PullPlan plan, bool force, bool flagged) => throw new NotSupportedException();
+        /// <summary>Plans and applies another machine's setup, as setup's offer does.</summary>
+        public FakeConfigurations Plans { get; } = new();
+
+        public Task<ConfigRun<PullPlan>> PlanPullAsync(string? registry, string? harnessHome, ConfigSide source, CancellationToken cancellationToken)
+        {
+            Calls.Add($"configs plan {source.Machine}");
+            return Plans.PlanPullAsync(registry, harnessHome, source, cancellationToken);
+        }
+
+        public ConfigPulled ApplyPull(PullPlan plan, bool force, bool flagged)
+        {
+            Calls.Add("configs apply");
+            return Plans.ApplyPull(plan, force, flagged);
+        }
         public SecretsFound? FindSecrets(string? harnessHome) => throw new NotSupportedException();
         public SecretsWritten WriteSecrets(SecretsFound found, IReadOnlyDictionary<string, string> values) => throw new NotSupportedException();
         public Task<ConfigRun<ConfigListing>> ListAllAsync(string? registry, CancellationToken cancellationToken) => throw new NotSupportedException();

@@ -281,6 +281,19 @@ public sealed class SyncStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task A_setup_backup_a_command_ran_shows_as_backed_up_but_not_that_hooks_were_chosen()
+    {
+        // cli#307: status said "Setup: no backup recorded yet" seconds after setup backed it up.
+        var at = DateTimeOffset.UtcNow;
+        var status = await Service(hooks: HookChange.Unchanged, records: [Ok(CaptureKind.Configuration, at) with { FromCommand = true }])
+            .CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        Assert.Equal(at, status.Backups.Single(b => b.Kind == CaptureKind.Configuration).LastSuccessAt);
+        Assert.False(status.HooksChosen);
+        Assert.Empty(status.Problems);
+    }
+
+    [Fact]
     public async Task Hooks_never_installed_here_are_offered_in_one_line_and_need_no_attention()
     {
         // A skill push the user ran writes a record too, so it is no sign that hooks were ever chosen.

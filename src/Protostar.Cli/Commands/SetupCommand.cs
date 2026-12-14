@@ -5,6 +5,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Setup;
+using Protostar.Cli.Sync;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -30,7 +31,8 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         public string? Registry { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Back up this machine's sessions, and apply its cluster's configuration, without asking. Without it, setup asks on a terminal and skips both otherwise.")]
+        [Description("Back up this machine's sessions, apply its cluster's configuration, and install what another machine added since the last sync, without asking. " +
+            "Without it, setup asks on a terminal. With no terminal it installs the new items, naming each with its machine, and skips the other two.")]
         public bool Yes { get; init; }
 
         [CommandOption("--no-browser")]
@@ -59,6 +61,11 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         [Description("Override the harness config root (testing or a non-default location).")]
         public string? HarnessHome { get; init; }
 
+        [CommandOption("--json")]
+        [Description("Print one JSON object at the end instead of the steps: ok, one record per step, decisions, kept and new. " +
+            "Nothing is asked; --yes decides. For agents and scripts; see docs/reference/json-output.md.")]
+        public bool Json { get; init; }
+
         public override ValidationResult Validate() =>
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
@@ -78,23 +85,28 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             settings.HarnessHome,
             new SignInOptions(settings.Provider, settings.NoBrowser, TimeSpan.FromMinutes(5)),
             settings.Yes,
-            CanAsk: !Console.IsInputRedirected && AnsiConsole.Profile.Capabilities.Interactive,
+            CanAsk: !settings.Json && Terminal.CanAsk,
             ProjectStart: Directory.GetCurrentDirectory())
         {
             Token = token?.Trim(),
             Projects = [.. settings.Projects.Select(Path.GetFullPath)],
         };
         var registry = Waiting.Registry(settings.Registry);
+        var pushCommand = SetupPresenter.PushCommand(settings.Registry, settings.HarnessHome);
         SetupResult result;
         using (var waiting = Waiting.Start(SetupPresenter.Doing(SetupStep.SignIn, registry)))
         {
-            var interaction = SetupPresenter.Interaction(_catalog, SetupPresenter.PushCommand(settings.Registry, settings.HarnessHome), settings.Registry, CaptureRecords.Append) with
+            var interaction = (settings.Json
+                ? SetupPresenter.Quiet(CaptureRecords.Append)
+                : SetupPresenter.Interaction(_catalog, pushCommand, settings.Registry, CaptureRecords.Append)) with
             {
                 StepStarted = step => waiting.Say(SetupPresenter.Doing(step, registry)),
-                ConfirmConfiguration = ConfigurationPresenter.AskForCluster(settings.Yes, !request.CanAsk),
+                ConfirmConfiguration = ConfigurationPresenter.AskForCluster(settings.Yes, !request.CanAsk, settings.Json),
+                ConfirmNew = SyncPresenter.AskNew,
+                OfferSetup = ConfigurationPresenter.OfferSetup,
             };
             result = await _setup.RunAsync(request, interaction, ctrlC.Token);
         }
-        return SetupPresenter.Render(result);
+        return settings.Json ? SetupJson.Render(result, _catalog, pushCommand) : SetupPresenter.Render(result);
     }
 }
