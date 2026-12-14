@@ -13,6 +13,7 @@ using Protostar.Cli.Harness;
 using Protostar.Cli.Harness.ClaudeCode;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Machines;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Projects;
@@ -110,6 +111,7 @@ services.AddSingleton<IClusterChoice, ClusterChoice>();
 services.AddSingleton<IConfigurationApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IConfigLedger, ConfigLedger>();
 services.AddSingleton<IConfigurationService, ConfigurationService>();
+services.AddSingleton<IMachineService, MachineService>();
 services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();
@@ -168,7 +170,7 @@ app.Configure(config =>
     config.SetHelpProvider(new GroupedHelp(config.Settings,
     [
         new("Get started", ["setup", "status", "sync", "auth"]),
-        new("Your resources", ["skills", "agents", "memories", "sessions", "configs", "projects", "clusters"]),
+        new("Your resources", ["skills", "agents", "memories", "sessions", "configs", "projects", "clusters", "machines"]),
         new("Find", ["search", "mcp"]),
         new("This install", ["install", "update", "changelog", "install-hooks", "uninstall"]),
     ],
@@ -288,6 +290,14 @@ app.Configure(config =>
         cluster.AddCommand<ClusterRemoveCommand>("remove")
             .WithDescription("Take items out of a cluster. They are not deleted.");
     }).WithAlias(Alias("cluster", "clusters"));
+
+    config.AddBranch(Named("machines"), machines =>
+    {
+        machines.SetDescription("List every machine that backed something up: when it was last seen, and the sessions, setup snapshot and memory the registry holds from it.");
+        machines.SetDefaultCommand<MachinesListCommand>();
+        machines.AddCommand<MachinesListCommand>("list")
+            .WithDescription("List your machines and what the registry holds from each. The same as `protostar machines`.");
+    }).WithAlias(Named("machine"));
 
     config.AddBranch(Named("configs"), configuration =>
     {

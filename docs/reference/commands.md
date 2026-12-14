@@ -1378,6 +1378,33 @@ Delete a named configuration and every version of it, or a machine's snapshot an
 of it is refused; creating that name again starts after its last version. A machine stays registered, and its next push
 starts again at version 1.
 
+## `protostar machines`
+
+List every machine that backed something up to the registry: when it was last seen, and what the registry holds from
+it. `protostar machines list` is the same command, and `machine` works too.
+
+```console
+$ protostar machines
+╭───────────────────────────┬─────────┬───────────┬───────────────────┬───────────────┬──────────────────────────╮
+│ Machine                   │ System  │ Last seen │ Sessions          │ Setup         │ Memory                   │
+├───────────────────────────┼─────────┼───────────┼───────────────────┼───────────────┼──────────────────────────┤
+│ laptop (this machine)     │ linux   │ 5 min ago │ 12, newest 1 h ago│ v3, 2 d ago   │ 8 files in 2 projects    │
+│ desktop                   │ windows │ 2 d ago   │ none              │ none          │ 1 file in 1 project      │
+╰───────────────────────────┴─────────┴───────────┴───────────────────┴───────────────┴──────────────────────────╯
+2 machines on https://registry.example. One machine's setup: `protostar configs show --machine NAME`; its sessions: `protostar sessions list --machine ID`, with the id from `protostar machines --json`.
+```
+
+- **Sessions** counts up to 200 per machine; `200+` means at least that many.
+- **Setup** is the machine's snapshot from [`configs push`](#protostar-configs): its version and when it was pushed.
+- **Memory** is the memory files the machine holds a copy of, deleted ones left out.
+- `?` means the registry does not offer that part (an older registry) or did not answer for it. Only the list of
+  machines is needed; it needs a registry with `sessions`.
+
+| Option | Description |
+|---|---|
+| `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
+| `--json` | Print one JSON array of [machine records](json-output.md#machines), each with its id. |
+
 ## `protostar clusters`
 
 Group some of your skills, agents and projects under a name, so a machine syncs only those: `protostar sync NAME`

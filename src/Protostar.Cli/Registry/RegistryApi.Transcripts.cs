@@ -23,6 +23,16 @@ internal sealed partial class RegistryApi : ITranscriptApi
     }
 
     /// <inheritdoc />
+    public async Task<ApiResult<IReadOnlyList<RemoteMachine>>> ListMachinesAsync(Uri registry, string accessToken, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Get, registry, "/v1/machines", accessToken);
+        return await SendAsync<IReadOnlyList<RemoteMachine>>(
+            request,
+            async response => await response.Content.ReadFromJsonAsync<RemoteMachine[]>(TranscriptJson.Options, cancellationToken) ?? [],
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<ApiResult<TranscriptPosition>> RegisterTranscriptAsync(
         Uri registry, string accessToken, LocalTranscript transcript, Guid machineId, ProjectFacts? project, CancellationToken cancellationToken)
     {
