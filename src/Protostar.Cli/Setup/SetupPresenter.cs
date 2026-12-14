@@ -155,9 +155,9 @@ internal static class SetupPresenter
         foreach (var step in result.Steps)
         {
             if (step.Outcome == SetupOutcome.Failed)
-                left.Add($"{Label(step.Step).ToLowerInvariant()} (failed, see above)");
+                left.Add($"{Part(step.Step)} (failed, see above)");
             else if (step.Outcome == SetupOutcome.Skipped && !Expected(step.Skip) && Why(step.Skip) is { } why)
-                left.Add($"{Label(step.Step).ToLowerInvariant()} ({why})");
+                left.Add($"{Part(step.Step)} ({why})");
         }
         if (result.Steps.Any(s => (s.SignIn?.Token ?? s.SessionCheck?.Token) is { ReadOnly: true }))
             left.Add("nothing was backed up from here (the access token is read-only)");
@@ -167,6 +167,21 @@ internal static class SetupPresenter
             left.Add($"{(setups.Count == 1 ? "another machine's setup" : "other machines' setups")}, which setup never applies for you");
         return left.Count == 0 ? $"{now} Nothing was left." : $"{now} Left: {string.Join("; ", left)}.";
     }
+
+    // A step as the closing line names it.
+    private static string Part(SetupStep step) => step switch
+    {
+        SetupStep.SignIn => "sign-in",
+        SetupStep.Hooks => "the capture hooks",
+        SetupStep.Cluster => "the cluster",
+        SetupStep.Checkouts => "finding checkouts",
+        SetupStep.Skills => "skills",
+        SetupStep.Agents => "agents",
+        SetupStep.Memory => "memory",
+        SetupStep.Configuration => "the backup of this machine's setup",
+        SetupStep.Mcp => "the MCP server",
+        _ => "the session backup",
+    };
 
     // Why a step was skipped, in a few words for the closing line; null for a skip the step's own line explains well enough.
     private static string? Why(SetupSkip skip) => skip switch
