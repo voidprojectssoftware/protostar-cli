@@ -200,7 +200,8 @@ public class ReleaseNotesTests
         var console = AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(output) });
         using (FlowConsole.Capture(console))
             render();
-        return output.ToString().Replace("\r", "");
+        // With CI set, Spectre still writes bold as an escape code whatever the console's settings say; only the words are asserted.
+        return System.Text.RegularExpressions.Regex.Replace(output.ToString(), "\u001b\\[[0-9;]*m", "").Replace("\r", "");
     }
 
     [Fact]
