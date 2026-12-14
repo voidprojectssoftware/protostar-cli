@@ -75,9 +75,14 @@ internal sealed class AgentChangeService : IAgentChangeService
             return AgentTargetResult.Fail(failure, check.Detail, registry);
         }
 
-        var list = await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
-        if (list.Agents is not { } agents)
-            return AgentTargetResult.Fail(AgentPullRunFailure.ListFailed, list.Error, registry);
+        var lookUp = request.Id is null && check.Supports(RegistryCapability.NameLookup) == CapabilitySupport.Listed;
+        RegistryAgentList? list = null;
+        if (!lookUp)
+        {
+            list = await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
+            if (list.Agents is null)
+                return AgentTargetResult.Fail(AgentPullRunFailure.ListFailed, list.Error, registry);
+        }
 
         Guid? hereProject = null;
         string? hereProblem = null;
@@ -92,6 +97,14 @@ internal sealed class AgentChangeService : IAgentChangeService
                 hereProblem = resolved.Error;
         }
 
+        // With name-lookup (registry#181) the registry decides what the name means, by the same rule as here. Asking it for no
+        // scope would mean every scope, so --project in a folder whose project is unknown is answered from the list, as before.
+        if (lookUp && (!request.ProjectOnly || hereProject is not null))
+            return await LookUpAsync(request, registry, session.AccessToken, hereProject, hereFacts, hereProblem, cancellationToken);
+        list ??= await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
+        if (list.Agents is not { } agents)
+            return AgentTargetResult.Fail(AgentPullRunFailure.ListFailed, list.Error, registry);
+
         if (request.Id is { } wanted)
         {
             if (agents.FirstOrDefault(a => a.Id == wanted) is not { } byId)
@@ -100,7 +113,7 @@ internal sealed class AgentChangeService : IAgentChangeService
 
             // Only a project agent of this folder's project gets its facts, which an edit's push needs; elsewhere an edit is refused.
             return new AgentTargetResult(AgentPullRunFailure.None, null, registry,
-                new AgentTarget(registry, session.AccessToken, byId, await CopiesOfAsync(registry, session.AccessToken, byId, agents, cancellationToken),
+                new AgentTarget(registry, session.AccessToken, byId, await CopiesOfAsync(registry, session.AccessToken, byId, Listed(agents), cancellationToken),
                     byId.ProjectId is { } owner && owner == hereProject ? hereFacts : null));
         }
 
@@ -110,10 +123,46 @@ internal sealed class AgentChangeService : IAgentChangeService
         if (project is not null && personal is not null)
             return AgentTargetResult.Fail(AgentPullRunFailure.Ambiguous, Ambiguous(request.Name, project), registry);
         if ((project ?? personal) is not { } agent)
-            return AgentTargetResult.Fail(AgentPullRunFailure.AgentNotFound, NotFound(request, registry, named, hereProject, hereProblem), registry);
+        {
+            return AgentTargetResult.Fail(AgentPullRunFailure.AgentNotFound,
+                NotFound(request, registry, named.Where(a => a.ProjectId != hereProject || a.ProjectId is null).Select(a => (a.ProjectId, a.ProjectName)).ToList(), hereProblem),
+                registry);
+        }
 
         return new AgentTargetResult(AgentPullRunFailure.None, null, registry,
-            new AgentTarget(registry, session.AccessToken, agent, await CopiesOfAsync(registry, session.AccessToken, agent, agents, cancellationToken),
+            new AgentTarget(registry, session.AccessToken, agent, await CopiesOfAsync(registry, session.AccessToken, agent, Listed(agents), cancellationToken),
+                agent.ProjectId is null ? null : hereFacts));
+    }
+
+    private static Func<Task<IReadOnlyList<RegistryAgent>?>> Listed(IReadOnlyList<RegistryAgent> agents) =>
+        () => Task.FromResult<IReadOnlyList<RegistryAgent>?>(agents);
+
+    // The registry's answer for the name, in the scopes the request names: the personal agent unless --project, and this folder's
+    // project's agent when it is known. The agents list is read only when a ledger record may follow a moved agent.
+    private async Task<AgentTargetResult> LookUpAsync(
+        AgentTargetRequest request, Uri registry, string accessToken, Guid? hereProject, ProjectFacts? hereFacts, string? hereProblem,
+        CancellationToken cancellationToken)
+    {
+        var found = await _api.LookupAgentAsync(registry, accessToken, request.Name, personal: !request.ProjectOnly, hereProject, cancellationToken);
+        switch (found.Outcome)
+        {
+            case NameLookupOutcome.Ambiguous:
+                return AgentTargetResult.Fail(AgentPullRunFailure.Ambiguous, NameCandidates.Ambiguous(
+                    "agent", "personal agent", request.Name, found.Candidates,
+                    "Pick one with --id <id>, pass --personal-only for the personal agent, or --project <DIR> for a project's."), registry);
+            case NameLookupOutcome.NotFound:
+                return AgentTargetResult.Fail(AgentPullRunFailure.AgentNotFound,
+                    NotFound(request, registry, found.Candidates.Select(c => (c.ProjectId, c.Project)).ToList(), hereProblem), registry);
+            case NameLookupOutcome.Failed:
+                return AgentTargetResult.Fail(AgentPullRunFailure.ListFailed, found.Error, registry);
+        }
+
+        var agent = found.Item!;
+        IReadOnlyList<RegistryAgent>? agents = null;
+        async Task<IReadOnlyList<RegistryAgent>?> ListAsync() =>
+            agents ??= (await _api.ListAgentsAsync(registry, accessToken, cancellationToken)).Agents;
+        return new AgentTargetResult(AgentPullRunFailure.None, null, registry,
+            new AgentTarget(registry, accessToken, agent, await CopiesOfAsync(registry, accessToken, agent, ListAsync, cancellationToken),
                 agent.ProjectId is null ? null : hereFacts));
     }
 
@@ -155,15 +204,38 @@ internal sealed class AgentChangeService : IAgentChangeService
         if (edited.Count > 0)
             return new AgentRenameResult(target, null, null, edited, []);
 
-        var renamed = await _api.RenameAgentAsync(target.Registry, target.AccessToken, agent.Route, agent.RouteProjectId, newName, cancellationToken);
-        if (!renamed.Ok)
-            return new AgentRenameResult(target, null, renamed.Error, [], []);
-        newName = renamed.Value!;
+        // The version each copy is recorded at afterwards: the one it synced, unless the registry set the stored file's name line
+        // (rename-rewrites-name, registry#181), which moves a copy of the version that was current to the version that says the new name.
+        Func<LocalAgentCopy, int> versionAfter = copy => copy.Recorded.Version;
+        var check = await _capabilities.RequireAsync(target.Registry, cancellationToken);
+        if (check.Supports(RegistryCapability.RenameRewritesName) == CapabilitySupport.Listed)
+        {
+            var rewritten = await _api.RenameAgentSettingNameAsync(target.Registry, target.AccessToken, agent.Route, agent.RouteProjectId, newName, cancellationToken);
+            if (!rewritten.Ok)
+            {
+                return new AgentRenameResult(target, null, rewritten.Stale
+                    ? "a push of this agent reached the registry while it was being renamed, so nothing changed. Run the rename again."
+                    : rewritten.Error, [], []);
+            }
+            newName = rewritten.Name!;
+            if (rewritten.Version is { } now)
+                versionAfter = copy => copy.Recorded.Version == agent.Version ? now : copy.Recorded.Version;
+        }
+        else
+        {
+            var renamed = await _api.RenameAgentAsync(target.Registry, target.AccessToken, agent.Route, agent.RouteProjectId, newName, cancellationToken);
+            if (!renamed.Ok)
+                return new AgentRenameResult(target, null, renamed.Error, [], []);
+            newName = renamed.Value!;
+        }
+
         if (newName == agent.Name)
             return new AgentRenameResult(target, newName, null, [], []);
 
         return new AgentRenameResult(target, newName, null, [],
-            target.Copies.Select(c => named.Contains(c) ? AdoptCopy(target.Registry, c, newName) : RenameCopy(target.Registry, c, newName)).ToList());
+            target.Copies.Select(c => named.Contains(c)
+                ? AdoptCopy(target.Registry, c, newName, versionAfter(c))
+                : RenameCopy(target.Registry, c, newName, versionAfter(c))).ToList());
     }
 
     // Whether the copy's name line already says newName: the file was renamed by editing it, which this rename carries out.
@@ -183,7 +255,7 @@ internal sealed class AgentChangeService : IAgentChangeService
     // is not touched. Unedited apart from that line, its own bytes are the record, so it is up to date. With other edits the
     // record keeps the synced content's hash, so those edits stay local changes that the next push (or the hook) sends on
     // that same base, where the stale check applies as to any edit.
-    private LocalAgentRename AdoptCopy(Uri registry, LocalAgentCopy copy, string newName)
+    private LocalAgentRename AdoptCopy(Uri registry, LocalAgentCopy copy, string newName, int version)
     {
         byte[] bytes;
         try
@@ -198,13 +270,13 @@ internal sealed class AgentChangeService : IAgentChangeService
         var unedited = AgentPushService.OnlyNameChanged(bytes, copy.Recorded);
         var (path, stayed) = MoveFile(registry, copy.Path, copy.Recorded.Name, newName);
         _ledger.Record(registry, path, new AgentLedgerEntry(
-            unedited ? AgentPushService.Hash(bytes) : copy.Recorded.ContentHash, copy.Recorded.Version, newName, copy.Recorded.ProjectId));
+            unedited ? AgentPushService.Hash(bytes) : copy.Recorded.ContentHash, version, newName, copy.Recorded.ProjectId));
         return new LocalAgentRename(copy.Path, true, null, AlreadyNamed: true, Edited: !unedited, Moved(copy.Path, path), stayed);
     }
 
     // Sets an unedited copy's name line and records it under the new name, still at the version it synced. A copy that
     // cannot be rewritten keeps its old record, so the next pull here follows the rename as it would on any other machine.
-    private LocalAgentRename RenameCopy(Uri registry, LocalAgentCopy copy, string newName)
+    private LocalAgentRename RenameCopy(Uri registry, LocalAgentCopy copy, string newName, int version)
     {
         byte[] bytes;
         try
@@ -221,7 +293,7 @@ internal sealed class AgentChangeService : IAgentChangeService
         }
 
         var (path, stayed) = MoveFile(registry, copy.Path, copy.Recorded.Name, newName);
-        _ledger.Record(registry, path, copy.Recorded with { Name = newName, ContentHash = AgentPushService.Hash(bytes) });
+        _ledger.Record(registry, path, copy.Recorded with { Name = newName, ContentHash = AgentPushService.Hash(bytes), Version = version });
         return new LocalAgentRename(copy.Path, true, null, MovedTo: Moved(copy.Path, path), StayedBecause: stayed);
     }
 
@@ -258,16 +330,19 @@ internal sealed class AgentChangeService : IAgentChangeService
     }
 
     // The files the ledger records as synced with exactly this registry agent (name and project) that still exist,
-    // including those recorded under the project a link moved the agent out of, once their record follows it.
+    // including those recorded under the project a link moved the agent out of, once their record follows it. The whole list
+    // is asked for only when a record names another project than the agent's; when it cannot be read, the record stays.
     private async Task<List<LocalAgentCopy>> CopiesOfAsync(
-        Uri registry, string accessToken, RegistryAgent agent, IReadOnlyList<RegistryAgent> agents, CancellationToken cancellationToken)
+        Uri registry, string accessToken, RegistryAgent agent, Func<Task<IReadOnlyList<RegistryAgent>?>> agents, CancellationToken cancellationToken)
     {
         var copies = new List<LocalAgentCopy>();
         foreach (var (path, entry) in _ledger.Entries(registry).OrderBy(e => e.Key, StringComparer.Ordinal))
         {
             if (!string.Equals(entry.Name, agent.Name, StringComparison.Ordinal) || entry.ContentHash.Length == 0 || !File.Exists(path))
                 continue;
-            var recorded = await MovedAgentLedger.FollowAsync(_api, _ledger, registry, accessToken, path, entry, agent, agents, cancellationToken);
+            AgentLedgerEntry? recorded = entry;
+            if (entry.ProjectId is { } from && agent.ProjectId is { } to && from != to && await agents() is { } all)
+                recorded = await MovedAgentLedger.FollowAsync(_api, _ledger, registry, accessToken, path, entry, agent, all, cancellationToken);
             if (recorded!.ProjectId != agent.ProjectId)
                 continue;
 
@@ -289,7 +364,7 @@ internal sealed class AgentChangeService : IAgentChangeService
         $"'{name}' is both a personal agent and an agent of project {project.ProjectName ?? project.ProjectId.ToString()}. " +
         "Pass --personal-only for the personal one, or --project <DIR> for the project's.";
 
-    private static string NotFound(AgentTargetRequest request, Uri registry, IReadOnlyList<RegistryAgent> named, Guid? hereProject, string? hereProblem)
+    private static string NotFound(AgentTargetRequest request, Uri registry, IReadOnlyList<(Guid? ProjectId, string? ProjectName)> named, string? hereProblem)
     {
         var authority = registry.GetLeftPart(UriPartial.Authority);
         var message = request.ProjectStart is null ? $"There is no personal agent named '{request.Name}' in {authority}."
@@ -297,7 +372,7 @@ internal sealed class AgentChangeService : IAgentChangeService
             : $"There is no agent named '{request.Name}' among your personal agents or this folder's project agents in {authority}.";
         if (request.ProjectOnly && named.Any(a => a.ProjectId is null))
             message += " There is a personal agent of that name: pass --personal-only instead of --project.";
-        var elsewhere = named.Where(a => a.ProjectId is { } p && p != hereProject).Select(a => a.ProjectName ?? a.ProjectId.ToString()).ToList();
+        var elsewhere = named.Where(a => a.ProjectId is not null).Select(a => a.ProjectName ?? a.ProjectId.ToString()).ToList();
         if (elsewhere.Count > 0)
             message += $" It is an agent of project {string.Join(", ", elsewhere)}: run this from a checkout of that project, or pass --project <DIR>.";
         if (hereProblem is not null)

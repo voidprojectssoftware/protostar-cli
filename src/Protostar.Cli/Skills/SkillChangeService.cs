@@ -60,6 +60,9 @@ internal sealed partial class SkillChangeService : ISkillChangeService
         if (!check.Ok)
             return SkillTargetResult.Fail(SkillPullService.Failure(check), check.Detail, registry);
 
+        if (request.Id is null && check.Supports(RegistryCapability.NameLookup) == CapabilitySupport.Listed)
+            return await LookUpAsync(request, registry, session.AccessToken, cancellationToken);
+
         var list = await _registry.ListSkillsAsync(registry, session.AccessToken, cancellationToken);
         if (list.Skills is not { } skills)
             return SkillTargetResult.Fail(SkillPullRunFailure.ListFailed, list.Error, registry);
@@ -98,12 +101,57 @@ internal sealed partial class SkillChangeService : ISkillChangeService
             skill = (hereProject is { } id ? named.FirstOrDefault(s => s.ProjectId == id) : null)
                 ?? named.FirstOrDefault(s => s.ProjectId is null);
             if (skill is null)
-                return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound, NotFound(request, registry, named, hereProblem), registry);
+            {
+                var elsewhere = named.Where(s => s.ProjectId is not null).Select(s => s.ProjectName ?? s.ProjectId.ToString()!).ToList();
+                return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound, NotFound(request, registry, elsewhere, hereProblem), registry);
+            }
         }
 
         return new SkillTargetResult(SkillPullRunFailure.None, null, registry,
             new SkillTarget(registry, session.AccessToken, skill,
-                await CopiesOfAsync(registry, session.AccessToken, skill, skills, cancellationToken), skill.ProjectId is null ? null : facts));
+                await CopiesOfAsync(registry, session.AccessToken, skill, () => Task.FromResult<IReadOnlyList<RegistrySkill>?>(skills), cancellationToken),
+                skill.ProjectId is null ? null : facts));
+    }
+
+    // With name-lookup (registry#181) the registry decides what the name means: the global skill and this folder's project
+    // skill are both asked for, and a name that is both is refused with its candidates instead of taking the project one.
+    // The skills list is read only when a ledger record may have to follow a moved skill (MovedSkillLedger).
+    private async Task<SkillTargetResult> LookUpAsync(SkillTargetRequest request, Uri registry, string accessToken, CancellationToken cancellationToken)
+    {
+        ProjectFacts? facts = null;
+        Guid? hereProject = null;
+        string? hereProblem = null;
+        if (request.ProjectStart is { } start)
+        {
+            facts = _facts.Resolve(Path.GetFullPath(start));
+            var resolved = await _projects.ResolveProjectAsync(registry, accessToken, _machine.Get().Id, facts, cancellationToken);
+            if (resolved.Ok)
+                hereProject = resolved.Value!.ProjectId;
+            else
+                hereProblem = resolved.Error;
+        }
+
+        var found = await _registry.LookupSkillAsync(registry, accessToken, request.Name, global: true, hereProject, cancellationToken);
+        switch (found.Outcome)
+        {
+            case NameLookupOutcome.Ambiguous:
+                return SkillTargetResult.Fail(SkillPullRunFailure.Ambiguous, NameCandidates.Ambiguous(
+                    "skill", "personal skill", request.Name, found.Candidates,
+                    "Pick one with --id <id>, or pass --personal-only for the personal skill."), registry);
+            case NameLookupOutcome.NotFound:
+                return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound,
+                    NotFound(request, registry, NameCandidates.Projects(found.Candidates), hereProblem), registry);
+            case NameLookupOutcome.Failed:
+                return SkillTargetResult.Fail(SkillPullRunFailure.ListFailed, found.Error, registry);
+        }
+
+        var skill = found.Item!;
+        IReadOnlyList<RegistrySkill>? skills = null;
+        async Task<IReadOnlyList<RegistrySkill>?> ListAsync() =>
+            skills ??= (await _registry.ListSkillsAsync(registry, accessToken, cancellationToken)).Skills;
+        return new SkillTargetResult(SkillPullRunFailure.None, null, registry,
+            new SkillTarget(registry, accessToken, skill, await CopiesOfAsync(registry, accessToken, skill, ListAsync, cancellationToken),
+                skill.ProjectId is null ? null : facts));
     }
 
     /// <inheritdoc />
@@ -142,14 +190,36 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     public async Task<SkillRenameResult> RenameAsync(SkillTarget target, string newName, CancellationToken cancellationToken)
     {
         var skill = target.Skill;
-        var renamed = await _registry.RenameSkillAsync(target.Registry, target.AccessToken, skill.Route, skill.RouteProjectId, newName, cancellationToken);
-        if (!renamed.Ok)
-            return new SkillRenameResult(target, null, renamed.Error, []);
-        newName = renamed.Value!;
-        if (newName == skill.Name)
-            return new SkillRenameResult(target, newName, null, []);
+        (SkillPushOutcome Outcome, string? Hash)? push;
+        var check = await _capabilities.RequireAsync(target.Registry, cancellationToken);
+        if (check.Supports(RegistryCapability.RenameRewritesName) == CapabilitySupport.Listed)
+        {
+            // The registry sets the SKILL.md name line itself, in the rename's transaction (registry#181).
+            var rewritten = await _registry.RenameSkillSettingNameAsync(target.Registry, target.AccessToken, skill.Route, skill.RouteProjectId, newName, cancellationToken);
+            if (!rewritten.Ok)
+            {
+                return new SkillRenameResult(target, null, rewritten.Stale
+                    ? "a push of this skill reached the registry while it was being renamed, so nothing changed. Run the rename again."
+                    : rewritten.Error, []);
+            }
+            newName = rewritten.Name!;
+            if (newName == skill.Name)
+                return new SkillRenameResult(target, newName, null, []);
 
-        var push = await PushRenamedManifestAsync(target, newName, cancellationToken);
+            // An unedited copy of the version that was current matches the stored one once its own name line is set the same way.
+            push = rewritten.NameRewritten ? (new SkillPushOutcome(SkillPushStatus.Created, rewritten.Version, null, skill.ProjectId), null) : null;
+        }
+        else
+        {
+            var renamed = await _registry.RenameSkillAsync(target.Registry, target.AccessToken, skill.Route, skill.RouteProjectId, newName, cancellationToken);
+            if (!renamed.Ok)
+                return new SkillRenameResult(target, null, renamed.Error, []);
+            newName = renamed.Value!;
+            if (newName == skill.Name)
+                return new SkillRenameResult(target, newName, null, []);
+
+            push = await PushRenamedManifestAsync(target, newName, cancellationToken);
+        }
 
         var copies = new List<LocalCopyRename>();
         foreach (var copy in target.Copies)
@@ -157,7 +227,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
             var (path, manifestRenamed, note) = RenameCopy(copy.Path, skill.Name, newName);
             if (path != copy.Path)
                 _ledger.Forget(target.Registry, copy.Path);
-            _ledger.Record(target.Registry, path, RecordAfterRename(copy, path, newName, push));
+            _ledger.Record(target.Registry, path, RecordAfterRename(copy, path, newName, skill.Version, push));
             if (copy.HasLocalChanges)
                 note = Join(note, "it has changes not yet pushed; `protostar skills push` sends them under the new name");
             copies.Add(new LocalCopyRename(copy.Path, path, manifestRenamed, note));
@@ -191,7 +261,10 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     // A copy's ledger record under its new name. An unedited copy is recorded with its rewritten content, so it stays
     // unedited in the ledger's eyes: up to date when it now equals the version just pushed, otherwise still the version
     // it last synced (an update is available). An edited copy keeps its old record, so its changes stay protected.
-    private static SkillLedgerEntry RecordAfterRename(LocalSkillCopy copy, string path, string newName, (SkillPushOutcome Outcome, string Hash)? push)
+    // A null Hash is the registry's own rewrite (rename-rewrites-name): it set the name line of the version that was current
+    // (`current`) the way RenameCopy sets this copy's, so a copy unedited at that version now equals the stored one.
+    private static SkillLedgerEntry RecordAfterRename(
+        LocalSkillCopy copy, string path, string newName, int current, (SkillPushOutcome Outcome, string? Hash)? push)
     {
         if (copy.HasLocalChanges)
             return copy.Recorded with { Name = newName };
@@ -206,21 +279,27 @@ internal sealed partial class SkillChangeService : ISkillChangeService
             return copy.Recorded with { Name = newName };
         }
 
-        var version = push is { Outcome.Succeeded: true } p && p.Hash == hash ? p.Outcome.Version : copy.Recorded.Version;
+        var version = push is { Outcome.Succeeded: true } p && (p.Hash is null ? copy.Recorded.Version == current : p.Hash == hash)
+            ? p.Outcome.Version
+            : copy.Recorded.Version;
         return copy.Recorded with { Name = newName, ContentHash = hash, Version = version };
     }
 
     // The copies the ledger records as synced with exactly this registry skill (name and project), that still exist,
-    // including those recorded under the project a link moved the skill out of, once their record follows it.
+    // including those recorded under the project a link moved the skill out of, once their record follows it. The whole
+    // list is asked for only when a record names another project than the skill's, the one case following needs it; when it
+    // cannot be read, the record stays as it is.
     private async Task<List<LocalSkillCopy>> CopiesOfAsync(
-        Uri registry, string accessToken, RegistrySkill skill, IReadOnlyList<RegistrySkill> skills, CancellationToken cancellationToken)
+        Uri registry, string accessToken, RegistrySkill skill, Func<Task<IReadOnlyList<RegistrySkill>?>> skills, CancellationToken cancellationToken)
     {
         var copies = new List<LocalSkillCopy>();
         foreach (var (path, entry) in _ledger.Entries(registry).OrderBy(e => e.Key, StringComparer.Ordinal))
         {
             if (!string.Equals(entry.Name, skill.Name, StringComparison.Ordinal) || !Directory.Exists(path))
                 continue;
-            var recorded = await MovedSkillLedger.FollowAsync(_registry, _ledger, registry, accessToken, path, entry, skill, skills, cancellationToken);
+            SkillLedgerEntry? recorded = entry;
+            if (entry.ProjectId is { } from && skill.ProjectId is { } to && from != to && await skills() is { } all)
+                recorded = await MovedSkillLedger.FollowAsync(_registry, _ledger, registry, accessToken, path, entry, skill, all, cancellationToken);
             if (recorded!.ProjectId != skill.ProjectId)
                 continue;
 
@@ -342,13 +421,13 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     private static string YamlScalar(string value) =>
         PlainScalar().IsMatch(value) ? value : "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
-    private static string NotFound(SkillTargetRequest request, Uri registry, IReadOnlyList<RegistrySkill> named, string? hereProblem)
+    // elsewhere: the projects that have a skill of that name, by name.
+    private static string NotFound(SkillTargetRequest request, Uri registry, IReadOnlyList<string> elsewhere, string? hereProblem)
     {
         var authority = registry.GetLeftPart(UriPartial.Authority);
         var message = request.ProjectStart is null
             ? $"There is no personal skill named '{request.Name}' in {authority}."
             : $"There is no skill named '{request.Name}' in this folder's project or among personal skills in {authority}.";
-        var elsewhere = named.Where(s => s.ProjectId is not null).Select(s => s.ProjectName ?? s.ProjectId.ToString()).ToList();
         if (elsewhere.Count > 0)
             message += $" It is a project skill of {string.Join(", ", elsewhere)}: run this from a checkout of that project, or pass --project <DIR>.";
         if (hereProblem is not null)

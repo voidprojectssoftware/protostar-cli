@@ -129,6 +129,65 @@ internal sealed class FakeAgentApi : IAgentApi
         return Task.FromResult(ApiResult<string>.Success(newName));
     }
 
+    /// <summary>Each name lookup asked for (name-lookup): (name, personal, project).</summary>
+    public List<(string Name, bool Personal, Guid? Project)> Lookups { get; } = [];
+
+    /// <summary>Each rename that asked the registry to set the name line (rename-rewrites-name): (name, project, new name).</summary>
+    public List<(string Name, Guid? ProjectId, string NewName)> RenamedSettingName { get; } = [];
+
+    /// <summary>When set, a rename that sets the name line answers that a push landed during it.</summary>
+    public bool RenameRaces { get; set; }
+
+    /// <summary>Each create template asked for, by name.</summary>
+    public List<string> Templates { get; } = [];
+
+    // The registry's lookup rule (registry#181): exact name, only the scopes asked, never picking.
+    public Task<NameLookupResult<RegistryAgent>> LookupAgentAsync(
+        Uri registry, string accessToken, string name, bool personal, Guid? projectId, CancellationToken cancellationToken)
+    {
+        Lookups.Add((name, personal, projectId));
+        var named = _agents.Where(a => a.Value.Name == name).ToList();
+        var asked = named.Where(a => a.Key.Item1 is null ? personal : a.Key.Item1 == projectId).ToList();
+        static NameCandidate Candidate(KeyValuePair<(Guid?, string), Stored> a) =>
+            new(a.Value.Id, a.Value.Name, a.Key.Item1, a.Key.Item1 is null ? null : "app", a.Value.Version);
+        return Task.FromResult(asked.Count switch
+        {
+            1 => new NameLookupResult<RegistryAgent>(NameLookupOutcome.Found, Listed(asked[0]), [], null),
+            0 => new NameLookupResult<RegistryAgent>(NameLookupOutcome.NotFound, null, [.. named.Select(Candidate)], "not found"),
+            _ => new NameLookupResult<RegistryAgent>(NameLookupOutcome.Ambiguous, null, [.. asked.Select(Candidate)], "ambiguous"),
+        });
+    }
+
+    // Like the registry with rewriteName: the rename, then the current file with its name line set, as the next version.
+    public Task<RegistryRename> RenameAgentSettingNameAsync(
+        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken)
+    {
+        RenamedSettingName.Add((name, projectId, newName));
+        if (RenameRaces)
+            return Task.FromResult(new RegistryRename(null, null, false, "stale", Stale: true));
+        if (!_agents.TryGetValue((projectId, name), out var agent))
+            return Task.FromResult(new RegistryRename(null, null, false, $"You have no agent '{name}'."));
+        if (newName != name && _agents.ContainsKey((projectId, newName)))
+            return Task.FromResult(new RegistryRename(null, null, false, $"You already have an agent named '{newName}'."));
+        if (newName != name)
+            Rename(projectId, name, newName);
+
+        var current = agent.Versions[agent.Version].Bytes;
+        var named = AgentInstaller.Named(current, newName);
+        var rewritten = !named.AsSpan().SequenceEqual(current);
+        if (rewritten)
+            agent.Add(named, agent.Path);
+        return Task.FromResult(new RegistryRename(newName, agent.Version, rewritten, null));
+    }
+
+    public Task<ApiResult<string>> GetAgentTemplateAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken)
+    {
+        Templates.Add(name);
+        return Task.FromResult(name.Contains("refused", StringComparison.Ordinal)
+            ? ApiResult<string>.RefusedRequest($"The registry refuses '{name}'.")
+            : ApiResult<string>.Success($"---\nname: {(name.Contains('#') ? $"\"{name}\"" : name)}\ndescription: \n---\n\n"));
+    }
+
     public Task<ApiResult<bool>> DeleteAgentAsync(Uri registry, string accessToken, string name, Guid? projectId, CancellationToken cancellationToken)
     {
         Changes.Add((name, projectId, null));
@@ -142,16 +201,21 @@ internal sealed class FakeAgentApi : IAgentApi
     {
         ListCalls++;
         return Task.FromResult(new RegistryAgentList(
-            _agents.Select(a => new RegistryAgent(a.Value.Name, a.Value.Version, a.Value.Hash, a.Key.Item1, a.Key.Item1 is null ? null : "app", a.Value.First, "A test agent.", a.Value.Path)).ToList(),
+            _agents.Select(Listed).ToList(),
             _removed.Select(r => new RegistryRemovedAgent(r.Key.Item2, r.Key.Item1, r.Value.Last, r.Value.RenamedTo) { Versions = r.Value.Versions ?? [] }).ToList(),
             null));
     }
+
+    private static RegistryAgent Listed(KeyValuePair<(Guid?, string), Stored> a) =>
+        new(a.Value.Name, a.Value.Version, a.Value.Hash, a.Key.Item1, a.Key.Item1 is null ? null : "app", a.Value.First, "A test agent.", a.Value.Path);
 
     private static string Hash(byte[] content) => AgentPushService.Hash(content).ToUpperInvariant();
 
     private sealed class Stored(string name, int first)
     {
         public string Name { get; set; } = name;
+
+        public Guid Id { get; } = Guid.NewGuid();
 
         public int First { get; } = first;
 

@@ -176,6 +176,15 @@ public sealed partial class CliSteps : IDisposable
     public void ThenTheRegistryWasAskedOnlyForMeta() =>
         Assert.All(_registry.Requests, r => Assert.StartsWith("GET /v1/meta ", r, StringComparison.Ordinal));
 
+    // A request line of the stub registry's, by its start: "GET /v1/skills/lookup?name=notes".
+    [Then("the registry was asked for {string}")]
+    public void ThenTheRegistryWasAskedFor(string request) =>
+        Assert.Contains(_registry.Requests, r => r.StartsWith(request, StringComparison.Ordinal));
+
+    [Then("the registry was not asked for {string}")]
+    public void ThenTheRegistryWasNotAskedFor(string request) =>
+        Assert.DoesNotContain(_registry.Requests, r => r.StartsWith(request, StringComparison.Ordinal));
+
     [Given("a session transcript {string} in the harness")]
     public void GivenASessionTranscriptInTheHarness(string key)
     {

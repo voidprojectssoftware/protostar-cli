@@ -89,6 +89,37 @@ internal interface IRegistryApi
     /// <param name="projectId">The skill's project; <c>null</c> for a global skill, and with an id.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     Task<ApiResult<bool>> DeleteSkillAsync(Uri registry, string accessToken, string name, Guid? projectId, CancellationToken cancellationToken);
+
+    /// <summary>Asks the registry which of the caller's skills <paramref name="name"/> means (<c>GET /v1/skills/lookup</c>, capability <c>name-lookup</c>).</summary>
+    /// <param name="registry">The registry base URL.</param>
+    /// <param name="accessToken">A current bearer token for that registry.</param>
+    /// <param name="name">The exact name.</param>
+    /// <param name="global">Consider the global skill of that name.</param>
+    /// <param name="projectId">Consider that project's skill of that name; <c>null</c> for none.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <remarks>
+    /// The registry never picks (registry ADR 0005): more than one skill of the name in the scopes asked is
+    /// <see cref="NameLookupOutcome.Ambiguous"/>, with every one as a candidate. Ask with at least one scope: none means every scope.
+    /// </remarks>
+    Task<NameLookupResult<RegistrySkill>> LookupSkillAsync(
+        Uri registry, string accessToken, string name, bool global, Guid? projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(NameLookupResult<RegistrySkill>.Failed("This registry client cannot look skills up by name."));
+
+    /// <summary>Renames the caller's skill and has the registry set its SKILL.md <c>name:</c> line in the same step (capability <c>rename-rewrites-name</c>).</summary>
+    /// <remarks>
+    /// <c>POST /v1/skills/{id}/rename</c> with <c>rewriteName: true</c>. The registry stores the current version with the line set
+    /// as the next version, so no download and push again is needed. A push landing during it is refused with nothing changed
+    /// (<see cref="RegistryRename.Stale"/>).
+    /// </remarks>
+    /// <inheritdoc cref="RenameSkillAsync" path="/param"/>
+    Task<RegistryRename> RenameSkillSettingNameAsync(
+        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken) =>
+        Task.FromResult(new RegistryRename(null, null, false, "This registry client cannot rename skills that way."));
+
+    /// <summary>The SKILL.md a new skill named <paramref name="name"/> starts from (<c>GET /v1/skills/template</c>, capability <c>create-templates</c>).</summary>
+    /// <returns>The text, or why not; <see cref="ApiResult{T}.Refused"/> when the registry refuses the name.</returns>
+    Task<ApiResult<string>> GetSkillTemplateAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken) =>
+        Task.FromResult(ApiResult<string>.Fail("This registry client cannot read templates."));
 }
 
 /// <summary>The project folder a project skill is pushed from, for the registry to resolve to a project.</summary>
