@@ -195,7 +195,8 @@ internal sealed partial class SkillChangeService : ISkillChangeService
         if (check.Supports(RegistryCapability.RenameRewritesName) == CapabilitySupport.Listed)
         {
             // The registry sets the SKILL.md name line itself, in the rename's transaction (registry#181).
-            var rewritten = await _registry.RenameSkillSettingNameAsync(target.Registry, target.AccessToken, skill.Route, skill.RouteProjectId, newName, cancellationToken);
+            var rewritten = await _registry.RenameSkillSettingNameAsync(
+                target.Registry, target.AccessToken, skill.Route, skill.RouteProjectId, newName, cancellationToken, _machine.Get().Id);
             if (!rewritten.Ok)
             {
                 return new SkillRenameResult(target, null, rewritten.Stale

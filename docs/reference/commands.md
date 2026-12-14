@@ -928,9 +928,9 @@ make it the latest instead.
 
 ### `protostar skills history <NAME>`
 
-List a skill's versions, newest first: when each was pushed, from which machine,
-and what it was (`created`, `edited`), with the renames between them and, for a
-deleted skill, the delete. Needs a registry that lists versions (capability
+List a skill's versions, newest first, one row each: when each was pushed, from
+which machine, and what it did (`created`, `edited`, `renamed from money-math`).
+A rename or delete is not a version, so it is said on the version it happened at. Needs a registry that lists versions (capability
 `skill-versions`); an older one is named as such. You must be
 [signed in](../get-started/authenticate.md) first.
 
@@ -938,28 +938,30 @@ deleted skill, the delete. Needs a registry that lists versions (capability
 $ protostar skills history rounding
 rounding
 skill · personal · https://localhost:7774
-╭─────────┬──────────────────┬───────────────────────────┬───────────╮
-│ Version │ When             │ Machine                   │ Change    │
-├─────────┼──────────────────┼───────────────────────────┼───────────┤
-│ v3      │ 2026-12-14 03:38 │ WIN-DESK windows 11 26100 │ edited    │
-│ v2      │ 2026-12-14 03:38 │ -                         │ renamed ¹ │
-│ v2      │ 2026-12-14 03:37 │ vm-dev-01 ubuntu 24.04    │ edited    │
-│ v1      │ 2026-12-14 03:37 │ vm-dev-01                 │ created   │
-╰─────────┴──────────────────┴───────────────────────────┴───────────╯
-¹ from money-math to rounding
+╭─────────┬──────────────────┬───────────────────────────┬─────────────────────────╮
+│ Version │ When             │ Machine                   │ Change                  │
+├─────────┼──────────────────┼───────────────────────────┼─────────────────────────┤
+│ v3      │ 2026-12-14 03:38 │ WIN-DESK windows 11 26100 │ edited                  │
+│ v2      │ 2026-12-14 03:38 │ vm-dev-01 ubuntu 24.04    │ renamed from money-math │
+│ v1      │ 2026-12-14 03:37 │ vm-dev-01 ubuntu 24.04    │ created                 │
+╰─────────┴──────────────────┴───────────────────────────┴─────────────────────────╯
 3 versions. `protostar skills show rounding --version 1` reads one. `protostar skills diff rounding 2 3` compares two.
 ```
 
-A rename keeps every version, so its row shows the version that was current
-then. The machine is named as the registry has it now, so a
-[`machines rename`](#protostar-machines-rename-new) shows here too, with the
-system it ran (`ubuntu 24.04`, `windows 11 26100`) from a registry that records
-where each version came from (capability `version-provenance`); a version pushed
-before that shows the machine alone. Two machines that share a name are followed
+A rename keeps every version. A rename that sets the skill's own `name:` line
+(capability `rename-rewrites-name`) stores the next version to do it, and that
+row reads `renamed from OLD`. A rename that stored nothing is said on the version
+current then: `edited, then renamed from OLD`. The machine is named as the
+registry has it now, so a [`machines rename`](#protostar-machines-rename-new)
+shows here too, with the system it ran (`ubuntu 24.04`, `windows 11 26100`) from
+a registry that records where each version came from (capability
+`version-provenance`). Every row of one machine shows the same system: the newest
+version's that names the release. A machine with no system recorded shows alone. Two machines that share a name are followed
 by the start of their id. A machine no longer registered shows as
 `unregistered machine 1a2b3c4d`, and `-` means the pushing client did not say. A skill deleted from the registry
-still has a history: the delete, then each version's number with no time,
-machine or content, which the delete removed. Which skill a name means works as
+still has a history: each version's number with no time, machine or content,
+which the delete removed, the last reading `edited, then deleted`, and when it
+was deleted under the table. Which skill a name means works as
 for `rename`, and `--id <ID>` names the skill by its id instead, as for `skills show`. `--json` prints the registry's answer
 as one object.
 

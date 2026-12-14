@@ -16,8 +16,11 @@ namespace Protostar.Cli.Versions;
 /// <summary>The console face of <see cref="IVersionHistoryService"/>: a skill's or agent's versions as a table, and a diff of two.</summary>
 internal static class VersionHistoryPresenter
 {
-    /// <summary>Prints the versions, newest first, or why there are none, and returns the exit code.</summary>
-    /// <remarks><c>--json</c> prints the registry's history as one object, with <c>projectName</c> when it is known.</remarks>
+    /// <summary>Prints the versions, newest first, one row each, or why there are none, and returns the exit code.</summary>
+    /// <remarks>
+    /// A rename or delete is not a version, so it has no row: it is said in the Change of the version it happened at (registry#215).
+    /// <c>--json</c> prints the history as one object, one entry per version, with <c>projectName</c> when it is known.
+    /// </remarks>
     public static int RenderHistory(HistoryResult result, IHarnessCatalog catalog, bool json)
     {
         var kind = Kind(result.Find);
@@ -46,30 +49,36 @@ internal static class VersionHistoryPresenter
         AnsiConsole.MarkupLine($"[bold]{Markup.Escape(history.Name)}[/]");
         Theme.Line($"[{Theme.Muted}]{kind} · {Markup.Escape(scope)} · {Markup.Escape(Authority(target.Registry))}[/]");
 
-        // One word for each change, as the version list reads; a rename's names go in a note under the table.
-        var table = new CliTable().Column("Version").Column("When").Column("Machine", CellFit.Text, drop: 1, max: 40).Column("Change");
-        var label = MachineLabels.For(history.Versions.Where(e => MachineId(e) is not null).Select(e => (MachineId(e)!.Value, MachineName(e))));
-        foreach (var entry in history.Versions)
+        // One row per version, so the rows and the count agree; a rename or delete is said on the version it happened at.
+        var versions = history.Versions;
+        if (versions.Count > 0)
         {
-            table.AddRow(
-                // A rename or delete is not a version: its number, the version current then, is muted.
-                entry.IsVersion ? $"v{entry.Version}" : $"[{Theme.Muted}]v{entry.Version}[/]",
-                entry.At is { } at ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : $"[{Theme.Muted}]not kept[/]",
-                Machine(entry, label),
-                Change(entry, table));
+            var table = new CliTable().Column("Version").Column("When").Column("Machine", CellFit.Text, drop: 1, max: 40).Column("Change");
+            var label = MachineLabels.For(versions.Where(e => MachineId(e) is not null).Select(e => (MachineId(e)!.Value, MachineName(e))));
+            var systems = Systems(versions);
+            foreach (var entry in versions)
+            {
+                table.AddRow(
+                    $"v{entry.Version}",
+                    entry.At is { } at ? When(at) : $"[{Theme.Muted}]not kept[/]",
+                    Machine(entry, label, systems),
+                    Change(entry));
+            }
+
+            table.Write();
         }
 
-        table.Write();
-
-        var versions = history.Versions.Where(v => v.IsVersion).ToList();
         var command = kind == "skill" ? "skills" : "agents";
         if (history.Deleted)
         {
-            AnsiConsole.MarkupLine($"Deleted from the registry with its versions. Their numbers and content hashes are kept, not their content.");
+            var when = history.DeletedAt is { } deletedAt ? $" on {When(deletedAt)}" : "";
+            AnsiConsole.MarkupLine(versions.Count == 0
+                ? $"Deleted from the registry{when}, from before it kept the version numbers."
+                : $"Deleted from the registry{when} with its {Count(versions.Count)}. Their numbers and content hashes are kept, not their content.");
             return 0;
         }
 
-        var count = versions.Count == 1 ? "1 version." : $"{versions.Count} versions.";
+        var count = $"{Count(versions.Count)}.";
         var show = Paste($"protostar {command} show {history.Name} --version {versions.LastOrDefault()?.Version ?? 1}");
         Theme.Line(versions.Count < 2
             ? $"{count} {show} reads it."
@@ -150,14 +159,26 @@ internal static class VersionHistoryPresenter
         return 0;
     }
 
+    private static string Count(int versions) => versions == 1 ? "1 version" : $"{versions} versions";
+
+    private static string When(DateTimeOffset at) => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    // One system per machine, so every row of a machine reads the same (registry#215): the newest version's that names the
+    // release (ubuntu 22.04), else the newest's family (linux). Versions come newest first.
+    private static Dictionary<Guid, string> Systems(IReadOnlyList<RegistryHistoryEntry> versions) => versions
+        .Where(e => MachineId(e) is not null && e.Provenance?.System is not null)
+        .GroupBy(e => MachineId(e)!.Value)
+        .ToDictionary(g => g.Key, g => (g.FirstOrDefault(e => e.Provenance!.OperatingSystemVersion is not null) ?? g.First()).Provenance!.System!);
+
     // The machine's name as the registry has it now, so a rename shows everywhere (cli#309), else as it was when the version
-    // was pushed, then the system it ran, where the registry kept it.
-    private static string Machine(RegistryHistoryEntry entry, Func<Guid, string?, string> label)
+    // was pushed, then the system it ran, the same in every row of that machine.
+    private static string Machine(RegistryHistoryEntry entry, Func<Guid, string?, string> label, Dictionary<Guid, string> systems)
     {
         var machine = MachineId(entry) is { } id ? $"[{Theme.Accent}]{Markup.Escape(label(id, MachineName(entry)))}[/]"
             : MachineName(entry) is { } name ? $"[{Theme.Accent}]{Markup.Escape(name)}[/]"
             : null;
-        var system = entry.Provenance?.System is { } known ? $"[{Theme.Muted}]{Markup.Escape(known)}[/]" : null;
+        var known = MachineId(entry) is { } machineId && systems.TryGetValue(machineId, out var shared) ? shared : entry.Provenance?.System;
+        var system = known is not null ? $"[{Theme.Muted}]{Markup.Escape(known)}[/]" : null;
         return (machine, system) switch
         {
             ({ } m, { } s) => $"{m} {s}",
@@ -171,12 +192,15 @@ internal static class VersionHistoryPresenter
 
     private static string? MachineName(RegistryHistoryEntry entry) => entry.Machine?.Name ?? entry.Provenance?.MachineName;
 
-    private static string Change(RegistryHistoryEntry entry, CliTable table) => entry.Change switch
+    // What the version did, then what happened while it was current: "renamed from reviewer", "edited, then deleted".
+    private static string Change(RegistryHistoryEntry entry)
     {
-        "renamed" => "renamed" + table.Note($"from {Markup.Escape(entry.From ?? "?")} to {Markup.Escape(entry.To ?? "?")}"),
-        "deleted" => $"[{Theme.Fail}]deleted[/]",
-        var change => Markup.Escape(change),
-    };
+        var did = entry.Change == "renamed" ? Renamed(entry.From) : Markup.Escape(entry.Change);
+        var then = (entry.Events ?? []).Select(e => e.Change == "deleted" ? $"[{Theme.Fail}]deleted[/]" : Renamed(e.From)).ToList();
+        return then.Count == 0 ? did : $"{did}, then {string.Join(", then ", then)}";
+    }
+
+    private static string Renamed(string? from) => from is null ? "renamed" : $"renamed from {Markup.Escape(from)}";
 
     private static string Kind(HistoryFind find) => find.Target?.Kind == HistoryKind.Agent || find.AgentFind is not null ? "agent" : "skill";
 
