@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Memory;
@@ -38,6 +39,7 @@ internal sealed class MemoryPushCommand : AsyncCommand<MemoryPushCommand.Setting
     {
         using var ctrlC = new CtrlCCancellation(cancellation);
         var result = await Waiting.ForAsync($"Backing up memory to {Waiting.Registry(settings.Registry)}", () => _memory.PushAsync(new MemoryPushRequest(settings.Registry, settings.HarnessHome), ctrlC.Token));
+        CapturePresenter.RecordSettled(result, CaptureRecords.Append);
         return MemoryPresenter.RenderPush(result, _catalog, settings.Json);
     }
 }

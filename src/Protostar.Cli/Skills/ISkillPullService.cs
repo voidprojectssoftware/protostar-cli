@@ -85,6 +85,9 @@ internal sealed record SkillPullRequest(
 {
     /// <summary>The cluster this machine keeps to, which then decides what is pulled; <c>null</c> for a command, which takes what it is told.</summary>
     public ClusterFilter? Cluster { get; init; }
+
+    /// <summary>Registry skills, by name and project, this pull leaves in the registry: new from another machine, and the person said no (cli#307).</summary>
+    public IReadOnlyList<(string Name, Guid? ProjectId)> Held { get; init; } = [];
 }
 
 /// <summary>Why a remote listing or pull stopped before doing anything.</summary>

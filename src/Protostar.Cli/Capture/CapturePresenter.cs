@@ -81,7 +81,34 @@ internal static class CapturePresenter
     public static void RecordSettled(SkillPushRunResult result, Action<CaptureRecord> record)
     {
         if (result.Entries.Count > 0 && FailureOf(result) is null)
-            record(new CaptureRecord(DateTimeOffset.UtcNow, CaptureKind.Skills, true, result.Registry?.GetLeftPart(UriPartial.Authority), result.Entries.Count));
+            record(new CaptureRecord(DateTimeOffset.UtcNow, CaptureKind.Skills, true, result.Registry?.GetLeftPart(UriPartial.Authority), result.Entries.Count, FromCommand: true));
+    }
+
+    /// <summary>Records a memory push the user ran (<c>memories push</c>, <c>setup</c>, <c>sync</c>) when it left nothing failed, so <c>status</c> sees it.</summary>
+    /// <remarks>As for skills (cli#307): a run that did not work, or found no memory to back up, records nothing.</remarks>
+    public static void RecordSettled(MemoryPushResult result, Action<CaptureRecord> record)
+    {
+        if (Record(result, "protostar memories push: ") is { Ok: true } settled)
+            record(settled with { FromCommand = true });
+    }
+
+    /// <summary>Records a backup of this machine's setup the user ran (<c>configs push</c>, <c>setup</c>) when it worked, so <c>status</c> sees it.</summary>
+    /// <remarks>
+    /// Without it, <c>status</c> said "Setup: no backup recorded yet" seconds after setup said it backed the setup up (cli#307).
+    /// A setup already backed up counts too: the registry has it. A run that did not work records nothing.
+    /// </remarks>
+    public static void RecordSettled(ConfigRun<ConfigPush> run, Action<CaptureRecord> record)
+    {
+        if (run is { Ok: true, Value: { } push })
+            record(new CaptureRecord(DateTimeOffset.UtcNow, CaptureKind.Configuration, true, run.Registry?.GetLeftPart(UriPartial.Authority), push.Entries, FromCommand: true));
+    }
+
+    /// <summary>Records a session backup the user ran (<c>sessions push</c>, <c>setup</c>) when it left nothing failed, so <c>status</c> sees it.</summary>
+    /// <remarks>As for skills (cli#307): a run that did not work, or tried nothing, records nothing.</remarks>
+    public static void RecordSettled(SessionSyncResult result, Action<CaptureRecord> record)
+    {
+        if (Record(result, "protostar sessions push: ") is { Ok: true } settled)
+            record(settled with { FromCommand = true });
     }
 
     // Why a skill push counts as a failed backup; null when it does not.
@@ -247,7 +274,7 @@ internal static class CapturePresenter
     public static void RecordSettled(AgentPushRunResult result, Action<CaptureRecord> record)
     {
         if (result.Entries.Count > 0 && Record(result, $"protostar agents push: {DescribeAgents(result)}") is { Ok: true } settled)
-            record(settled);
+            record(settled with { FromCommand = true });
     }
 
     // The background push names the project the registry filed the agent in, from the push's answer (as for skills).

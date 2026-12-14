@@ -56,10 +56,21 @@ internal static class SyncJson
         json["decisions"] = new JsonArray([.. result.Steps.SelectMany(Decisions)]);
         json["kept"] = new JsonArray([.. result.Steps.SelectMany(Kept)]);
         json["notBackedUp"] = new JsonArray([.. result.NotBackedUp.Select(n => (JsonNode)JsonValue.Create(n))]);
+        json["new"] = New(result.New, result.HeldNew);
         return json;
     }
 
-    private static JsonObject Step(SetupStepResult step, IHarnessCatalog catalog)
+    /// <summary>What another machine added since this machine last synced, each with its machine and whether the person declined it (cli#307).</summary>
+    internal static JsonArray New(IReadOnlyList<NewItem> items, bool held) => new([.. items.Select(i => (JsonNode)new JsonObject
+    {
+        ["type"] = i.Kind == ClusterItemKind.Agent ? "agent" : "skill",
+        ["name"] = i.Name,
+        ["project"] = i.Project,
+        ["machine"] = i.Machine,
+        ["declined"] = held,
+    })]);
+
+    internal static JsonObject Step(SetupStepResult step, IHarnessCatalog catalog)
     {
         var json = new JsonObject
         {
@@ -121,7 +132,7 @@ internal static class SyncJson
     }
 
     // What only the user can settle, the same items the summary lists under "Needs a decision".
-    private static IEnumerable<JsonNode> Decisions(SetupStepResult step) =>
+    internal static IEnumerable<JsonNode> Decisions(SetupStepResult step) =>
     [
         .. step.SkillDecisions.Select(SkillJson.PullRecord),
         .. step.AgentDecisions.Select(AgentJson.PullRecord),
@@ -140,7 +151,7 @@ internal static class SyncJson
     ];
 
     // Local changes a pull-only sync kept, which are not decisions.
-    private static IEnumerable<JsonNode> Kept(SetupStepResult step) =>
+    internal static IEnumerable<JsonNode> Kept(SetupStepResult step) =>
         step.KeptSkills.Select(SkillJson.PullRecord).Concat(step.KeptAgents.Select(AgentJson.PullRecord));
 
     private static (string Code, string Message)? Stopped(SyncResult result)
@@ -158,7 +169,7 @@ internal static class SyncJson
         };
     }
 
-    private static string Name(SetupStep step) => JsonNamingPolicy.CamelCase.ConvertName(step.ToString());
+    internal static string Name(SetupStep step) => JsonNamingPolicy.CamelCase.ConvertName(step.ToString());
 
-    private static JsonNode? Node<T>(T value) => JsonSerializer.SerializeToNode(value, TranscriptJson.Options);
+    internal static JsonNode? Node<T>(T value) => JsonSerializer.SerializeToNode(value, TranscriptJson.Options);
 }

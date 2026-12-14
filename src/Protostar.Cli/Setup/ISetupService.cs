@@ -40,8 +40,10 @@ internal interface ISetupService
     /// project's skills, agents and memory pulled into it by the same rules, so a local edit is never overwritten.
     /// </para>
     /// <para>
-    /// The configuration step backs up this machine's Claude Code setup, as <c>configs push</c> does, and names the named
-    /// configurations and the other machines' setups. It never applies one: which machine to copy is the user's choice, and <c>configs pull</c> shows what it would change first.
+    /// The configuration step names the named configurations and the other machines' setups, then backs up this machine's
+    /// Claude Code setup, as <c>configs push</c> does. On a terminal without <c>--yes</c>, when one other machine's setup is the
+    /// obvious match (<see cref="SetupOffer.Candidate"/>), it first shows what that would change here and asks, no by default
+    /// (cli#307). It never applies one otherwise: which machine to copy is the user's choice, and <c>configs pull</c> shows what it would change first.
     /// </para>
     /// </remarks>
     Task<SetupResult> RunAsync(SetupRequest request, SetupInteraction interaction, CancellationToken cancellationToken);
@@ -79,6 +81,44 @@ internal sealed record SetupInteraction(
 
     /// <summary>Shows the plan for the cluster's configuration and answers it; without one, nothing is written, as without a terminal.</summary>
     public Func<PullPlan, PullAnswer> ConfirmConfiguration { get; init; } = _ => PullAnswer.NoTerminal;
+
+    /// <summary>Shows what another machine's setup would change here and asks whether to apply it, no by default; only called on a terminal without <c>--yes</c>.</summary>
+    public Func<PullPlan, PullAnswer> OfferSetup { get; init; } = _ => PullAnswer.Declined;
+
+    /// <summary>Asks once whether to install what another machine added since this machine last synced; only called on a terminal without <c>--yes</c>.</summary>
+    /// <remarks><c>null</c> installs them without asking, as a run with no terminal does (cli#307).</remarks>
+    public Func<IReadOnlyList<NewItem>, bool>? ConfirmNew { get; init; }
+}
+
+/// <summary>What setup did with another machine's setup it offered to apply here (cli#307).</summary>
+/// <param name="Machine">The machine whose setup it is, by name.</param>
+/// <remarks>The same plan and apply as <c>configs pull --machine NAME</c>, never with <c>--force</c>. Offered only on a terminal, without <c>--yes</c>.</remarks>
+internal sealed record SetupOffer(string Machine)
+{
+    /// <summary>How much newer than every other snapshot the newest must be to count as the obvious one to offer.</summary>
+    internal static readonly TimeSpan ClearlyNewest = TimeSpan.FromDays(30);
+
+    /// <summary>The plan, or why there is none.</summary>
+    public ConfigRun<PullPlan>? Planned { get; init; }
+
+    /// <summary>The answer to the offer; <c>null</c> when nothing would change here, so nothing was asked.</summary>
+    public PullAnswer? Answer { get; init; }
+
+    /// <summary>What was written; <c>null</c> when nothing was.</summary>
+    public ConfigPulled? Pulled { get; init; }
+
+    /// <summary>Whether something was written here.</summary>
+    public bool Applied => Pulled?.Outcomes.Any(o => o.Done) == true;
+
+    /// <summary>Whether a write failed.</summary>
+    public bool Failed => Pulled?.Outcomes.Any(o => !o.Done) == true;
+
+    /// <summary>The setup to offer: the one other machine's, or the newest when every other is <see cref="ClearlyNewest"/> older; <c>null</c> when only the person can choose.</summary>
+    public static RemoteSnapshot? Candidate(IReadOnlyList<RemoteSnapshot> others)
+    {
+        var newest = others.OrderByDescending(s => s.PushedAt).FirstOrDefault();
+        return newest is not null && others.All(s => s == newest || newest.PushedAt - s.PushedAt >= ClearlyNewest) ? newest : null;
+    }
 }
 
 /// <summary>The steps of a setup run, in the order they run.</summary>
@@ -235,6 +275,9 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The other machines' setups and the named configurations, for <see cref="SetupStep.Configuration"/>.</summary>
     public ConfigRun<ConfigListing>? OtherSetups { get; init; }
 
+    /// <summary>The other machine's setup setup offered to apply here, for <see cref="SetupStep.Configuration"/>; <c>null</c> when none was offered.</summary>
+    public SetupOffer? Offer { get; init; }
+
     /// <summary>The configuration this machine's cluster carries, which setup applies, for <see cref="SetupStep.Configuration"/>; <c>null</c> without one.</summary>
     /// <remarks>It is not among those left for the person to choose.</remarks>
     public string? CarriedConfiguration { get; init; }
@@ -256,6 +299,13 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
 
     /// <summary>The backup, for <see cref="SetupStep.Sessions"/> when one ran.</summary>
     public SessionSyncResult? Backup { get; init; }
+
+    /// <summary>For <see cref="SetupStep.Skills"/> and <see cref="SetupStep.Agents"/>: what another machine added since this machine last synced (cli#307).</summary>
+    /// <remarks>Installed by the pull unless <see cref="HeldNew"/>; empty on a machine's first sync, when everything is new.</remarks>
+    public IReadOnlyList<NewItem> New { get; init; } = [];
+
+    /// <summary>Whether <see cref="New"/> was left in the registry, because the person answered no.</summary>
+    public bool HeldNew { get; init; }
 
     /// <summary>The skills the pull kept or left alone that only the user can settle, in pull order; empty for other steps.</summary>
     /// <remarks>

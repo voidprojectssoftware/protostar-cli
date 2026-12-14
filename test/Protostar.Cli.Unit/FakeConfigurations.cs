@@ -25,7 +25,8 @@ internal sealed class FakeConfigurations : IConfigurationService
 
     public Task<ConfigRun<PullPlan>> PlanPullAsync(string? registry, string? harnessHome, ConfigSide source, CancellationToken cancellationToken)
     {
-        Planned.Add(source.Name!);
+        var name = source.Name ?? source.Machine!;
+        Planned.Add(name);
         if (Refusal is not null)
             return Task.FromResult(new ConfigRun<PullPlan>(null, false, SessionSyncFailure.None, null, Registry, Refusal));
 
@@ -33,7 +34,7 @@ internal sealed class FakeConfigurations : IConfigurationService
             e.Key, "setting", e.Step, null, new JsonObject(), null, e.Tied ? ["a path outside home"] : [], [], null,
             e.Step is ApplyStep.KeptHere or ApplyStep.NotWritten ? null : new ConfigurationWrite(e.Key, "setting", JsonValue.Create(1)))).ToList();
         var plan = new PullPlan(
-            new PullSource(source.Name!, "configuration", $"configuration:{Guid.Empty:D}", $"protostar configs pull {source.Name} --force"),
+            new PullSource(name, "configuration", $"configuration:{Guid.Empty:D}", $"protostar configs pull {name} --force"),
             3, new ConfigDiffSide(Guid.Empty, "this", "linux", null), items, [], Equal: 2)
         {
             Registry = Registry,
