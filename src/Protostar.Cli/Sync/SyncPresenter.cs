@@ -17,11 +17,13 @@ internal static class SyncPresenter
     private const string ReadOnlyToken = "because the access token in use is read-only.";
 
     /// <summary>Prints each step as it finishes, as setup does, and records a settled agent push as <c>agents push</c> does.</summary>
-    public static Action<SetupStepResult> StepFinished(IHarnessCatalog catalog, Action<CaptureRecord> record) => step =>
+    /// <param name="json">With <c>--json</c> nothing is printed until the end, when <see cref="SyncJson"/> prints every step at once.</param>
+    public static Action<SetupStepResult> StepFinished(IHarnessCatalog catalog, Action<CaptureRecord> record, bool json = false) => step =>
     {
         if (step.AgentPush is { } agentPush)
             CapturePresenter.RecordSettled(agentPush, record);
-        SetupPresenter.Step(step, catalog, summaryFollows: true);
+        if (!json)
+            SetupPresenter.Step(step, catalog, summaryFollows: true);
     };
 
     /// <summary>Prints the summary and returns the exit code: 0 when nothing went wrong, 1 when anything failed, was refused or needs a decision.</summary>
@@ -72,7 +74,7 @@ internal static class SyncPresenter
         var decisionCount = steps.Sum(s => s.Decisions);
         var notBackedUp = result.NotBackedUp;
         var leftOut = LeftOut(steps);
-        var kept = steps.SelectMany(s => s.KeptLocalChanges).ToList();
+        var kept = steps.SelectMany(s => s.KeptSkills.Select(e => $"skill {e.Name}").Concat(s.KeptAgents.Select(e => $"agent {e.Name}"))).ToList();
 
         var registry = $"[{Theme.Muted}]({Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority))})[/]";
         var cluster = result.Cluster;

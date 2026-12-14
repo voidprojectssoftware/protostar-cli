@@ -222,12 +222,13 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
         AgentPull?.Entries.Where(e => !e.Dismissed && (e.Status is AgentPullStatus.ChangedBoth or AgentPullStatus.RemovedInRegistry
             or AgentPullStatus.Conflict || (e.Status == AgentPullStatus.LocalChanges && AgentPush is not null))).ToList() ?? [];
 
-    /// <summary>The skills and agents with local changes kept by a pull that ran without a push (a read-only access token), by name.</summary>
-    public IReadOnlyList<string> KeptLocalChanges =>
-    [
-        .. SkillPush is null ? (Skills?.Entries ?? []).Where(e => e.Status == SkillPullStatus.LocalChanges).Select(e => $"skill {e.Name}") : [],
-        .. AgentPush is null ? (AgentPull?.Entries ?? []).Where(e => e.Status == AgentPullStatus.LocalChanges).Select(e => $"agent {e.Name}") : [],
-    ];
+    /// <summary>The skills with local changes a pull kept when no push ran (a read-only access token): kept, and not a decision.</summary>
+    public IReadOnlyList<SkillPullEntry> KeptSkills =>
+        SkillPush is null ? Skills?.Entries.Where(e => e.Status == SkillPullStatus.LocalChanges).ToList() ?? [] : [];
+
+    /// <summary>The agents with local changes a pull kept when no push ran, as <see cref="KeptSkills"/> for skills.</summary>
+    public IReadOnlyList<AgentPullEntry> KeptAgents =>
+        AgentPush is null ? AgentPull?.Entries.Where(e => e.Status == AgentPullStatus.LocalChanges).ToList() ?? [] : [];
 
     /// <summary>Every open memory conflict: this machine's file kept, another machine's version beside it to merge by hand.</summary>
     /// <remarks>Those this pull made, then those an earlier one left and the push found still there, so a conflict stays open until its copy is gone.</remarks>
