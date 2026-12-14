@@ -25,9 +25,9 @@ internal static class CheckoutScan
     /// </remarks>
     public static bool Holds(string folder, string path)
     {
-        var relative = Path.GetRelativePath(folder, path);
-        return relative != "." && !Path.IsPathRooted(relative) &&
-            !relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Contains("..");
+        // GetFullPath turns either separator into the system's own; only the comparison's case rule is left to choose.
+        var inside = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(inside, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
     private static void Look(string folder, int depth, List<string> found)
