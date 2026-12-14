@@ -35,6 +35,19 @@ internal interface ISessionLedger
     /// hook push), so it stays.
     /// </remarks>
     void ClearFailed(Uri registry, string harness, string key, DateTimeOffset before);
+
+    /// <summary>Records that a transcript's session ended and the registry has not been told yet. Never throws.</summary>
+    /// <remarks>
+    /// The <c>SessionEnd</c> push leaves it before it tries the transcript's lock, so when another push holds the lock, that
+    /// push finds it once it lets go and tells the registry instead (registry#221).
+    /// </remarks>
+    void MarkEnded(Uri registry, string harness, string key);
+
+    /// <summary>Whether <see cref="MarkEnded"/> recorded the transcript and nothing has cleared it since.</summary>
+    bool IsMarkedEnded(Uri registry, string harness, string key);
+
+    /// <summary>Removes the mark <see cref="MarkEnded"/> left, once the registry was told. Never throws.</summary>
+    void ClearEnded(Uri registry, string harness, string key);
 }
 
 /// <summary>A session whose last background backup failed.</summary>
@@ -197,6 +210,39 @@ internal sealed class SessionLedger : ISessionLedger
             // Best effort: a mark that stays only costs one more retry, which finds the session up to date.
         }
     }
+
+    /// <inheritdoc />
+    public void MarkEnded(Uri registry, string harness, string key)
+    {
+        try
+        {
+            var path = EntryPath(registry, harness, key) + EndedSuffix;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, []);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: a lost mark leaves the session to the registry's own compaction triggers.
+        }
+    }
+
+    /// <inheritdoc />
+    public bool IsMarkedEnded(Uri registry, string harness, string key) => File.Exists(EntryPath(registry, harness, key) + EndedSuffix);
+
+    /// <inheritdoc />
+    public void ClearEnded(Uri registry, string harness, string key)
+    {
+        try
+        {
+            File.Delete(EntryPath(registry, harness, key) + EndedSuffix);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: a mark that stays only makes a later push of the transcript tell the registry again, which is harmless.
+        }
+    }
+
+    private const string EndedSuffix = ".ended";
 
     /// <summary>The fingerprint of the bytes just before <paramref name="length"/> in <paramref name="path"/>, or <c>null</c> if unreadable.</summary>
     public static string? TailHash(string path, long length)

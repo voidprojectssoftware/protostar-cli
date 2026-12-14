@@ -139,6 +139,9 @@ internal static class RegistryCapability
     /// <summary>An append may say the session ended with it, and the registry then compacts the transcript (registry#201).</summary>
     public const string SessionEndedSignal = "session-ended-signal";
 
+    /// <summary>A transcript can be said to have ended with no chunk to carry it, and the registry compacts it (registry#221).</summary>
+    public const string SessionEndedEndpoint = "session-ended-endpoint";
+
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
     {
@@ -196,6 +199,7 @@ internal static class RegistryCapability
         ZstdChunkUpload => "zstd session uploads",
         TranscriptStoredBytes => "saying how much a session takes in its store",
         SessionEndedSignal => "compacting a session when it ends",
+        SessionEndedEndpoint => "compacting a session that ends with nothing new to send",
         _ => capability,
     };
 }

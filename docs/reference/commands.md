@@ -2998,8 +2998,11 @@ project (its own folder and its main worktree's), sending only files that change
 than 30 seconds ago; `SessionEnd` always pushes. The `SessionEnd` push also tells a
 registry that lists `session-ended-signal` that the session ended, on the last chunk
 it sends of the session and of each subagent, so the registry compacts their storage
-straight away; when nothing new is left to send there is no chunk to carry it, and the
-registry compacts the session on its own later. The hook itself does not ask the
+straight away. When nothing new is left to send there is no chunk to carry it, so the
+push tells a registry that lists `session-ended-endpoint` with one small request
+instead; when another push of the session is still running, the `SessionEnd` push
+leaves a mark and that push tells the registry once it finishes. An older registry
+compacts the session on its own later. The hook itself does not ask the
 registry: the background push does. Every push sends chunks as zstd to a registry that
 lists `zstd-chunk-upload`, and as gzip to any other. Only one push of a transcript
 runs at a time. A background push that fails (registry unreachable, not signed in)

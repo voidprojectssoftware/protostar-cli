@@ -72,7 +72,9 @@ internal sealed record PendingBackup(long Bytes, bool InRegistry, bool FromFile,
 /// </param>
 /// <param name="SessionEnded">
 /// The session at <see cref="SessionPath"/> has ended: the last chunk of each of its transcripts says so, for a registry
-/// that lists <c>session-ended-signal</c>, so it compacts their storage at once (registry ADR 0014). Only the push the
+/// that lists <c>session-ended-signal</c>, so it compacts their storage at once (registry ADR 0014). A transcript with
+/// nothing left to send is told through <c>POST .../ended</c> instead, for a registry that lists
+/// <c>session-ended-endpoint</c>; one whose lock another push holds is told by that push (registry#221). Only the push the
 /// <c>SessionEnd</c> hook starts sets it.
 /// </param>
 internal sealed record SessionSyncRequest(
@@ -323,6 +325,13 @@ internal sealed partial class SessionSyncService : ISessionSyncService
         Session? session = null;
         var outcomes = new List<TranscriptSyncOutcome>(located.Count);
 
+        // Left before any lock is tried, so a push holding one finds it once it lets go (see TellEndedAsync).
+        if (request.SessionEnded && request.SessionPath is not null)
+        {
+            foreach (var (transcript, _) in located.Where(p => p.Plan.Entry?.Deleted != true))
+                _ledger.MarkEnded(registry, transcript.Harness, transcript.Key);
+        }
+
         // Without --verify every transcript is unchecked and planned from the ledger alone, as before.
         var planned = located.Select(p => (p.Transcript, p.Plan, Verified: (VerifiedBackup?)null)).ToList();
         if (request.Verify)
@@ -446,12 +455,64 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             MarkIfHook(registry, request, located.Select(p => p.Transcript));
         ClearBackedUp(registry, outcomes, startedAt);
 
+        if (request.SessionPath is not null && !stopped)
+            session = await TellEndedAsync(registry, session, outcomes, cancellationToken);
+
         // Only a hook's push retries, and only once it has reached the registry: an offline hook adds no network call.
         IReadOnlyList<TranscriptSyncOutcome>? retried = null;
         if (request.SessionPath is not null && session is not null && !stopped)
             retried = await RetryFailedAsync(registry, session, located.Select(p => p.Transcript), startedAt, cancellationToken);
 
         return new SessionSyncResult(SessionSyncFailure.None, null, registry, outcomes, stopped, retried);
+    }
+
+    // ── telling the registry a session ended ──────────────────────────────────────
+
+    // Tells the registry that each transcript here whose session ended, and that this run left complete, has ended, when no
+    // chunk of this run carried the header: the SessionEnd push found nothing new to send, or another push held the lock and
+    // the SessionEnd push left its mark for whoever held it (registry#221). This runs after every lock of the run is let go,
+    // so a SessionEnd push that failed to take a lock left its mark before this push looked. A transcript is told once per
+    // mark, at the cost of one small request; telling it twice is harmless. A push with no marks makes no request.
+    private async Task<Session?> TellEndedAsync(
+        Uri registry, Session? session, IReadOnlyList<TranscriptSyncOutcome> outcomes, CancellationToken cancellationToken)
+    {
+        var ended = outcomes
+            .Where(o => o.Status is TranscriptSyncStatus.UpToDate or TranscriptSyncStatus.Uploaded)
+            .Select(o => o.Transcript)
+            .Where(t => _ledger.IsMarkedEnded(registry, t.Harness, t.Key))
+            .ToList();
+        if (ended.Count == 0)
+            return session;
+
+        try
+        {
+            if (session is null)
+            {
+                var connected = await ConnectAsync(registry, cancellationToken);
+                if (connected.Failure != SessionSyncFailure.None)
+                    return null;
+                session = connected.Session!;
+            }
+
+            foreach (var transcript in ended)
+            {
+                // A registry that cannot be told, or a session deleted from it, has nothing to hear: the mark has done its work.
+                if (session.TellsEnded && _ledger.Get(registry, transcript.Harness, transcript.Key)?.Deleted != true)
+                {
+                    var told = await _api.EndedAsync(registry, session.AccessToken, transcript.Harness, transcript.Key, cancellationToken);
+                    if (!told.Ok && !told.TranscriptUnknown)
+                        continue;
+                }
+
+                _ledger.ClearEnded(registry, transcript.Harness, transcript.Key);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Stopped: the marks stay for the next push of the session.
+        }
+
+        return session;
     }
 
     // ── retrying failed background backups ────────────────────────────────────────
@@ -636,8 +697,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
 
     // ── uploading ─────────────────────────────────────────────────────────────────
 
-    // Encoding and SignalsEnd come from the registry's capabilities, so a registry without them is sent what it always was.
-    private sealed record Session(string AccessToken, Guid MachineId, ChunkEncoding Encoding, bool SignalsEnd);
+    // Encoding, SignalsEnd and TellsEnded come from the registry's capabilities, so a registry without them is sent what it always was.
+    private sealed record Session(string AccessToken, Guid MachineId, ChunkEncoding Encoding, bool SignalsEnd, bool TellsEnded);
 
     // Reports the bytes sent so far through onSent after each accepted chunk. Cancellation stops it between or during
     // chunks and keeps what was sent: the ledger only ever holds a position the registry confirmed. With sessionEnded, the
@@ -735,6 +796,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             switch (result.Status)
             {
                 case AppendStatus.Appended:
+                    if (last)
+                        _ledger.ClearEnded(registry, transcript.Harness, transcript.Key);
                     offset += chunk.Length;
                     sent += chunk.Length;
                     _ledger.Save(registry, transcript.Harness, transcript.Key, new SessionLedgerEntry(
@@ -847,7 +910,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
 
         var encoding = check.Supports(RegistryCapability.ZstdChunkUpload) == CapabilitySupport.Listed ? ChunkEncoding.Zstd : ChunkEncoding.Gzip;
         var signalsEnd = check.Supports(RegistryCapability.SessionEndedSignal) == CapabilitySupport.Listed;
-        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, machine.Id, encoding, signalsEnd));
+        var tellsEnded = check.Supports(RegistryCapability.SessionEndedEndpoint) == CapabilitySupport.Listed;
+        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, machine.Id, encoding, signalsEnd, tellsEnded));
     }
 
     // Registers the transcript, registering the machine again first when the registry has forgotten it too, so the
