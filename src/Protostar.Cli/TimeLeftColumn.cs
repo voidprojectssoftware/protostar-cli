@@ -25,12 +25,12 @@ internal sealed class TimeLeftColumn : ProgressColumn
             return "";
         if (time < TimeSpan.FromMinutes(1))
             return "less than a minute left";
-        var minutes = (int)Math.Round(time.TotalMinutes);
+        var minutes = (int)Math.Round(time.TotalMinutes, MidpointRounding.AwayFromZero);
         if (minutes < 60)
             return $"about {minutes} min left";
         if (time >= TimeSpan.FromDays(1))
             return "more than a day left";
-        var rounded = (int)Math.Round(time.TotalMinutes / 10) * 10;
+        var rounded = (int)Math.Round(time.TotalMinutes / 10, MidpointRounding.AwayFromZero) * 10;
         var (hours, rest) = (rounded / 60, rounded % 60);
         return rest == 0 ? $"about {hours} h left" : $"about {hours} h {rest} min left";
     }
