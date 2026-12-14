@@ -89,9 +89,10 @@ internal sealed class SetupPlanner : ISetupPlanner
     public async Task<IReadOnlyList<PlannedWrite>> PlanAsync(SyncScope scope, CancellationToken cancellationToken)
     {
         var writes = new List<PlannedWrite>();
-        // Personal items from the first comparison only, project items from each checkout's: every folder once.
+        // Personal items from the first comparison only, project items from each checkout's, the one setup runs in
+        // included (cli#344): every folder once.
         var starts = new List<(string? Start, FoundCheckout? Checkout)> { (scope.ProjectStart, null) };
-        starts.AddRange(scope.Checkouts.Select(c => ((string?)c.Directory, (FoundCheckout?)c)));
+        starts.AddRange(Checkouts(scope).Select(c => ((string?)c.Directory, (FoundCheckout?)c)));
         var held = scope.HoldNew ? scope.New.Select(i => (i.Kind, i.Name, i.ProjectId)).ToHashSet() : [];
 
         foreach (var (start, checkout) in starts)
@@ -131,7 +132,8 @@ internal sealed class SetupPlanner : ISetupPlanner
     // folder for the checkout, not into the checkout, so the destination is that folder.
     private async Task<IEnumerable<PlannedWrite>> MemoryAsync(SyncScope scope, CancellationToken cancellationToken)
     {
-        if (scope.Checkouts.Count == 0)
+        var checkouts = Checkouts(scope).ToList();
+        if (checkouts.Count == 0)
             return [];
         var listed = await _memory.ListAsync(
             new MemoryListRequest(scope.Registry, scope.HarnessHome, null, LocalOnly: false, scope.ProjectStart ?? Environment.CurrentDirectory), cancellationToken);
@@ -139,7 +141,7 @@ internal sealed class SetupPlanner : ISetupPlanner
             return [];
 
         var writes = new List<PlannedWrite>();
-        foreach (var checkout in scope.Checkouts)
+        foreach (var checkout in checkouts)
         {
             var files = listed.Projects.Where(p => p.ProjectId == checkout.ProjectId).SelectMany(p => p.Files)
                 .Count(f => f.DeletedAt is null && !f.Copies.Any(c => c.ThisMachine && c.State is not null));
@@ -152,6 +154,10 @@ internal sealed class SetupPlanner : ISetupPlanner
 
         return writes;
     }
+
+    // The checkout setup runs in first, then the others it found.
+    private static IEnumerable<FoundCheckout> Checkouts(SyncScope scope) =>
+        scope.StartCheckout is { } start ? [start, .. scope.Checkouts] : scope.Checkouts;
 
     private string? MemoryFolder(string? harnessHome, string checkout)
     {

@@ -31,6 +31,10 @@ internal sealed record SyncScope(string? Registry, string? HarnessHome, string? 
     /// <remarks>Each gets its project's skills, agents and memory pulled into it. Nothing is pushed from them: only <see cref="ProjectStart"/>'s checkout is pushed, as before.</remarks>
     public IReadOnlyList<FoundCheckout> Checkouts { get; init; } = [];
 
+    /// <summary>The checkout <see cref="ProjectStart"/> is in, when setup found it is in one of the registry's projects.</summary>
+    /// <remarks>Only setup's plan reads it: the steps pull that checkout through <see cref="ProjectStart"/>.</remarks>
+    public FoundCheckout? StartCheckout { get; init; }
+
     /// <summary>What another machine added since this machine last synced (<see cref="INewItemFinder"/>), which the steps report.</summary>
     public IReadOnlyList<NewItem> New { get; init; } = [];
 

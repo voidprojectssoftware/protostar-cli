@@ -114,7 +114,7 @@ internal sealed class SetupService : ISetupService
             interaction.StepStarted(SetupStep.Checkouts);
             string[] roots = [.. new[] { request.ProjectStart }.OfType<string>(), .. request.Projects];
             search = await _checkouts.FindAsync(registry, roots, request.ProjectStart, cancellationToken);
-            scope = scope with { Checkouts = search.Found };
+            scope = scope with { Checkouts = search.Found, StartCheckout = search.Start };
             // Said when there is something to say: checkouts found, folders the user named, or a registry that did not answer.
             if (search.Found.Count > 0 || request.Projects.Count > 0 || search.Error is not null)
                 looked.Add(new SetupStepResult(SetupStep.Checkouts, search switch
