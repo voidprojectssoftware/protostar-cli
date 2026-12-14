@@ -18,6 +18,18 @@ internal static class CheckoutScan
         return found;
     }
 
+    /// <summary>Whether <paramref name="path"/> is inside <paramref name="folder"/>, not the folder itself.</summary>
+    /// <remarks>
+    /// Compared as full paths the way this system does: either separator on Windows, and ignoring case there, as its file
+    /// system does. A plain prefix test with one separator and exact case would miss a checkout on Windows.
+    /// </remarks>
+    public static bool Holds(string folder, string path)
+    {
+        var relative = Path.GetRelativePath(folder, path);
+        return relative != "." && !Path.IsPathRooted(relative) &&
+            !relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Contains("..");
+    }
+
     private static void Look(string folder, int depth, List<string> found)
     {
         if (!Directory.Exists(folder))

@@ -106,6 +106,26 @@ public sealed class CheckoutFinderTests : IDisposable
         Assert.NotNull(search.Error);
     }
 
+    [Fact]
+    public void A_path_is_held_by_a_checkout_only_when_it_is_inside_it()
+    {
+        var checkout = Path.Combine(_root, "acme-web");
+
+        Assert.True(CheckoutScan.Holds(checkout, Path.Combine(checkout, ".claude", "skills", "deploy")));
+        Assert.False(CheckoutScan.Holds(checkout, checkout));
+        Assert.False(CheckoutScan.Holds(checkout, checkout + "-old"));
+        Assert.False(CheckoutScan.Holds(checkout, Path.Combine(_root, "acme-api", ".claude")));
+    }
+
+    [Fact]
+    public void On_Windows_a_held_path_may_use_either_separator_and_another_case()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        Assert.True(CheckoutScan.Holds(@"C:\Reposcme-web", "c:/repos/ACME-WEB/.claude/skills/deploy"));
+    }
+
     // A folder with .git is a checkout whose top folder is itself.
     private sealed class Facts : IProjectFactsResolver
     {

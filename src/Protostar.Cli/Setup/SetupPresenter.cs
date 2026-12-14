@@ -384,7 +384,7 @@ internal static class SetupPresenter
     private static IEnumerable<string> RunIn(string path, CheckoutSearch? found, IEnumerable<string> ways)
     {
         var list = ways.ToList();
-        var checkout = found?.Found.FirstOrDefault(c => path.StartsWith(Path.TrimEndingDirectorySeparator(c.Directory) + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        var checkout = found?.Found.FirstOrDefault(c => CheckoutScan.Holds(c.Directory, path));
         return checkout is null || list.Count == 0 ? list : [$"  [{Theme.Muted}]in {Markup.Escape(checkout.Directory)}:[/]", .. list];
     }
 

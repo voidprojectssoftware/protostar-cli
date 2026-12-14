@@ -170,7 +170,7 @@ internal sealed class SyncSteps : ISyncSteps
     // A pull run in a found checkout also reports the global items the first pull did, and every other project as elsewhere:
     // only what it did in that checkout is kept, and the first pull's "elsewhere" line for that project goes, as it now has one.
     private static bool In(string path, string? project, FoundCheckout checkout) =>
-        project is not null && path.StartsWith(Path.TrimEndingDirectorySeparator(checkout.Directory) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        project is not null && CheckoutScan.Holds(checkout.Directory, path);
 
     private static bool Handled(bool elsewhere, string? project, FoundCheckout checkout) =>
         elsewhere && string.Equals(project, checkout.ProjectName, StringComparison.Ordinal);

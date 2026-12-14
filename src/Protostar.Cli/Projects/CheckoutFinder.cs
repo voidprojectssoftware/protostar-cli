@@ -65,7 +65,7 @@ internal sealed class CheckoutFinder : ICheckoutFinder
             .Distinct(StringComparer.Ordinal)
             .Select(_facts.Resolve)
             // A submodule or a nested repo's own top folder, not the folder that holds it; the checkout setup runs in is already done.
-            .Where(f => f is { IsGit: true, TopLevel: { } top } && top != here && SamePath(top, f.Directory))
+            .Where(f => f is { IsGit: true, TopLevel: { } top } && (here is null || !SamePath(top, here)) && SamePath(top, f.Directory))
             .ToList();
         if (candidates.Count == 0)
             return new CheckoutSearch(searched, []);
