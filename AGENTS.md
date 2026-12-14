@@ -87,8 +87,8 @@ The rules:
 - **Attributes come from `CliAttributes` or a semantic convention.** Names, ids, versions, counts, sizes, durations,
   outcomes. Never file contents, transcript, memory or search text, tokens, secrets, command-line arguments, payloads,
   or absolute local paths (they carry the user's name).
-- **Registry calls go through `RegistryApi`'s one `HttpClient`,** which carries `traceparent`. Another `HttpClient` to
-  a third party sets the no-output propagator so trace ids stay home.
+- **Registry calls go through `RegistryApi`'s one `HttpClient`,** which carries `traceparent`. Any other `HttpClient` (GitHub,
+  sign-in) is built over `UntracedHttp.Handler()`, which sends no trace context and makes no span, so trace ids stay home.
 - **A protostar child process is started only by `BackgroundPush`,** which hands it `TRACEPARENT` so it joins the
   hook's trace.
 - **Logs go through `[LoggerMessage]` methods** with PascalCase named properties, the exception in its own parameter,
