@@ -270,7 +270,7 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
         public string? Harness { get; init; }
 
         [CommandOption("--full")]
-        [Description("Also show each tool call's input and result, and each subagent's conversation where it ran.")]
+        [Description("Also show each tool call in full: its input and result (an edit or write as the lines it took out and put in), and each subagent's conversation where it ran.")]
         public bool Full { get; init; }
 
         [CommandOption("--json")]

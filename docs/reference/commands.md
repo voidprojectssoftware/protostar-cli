@@ -2049,8 +2049,28 @@ A registry that does not offer these (it does not list `session-skills`, or
 anyway, and a refusal is ignored the same way. Listing the skills costs one
 request, made while the conversation downloads.
 
+Without `--full`, each tool call is one line: the tool and what it acted on. A
+long path is cut from the start, so the file's name stays
+(`▸ Edit .../src/cart/total.ts`), and anything else from the end. The last line
+says how to see them in full.
+
 With `--full`, each tool call's input and result follow it, and each subagent's
-own conversation is nested, marked with a bar, right after the call that ran it:
+own conversation is nested, marked with a bar, right after the call that ran it.
+An edit, a multi-edit or a write shows the file's whole path and the lines it took
+out (`-`) and put in (`+`) instead of its input as JSON:
+
+```console
+$ protostar sessions show 27df036a --full
+...
+  ▸ Edit .../repos/acme-web/src/cart/total.ts
+      /home/me/repos/acme-web/src/cart/total.ts
+      -   return lines.reduce((sum, l) => sum + l.cents, 0);
+      +   return lines.reduce((sum, l) => sum + Math.round(l.cents), 0);
+    ◂ result
+      The file /home/me/repos/acme-web/src/cart/total.ts has been updated.
+```
+
+Any other tool's input is shown as JSON:
 
 ```console
 $ protostar sessions show 7d3c9a52 --full
@@ -2085,7 +2105,7 @@ is matched by reading the session list a page at a time.
 |---|---|
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-H, --harness <ID>` | Only look in this harness's sessions. |
-| `--full` | Also show tool call inputs and results, and subagents' conversations where they ran. |
+| `--full` | Also show each tool call in full: its input and result (an edit or write as the lines it changed), and subagents' conversations where they ran. |
 | `--harness-home <DIR>` | Look for this machine's skills under this harness config root instead of the default (`~/.claude`). |
 | `--json` | Print a session record, then one JSON record per message (JSON Lines), instead of the conversation. See [JSON output](json-output.md#sessions-show). |
 

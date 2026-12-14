@@ -11,7 +11,8 @@ namespace Protostar.Cli.Sessions;
 /// <remarks>
 /// Each entry is written as it is read, so output starts before the download ends and memory stays flat. Prompts and
 /// replies are shown in full; a tool call is one line (its tool and what it acted on), and so is a subagent, through
-/// the call that started it. With <c>--full</c>, each call's input and result follow it, and each subagent's own
+/// the call that started it; a path it acted on is cut from the start, so the file's name stays. With <c>--full</c>, each
+/// call's input and result follow it (an edit, multi-edit or write as the lines it took out and put in), and each subagent's own
 /// conversation is nested, marked with a bar, right after the call that ran it.
 /// </remarks>
 internal static class SessionShowPresenter
@@ -131,6 +132,8 @@ internal static class SessionShowPresenter
             await reading.DisposeAsync();
         }
 
+        view?.End(full);
+        writer?.Flush();
         return 0;
     }
 
@@ -144,8 +147,75 @@ internal static class SessionShowPresenter
 
         private readonly ConversationWriter _out;
         private string? _speaker;
+        private int _calls;
 
         public ConversationView(ConversationWriter writer) => _out = writer;
+
+        /// <summary>Ends the conversation: without <c>--full</c>, says how to see the tool calls it showed as one line each.</summary>
+        public void End(bool full)
+        {
+            if (!full && _calls > 0)
+            {
+                _out.Line();
+                _out.Line(new Span("Each tool call is one line. Add --full to see its input and result, an edit as the lines it changed.", Theme.Muted));
+            }
+        }
+
+        // An edit, a multi-edit or a write, in full, as the file it changed and the lines it took out and put in, instead of
+        // the JSON of its input. False for any other call, or one whose input is not shaped as the harness writes it.
+        private bool Edits(bool nested, ToolCallEntry call)
+        {
+            var input = call.Input;
+            if (input.ValueKind != JsonValueKind.Object || Text(input, "file_path") is not { } path)
+                return false;
+
+            List<(string? Old, string New, bool All)> edits = [];
+            if (call.Name is "Edit" && Text(input, "old_string") is { } old && Text(input, "new_string") is { } added)
+                edits.Add((old, added, input.TryGetProperty("replace_all", out var all) && all.ValueKind == JsonValueKind.True));
+            else if (call.Name is "MultiEdit" && input.TryGetProperty("edits", out var many) && many.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var edit in many.EnumerateArray())
+                {
+                    if (Text(edit, "old_string") is not { } o || Text(edit, "new_string") is not { } n)
+                        return false;
+                    edits.Add((o, n, edit.TryGetProperty("replace_all", out var a) && a.ValueKind == JsonValueKind.True));
+                }
+            }
+            else if (call.Name is "Write" && Text(input, "content") is { } content)
+                edits.Add((null, content, false));
+            else
+                return false;
+
+            Line(nested, new Span("      "), new Span(path, Theme.Muted));
+            for (var i = 0; i < edits.Count; i++)
+            {
+                var (removed, put, every) = edits[i];
+                if (i > 0)
+                    Line(nested, new Span("      "), new Span("@@", Theme.Muted));
+                if (every)
+                    Line(nested, new Span("      "), new Span("(every occurrence)", Theme.Muted));
+                if (removed is not null)
+                    Marked(nested, "- ", removed, Theme.Fail);
+                Marked(nested, "+ ", put, Theme.Ok);
+            }
+
+            return true;
+        }
+
+        private void Marked(bool nested, string mark, string text, string style)
+        {
+            if (text.Length == 0)
+                return;
+            foreach (var line in text.TrimEnd('\n').Split('\n'))
+                Line(nested, new Span("      "), new Span(mark + line.TrimEnd('\r'), style));
+        }
+
+        private static string? Text(JsonElement element, string name) =>
+            element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+        // Whether the call's one-line summary is the file or folder it acted on, which is cut from the start, not the end.
+        private static bool IsPath(ToolCallEntry call) =>
+            call.Summary.Length > 0 && (Text(call.Input, "file_path") ?? Text(call.Input, "notebook_path") ?? Text(call.Input, "path")) == call.Summary;
 
         public void Header(RemoteTranscript t)
         {
@@ -262,8 +332,11 @@ internal static class SessionShowPresenter
                     var what = call.Subagent is { } subagent
                         ? $"subagent{(subagent.AgentType is { } type ? " " + type : "")}: {subagent.Description ?? call.Summary}"
                         : call.Summary;
-                    Line(nested, new Span("  "), new Span("▸", Theme.Muted), Space, new Span(call.Name, "bold"), new Span(" " + Truncate(what, SummaryWidth - call.Name.Length)));
-                    if (full && call.Input.ValueKind != JsonValueKind.Undefined)
+                    var room = SummaryWidth - call.Name.Length;
+                    var summary = call.Subagent is null && IsPath(call) ? ShortenPath(what, room) : Truncate(what, room);
+                    Line(nested, new Span("  "), new Span("▸", Theme.Muted), Space, new Span(call.Name, "bold"), new Span(" " + summary));
+                    _calls++;
+                    if (full && call.Input.ValueKind != JsonValueKind.Undefined && !Edits(nested, call))
                         Lines(nested, "      ", JsonSerializer.Serialize(call.Input, Indented), Theme.Muted);
                     break;
                 case ToolResultEntry result:
@@ -335,4 +408,16 @@ internal static class SessionShowPresenter
     private static string When(DateTimeOffset? at) => at?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-";
 
     private static string Truncate(string text, int max) => text.Length <= max ? text : text[..(Math.Max(1, max - 3))] + "...";
+
+    /// <summary>A path cut from the start to fit <paramref name="max"/>, at a separator where it can be: <c>.../src/cart/total.ts</c>.</summary>
+    /// <remarks>The end of a path names the file; its start is the same home folder on every line (cli#259).</remarks>
+    internal static string ShortenPath(string path, int max)
+    {
+        if (path.Length <= max)
+            return path;
+        var keep = Math.Max(1, max - 3);
+        var tail = path[^keep..];
+        var separator = tail.IndexOfAny(['/', '\\']);
+        return "..." + (separator > 0 ? tail[separator..] : tail);
+    }
 }
