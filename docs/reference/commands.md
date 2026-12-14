@@ -1731,8 +1731,13 @@ A conflict stays listed while its copy (`<name>.from-<machine>.md`, see
 [`memories pull`](#protostar-memories-pull)) is in the memory folder. Merge what is
 worth keeping into the file it is beside, then delete the copy.
 
-The exit code is `0` when nothing is pending and no conflict is left, and `1`
-otherwise.
+A file [moved to another project](#protostar-memories-move-id) while it was changed
+here is listed too, as `moved to <project>; changed here, so kept and not backed up`.
+No push sends it, as that would file it back under this project. Copy what is worth
+keeping into the project it moved to with `memories edit`, then delete it here.
+
+The exit code is `0` when nothing is pending, no conflict is left and no moved file is
+kept, and `1` otherwise.
 
 ### `protostar memories list`
 
@@ -1910,6 +1915,45 @@ write.
 The exit code is `0` when the file is deleted, now or before, or you answer no, and `1`
 otherwise.
 
+### `protostar memories move <ID>`
+
+Move one memory file to the project it is about, keeping its id and every version. For
+a note filed under the wrong project, such as one in a parent folder's memory that is
+about one product, or one that came along when a folder was
+[linked](#protostar-projects-link-project). Name the file by its id, as
+`memories list` shows it, and the project by its id or full name.
+
+```console
+$ protostar memories move 3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10 --to protostar
+✓ Moved protostar-ports.md from void-projects to protostar, with its versions. Its id is still 3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10.
+Each machine's next `protostar memories pull` brings it to the checkouts of protostar, and removes the copy in void-projects's
+checkouts, or keeps it where it was changed. MEMORY.md was not changed in either project.
+```
+
+The move is one step in the registry: the file is in one project afterwards, never in
+both or neither. Nothing on this machine changes until a pull. Then, in each checkout
+of the old project, a copy unchanged since it was last synced is removed (`moved to
+protostar; removed here, where it was unchanged`), and a copy changed here is kept and
+no longer backed up (see [`memories status`](#protostar-memories-status)). Checkouts
+of the new project get the file. Neither project's `MEMORY.md` is changed: edit the
+index lines yourself.
+
+When the project already has a file at that path, nothing moves and the command names
+that file. `--merge` merges the two into it instead: it keeps every version of both
+and its own id, the copy changed last is its content, and the moved file's id reads
+it from then on. The text is not merged; tidy it with `memories edit`. `--path` gives
+the file another name in the new project instead.
+
+It needs a registry with the `memory-move` capability and a sign-in that can write.
+
+| Option | Description |
+|---|---|
+| `--to <ID\|NAME>` | The project to move it to. Required. |
+| `--path <PATH>` | A new path in that project's memory folder. |
+| `--merge` | Merge into a file already at the path, instead of stopping. |
+
+The exit code is `0` when the file moved or merged, and `1` otherwise.
+
 ### `protostar memories pull`
 
 Bring the registry's memory to each project checked out on this machine, so a new
@@ -1962,6 +2006,9 @@ last synced (what it last pushed or pulled):
   back, with a message. Deleted here and not changed elsewhere: not brought back.
 - **Deleted elsewhere, still here:** kept, and reported. Deleted on every machine:
   not written.
+- **Moved to another project:** removed here when unchanged since last synced, kept
+  and no longer backed up when changed here (see
+  [`memories move`](#protostar-memories-move-id)).
 
 The merge happens on the machine that pulls. The other machine receives the merged
 file the next time this one pushes (the capture hooks push at the end of each

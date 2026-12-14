@@ -248,7 +248,7 @@ Each copy has:
 | `folder` | string | The checkout on that machine. |
 | `version` | integer | The version it last sent, or for a file on this machine last synced. Absent when it never was. |
 | `deletedAt` | time | When the registry was told the file was deleted there. Absent while it is present. |
-| `state` | string | Only for a file on this machine: `backedUp`, `new`, `changed`, `deletedHere` (and the registry not told yet), `tooLarge`, `conflictCopy`, or `missing` (synced once, but the registry does not hold that version). |
+| `state` | string | Only for a file on this machine: `backedUp`, `new`, `changed`, `deletedHere` (and the registry not told yet), `tooLarge`, `conflictCopy`, `missing` (synced once, but the registry does not hold that version), or `movedAway` (moved to another project while changed here, so kept and not backed up). |
 
 When the registry cannot be asked, the array still lists this machine's files, each
 with `"complete": false`, the error object goes to standard error, and the exit code

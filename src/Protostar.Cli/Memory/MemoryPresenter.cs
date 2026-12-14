@@ -90,16 +90,20 @@ internal static class MemoryPresenter
 
         var pending = result.Folders.Where(f => f.Pending > 0).ToList();
         var conflicted = result.Folders.Where(f => f.Conflicts.Count > 0).ToList();
-        if (pending.Count + conflicted.Count > 0)
+        var moved = result.Folders.Sum(f => f.Moved.Count);
+        if (pending.Count + conflicted.Count + moved > 0)
         {
             var table = new CliTable().Column("Folder", CellFit.Path, min: 16).Column("Not backed up, or to resolve", CellFit.Path, min: 16);
             var resolve = $"[{Theme.Warn}]Conflict copy:[/] merge it into the file it is beside, then delete it.";
-            foreach (var f in result.Folders.Where(f => f.Pending > 0 || f.Conflicts.Count > 0))
+            var movedAway = $"[{Theme.Warn}]Moved away:[/] it moved to another project but was changed here, so it is kept and not backed up. " +
+                "Copy the changes over with `protostar memories edit`, then delete it.";
+            foreach (var f in result.Folders.Where(f => f.Pending > 0 || f.Conflicts.Count > 0 || f.Moved.Count > 0))
             {
                 var lines = f.New.Select(p => $"{Markup.Escape(p)} [{Theme.Muted}](new)[/]")
                     .Concat(f.Changed.Select(p => $"{Markup.Escape(p)} [{Theme.Muted}](changed)[/]"))
                     .Concat(f.Deleted.Select(p => $"{Markup.Escape(p)} [{Theme.Muted}](deleted here)[/]"))
-                    .Concat(f.Conflicts.Select(p => $"{Markup.Escape(p)} [{Theme.Warn}](conflict)[/]{table.Note(resolve)}"));
+                    .Concat(f.Conflicts.Select(p => $"{Markup.Escape(p)} [{Theme.Warn}](conflict)[/]{table.Note(resolve)}"))
+                    .Concat(f.Moved.Select(m => $"{Markup.Escape(m.Path)} [{Theme.Warn}](moved to {Markup.Escape(m.Project)})[/]{table.Note(movedAway)}"));
                 table.AddRow(Markup.Escape(CliTable.FromHome(f.Directory)), string.Join('\n', lines));
             }
             table.Write();
@@ -115,7 +119,8 @@ internal static class MemoryPresenter
         AnsiConsole.MarkupLine(
             $"Memory for {SessionsPresenter.Count(result.Folders.Count, "project")} on this machine, {SessionsPresenter.Count(files, "file")}. " +
             (pending.Count == 0 ? $"[{Theme.Ok}]All backed up.[/]" : $"[{Theme.Warn}]{SessionsPresenter.Count(pending.Sum(f => f.Pending), "file")} not backed up yet.[/] Run `protostar memories push`.") +
-            (conflicts > 0 ? $" [{Theme.Warn}]{SessionsPresenter.Count(conflicts, "conflict")} to resolve.[/]" : ""));
+            (conflicts > 0 ? $" [{Theme.Warn}]{SessionsPresenter.Count(conflicts, "conflict")} to resolve.[/]" : "") +
+            (moved > 0 ? $" [{Theme.Warn}]{SessionsPresenter.Count(moved, "moved file")} kept here with changes.[/]" : ""));
         return result.FullySynced ? 0 : 1;
     }
 
@@ -204,6 +209,10 @@ internal static class MemoryPresenter
         MemoryPullNoteKind.DeletedHere => $"[{Theme.Muted}]deleted here; not brought back.[/]",
         MemoryPullNoteKind.DeletedEverywhere => $"[{Theme.Muted}]deleted on every machine; not written.[/]",
         MemoryPullNoteKind.DeletedElsewhere => $"[{Theme.Warn}]deleted on {Machines(note)}; kept here.[/]",
+        MemoryPullNoteKind.MovedAway => $"[{Theme.Muted}]moved to {Markup.Escape(note.Detail ?? "another project")}; removed here, where it was unchanged.[/]",
+        MemoryPullNoteKind.MovedKept =>
+            $"[{Theme.Warn}]moved to {Markup.Escape(note.Detail ?? "another project")}, but changed here, so kept and no longer backed up. " +
+            "Copy the changes over with `protostar memories edit`, then delete it.[/]",
         _ => $"[{Theme.Fail}]refused: its path or content failed a safety check; not written.[/]",
     };
 

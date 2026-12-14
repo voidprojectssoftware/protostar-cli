@@ -379,3 +379,51 @@ internal sealed class MemoryEditCommand : MemoryChangeCommand<MemoryEditSettings
 
     protected override bool Create => false;
 }
+
+/// <summary><c>protostar memories move</c>: moves one memory file, by id, to another project (registry#161).</summary>
+internal sealed class MemoryMoveCommand : AsyncCommand<MemoryMoveCommand.Settings>
+{
+    private readonly IMemorySyncService _memory;
+    private readonly IHarnessCatalog _catalog;
+
+    public MemoryMoveCommand(IMemorySyncService memory, IHarnessCatalog catalog)
+    {
+        _memory = memory;
+        _catalog = catalog;
+    }
+
+    public sealed class Settings : MemorySettings
+    {
+        [CommandArgument(0, "<ID>")]
+        [Description("The file's id, as `protostar memories list` shows it.")]
+        public string Id { get; init; } = "";
+
+        [CommandOption("--to <ID|NAME>")]
+        [Description("The project to move it to: its id, or its full name as `protostar memories list` shows it.")]
+        public string? To { get; init; }
+
+        [CommandOption("--path <PATH>")]
+        [Description("A new path for it in that project's memory folder, for example protostar-ports.md. It keeps its path without it.")]
+        public string? Path { get; init; }
+
+        [CommandOption("--merge")]
+        [Description("When the project already has a file at the path, merge this one into it, keeping every version of both, instead of stopping.")]
+        public bool Merge { get; init; }
+
+        public override ValidationResult Validate()
+        {
+            if (!Guid.TryParse(Id, out _))
+                return ValidationResult.Error("Name the file by its id, as `protostar memories list` shows it.");
+            return string.IsNullOrWhiteSpace(To) ? ValidationResult.Error("--to is required: the project to move the file to.") : base.Validate();
+        }
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        var request = new MemoryMoveRequest(settings.Registry, Guid.Parse(settings.Id), settings.To!.Trim(), settings.Path, settings.Merge);
+        using var ctrlC = new CtrlCCancellation(cancellation);
+        return MemoryMovePresenter.Render(
+            await Waiting.ForAsync($"Moving memory file {request.Id} on {Waiting.Registry(settings.Registry)}", () => _memory.MoveAsync(request, ctrlC.Token)),
+            _catalog);
+    }
+}

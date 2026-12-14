@@ -322,5 +322,6 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
         [JsonPropertyName("projectId")] public Guid? ProjectId { get; init; }
         [JsonPropertyName("lastVersion")] public int? LastVersion { get; init; }
         [JsonPropertyName("renamedTo")] public string? RenamedTo { get; init; }
+        [JsonPropertyName("id")] public Guid? Id { get; init; }
     }
 }
