@@ -203,6 +203,7 @@ app.Configure(config =>
     {
         Tagline = CliInfo.Tagline,
         StartHere = "protostar setup",
+        Sections = new Dictionary<string, HelpSection> { ["update"] = UpdatePresenter.PinHelp },
     });
 
     // Every option belongs to a subcommand; one typed before it (`skills --global-only push`) is refused with the

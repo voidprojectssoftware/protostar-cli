@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
@@ -13,12 +14,12 @@ internal static class UpdatePresenter
     /// <summary>The installation docs, which say how to pin a version in an image or on a CI runner.</summary>
     public const string InstallationDocs = "https://docs.voidprojects.ai/cli/get-started/installation";
 
-    /// <summary>The <c>update --help</c> text on pinning: the docs and both install lines, with a placeholder for the version.</summary>
+    /// <summary>The end of <c>update --help</c>: how to pin a version without a browser, with both install lines.</summary>
     /// <remarks>Help is often read where there is no browser, such as a container being built (cli#326), so it carries the exact lines.</remarks>
-    public const string PinHelp =
-        "A container image or CI runner pins its version with the install script instead: " +
-        "curl -fsSL " + Scripts + "/install.sh | sh -s -- --version VERSION, or in PowerShell: " +
-        "& ([scriptblock]::Create((irm " + Scripts + "/install.ps1))) -Version VERSION. More in " + InstallationDocs + ".";
+    public static HelpSection PinHelp => new(
+        "Pin a version",
+        "A container image or CI runner installs exactly one version with the install script, and sets PROTOSTAR_NO_UPDATE_CHECK=1:",
+        [Pinned(windows: false, "VERSION"), Pinned(windows: true, "VERSION") + "    (PowerShell)", "More in " + InstallationDocs]);
 
     /// <summary>Runs <paramref name="update"/> under a download bar on a terminal. Redirected output gets only the result.</summary>
     /// <param name="json">With <c>--json</c> there is no bar.</param>
