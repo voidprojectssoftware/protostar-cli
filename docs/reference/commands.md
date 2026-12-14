@@ -30,6 +30,17 @@ $ protostar --help          # list commands
 $ protostar --version, -v   # print the version (e.g. 0.1.0)
 ```
 
+`--help` ends with the environment variables protostar reads and its exit codes (`0`, `1`, `2`, `3`, `100`; the full
+list is in [JSON output](json-output.md#exit-codes)).
+
+### Never ask: `--no-input` {#no-input}
+
+`--no-input`, before or after any command, means nothing is asked: every question takes its safe default and says
+which, on one line, such as `Back up now? No: the default, as --no-input was given.` A command that needs a yes to go on
+(a delete, `update --version`) stops instead and says to pass `--yes`. `CI=true` and `PROTOSTAR_NO_INPUT=1` do the same,
+so a container started with `docker -t`, which has a terminal, never waits for an answer that never comes. Without any
+of them a command asks only when standard input and standard output are both a terminal.
+
 ## `protostar setup`
 
 Set up this machine in one step: sign in, install capture hooks, back up this
@@ -1112,6 +1123,7 @@ The same goes for `agents delete`, `rename` and `edit`.
 | `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
+| `--json` | Print the delete as [JSON](json-output.md#deletes). Needs `--yes`. |
 | `--local` | Also remove this machine's copies, without asking. A copy with changes never pushed is kept. |
 | `--keep-local` | Keep this machine's copies, without asking. |
 | `--id <ID>` | The skill's id instead of NAME, as for `skills show`. Found wherever it is filed. |
@@ -1387,6 +1399,7 @@ ambiguous, the registry refused, or confirmation was needed and not possible.
 | `--personal-only` | Only the personal agent of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
+| `--json` | Print the delete as [JSON](json-output.md#deletes). Needs `--yes`. |
 | `--local` | Also remove this machine's files, without asking. A file with changes never pushed is kept. |
 | `--keep-local` | Keep this machine's files, without asking. |
 | `--id <ID>` | The agent's id instead of NAME, as for `agents rename`. |
@@ -1734,7 +1747,8 @@ Delete a named configuration and every version of it, or a machine's snapshot an
 (`--yes` to skip the question). No machine's files are touched. A deleted configuration's name is remembered, so an edit
 of it is refused; creating that name again starts after its last version. A machine stays registered, and its next push
 starts again at version 1, as a new snapshot with a new id. `--id <ID>` names a snapshot by its id instead of
-`--machine`, as for `configs show`; so does `configs pull`.
+`--machine`, as for `configs show`; so does `configs pull`. `--json` with `--yes` prints what was deleted as
+[JSON](json-output.md#deletes).
 
 ## `protostar machines`
 
@@ -1888,7 +1902,7 @@ Rename a cluster. What is in it stays.
 ### `protostar clusters delete <NAME>`
 
 Delete a cluster, never what is in it. It says how many members stay and asks first. `-y` or `--yes` answers yes, and is
-needed when input is not a terminal.
+needed when input is not a terminal. `--json` with `--yes` prints the cluster deleted as [JSON](json-output.md#deletes).
 
 ## `protostar sessions`
 
@@ -2324,6 +2338,7 @@ write.
 | `--id <ID>` | The file's id instead of `PATH` and `--project`, as for `memories show`. |
 | `--all-versions` | Erase every version for good, rather than keep them. |
 | `-y, --yes` | Delete without asking. Needed when input is not a terminal. |
+| `--json` | Print how the delete ended as [JSON](json-output.md#deletes). Needs `--yes`. |
 | `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
 
 The exit code is `0` when the file is deleted, now or before, or you answer no, and `1`
@@ -2615,7 +2630,8 @@ say, and the header ends at the key. A Claude Code key is a UUID too, so a whole
 tried as the registry's id first and as a key when it is no session's id (on a
 registry that lists `transcript-ids`; an older one only knows keys). The start of a
 key still works. `sessions delete` takes the same, and a whole id is enough for
-`--yes`, as a whole key is.
+`--yes`, as a whole key is. `sessions delete --json --yes` prints the session deleted as
+[JSON](json-output.md#deletes).
 
 ## `protostar search <QUERY>`
 

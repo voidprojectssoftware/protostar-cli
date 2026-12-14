@@ -1,4 +1,7 @@
+using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Sessions;
 using Spectre.Console;
 
 namespace Protostar.Cli.Skills;
@@ -15,6 +18,55 @@ internal static class SkillChangePresenter
         AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(result.Detail ?? "No such skill.")}[/]");
         return 1;
     }
+
+    /// <summary>Prints why the skill could not be found as the error object and returns the exit code, or returns <c>null</c> when it was found.</summary>
+    public static int? FindFailureJson(SkillTargetResult result, IHarnessCatalog catalog) => SkillJson.Code(result.Failure) is { } code
+        ? SessionsJson.Error(code, result.Failure is SkillPullRunFailure.SkillNotFound or SkillPullRunFailure.Ambiguous
+            ? result.Detail ?? "No such skill."
+            : SkillPullPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) ?? "Failed.")
+        : null;
+
+    /// <summary>Prints <c>skills delete --json</c> and returns the exit code: the delete record, or the error object <c>refused</c>.</summary>
+    /// <param name="removed">The copies <c>--local</c> removed, or tried to; empty without it.</param>
+    public static int RenderDeleteJson(SkillDeleteResult result, IReadOnlyList<(string Path, string? Error)> removed)
+    {
+        var skill = result.Target.Skill;
+        return result.Error is { } error
+            ? SessionsJson.Error(Refused, $"Not deleted: {error}")
+            : DeleteRecord("skill", skill.Name, skill.Id, skill.ProjectId, skill.ProjectName, [.. result.Target.Copies.Select(c => (c.Path, c.HasLocalChanges))], removed);
+    }
+
+    /// <summary>Prints the record of a delete under <c>--json</c> and returns the exit code: 1 when a copy could not be removed.</summary>
+    /// <remarks>Shared by <c>skills delete</c> and <c>agents delete</c>: <c>type</c> says which, and the rest is the same.</remarks>
+    internal static int DeleteRecord(
+        string type, string name, Guid? id, Guid? projectId, string? project, IReadOnlyList<(string Path, bool HasLocalChanges)> copies,
+        IReadOnlyList<(string Path, string? Error)> removed)
+    {
+        var record = new JsonObject { ["type"] = type, ["name"] = name };
+        if (id is { } registryId)
+            record["id"] = registryId.ToString();
+        if (projectId is { } owner)
+            record["projectId"] = owner.ToString();
+        if (project is not null)
+            record["project"] = project;
+        var listed = new JsonArray();
+        foreach (var (path, hasLocalChanges) in copies)
+        {
+            var outcome = removed.FirstOrDefault(r => r.Path == path);
+            var copy = new JsonObject { ["path"] = path, ["removed"] = outcome.Path is not null && outcome.Error is null };
+            if (hasLocalChanges)
+                copy["unpushedChanges"] = true;
+            if (outcome.Error is { } error)
+                copy["error"] = error;
+            listed.Add(copy);
+        }
+        record["copies"] = listed;
+        SessionsJson.WriteObject(record);
+        return removed.Any(r => r.Error is not null) ? 1 : 0;
+    }
+
+    /// <summary>The error code of a delete the registry refused.</summary>
+    internal const string Refused = "refused";
 
     /// <summary>Shows what a delete would remove and asks to go ahead; returns <c>null</c> to go ahead, otherwise the exit code.</summary>
     /// <param name="target">The skill to delete.</param>
@@ -33,7 +85,7 @@ internal static class SkillChangePresenter
         if (inputRedirected)
         {
             view.Print();
-            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and {Terminal.WhyNotAsked}. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
@@ -117,7 +169,7 @@ internal static class SkillChangePresenter
         var question = offered.Count == 1
             ? $"Also remove this machine's copy at {Markup.Escape(offered[0].Path)}?"
             : $"Also remove this machine's {offered.Count} copies ({Markup.Escape(string.Join(", ", offered.Select(c => c.Path)))})?";
-        return AnsiConsole.Confirm(question, defaultValue: false) ? offered : [];
+        return Terminal.Confirm(question, safeDefault: false) ? offered : [];
     }
 
     // The copies a delete offers to remove: those with nothing unpushed, when there is a terminal to ask on and no --yes.

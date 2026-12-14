@@ -67,7 +67,8 @@ Feature: protostar telemetry shows, saves and tests where telemetry goes
     Scenario Outline: An endpoint that is not an absolute http or https URL is refused, and nothing is saved
       When I run protostar with "telemetry endpoint <endpoint> --json"
       Then the exit code is 1
-      And standard error is a JSON error with code "invalid_endpoint"
+      And standard output is the JSON error "invalid_endpoint"
+      And standard error is empty
       And there is no config file
 
       Examples:
@@ -81,13 +82,15 @@ Feature: protostar telemetry shows, saves and tests where telemetry goes
       Given its config file holds "{ not json"
       When I run protostar with "telemetry endpoint http://collector.example:4318 --json"
       Then the exit code is 1
-      And standard error is a JSON error with code "config_unusable"
+      And standard output is the JSON error "config_unusable"
+      And standard error is empty
       And its config file is still "{ not json"
 
     Scenario: A header that is not NAME=VALUE is refused without repeating it
       When I run protostar with "telemetry endpoint http://collector.example:4318 --header HEADER-CANARY --json"
       Then the exit code is 1
-      And standard error is a JSON error with code "invalid_header"
+      And standard output is the JSON error "invalid_header"
+      And standard error is empty
       And neither standard output nor standard error holds "HEADER-CANARY"
       And there is no config file
 
@@ -160,7 +163,8 @@ Feature: protostar telemetry shows, saves and tests where telemetry goes
     Scenario: With telemetry off, nothing is sent and it says why
       When I run protostar with "telemetry test --json"
       Then the exit code is 1
-      And standard error is a JSON error with code "telemetry_off"
+      And standard output is the JSON error "telemetry_off"
+      And standard error is empty
 
   Rule: a refused command line never repeats a header value
 

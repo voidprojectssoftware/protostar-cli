@@ -64,7 +64,7 @@ internal sealed class UpdateCommand : AsyncCommand<UpdateCommand.Settings>
             var found = await UpdatePresenter.WithProgressAsync(progress => _update.RunAsync(null, pinned, checkOnly: true, progress, ctrlC.Token));
             if (found.Outcome != UpdateOutcome.Available)
                 return UpdatePresenter.Render(found, null, check: false, pinned: true);
-            if (UpdatePresenter.ConfirmPinned(found, Console.IsInputRedirected) is { } declined)
+            if (UpdatePresenter.ConfirmPinned(found, !Terminal.CanAsk) is { } declined)
                 return declined;
         }
 

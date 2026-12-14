@@ -40,7 +40,7 @@ Feature: Listing skills and agents
     When I run protostar with "skills list --json --harness-home {harnessHome} --personal-only --registry https://unused.invalid"
     Then the exit code is 1
     And standard output is the JSON error "not_signed_in" with local names "greeter"
-    And standard error is a JSON error with code "not_signed_in"
+    And standard error is empty
 
   Scenario: agents list --local lists this machine's agents
     Given a fake claude-code harness
@@ -55,7 +55,7 @@ Feature: Listing skills and agents
     When I run protostar with "agents list --json --harness-home {harnessHome} --personal-only --registry https://unused.invalid"
     Then the exit code is 1
     And standard output is the JSON error "not_signed_in" with local names "planner"
-    And standard error is a JSON error with code "not_signed_in"
+    And standard error is empty
 
   Scenario: --version cannot go with --local
     When I run protostar with "agents list planner --local --version 2"

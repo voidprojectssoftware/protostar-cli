@@ -81,7 +81,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         public override ValidationResult Validate() =>
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
-            : TokenStdin && !Console.IsInputRedirected ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar setup --token-stdin < token.txt`.")
+            : TokenStdin && !Terminal.InputRedirected ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar setup --token-stdin < token.txt`.")
             : SettingsFrom is { } from && string.IsNullOrWhiteSpace(from) ? ValidationResult.Error("--settings-from names one of your machines, as `protostar machines` lists them.")
             : MachineName is not null && Machines.MachineName.Check(MachineName, "--machine-name") is { } badName ? ValidationResult.Error(badName)
             : Projects.FirstOrDefault(p => !Directory.Exists(p)) is { } missing ? ValidationResult.Error($"--projects names a folder that does not exist: {missing}")

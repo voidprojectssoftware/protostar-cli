@@ -1,4 +1,5 @@
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 
 namespace Protostar.Cli.Hooks;
@@ -22,7 +23,7 @@ internal static class HookInstallPresenter
         foreach (var target in detected)
             prompt.AddChoice(target.Harness.DisplayName).Select();
 
-        var chosen = AnsiConsole.Prompt(prompt);
+        var chosen = Terminal.Prompt(prompt);
         return detected.Where(t => chosen.Contains(t.Harness.DisplayName)).ToList();
     }
 

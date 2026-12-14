@@ -50,7 +50,7 @@ Feature: Setting up a machine in one command
     And standard output is a JSON object whose steps are "signIn, hooks, skills, agents, memory, configuration, mcp, sessions"
     And standard output is a JSON object whose every step has "outcome" and "message"
     And standard output is a JSON object whose "ok" is "false"
-    And standard error is a JSON error with code "incomplete"
+    And standard error is empty
     And standard output holds no escape codes
     And the harness settings contain "capture --hook"
 

@@ -33,6 +33,18 @@ public static class CliRunner
     public static readonly AsyncLocal<bool> NoColor = new();
 
     /// <summary>
+    /// The variables that tell protostar never to ask (<c>CI</c>, <c>PROTOSTAR_NO_INPUT</c>) for the scenario's runs. Unset by default,
+    /// whatever the runner has: CI services set <c>CI=true</c>, which would change what every scenario prints.
+    /// </summary>
+    public static readonly AsyncLocal<IReadOnlyDictionary<string, string>?> NoInput = new();
+
+    private static readonly string[] NoInputVariables = ["CI", "PROTOSTAR_NO_INPUT"];
+
+    // The variables Spectre.Console's profile enrichers read to decide that a CI service, with nobody to answer, runs the console.
+    private static readonly string[] CiServiceVariables =
+        ["GITHUB_ACTIONS", "TF_BUILD", "GITLAB_CI", "JENKINS_URL", "TRAVIS", "APPVEYOR", "BITBUCKET_COMMIT", "TEAMCITY_VERSION", "CONTINUOUS_INTEGRATION"];
+
+    /// <summary>
     /// The telemetry variables for the scenario's runs (<c>OTEL_EXPORTER_OTLP_ENDPOINT</c>, <c>TRACEPARENT</c> and the like). Unset by
     /// default, whatever the developer's shell has, so a run never sends telemetry to a collector the developer configured.
     /// </summary>
@@ -95,6 +107,37 @@ public static class CliRunner
     }
 
     /// <summary>
+    /// Runs the binary on a pseudo-terminal, as a container started with <c>docker -t</c> does, with <paramref name="typed"/> typed
+    /// into it and the terminal then held open, and says how long it ran. Linux only: <c>script</c> from util-linux makes the terminal.
+    /// </summary>
+    /// <param name="killAfter">How long to wait before killing it, so a run that waits for an answer fails the scenario instead of the run.</param>
+    public static async Task<(BufferedCommandResult Result, TimeSpan Elapsed)> RunOnTerminalAsync(IEnumerable<string> args, string typed, TimeSpan killAfter)
+    {
+        var line = string.Join(' ', args.Prepend(BinaryPath).Select(a => "'" + a.Replace("'", "'\\''", StringComparison.Ordinal) + "'"));
+        using var kill = new CancellationTokenSource(killAfter);
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var result = await CliWrap.Cli.Wrap("script")
+            .WithArguments(["--quiet", "--return", "--command", line, "/dev/null"])
+            // A person's terminal, not a CI service's: Spectre takes GITHUB_ACTIONS (and other services' variables) to mean nobody can answer.
+            .WithEnvironmentVariables(env =>
+            {
+                Isolated(env);
+                env.Set(CiServiceVariables.ToDictionary(v => v, string? (_) => null));
+            })
+            // What is typed goes in once the prompt can be up; then the terminal stays open, as a person's would, until it exits.
+            .WithStandardInputPipe(PipeSource.Create(async (stdin, cancellationToken) =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                await stdin.WriteAsync(System.Text.Encoding.UTF8.GetBytes(typed), cancellationToken);
+                await stdin.FlushAsync(cancellationToken);
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }))
+            .WithValidation(CommandResultValidation.None)
+            .ExecuteBufferedAsync(kill.Token);
+        return (result, started.Elapsed);
+    }
+
+    /// <summary>
     /// Runs a whole command line through the platform shell, the way a harness runs an installed hook: the line is
     /// handed over exactly as written, quoting included, with <paramref name="stdin"/> piped in.
     /// </summary>
@@ -123,7 +166,8 @@ public static class CliRunner
         .Set("PROTOSTAR_TOKEN", AccessToken.Value)
         .Set("NO_COLOR", NoColor.Value ? "1" : null)
         .Set("PROTOSTAR_CLAUDE", Path.Combine(LazyConfigDir.Value, "no-claude-here"))
-        .Set(TelemetryVariables.ToDictionary(v => v, v => Telemetry.Value?.GetValueOrDefault(v)));
+        .Set(TelemetryVariables.ToDictionary(v => v, v => Telemetry.Value?.GetValueOrDefault(v)))
+        .Set(NoInputVariables.ToDictionary(v => v, v => NoInput.Value?.GetValueOrDefault(v)));
 
     private static string ResolveBinary()
     {

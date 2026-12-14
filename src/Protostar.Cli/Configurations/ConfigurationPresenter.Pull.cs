@@ -127,7 +127,7 @@ internal static partial class ConfigurationPresenter
         if (inputRedirected)
         {
             view.Print();
-            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Nothing was written: confirmation is needed and there is no terminal to ask on. Pass --yes to write without asking.[/]");
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Nothing was written: confirmation is needed and {Terminal.WhyNotAsked}. Pass --yes to write without asking.[/]");
             return (1, false);
         }
 
@@ -147,8 +147,8 @@ internal static partial class ConfigurationPresenter
             return (0, false);
         }
 
-        var withFlagged = flagged > 0 && AnsiConsole.Prompt(Cli.PlanView.Question(
-            $"Also write the {flagged} entr{(flagged == 1 ? "y" : "ies")} tied to {source} (marked above)?", yesByDefault: false));
+        var also = $"Also write the {flagged} entr{(flagged == 1 ? "y" : "ies")} tied to {source} (marked above)?";
+        var withFlagged = flagged > 0 && Terminal.Confirm(Cli.PlanView.Question(also, yesByDefault: false), also);
         return (null, withFlagged);
     }
 

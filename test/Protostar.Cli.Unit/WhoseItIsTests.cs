@@ -189,14 +189,15 @@ public sealed class WhoseItIsTests
         });
         inner.Profile.Width = 160;
         bool answer;
-        using (FlowConsole.Capture(new Answering(inner, 'n')))
+        using (FlowConsole.Capture(inner))
             answer = Sync.SyncPresenter.AskNew([new Sync.NewItem(ClusterItemKind.Skill, "sofia-sql-style", null, null, "sofia-laptop")]);
 
-        Assert.False(answer);
+        // The test runner is no terminal, so the question takes its default, install, and says so on one line (cli#337).
+        Assert.True(answer);
         var text = output.ToString();
         Assert.Contains("Another machine added 1 item since this machine last synced.", text);
         Assert.Matches(@"\r?\n    skill sofia-sql-style +from sofia-laptop\r?\n", text);
-        Assert.Contains("Install it here?", text);
+        Assert.Contains("Install it here? Yes: the default, as there is no terminal to ask on.", text);
     }
 
     [Fact]
@@ -208,7 +209,7 @@ public sealed class WhoseItIsTests
             Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(output), Interactive = InteractionSupport.Yes,
         });
         inner.Profile.Width = 200;
-        using (FlowConsole.Capture(new Answering(inner, 'y')))
+        using (FlowConsole.Capture(inner))
         {
             Sync.SyncPresenter.AskNew(
             [

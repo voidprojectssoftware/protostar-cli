@@ -60,6 +60,24 @@ public sealed partial class CliSteps : IDisposable
     [Given("NO_COLOR is set")]
     public void GivenNoColor() => CliRunner.NoColor.Value = true;
 
+    // CI or PROTOSTAR_NO_INPUT, which every run otherwise has unset (cli#337).
+    [Given(@"^(CI|PROTOSTAR_NO_INPUT) is ""(.*)""$")]
+    public void GivenANoInputVariable(string name, string value) =>
+        CliRunner.NoInput.Value = new Dictionary<string, string>(CliRunner.NoInput.Value ?? new Dictionary<string, string>()) { [name] = value };
+
+    [When("I run protostar with {string} on a terminal")]
+    public Task WhenIRunOnATerminal(string argLine) => WhenIRunOnATerminalTyping(argLine, "");
+
+    // A pseudo-terminal, as `docker -t` gives a container: standard input and output are a terminal, held open (cli#337).
+    [When("I run protostar with {string} on a terminal, typing {string}")]
+    public async Task WhenIRunOnATerminalTyping(string argLine, string typed)
+    {
+        if (!OperatingSystem.IsLinux())
+            _runtime.TestIgnore("A pseudo-terminal comes from util-linux's script, which only Linux has.");
+        (_result, _elapsed) = await CliRunner.RunOnTerminalAsync(SubstituteArgs(argLine), typed.Replace("\\r", "\r", StringComparison.Ordinal), TimeSpan.FromSeconds(60));
+        Console.WriteLine($"Exited {_result.ExitCode} after {_elapsed.TotalSeconds:0.0} s:\n{_result.StandardOutput}{_result.StandardError}");
+    }
+
     [When("I run protostar with no arguments")]
     public async Task WhenIRunWithNoArguments() =>
         _result = await CliRunner.RunAsync([]);
@@ -411,7 +429,7 @@ public sealed partial class CliSteps : IDisposable
     public void ThenStandardOutputDoesNotContain(string text) =>
         Assert.DoesNotContain(text, Result.StandardOutput);
 
-    // cli#326: under --json every outcome is one JSON value on standard output; for a failure, the error object standard error has.
+    // cli#326: under --json every outcome is one JSON value on standard output; for a failure, the error object.
     [Then("standard output is the JSON error {string}")]
     public void ThenStandardOutputIsTheJsonError(string code)
     {
@@ -419,16 +437,13 @@ public sealed partial class CliSteps : IDisposable
         Assert.True(lines.Length == 1, $"Standard output is not one line: {Result.StandardOutput}");
         var error = JsonNode.Parse(lines[0])!["error"]!;
         Assert.Equal(code, error["code"]!.GetValue<string>());
-        Assert.Equal(JsonNode.Parse(Result.StandardError)!.ToJsonString(), JsonNode.Parse(lines[0])!.ToJsonString());
-    }
-
-    [Then("standard error is a JSON error with code {string}")]
-    public void ThenStandardErrorIsAJsonError(string code)
-    {
-        var error = JsonNode.Parse(Result.StandardError)!["error"]!;
-        Assert.Equal(code, error["code"]!.GetValue<string>());
         Assert.False(string.IsNullOrWhiteSpace(error["message"]!.GetValue<string>()));
     }
+
+    // cli#337: under --json the error object is on standard output only, so a script that merges the two reads it once.
+    [Then("standard error is empty")]
+    public void ThenStandardErrorIsEmpty() =>
+        Assert.True(Result.StandardError.Length == 0, $"Standard error is not empty: {Result.StandardError}");
 
     [Then("the harness settings contain {string}")]
     public void ThenTheHarnessSettingsContain(string text) =>

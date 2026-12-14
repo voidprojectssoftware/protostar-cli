@@ -354,7 +354,12 @@ internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Set
         [Description("Delete without asking. Needed when input is not a terminal.")]
         public bool Yes { get; init; }
 
-        public override ValidationResult Validate() => MemoryFileNamed.Validate(this);
+        [CommandOption("--json")]
+        [Description("Print how the delete ended as JSON, for agents and scripts. Needs --yes, as nothing is asked.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() =>
+            Json && !Yes ? ValidationResult.Error("--json needs --yes: nothing is asked, and a delete cannot be undone.") : MemoryFileNamed.Validate(this);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -366,12 +371,12 @@ internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Set
         var named = id is null ? settings.Path : $"memory file {id}";
         var found = await Waiting.ForAsync($"Looking for {named} on {Waiting.Registry(settings.Registry)}", () => _memory.FindDeleteAsync(request, ctrlC.Token));
         if (found.Stopped is { } stopped)
-            return MemoryDeletePresenter.Render(stopped, _catalog);
-        if (MemoryDeletePresenter.Confirm(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
+            return MemoryDeletePresenter.Render(stopped, _catalog, settings.Json);
+        if (!settings.Json && MemoryDeletePresenter.Confirm(found.Target!, settings.Yes, !Terminal.CanAsk) is { } declined)
             return declined;
         return MemoryDeletePresenter.Render(
             await Waiting.ForAsync($"Deleting {found.Target!.Request.Path} from {Waiting.Registry(settings.Registry)}", () => _memory.DeleteAsync(found.Target!, ctrlC.Token)),
-            _catalog);
+            _catalog, settings.Json);
     }
 }
 

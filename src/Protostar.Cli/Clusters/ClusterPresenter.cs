@@ -87,21 +87,33 @@ internal static class ClusterPresenter
     /// <param name="found">The cluster to delete, or why there is none.</param>
     /// <param name="yes"><c>--yes</c>: go ahead without asking.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
-    public static int? ConfirmDelete(ClusterRun<RemoteCluster> found, bool yes, bool inputRedirected, IHarnessCatalog catalog)
+    /// <param name="json"><c>--json</c>, which comes with <c>--yes</c>: a failure is the error object, and nothing else is printed.</param>
+    public static int? ConfirmDelete(ClusterRun<RemoteCluster> found, bool yes, bool inputRedirected, IHarnessCatalog catalog, bool json = false)
     {
-        if (Failed(found, catalog) is { } failed)
+        if (Failed(found, catalog, json) is { } failed)
             return failed;
+        if (json)
+            return null;
 
         var cluster = found.Value!;
         var view = new PlanView($"This deletes the cluster {Name(cluster.Name)}.").Note(Markup.Escape(Staying(cluster)));
         return Configurations.ConfigurationPresenter.AskToDelete(view, yes, inputRedirected, $"Delete the cluster {Name(cluster.Name)}?");
     }
 
-    public static int RenderDeleted(string name, ClusterRun<bool> run, IHarnessCatalog catalog)
+    /// <summary>Says the cluster is deleted, or with <paramref name="json"/> prints its record as it was, and returns the exit code.</summary>
+    public static int RenderDeleted(RemoteCluster cluster, ClusterRun<bool> run, IHarnessCatalog catalog, bool json = false)
     {
-        if (Failed(run, catalog) is { } failed)
+        if (Failed(run, catalog, json) is { } failed)
             return failed;
-        AnsiConsole.MarkupLine($"{Theme.Done}Deleted the cluster {Name(name)}.");
+        if (json)
+        {
+            // Every delete's object starts with its type, so one script can read them all.
+            var record = JsonSerializer.SerializeToNode(cluster, TranscriptJson.Options)!.AsObject();
+            record.Insert(0, "type", "cluster");
+            SessionsJson.WriteObject(record);
+            return 0;
+        }
+        AnsiConsole.MarkupLine($"{Theme.Done}Deleted the cluster {Name(cluster.Name)}.");
         return 0;
     }
 

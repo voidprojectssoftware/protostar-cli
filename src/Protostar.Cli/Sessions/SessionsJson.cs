@@ -11,8 +11,9 @@ namespace Protostar.Cli.Sessions;
 /// <remarks>
 /// <para>
 /// The contract, documented for agents in <c>docs/reference/json-output.md</c>: standard output carries data only, as
-/// JSON with no colour or table codes, and exactly one value (<see cref="EndOutput"/>); standard error carries at most one
-/// error object, <c>{"error":{"code":...,"message":...}}</c>, on one line, whose <c>code</c> is one of the constants here. Every
+/// JSON with no colour or table codes, and exactly one value (<see cref="EndOutput"/>): the command's own, or the error
+/// object, <c>{"error":{"code":...,"message":...}}</c>, whose <c>code</c> is one of the constants here. Standard error
+/// stays empty (cli#337). Every
 /// record names its transcript by <c>key</c>, the harness's own transcript key, which is the same on every machine
 /// because the harness wrote it (a Claude Code session id is the transcript's file name) and the registry stores it
 /// verbatim, with <c>harness</c> beside it; a record the registry gave adds <c>id</c>, the registry's own id for it
@@ -89,15 +90,11 @@ internal static class SessionsJson
     /// <summary>Writes <paramref name="records"/> to standard output as one JSON array on one line.</summary>
     public static void WriteArray(IEnumerable<JsonNode> records) => Out(new JsonArray([.. records]));
 
-    /// <summary>
-    /// Ends a list the registry could not complete: the error object with this machine's records as <c>local</c> on standard
-    /// output, the error object alone on standard error, and exit code 1.
-    /// </summary>
+    /// <summary>Ends a list the registry could not complete: the error object with this machine's records as <c>local</c> on standard output, and exit code 1.</summary>
     /// <remarks>
     /// A list command that cannot ask the registry still has what this machine holds. Printed as the usual array, a script
     /// that ignores the exit code took it for the whole list (cli#308), so on failure standard output is never an array:
-    /// it is the error object, which parses as no list, with what was read here inside it. Standard error keeps the error
-    /// object, as for every command.
+    /// it is the error object, which parses as no list, with what was read here inside it.
     /// </remarks>
     public static int FailedList(string code, string message, IEnumerable<JsonNode> local)
     {
@@ -116,22 +113,36 @@ internal static class SessionsJson
     /// <summary>Writes <paramref name="record"/> to standard output as one JSON object on one line, for a command that reports one thing.</summary>
     public static void WriteObject(JsonNode record) => Out(record);
 
-    /// <summary>Writes the error object to standard error and returns <paramref name="exitCode"/>.</summary>
+    /// <summary>Records the run's error object and returns <paramref name="exitCode"/>.</summary>
     /// <param name="extra">More fields for the error object, such as the candidates for an ambiguous id; <c>null</c> for none.</param>
-    /// <remarks>The first error object of the run is also what <see cref="EndOutput"/> puts on standard output when nothing else went there.</remarks>
+    /// <remarks>
+    /// The first error object of the run is what <see cref="EndOutput"/> puts on standard output when nothing else went
+    /// there. Until cli#337 every one was also written to standard error, so a script that merged the two read it twice.
+    /// </remarks>
     public static int Error(string code, string message, int exitCode = 1, JsonObject? extra = null)
     {
-        var error = ErrorObject(code, message, extra);
-        Console.Error.WriteLine(Serialize(error));
+        _firstError ??= ErrorObject(code, message, extra);
+        return exitCode;
+    }
+
+    /// <summary>Writes the error object to standard output now, as one more line, and returns <paramref name="exitCode"/>.</summary>
+    /// <remarks>
+    /// For JSON Lines (<c>sessions show</c>), whose records stand once printed: a download that fails part way ends with the
+    /// error object as its last line, where a script reading line by line meets it.
+    /// </remarks>
+    public static int ErrorLine(string code, string message, int exitCode = 1)
+    {
+        var error = ErrorObject(code, message);
         _firstError ??= error;
+        Out(error);
         return exitCode;
     }
 
     /// <summary>Ends a <c>--json</c> run: when the command failed and printed nothing on standard output, prints its error object there.</summary>
     /// <remarks>
     /// Under <c>--json</c> every outcome is exactly one JSON value on standard output (cli#326): the command's documented
-    /// shape when it has one to print, otherwise the error object, a refused command line included. Standard error keeps the
-    /// error object as before. It is done here, once, after the command, rather than in each failure path, because some
+    /// shape when it has one to print, otherwise the error object, a refused command line included. It is done here, once,
+    /// after the command, rather than in each failure path, because some
     /// commands print their own object for a failure (<c>setup</c>, <c>sync</c>, <c>update</c>) and then the error, and
     /// those must stay one value.
     /// </remarks>

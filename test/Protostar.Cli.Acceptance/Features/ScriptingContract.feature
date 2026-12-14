@@ -26,7 +26,7 @@ Feature: The scripting contract
     When I run protostar with "<typed>"
     Then the exit code is 2
     And standard output is the JSON error "invalid_usage"
-    And standard error is a JSON error with code "invalid_usage"
+    And standard error is empty
 
     Examples:
       | typed                       |
@@ -40,7 +40,7 @@ Feature: The scripting contract
     When I run protostar with "skills list --json --bogus"
     Then the exit code is 2
     And standard output is the JSON error "invalid_usage"
-    And standard error is a JSON error with code "invalid_usage"
+    And standard error is empty
 
   # cli#326: a well-formed token the registry refuses was session_expired, though an access token has no session.
   Scenario: an access token the registry refuses is invalid_token, not session_expired
@@ -49,7 +49,7 @@ Feature: The scripting contract
     When I run protostar with "search notes --json --registry {registry}"
     Then the exit code is 1
     And standard output is the JSON error "invalid_token"
-    And standard error is a JSON error with code "invalid_token"
+    And standard error is empty
 
   Scenario: a push refused for a read-only access token says how to get one that can write
     Given a global skill named "solo" in the harness
@@ -80,6 +80,16 @@ Feature: The scripting contract
     And the output contains "PROTOSTAR_REGISTRY_URL"
     And the output contains "PROTOSTAR_CONFIG_DIR"
     And the output contains "PROTOSTAR_NO_UPDATE_CHECK"
+    And the output contains "PROTOSTAR_NO_INPUT"
+    And the output, with line breaks joined, contains "--no-input on any command"
+
+  # cli#337: a script's author looks for the exit codes in the root help first.
+  Scenario: root help ends with the exit codes
+    When I run protostar with "--help"
+    Then the exit code is 0
+    And the output contains "EXIT CODES:"
+    And the output matches "(?m)^\s+2\s+The command line was refused\."
+    And the output matches "(?m)^\s+100\s+update --check: a newer version is out\."
 
   Scenario: --json help says the output is one array
     When I run protostar with "skills list --help"
@@ -122,7 +132,7 @@ Feature: The scripting contract
     When I run protostar with "update --check --json"
     Then the exit code is 3
     And standard output is a JSON object whose "outcome" is "refused"
-    And standard error is a JSON error with code "cannot_update"
+    And standard error is empty
 
   Scenario Outline: <command> --json when not signed in prints the error object on both outputs
     Given a global skill named "solo" in the harness
@@ -130,7 +140,7 @@ Feature: The scripting contract
     When I run protostar with "<command> --json --registry https://unused.invalid --harness-home {harnessHome}"
     Then the exit code is 1
     And standard output is the JSON error "not_signed_in"
-    And standard error is a JSON error with code "not_signed_in"
+    And standard error is empty
 
     Examples:
       | command     |
@@ -142,7 +152,7 @@ Feature: The scripting contract
     When I run protostar with "projects <command> --json --registry https://unused.invalid"
     Then the exit code is 1
     And standard output is the JSON error "not_signed_in"
-    And standard error is a JSON error with code "not_signed_in"
+    And standard error is empty
 
     Examples:
       | command               |
@@ -155,7 +165,7 @@ Feature: The scripting contract
     When I run protostar with "skills list --json --registry https://unused.invalid --harness-home {harnessHome}"
     Then the exit code is 1
     And standard output is the JSON error "not_signed_in" with local names "solo"
-    And standard error is a JSON error with code "not_signed_in"
+    And standard error is empty
 
   Scenario: a bad access token makes skills list --json print the error object, never a list
     Given a global skill named "solo" in the harness
@@ -163,7 +173,7 @@ Feature: The scripting contract
     When I run protostar with "skills list --json --registry https://unused.invalid --harness-home {harnessHome}"
     Then the exit code is 1
     And standard output is the JSON error "invalid_token" with local names "solo"
-    And standard error is a JSON error with code "invalid_token"
+    And standard error is empty
     And the output does not contain "hunter2"
 
   Scenario: a list from this machine alone, asked for with --local, is not marked

@@ -244,7 +244,7 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
         if (ConfigurationPresenter.RenderPullPlan(planned, _catalog) is { } stopped)
             return stopped;
 
-        var (exit, flagged) = ConfigurationPresenter.ConfirmPull(planned.Value!, settings.Yes, Console.IsInputRedirected, settings.Force);
+        var (exit, flagged) = ConfigurationPresenter.ConfirmPull(planned.Value!, settings.Yes, !Terminal.CanAsk, settings.Force);
         if (exit is { } code)
             return code;
         return ConfigurationPresenter.RenderPulled(_config.ApplyPull(planned.Value!, settings.Force, flagged));
@@ -383,6 +383,13 @@ internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Set
         [CommandOption("-y|--yes")]
         [Description("Delete without asking. Needed when input is not a terminal.")]
         public bool Yes { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print what was deleted as JSON, the record `configs list --json` prints for it with its type, for agents and scripts. Needs --yes, as nothing is asked.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() =>
+            Json && !Yes ? ValidationResult.Error("--json needs --yes: nothing is asked, and a delete cannot be undone.") : base.Validate();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -390,21 +397,21 @@ internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Set
         if (settings.Name is { } name)
         {
             var named = await Waiting.ForAsync($"Looking for the configuration on {Waiting.Registry(settings.Registry)}", () => _config.FindConfigurationAsync(settings.Registry, name, cancellation, write: true));
-            if (ConfigurationPresenter.ConfirmDeleteConfiguration(named, settings.Yes, Console.IsInputRedirected, _catalog) is { } halted)
+            if (ConfigurationPresenter.ConfirmDeleteConfiguration(named, settings.Yes, !Terminal.CanAsk, _catalog, settings.Json) is { } halted)
                 return halted;
             return ConfigurationPresenter.RenderDeletedConfiguration(
-                name,
+                named.Value!,
                 await Waiting.ForAsync($"Deleting the configuration from {Waiting.Registry(settings.Registry)}", () => _config.DeleteConfigurationAsync(settings.Registry, name, cancellation)),
-                _catalog);
+                _catalog, settings.Json);
         }
 
         var found = await Waiting.ForAsync($"Looking for the snapshot on {Waiting.Registry(settings.Registry)}", () => _config.FindAsync(settings.Registry, settings.Snapshot!, cancellation));
-        if (ConfigurationPresenter.ConfirmDelete(found, settings.Yes, Console.IsInputRedirected, _catalog) is { } stopped)
+        if (ConfigurationPresenter.ConfirmDelete(found, settings.Yes, !Terminal.CanAsk, _catalog, settings.Json) is { } stopped)
             return stopped;
         return ConfigurationPresenter.RenderDeleted(
             found.Value!,
             await Waiting.ForAsync($"Deleting the snapshot from {Waiting.Registry(settings.Registry)}", () => _config.DeleteAsync(settings.Registry, found.Value!.MachineId, cancellation)),
-            _catalog);
+            _catalog, settings.Json);
     }
 }
 
@@ -429,7 +436,7 @@ internal sealed class ConfigSecretsCommand : Command<ConfigSecretsCommand.Settin
     protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var found = _config.FindSecrets(settings.HarnessHome);
-        if (ConfigurationPresenter.RenderSecrets(found, settings.Json, Console.IsInputRedirected) is { } stopped)
+        if (ConfigurationPresenter.RenderSecrets(found, settings.Json, !Terminal.CanAsk) is { } stopped)
             return stopped;
         return ConfigurationPresenter.RenderSecretsWritten(_config.WriteSecrets(found!, ConfigurationPresenter.AskSecrets(found!)));
     }

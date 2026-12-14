@@ -69,7 +69,7 @@ internal sealed class CaptureCommand : AsyncCommand<CaptureCommand.Settings>
     // for input. Console.In reads synchronously and ignores cancellation, so the read runs on the thread pool and is
     // abandoned when the bound passes; the process then exits with it still blocked, which is harmless.
     private static async Task<string> ReadPayloadAsync(CancellationToken cancellationToken) =>
-        Console.IsInputRedirected
+        Terminal.InputRedirected
             ? await Task.Run(Console.In.ReadToEnd, CancellationToken.None).WaitAsync(cancellationToken)
             : string.Empty;
 }

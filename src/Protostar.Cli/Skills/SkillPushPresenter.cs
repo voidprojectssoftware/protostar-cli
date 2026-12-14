@@ -15,8 +15,8 @@ internal static class SkillPushPresenter
     /// <summary>Render a push run and return the exit code (0 when every skill reached the registry, otherwise 1).</summary>
     /// <param name="record">Takes the run's capture record when it left nothing failed (<see cref="Capture.CapturePresenter.RecordSettled(SkillPushRunResult, Action{Capture.CaptureRecord})"/>).</param>
     /// <param name="json">
-    /// Print one JSON array of <see cref="SkillJson.PushRecord"/>s instead of the table, and the error object on standard error
-    /// when the run stopped early (then the error object is all standard output has, too: SessionsJson.EndOutput) or a skill did not reach the registry (<c>incomplete</c>).
+    /// Print one JSON array of <see cref="SkillJson.PushRecord"/>s instead of the table. When the run stopped early, the
+    /// error object is all standard output has (SessionsJson.EndOutput); a skill that did not reach the registry makes the exit code 1 (<c>incomplete</c>).
     /// </param>
     public static int Render(SkillPushRunResult result, IHarnessCatalog catalog, Action<Capture.CaptureRecord> record, bool json = false)
     {

@@ -1,5 +1,7 @@
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Sessions;
+using Protostar.Cli.Skills;
 using Spectre.Console;
 
 namespace Protostar.Cli.Agents;
@@ -20,6 +22,23 @@ internal static class AgentChangePresenter
         return 1;
     }
 
+    /// <summary>Prints why the agent could not be found as the error object and returns the exit code, or returns <c>null</c> when it was found.</summary>
+    public static int? FindFailureJson(AgentTargetResult result, IHarnessCatalog catalog) => AgentJson.Code(result.Failure) is { } code
+        ? SessionsJson.Error(code, result.Failure is AgentPullRunFailure.AgentNotFound or AgentPullRunFailure.Ambiguous
+            ? result.Detail ?? "No such agent."
+            : AgentPullPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) ?? "Failed.")
+        : null;
+
+    /// <summary>Prints <c>agents delete --json</c> and returns the exit code: the delete record, or the error object <c>refused</c>.</summary>
+    /// <param name="removed">The files <c>--local</c> removed, or tried to; empty without it.</param>
+    public static int RenderDeleteJson(AgentDeleteResult result, IReadOnlyList<(string Path, string? Error)> removed)
+    {
+        var agent = result.Target.Agent;
+        return result.Error is { } error
+            ? SessionsJson.Error(SkillChangePresenter.Refused, $"Not deleted: {error}")
+            : SkillChangePresenter.DeleteRecord("agent", agent.Name, agent.Id, agent.ProjectId, agent.ProjectName, [.. result.Target.Copies.Select(c => (c.Path, c.HasLocalChanges))], removed);
+    }
+
     /// <summary>Shows what a delete would remove and asks to go ahead; returns <c>null</c> to go ahead, otherwise the exit code.</summary>
     /// <param name="target">The agent to delete.</param>
     /// <param name="yes"><c>--yes</c>: go ahead without asking.</param>
@@ -37,7 +56,7 @@ internal static class AgentChangePresenter
         if (inputRedirected)
         {
             view.Print();
-            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and {Terminal.WhyNotAsked}. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
@@ -104,7 +123,7 @@ internal static class AgentChangePresenter
         var question = offered.Count == 1
             ? $"Also remove this machine's file {Markup.Escape(offered[0].Path)}?"
             : $"Also remove this machine's {offered.Count} files ({Markup.Escape(string.Join(", ", offered.Select(c => c.Path)))})?";
-        return AnsiConsole.Confirm(question, defaultValue: false) ? offered : [];
+        return Terminal.Confirm(question, safeDefault: false) ? offered : [];
     }
 
     // The files a delete offers to remove: those with nothing unpushed, when there is a terminal to ask on and no --yes.

@@ -112,7 +112,8 @@ The root help opens with the tagline and `Start here: protostar setup`, above th
 Spectre draws `--help`; `Theme.Help` gives it the palette, set once in `Program.cs`. `GroupedHelp` draws one part of
 it: the root's commands, under headings (`GET STARTED:`, `YOUR RESOURCES:`, `FIND:`, `THIS INSTALL:`) named in
 `Program.cs`. A new top-level command goes into one of them; one left out shows under `OTHER:`. Subcommand help is
-Spectre's own flat list.
+Spectre's own flat list. The root help ends with `ENVIRONMENT:`, the variables protostar reads, then `EXIT CODES:`, each
+in a few words (`GroupedHelp.ExitCodes`); the whole contract is in `docs/reference/json-output.md`.
 
 - **Resource commands are plural** (`skills`, `memories`, `projects`), as in the registry's API. Each keeps its singular
   as a hidden alias (`WithAlias`), which works exactly the same and is never removed. Messages and docs use the plural.
@@ -197,6 +198,29 @@ The session backup is the one progress bar, because it alone knows how many byte
 - **Never a bare time on a progress line.** `00:13:23` beside a bar reads as time spent: the owner took a 14-minute
   backup for a 10-hour one (#246). Say what it is, in words, with `TimeLeftColumn`: `about 13 min left`,
   `less than a minute left`, and nothing before there is a rate. It rounds to minutes because the estimate jumps.
+
+## Asking
+
+Every question goes through `Terminal` (`src/Protostar.Cli/Infrastructure/Terminal.cs`), and nothing else calls
+`AnsiConsole.Confirm`, `AnsiConsole.Prompt` or reads `Console.IsInputRedirected`: `TerminalArchitectureTests` reads the
+IL and fails the build on one that does (cli#321, cli#337).
+
+- **`Terminal.CanAsk`** is whether there is a person to ask: nothing said not to, and standard input and standard output
+  are both a terminal. Both, because a question on a piped standard output is read by a script, and one on a piped
+  standard input is answered by it. Check it before showing what a question is about, and never ask with `--yes` or
+  `--json`.
+- **`--no-input`, `CI=true` or `PROTOSTAR_NO_INPUT=1` say never to ask** (`Terminal.NoInput`), even on a terminal: a
+  container started with `docker -t` has one, and waited at a question until it was killed. `--no-input` is global:
+  `Program` takes it off the command line, so no command declares it.
+- **`Terminal.Confirm(question, safeDefault)`** asks a yes or no. Give it the answer that changes nothing, or least:
+  when it cannot ask, it takes that answer and says so on one line, `Back up now? No: the default, as --no-input was
+  given.` A question with no safe default, such as a delete, checks `CanAsk` first and stops with what to pass instead.
+- **`Terminal.WhyNotAsked`** ends that sentence: "Not deleted: confirmation is needed and {why}. Pass --yes to delete
+  without asking." It names the option or variable, or says there is no terminal to ask on.
+- **`PlanView.Ask(question, yesByDefault)`** asks under a plan through `Terminal.Confirm`, so it never waits either: without a
+  person to ask it prints the plan, then `Go ahead? Yes: the default, as CI is set.`
+- **`Terminal.Prompt(prompt)`** shows any other prompt, only after `CanAsk`: a typed value has no default to take.
+- **`Terminal.InputRedirected`** is standard input as data (`--token-stdin`, a hook's payload), never whether to ask.
 
 ## Words
 

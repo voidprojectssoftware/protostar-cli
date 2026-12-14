@@ -236,21 +236,27 @@ internal sealed class SessionsDeleteCommand : AsyncCommand<SessionsDeleteCommand
         [Description("Delete without asking. Needed when input is not a terminal, and only accepted with the session's whole id.")]
         public bool Yes { get; init; }
 
+        [CommandOption("--json")]
+        [Description("Print the session deleted as JSON, its `sessions list --json` record, for agents and scripts. Needs --yes, as nothing is asked.")]
+        public bool Json { get; init; }
+
         public override ValidationResult Validate() =>
-            string.IsNullOrWhiteSpace(Id) ? ValidationResult.Error("Give a session id. Run `protostar sessions list` to see them.") : ValidationResult.Success();
+            string.IsNullOrWhiteSpace(Id) ? ValidationResult.Error("Give a session id. Run `protostar sessions list` to see them.")
+            : Json && !Yes ? ValidationResult.Error("--json needs --yes: nothing is asked, and a delete cannot be undone.")
+            : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var id = settings.Id.Trim();
         var found = await Waiting.ForAsync($"Looking for the session on {Waiting.Registry(settings.Registry)}", () => _delete.FindAsync(settings.Registry, settings.Harness, settings.HarnessHome, id, cancellation));
-        if (SessionDeletePresenter.RenderFind(found, id, _catalog) is { } failed)
+        if (SessionDeletePresenter.RenderFind(found, id, _catalog, settings.Json) is { } failed)
             return failed;
         // The session's whole id is as whole as its key, which --yes asks for.
         var named = found.Session.Id is { } registryId && Guid.TryParse(id, out var given) && given == registryId ? found.Session.Key : id;
-        if (SessionDeletePresenter.Confirm(found, named, settings.Yes, Console.IsInputRedirected) is { } declined)
+        if (SessionDeletePresenter.Confirm(found, named, settings.Yes, !Terminal.CanAsk, settings.Json) is { } declined)
             return declined;
-        return SessionDeletePresenter.RenderDelete(await Waiting.ForAsync($"Deleting the session from {Waiting.Registry(settings.Registry)}", () => _delete.DeleteAsync(found, cancellation)));
+        return SessionDeletePresenter.RenderDelete(await Waiting.ForAsync($"Deleting the session from {Waiting.Registry(settings.Registry)}", () => _delete.DeleteAsync(found, cancellation)), settings.Json);
     }
 }
 

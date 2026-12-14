@@ -70,16 +70,25 @@ internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Set
         [Description("Keep this machine's files, without asking. Without --local or this, a terminal is asked and a script keeps them.")]
         public bool KeepLocal { get; init; }
 
+
+        [CommandOption("--json")]
+        [Description("Print the delete as JSON, for agents and scripts. Needs --yes, as nothing is asked; with --local the copies removed are listed.")]
+        public bool Json { get; init; }
+
         /// <summary>What to do with this machine's files: remove (true), keep (false), or ask (<c>null</c>).</summary>
         public bool? RemoveLocal => Local ? true : KeepLocal ? false : null;
 
         public override ValidationResult Validate() =>
-            Local && KeepLocal ? ValidationResult.Error("Give --local or --keep-local, not both.") : ValidateNamed(Name);
+            Local && KeepLocal ? ValidationResult.Error("Give --local or --keep-local, not both.")
+            : Json && !Yes ? ValidationResult.Error("--json needs --yes: nothing is asked, and a delete cannot be undone.")
+            : ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var found = await Waiting.ForAsync($"Looking for the agent on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name) with { Changes = true }, cancellation));
+        if (settings.Json)
+            return await DeleteJsonAsync(found, settings.Local, cancellation);
         if (AgentChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
         if (AgentChangePresenter.ConfirmDelete(found.Target!, settings.Yes, !Terminal.CanAsk, settings.RemoveLocal) is { } declined)
@@ -88,6 +97,18 @@ internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Set
         var code = AgentChangePresenter.RenderDelete(deleted, settings.Yes, !Terminal.CanAsk, settings.RemoveLocal);
         var remove = AgentChangePresenter.AskToRemoveCopies(deleted, settings.Yes, !Terminal.CanAsk, settings.RemoveLocal);
         return remove.Count == 0 ? code : SkillChangePresenter.RenderRemovedCopies(_changes.RemoveCopies(deleted.Target.Registry, remove));
+    }
+
+    // --json, with --yes: nothing is asked, and only --local removes this machine's files.
+    private async Task<int> DeleteJsonAsync(AgentTargetResult found, bool local, CancellationToken cancellation)
+    {
+        if (AgentChangePresenter.FindFailureJson(found, _catalog) is { } failed)
+            return failed;
+        var deleted = await _changes.DeleteAsync(found.Target!, cancellation);
+        var removed = deleted.Error is null && local
+            ? _changes.RemoveCopies(deleted.Target.Registry, [.. deleted.Target.Copies.Where(c => !c.HasLocalChanges)])
+            : [];
+        return AgentChangePresenter.RenderDeleteJson(deleted, removed);
     }
 }
 

@@ -12,7 +12,7 @@ namespace Protostar.Cli.Infrastructure;
 /// argument, <c>--channel other</c>), <see cref="OptionGuard"/>'s refusals, and the checks <c>Program.cs</c> makes before
 /// Spectre parses. The text for people goes to standard error, never standard output, so <c>| jq</c> never reads prose.
 /// With <c>--json</c> anywhere on the line the message is the error object every <c>--json</c> command writes, with the
-/// code <see cref="Code"/>: on standard error, and on standard output once the run ends (<see cref="EndJsonOutput"/>). The exit code is <see cref="ExitCode"/>, the usual one for a usage error.
+/// code <see cref="Code"/>, on standard output once the run ends (<see cref="EndJsonOutput"/>), and standard error is empty. The exit code is <see cref="ExitCode"/>, the usual one for a usage error.
 /// </para>
 /// <para>
 /// The one exception is <c>capture</c>, which only the harness's hooks run. Claude Code reads a hook's exit code 2 as

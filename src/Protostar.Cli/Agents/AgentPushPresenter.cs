@@ -14,8 +14,8 @@ internal static class AgentPushPresenter
     /// <param name="catalog">Names harnesses in failure messages.</param>
     /// <param name="record">Takes the run's capture record when it left nothing failed (<see cref="Capture.CapturePresenter.RecordSettled"/>).</param>
     /// <param name="json">
-    /// Print one JSON array of <see cref="AgentJson.PushRecord"/>s instead of the table, and the error object on standard error
-    /// when the run stopped early (then the error object is all standard output has, too: SessionsJson.EndOutput) or an agent did not reach the registry (<c>incomplete</c>).
+    /// Print one JSON array of <see cref="AgentJson.PushRecord"/>s instead of the table. When the run stopped early, the
+    /// error object is all standard output has (SessionsJson.EndOutput); an agent that did not reach the registry makes the exit code 1 (<c>incomplete</c>).
     /// </param>
     public static int Render(AgentPushRunResult result, IHarnessCatalog catalog, Action<Capture.CaptureRecord> record, bool json = false)
     {

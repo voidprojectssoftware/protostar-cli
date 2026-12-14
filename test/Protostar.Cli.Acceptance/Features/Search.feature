@@ -7,7 +7,7 @@ Feature: Search my sessions and memory
     When I run protostar with "search parentUuid --json --registry https://not-signed-in.invalid"
     Then the exit code is 1
     And standard output is the JSON error "not_signed_in"
-    And standard error is a JSON error with code "not_signed_in"
+    And standard error is empty
 
   Scenario: An unknown kind is refused before anything runs
     When I run protostar with "search parentUuid --kind skills"

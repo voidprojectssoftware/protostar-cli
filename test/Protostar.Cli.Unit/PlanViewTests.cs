@@ -1,3 +1,4 @@
+using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 using Xunit;
 
@@ -97,6 +98,7 @@ public sealed class PlanViewTests
         });
         inner.Profile.Width = 160;
         bool answer;
+        using (Terminal.AssumeTerminal())
         using (FlowConsole.Capture(new Answering(inner, key)))
             answer = Sample().Ask("Go ahead?", yesByDefault: true);
 
