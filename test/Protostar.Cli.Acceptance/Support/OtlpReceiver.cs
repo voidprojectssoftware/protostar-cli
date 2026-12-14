@@ -122,9 +122,9 @@ public sealed class OtlpReceiver : IDisposable
             }
             catch (SocketException ex) when (!_stop.IsCancellationRequested)
             {
-                // A connection reset before it was accepted fails that one accept on Windows (WSAECONNRESET), as a hook
-                // that exits at its deadline resets its own. Ending the loop there stopped every later export from
-                // being received, the detached pushes' among them (cli#282), so it goes on to the next.
+                // An accept can fail for one connection, on Windows for one its client reset before it was accepted
+                // (WSAECONNRESET). Ending the loop there stopped every later export from being received, the detached
+                // pushes' among them, which went missing in 27 of 250 suite runs on windows-latest before this (cli#282).
                 lock (_events)
                     _events.Add($"{DateTime.UtcNow:HH:mm:ss.fff} accept failed: {ex.SocketErrorCode}");
                 continue;
