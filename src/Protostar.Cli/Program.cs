@@ -225,7 +225,7 @@ app.Configure(config =>
     config.AddCommand<InstallCommand>(Named("install"))
         .WithDescription("Install protostar to a per-user directory and add it to PATH.");
     config.AddCommand<UpdateCommand>(Named("update"))
-        .WithDescription("Replace this protostar with the newest release. --check only looks.");
+        .WithDescription("Replace this protostar with the newest release. --check only looks; --version X installs exactly that release, older or newer.");
     config.AddCommand<ChangelogCommand>(Named("changelog"))
         .WithDescription("Print this version's release notes, from the changelog built into it. --since VERSION prints every release after VERSION.")
         .WithExample("changelog", "--since", "0.9.0");
@@ -301,7 +301,7 @@ app.Configure(config =>
         agents.AddCommand<AgentsDiffCommand>("diff")
             .WithDescription("Compare two versions of an agent: a unified diff of its file. Defaults to the previous version against the current one.");
         agents.AddCommand<AgentsRenameCommand>("rename")
-            .WithDescription("Rename an agent in the registry, keeping its history; this machine's copies get the new `name:` line and stay where they are.");
+            .WithDescription("Rename an agent in the registry, keeping its history. This machine's copies get the new `name:` line, and a file named after the agent is renamed to match.");
         agents.AddCommand<AgentsDeleteCommand>("delete")
             .WithDescription("Delete an agent and all its versions from the registry. Local files are never deleted.");
         agents.AddCommand<AgentsDismissCommand>("dismiss")

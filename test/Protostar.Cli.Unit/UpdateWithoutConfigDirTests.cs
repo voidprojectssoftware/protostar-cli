@@ -51,7 +51,7 @@ public sealed class UpdateWithoutConfigDirTests : IDisposable
         File.WriteAllText(path, "#!/bin/sh\necho 0.5.0\n");
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
-        var result = await new UpdateService(Build("0.5.0") with { ExecutablePath = path }, new Feed("0.6.0")).RunAsync(null, false, null, CancellationToken.None);
+        var result = await new UpdateService(Build("0.5.0") with { ExecutablePath = path }, new Feed("0.6.0")).RunAsync(null, null, false, null, CancellationToken.None);
 
         Assert.Equal(UpdateOutcome.Updated, result.Outcome);
         Assert.Contains("0.6.0", File.ReadAllText(path));
@@ -69,6 +69,8 @@ public sealed class UpdateWithoutConfigDirTests : IDisposable
             Asked++;
             return Task.FromResult(new Release(ReleaseVersion.Parse(newest)!, "tag", "asset", 1, ""));
         }
+
+        public Task<Release> FindVersionAsync(ReleaseVersion version, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task DownloadAsync(Release release, string path, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken) =>
             File.WriteAllTextAsync(path, $"#!/bin/sh\necho {newest}\n", cancellationToken);
