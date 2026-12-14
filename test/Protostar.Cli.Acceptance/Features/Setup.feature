@@ -41,6 +41,19 @@ Feature: Setting up a machine in one command
       | current |
       | expired |
 
+  # cli#307. One record per step, in the shape sync --json uses; what each step does against a registry that answers is in
+  # SetupServiceTests (Setup_json_has_one_record_per_step_with_its_outcome_and_message).
+  Scenario: setup --json prints one object with a record per step, and nothing else on standard output
+    Given a fake claude-code harness
+    When I run protostar with "setup --registry https://127.0.0.1:1 --harness-home {harnessHome} --json"
+    Then the exit code is 1
+    And standard output is a JSON object whose steps are "signIn, hooks, skills, agents, memory, configuration, mcp, sessions"
+    And standard output is a JSON object whose every step has "outcome" and "message"
+    And standard output is a JSON object whose "ok" is "false"
+    And standard error is a JSON error with code "incomplete"
+    And standard output holds no escape codes
+    And the harness settings contain "capture --hook"
+
   Scenario: An invalid registry URL stops before any step
     When I run protostar with "setup --registry not-a-url"
     Then the exit code is 1
