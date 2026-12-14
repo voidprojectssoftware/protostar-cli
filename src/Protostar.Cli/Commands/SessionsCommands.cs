@@ -93,7 +93,10 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
             LoadedProgram.LoadAll();
             var throttle = settings.Throttle is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
             var one = new SessionSyncRequest(settings.Registry, settings.Harness, settings.HarnessHome, session, null, throttle);
-            var exit = CapturePresenter.RenderBackgroundPush(await _sessions.SyncAsync(one, null, cancellation), Console.Out, CaptureLog.Append, CaptureRecords.Append);
+            var pushed = await _sessions.SyncAsync(one, null, cancellation);
+            if (pushed.Throttled)
+                CliActivity.Skipped();
+            var exit = CapturePresenter.RenderBackgroundPush(pushed, Console.Out, CaptureLog.Append, CaptureRecords.Append);
             // The session itself went whatever the cluster: history is always backed up.
             var memory = await _memory.PushAsync(
                 new MemoryPushRequest(settings.Registry, settings.HarnessHome, session) { Cluster = _clusters.ForHook(settings.Registry) }, cancellation);

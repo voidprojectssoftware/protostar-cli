@@ -23,8 +23,26 @@ internal static class CliAttributes
     /// <summary>The command path as registered, such as <c>skills push</c>: never an argument or an option's value.</summary>
     public const string Command = "protostar.command";
 
-    /// <summary>The command's low-cardinality result: <c>ok</c> or <c>failed</c>.</summary>
+    /// <summary>
+    /// The command's low-cardinality result: <c>ok</c> or <c>failed</c>, or <c>skipped</c> for a hook's push that its
+    /// throttle skipped.
+    /// </summary>
     public const string Outcome = "protostar.outcome";
+
+    /// <summary>The harness event a hook ran for (<c>PostToolUse</c>, <c>Stop</c>, <c>SessionEnd</c>): a PascalCase event name, never the payload.</summary>
+    public const string HookEvent = "protostar.hook.event";
+
+    /// <summary>
+    /// What a hook did, from a fixed set: <c>skill-backed-up</c>, <c>session-handed-off</c>, <c>changes-handed-off</c>,
+    /// <c>ignored</c> or <c>failed</c>.
+    /// </summary>
+    public const string CaptureAction = "protostar.capture.action";
+
+    /// <summary>The kind of resource acted on, from registry ADR 0011's fixed set (<c>skill</c>, <c>session</c>, ...).</summary>
+    public const string ResourceKind = "protostar.resource.kind";
+
+    /// <summary>The name of the one resource acted on, as the user named it (a skill's name): a name, never a path or its content.</summary>
+    public const string ResourceName = "protostar.resource.name";
 
     /// <summary>The name of the <c>exception</c> event, from the semantic conventions for recording errors.</summary>
     public const string ExceptionEvent = "exception";

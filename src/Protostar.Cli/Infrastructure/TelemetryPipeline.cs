@@ -22,6 +22,9 @@ internal static class TelemetryPipeline
     /// <summary>The service name every span and record carries.</summary>
     public const string ServiceName = "protostar";
 
+    /// <summary>The MCP SDK's source, whose server span (<c>tools/call search</c>) is each request's root in <c>mcp</c>.</summary>
+    public const string McpSourceName = "Experimental.ModelContextProtocol";
+
     /// <summary>Starts building both providers on the thread pool and returns at once.</summary>
     /// <remarks>
     /// Building them costs a short process most of what telemetry costs (about 150 ms on the dev VM, ADR 0006's probe),
@@ -38,9 +41,11 @@ internal static class TelemetryPipeline
             .AddService(ServiceName, serviceVersion: CliInfo.Version, autoGenerateServiceInstanceId: false)
             .AddTelemetrySdk();
 
+        // mcp has no root: the MCP SDK's server span for each request is the root of its own trace (ADR 0006).
+        string[] sources = hasRoot ? [CliActivity.SourceName] : [CliActivity.SourceName, McpSourceName];
         var tracer = Task.Run(() => Sdk.CreateTracerProviderBuilder()
             .SetResourceBuilder(Resource())
-            .AddSource(CliActivity.SourceName)
+            .AddSource(sources)
             .AddHttpClientInstrumentation(options => options.FilterHttpRequestMessage = UntracedHttp.IsTraced)
             .AddOtlpExporter(options => Configure(options, endpoint.Endpoint, protocol, "v1/traces", deadline))
             .Build());
@@ -93,6 +98,7 @@ internal static class TelemetryPipeline
         var root = CliActivity.Source.StartActivity(ServiceName, ActivityKind.Internal, parent);
         root?.SetTag(CliAttributes.ProcessExecutableName, ServiceName);
         root?.SetTag(CliAttributes.ProcessPid, Environment.ProcessId);
+        CliActivity.Root = root;
         return root;
     }
 
@@ -155,7 +161,9 @@ internal static class TelemetryPipeline
             if (_root is null)
                 return;
             _root.SetTag(CliAttributes.ProcessExitCode, exitCode);
-            _root.SetTag(CliAttributes.Outcome, exitCode == 0 ? "ok" : "failed");
+            // A command that said what it did (a push its throttle skipped) keeps that outcome when it exits 0.
+            if (exitCode != 0 || _root.GetTagItem(CliAttributes.Outcome) is null)
+                _root.SetTag(CliAttributes.Outcome, exitCode == 0 ? "ok" : "failed");
             if (exitCode != 0)
             {
                 // An exception already named its type; otherwise the CLI conventions ask for the exit code.
