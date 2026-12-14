@@ -16,9 +16,13 @@ namespace Protostar.Cli.Harness.ClaudeCode;
 /// <para>
 /// MCP servers go through Claude Code's own <c>claude mcp</c>, never by editing <c>~/.claude.json</c>, which a running
 /// Claude Code rewrites. <c>add-json</c> refuses a name that is taken, so a changed server is removed and added again, and
-/// put back as it was if the add fails. The JSON is an argument, not standard input, because Claude Code refuses to read a
-/// server from standard input inside one of its own sessions. Without a <c>claude</c> command nothing runs and the commands
-/// are handed back.
+/// put back as it was if the add fails. The JSON goes on standard input, so no secret value is ever in the process list;
+/// <see cref="Mcp.ClaudeCommand"/> runs <c>claude</c> without the variables that make it refuse standard input inside a
+/// Claude Code session. Without a <c>claude</c> command nothing runs and the commands are handed back.
+/// </para>
+/// <para>
+/// A settings <c>env</c> value is written only by <c>config secrets</c>, with the value typed on this machine, into the
+/// <c>env</c> block of <c>settings.json</c> by the same read-change-write as every other key.
 /// </para>
 /// <para>
 /// Files are written through a temporary file, only under the config folder and never into a part of it a snapshot never
@@ -33,7 +37,7 @@ internal sealed partial class ClaudeCodeHarness
     public IReadOnlyList<ConfigurationWriteOutcome> WriteConfiguration(HarnessLocation location, IReadOnlyList<ConfigurationWrite> writes)
     {
         var outcomes = new List<ConfigurationWriteOutcome>();
-        outcomes.AddRange(WriteSettings(location, writes.Where(w => w.Kind is "setting" or "hook").ToList()));
+        outcomes.AddRange(WriteSettings(location, writes.Where(w => w.Kind is "setting" or "hook" or "env").ToList()));
         foreach (var write in writes.Where(w => w.Kind == "file"))
             outcomes.Add(WriteFile(location, write));
         foreach (var write in writes.Where(w => w.Kind == "mcp-server"))
@@ -65,6 +69,14 @@ internal sealed partial class ClaudeCodeHarness
                     root.Remove(name);
                 else
                     root[name] = write.Value?.DeepClone();
+            }
+            else if (write.Kind == "env")
+            {
+                // Only config secrets writes one, with the value typed on this machine; a pull never writes an env value.
+                var name = write.Key["settings/env/".Length..];
+                if (root["env"] is not JsonObject env)
+                    root["env"] = env = new JsonObject();
+                env[name] = write.Value?.DeepClone();
             }
             else
             {

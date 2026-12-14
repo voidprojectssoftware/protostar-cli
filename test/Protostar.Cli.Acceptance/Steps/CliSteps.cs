@@ -218,6 +218,25 @@ public sealed partial class CliSteps : IDisposable
     public void ThenStandardOutputHoldsNoEscapeCodes() =>
         Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
 
+    // A config folder of the scenario's own whose apply ledger says a pull of SOURCE into the fake harness held these back.
+    [Given("a pull from {string} into the harness held back:")]
+    public void GivenAPullHeldBack(string source, string heldBack)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "protostar-accept-ledger-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var record = new JsonObject
+        {
+            ["name"] = source,
+            ["version"] = 1,
+            ["appliedAt"] = "2026-12-14T00:00:00+00:00",
+            ["entries"] = new JsonObject(),
+            ["heldBack"] = JsonNode.Parse(heldBack),
+        };
+        var key = $"https://registry.test|{Path.TrimEndingDirectorySeparator(Path.GetFullPath(_harness.ConfigDir))}|machine:{source}";
+        File.WriteAllText(Path.Combine(dir, "config-ledger.json"), new JsonObject { [key] = record }.ToJsonString());
+        CliRunner.ConfigDirOverride.Value = dir;
+    }
+
     // A config folder of the scenario's own, holding the record WhatsNewNotice keeps (ADR 0005).
     [Given("this machine last ran protostar {string}")]
     public void GivenThisMachineLastRan(string version)
@@ -264,6 +283,10 @@ public sealed partial class CliSteps : IDisposable
     [Then("the harness settings contain {string}")]
     public void ThenTheHarnessSettingsContain(string text) =>
         Assert.Contains(text, _harness.ReadSettings());
+
+    [Then("the harness settings do not contain {string}")]
+    public void ThenTheHarnessSettingsDoNotContain(string text) =>
+        Assert.DoesNotContain(text, _harness.ReadSettings());
 
     [Then("the harness has no settings file")]
     public void ThenTheHarnessHasNoSettingsFile() =>

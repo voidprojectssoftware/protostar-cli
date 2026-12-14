@@ -1026,9 +1026,9 @@ still backs a dismissed copy up as a separate agent.
 
 Back up this machine's Claude Code setup to the registry as this machine's **snapshot**: its settings, its hooks, its MCP
 servers and its instruction files, entry by entry. Each machine has its own snapshot, and every change to it is a new
-version. Secret values never leave the machine: only their names do. The commands need a registry that lists the
-`config-snapshots` capability, and refuse one that lists none. All of them take `--registry <URL>`. With a read-only
-access token, only `list`, `show`, `diff` and `pull` work.
+version. Secret values never leave the machine: only their names do, and `config secrets` fills in what a machine lacks. The
+commands that use the registry need one that lists the `config-snapshots` capability, refuse one that lists none, and take `--registry <URL>`. With a read-only
+access token, only `list`, `show`, `diff` and `pull` work, and `secrets`, which asks no registry.
 
 What a snapshot holds, from Claude Code's files:
 
@@ -1209,6 +1209,63 @@ conflict is left unwritten or an MCP server could not be written. What each pull
 | `--harness-home <DIR>` | Apply to the setup in this folder instead of `~/.claude`. `.claude.json` is then read, and `claude` run, with this folder as `CLAUDE_CONFIG_DIR`. |
 | `-y`, `--yes` | Write without asking, the entries tied to the other machine included. Needed without a terminal. |
 | `--force` | In a conflict, write the other machine's side. |
+
+### `protostar config secrets` {#config-secrets}
+
+Type in the secret values a pulled setup held back and this machine lacks, one at a time, at a hidden prompt. Each is
+asked by name, with where it goes: the `env` block of `settings.json`, or an MCP server's `env` or `headers`. A value is
+written on this machine only. Nothing is sent to the registry: the command asks no registry at all, so it works signed
+out and offline.
+
+It knows what to ask from the record of earlier pulls (`~/.protostar/config-ledger.json`), which keeps the names of the
+values each source held back, never a value. A value is missing when its place is here and empty: a settings `env` name
+`settings.json` lacks, or an `env` or header name an MCP server here lacks. A server this machine does not have (a pull
+did not write it) is not asked about. A pull made by an older protostar recorded no names: pull again first.
+
+```console
+$ protostar config secrets
+Secret values this machine has none for (the registry never holds them):
+  mcp/api/headers/Authorization  MCP server api's headers, from laptop
+  mcp/github/env/GITHUB_TOKEN  MCP server github's env, from laptop
+  settings/env/API_KEY  the env block of settings.json, from laptop
+! Held back whole, so they cannot be filled in here:
+  file/hooks/deploy.sh  (github-token, on laptop)
+Move each secret into an environment variable the script or setting reads, then push from the machine that has it.
+
+Type each value; it is not shown. Leave one empty to skip it.
+Authorization for MCP server api's headers:
+GITHUB_TOKEN for MCP server github's env:
+API_KEY for the env block of settings.json:
+✓ Set 2 values on this machine. Nothing was sent to the registry.
+  mcp/github/env/GITHUB_TOKEN
+  settings/env/API_KEY
+    ran claude mcp remove --scope user github
+    ran claude mcp add-json --scope user github -  (the JSON on standard input)
+! Skipped, still missing: mcp/api/headers/Authorization.
+Run `protostar config secrets` again to set it.
+```
+
+- **Hidden:** nothing typed is shown, not even as `*`. No value is printed, logged, or put in `--json`.
+- **An empty answer skips** the value. It stays listed for the next run.
+- **Settings `env` values** go into `settings.json` the way `config pull` writes it: read, changed, and written through a
+  temporary file, keeping every other key.
+- **MCP values** go through Claude Code's own command, as `config pull` writes a server: the server as this machine has
+  it, with the new values added, is removed and added again with `claude mcp add-json --scope user NAME -` (or
+  `--scope local`, in the checkout the pull wrote it in), the JSON on standard input, so no value is ever in the process
+  list. If `claude` fails, the server is put back as it was and the command to run yourself is printed, with each value
+  as a placeholder.
+- **A file held back whole** (a script with a secret in it), or a value a secret pattern found elsewhere, cannot be
+  typed in: putting the secret back would leave a script that holds it again. It is listed with the advice to move the
+  secret into an environment variable the script reads.
+- A later `config pull` keeps every value set here, as it keeps all of this machine's secret values.
+
+Without a terminal it lists what is missing, asks nothing and exits `1`. It also exits `1` when a value could not be
+written. Otherwise it exits `0`, values skipped included.
+
+| Option | |
+|---|---|
+| `--harness-home <DIR>` | Fill in the setup in this folder instead of `~/.claude`. `.claude.json` is then read, and `claude` run, with this folder as `CLAUDE_CONFIG_DIR`. |
+| `--json` | Print the [missing values' names](json-output.md#config-secrets) and ask nothing. Never prints a value. |
 
 ### `protostar config delete --machine <MACHINE>`
 
