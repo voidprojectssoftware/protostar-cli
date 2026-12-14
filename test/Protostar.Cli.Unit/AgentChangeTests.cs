@@ -32,7 +32,13 @@ public sealed class AgentChangeTests : IDisposable
         Directory.CreateDirectory(_b.Home);
     }
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose()
+    {
+        // git writes its objects read-only, which Windows will not delete.
+        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(_root, recursive: true);
+    }
 
     private string Repo => Path.Combine(_root, "repo");
 
@@ -78,16 +84,19 @@ public sealed class AgentChangeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_rename_rewrites_the_name_line_here_in_place_and_an_unedited_copy_elsewhere_follows_on_pull()
+    public async Task A_rename_rewrites_the_name_line_here_and_moves_the_file_and_an_unedited_copy_elsewhere_follows_on_pull()
     {
         var (onA, onB) = await OnBothMachines("reviewer");
+        var movedTo = Path.Combine(_a.Agents, "code-reviewer.md");
 
         var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
 
         Assert.Equal("code-reviewer", result.NewName);
-        Assert.Equal(new LocalAgentRename(onA, true, null), Assert.Single(result.Copies));
-        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(onA));
-        Assert.Equal(("code-reviewer", 1), (_a.Ledger.Get(Registry, onA)!.Name, _a.Ledger.Get(Registry, onA)!.Version));
+        Assert.Equal(new LocalAgentRename(onA, true, null, MovedTo: movedTo), Assert.Single(result.Copies));
+        Assert.False(File.Exists(onA));
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(movedTo));
+        Assert.Null(_a.Ledger.Get(Registry, onA));
+        Assert.Equal(("code-reviewer", 1), (_a.Ledger.Get(Registry, movedTo)!.Name, _a.Ledger.Get(Registry, movedTo)!.Version));
         Assert.Equal("code-reviewer", Assert.Single(await Listed()).Name);
 
         // A: nothing to push and nothing to pull, by hand or from the hook.
@@ -149,10 +158,11 @@ public sealed class AgentChangeTests : IDisposable
         Assert.Equal(AgentPushStatus.Refused, Assert.Single((await Push(_a, fromHook: true)).Entries).Outcome.Status);
 
         var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "senior-reviewer", CancellationToken.None);
+        var movedTo = Path.Combine(_a.Agents, "senior-reviewer.md");
 
         Assert.Equal("senior-reviewer", result.NewName);
-        Assert.Equal(new LocalAgentRename(onA, true, null, AlreadyNamed: true), Assert.Single(result.Copies));
-        Assert.Equal(new AgentLedgerEntry(AgentPushService.Hash(File.ReadAllBytes(onA)), 1, "senior-reviewer", null), _a.Ledger.Get(Registry, onA));
+        Assert.Equal(new LocalAgentRename(onA, true, null, AlreadyNamed: true, MovedTo: movedTo), Assert.Single(result.Copies));
+        Assert.Equal(new AgentLedgerEntry(AgentPushService.Hash(File.ReadAllBytes(movedTo)), 1, "senior-reviewer", null), _a.Ledger.Get(Registry, movedTo));
         Assert.Equal(AgentPushStatus.Unchanged, Assert.Single((await Push(_a)).Entries).Outcome.Status);
         Assert.Equal(AgentPullStatus.UpToDate, Assert.Single((await Pull(_a)).Entries).Status);
 
@@ -173,7 +183,7 @@ public sealed class AgentChangeTests : IDisposable
         _api.Bases.Clear();
         var pushed = Assert.Single((await Push(_a)).Entries).Outcome;
 
-        Assert.Equal(new LocalAgentRename(onA, true, null, AlreadyNamed: true, Edited: true), Assert.Single(result.Copies));
+        Assert.Equal(new LocalAgentRename(onA, true, null, AlreadyNamed: true, Edited: true, MovedTo: Path.Combine(_a.Agents, "senior-reviewer.md")), Assert.Single(result.Copies));
         Assert.Equal((AgentPushStatus.Created, 2), (pushed.Status, pushed.Version));
         Assert.Equal([1], _api.Bases);
         await Pull(_b);
@@ -225,6 +235,74 @@ public sealed class AgentChangeTests : IDisposable
         Assert.Empty(result.Copies);
         Assert.Equal(FakeAgentApi.File("reviewer", "v1"), File.ReadAllText(onA));
         Assert.Equal("reviewer", _a.Ledger.Get(Registry, onA)!.Name);
+    }
+
+    [Fact]
+    public async Task A_rename_leaves_a_file_where_it_is_when_the_new_path_is_taken_and_says_why()
+    {
+        var (onA, _) = await OnBothMachines("reviewer");
+        var taken = Write(Path.Combine(_a.Agents, "code-reviewer.md"), "someone else's file");
+
+        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
+
+        var copy = Assert.Single(result.Copies);
+        Assert.Equal((true, null, "code-reviewer.md is already beside it"), (copy.Renamed, copy.MovedTo, copy.StayedBecause));
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(onA));
+        Assert.Equal("someone else's file", File.ReadAllText(taken));
+        Assert.Equal("code-reviewer", _a.Ledger.Get(Registry, onA)!.Name);
+    }
+
+    [Fact]
+    public async Task A_rename_leaves_a_file_git_tracks_where_it_is_and_points_at_git_mv()
+    {
+        var (onA, _) = await OnBothMachines("reviewer");
+        Git(_a.Agents, "init", "-q");
+        Git(_a.Agents, "add", "reviewer.md");
+
+        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
+
+        var copy = Assert.Single(result.Copies);
+        Assert.Equal((true, (string?)null), (copy.Renamed, copy.MovedTo));
+        Assert.Contains("git mv", copy.StayedBecause);
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(onA));
+    }
+
+    private static void Git(string directory, params string[] arguments)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = directory, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
+        using var process = System.Diagnostics.Process.Start(start)!;
+        var error = process.StandardError.ReadToEnd();
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.True(process.ExitCode == 0, $"git {string.Join(' ', arguments)} failed: {error}");
+    }
+
+    [Fact]
+    public async Task A_rename_leaves_a_file_named_otherwise_where_it_is_without_a_word()
+    {
+        var onA = Write(Path.Combine(_a.Agents, "mine.md"), FakeAgentApi.File("reviewer", "v1"));
+        await Push(_a);
+
+        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
+
+        Assert.Equal(new LocalAgentRename(onA, true, null), Assert.Single(result.Copies));
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(onA));
+    }
+
+    [Fact]
+    public async Task Removing_copies_after_a_delete_deletes_the_files_and_forgets_their_records()
+    {
+        var (onA, _) = await OnBothMachines("reviewer");
+        var target = await Find(_a, "reviewer");
+        await Changes(_a).DeleteAsync(target, CancellationToken.None);
+
+        var removed = Changes(_a).RemoveCopies(Registry, target.Copies);
+
+        Assert.Equal([(onA, (string?)null)], removed);
+        Assert.False(File.Exists(onA));
+        Assert.Null(_a.Ledger.Get(Registry, onA));
     }
 
     [Fact]

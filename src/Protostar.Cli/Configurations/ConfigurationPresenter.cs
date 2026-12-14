@@ -266,7 +266,7 @@ internal static partial class ConfigurationPresenter
     }
 
     // A line of a unified diff, coloured by what it does; the leading +, - or space says the same without colour.
-    private static string DiffLine(string line) => line switch
+    internal static string DiffLine(string line) => line switch
     {
         _ when line.StartsWith("+++", StringComparison.Ordinal) || line.StartsWith("---", StringComparison.Ordinal) => $"[{Theme.Muted}]{Markup.Escape(line)}[/]",
         _ when line.StartsWith("@@", StringComparison.Ordinal) => $"[{Theme.Muted}]{Markup.Escape(line)}[/]",

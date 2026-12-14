@@ -81,6 +81,6 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         var result = await Waiting.ForAsync($"Looking for skills on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));
         return SkillPullPresenter.RegistryNotAsked(result.Failure)
             ? SkillPullPresenter.RenderLocal(Here(), settings.Names, result, _catalog, settings.Json)
-            : SkillPullPresenter.RenderList(result, _catalog, settings.Json);
+            : SkillPullPresenter.RenderList(result, _catalog, settings.Json, settings.Names);
     }
 }

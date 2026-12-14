@@ -20,9 +20,14 @@ internal static class SkillChangePresenter
     /// <param name="target">The skill to delete.</param>
     /// <param name="yes"><c>--yes</c>: go ahead without asking.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
-    /// <remarks>Without <c>--yes</c> and with no terminal to ask on, it refuses rather than waiting for an answer that never comes.</remarks>
+    /// <remarks>
+    /// With <c>--yes</c> it shows nothing: the choice is made. Without it and with no terminal to ask on, it refuses rather than
+    /// waiting for an answer that never comes.
+    /// </remarks>
     public static int? ConfirmDelete(SkillTarget target, bool yes, bool inputRedirected)
     {
+        if (yes)
+            return null;
         AnsiConsole.MarkupLine($"This deletes the {Describe(target)} from [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/], {Versions(target.Skill.Version)}. It cannot be undone.");
         foreach (var copy in target.Copies)
         {
@@ -33,8 +38,6 @@ internal static class SkillChangePresenter
         if (target.Copies.Count > 0)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]Local copies are not deleted: only the registry's copy goes.[/]");
 
-        if (yes)
-            return null;
         if (inputRedirected)
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
@@ -48,21 +51,73 @@ internal static class SkillChangePresenter
     }
 
     /// <summary>Renders a delete and returns the exit code: 0 when the skill is gone, 1 when the registry refused.</summary>
-    public static int RenderDelete(SkillDeleteResult result)
+    /// <param name="result">The delete.</param>
+    /// <param name="yes"><c>--yes</c>: one line, as the user already knows what a delete does.</param>
+    /// <param name="inputRedirected">Standard input is not a terminal, so <see cref="AskToRemoveCopies"/> will not ask.</param>
+    public static int RenderDelete(SkillDeleteResult result, bool yes = false, bool inputRedirected = true)
     {
+        var brief = yes;
         if (result.Error is { } error)
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: {Markup.Escape(error)}[/]");
             return 1;
         }
 
-        AnsiConsole.MarkupLine($"Deleted the {Describe(result.Target)} and its versions from [{Theme.Muted}]{Markup.Escape(Authority(result.Target.Registry))}[/].");
+        var kept = result.Target.Copies.Count switch
+        {
+            0 => "",
+            1 => " This machine's copy is kept.",
+            var n => $" This machine's {n} copies are kept.",
+        };
+        AnsiConsole.MarkupLine($"Deleted the {Describe(result.Target)} and its versions from [{Theme.Muted}]{Markup.Escape(Authority(result.Target.Registry))}[/].{(brief ? kept : "")}");
+        if (brief)
+            return 0;
+        if (Offered(result, yes, inputRedirected).Count > 0)
+        {
+            // The question that follows is about the local copies, so only what the registry does is said here.
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]The registry remembers the delete. A push or setup, here or on another machine, will not upload it again.[/]");
+            return 0;
+        }
+
         AnsiConsole.MarkupLine(result.Target.Copies.Count == 0
             ? $"[{Theme.Muted}]No local copy was touched.[/]"
             : $"Local {(result.Target.Copies.Count == 1 ? "copy is" : "copies are")} untouched: {Markup.Escape(string.Join(", ", result.Target.Copies.Select(c => c.Path)))}. " +
               "The registry remembers the delete, so a push or setup here or on another machine does not upload it again: `protostar skills list` lists such copies as gone from the registry. " +
               "Remove a copy you no longer want; `protostar skills push NAME --force` restores it on purpose.");
         return 0;
+    }
+
+    /// <summary>After a delete, asks whether to remove this machine's copies too (default no); returns the copies to remove.</summary>
+    /// <param name="result">The delete.</param>
+    /// <param name="yes"><c>--yes</c>: nothing is asked and nothing more removed, as a script did not ask for it.</param>
+    /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
+    /// <remarks>A copy with changes never pushed is not offered: its changes exist nowhere else.</remarks>
+    public static IReadOnlyList<LocalSkillCopy> AskToRemoveCopies(SkillDeleteResult result, bool yes, bool inputRedirected)
+    {
+        var offered = Offered(result, yes, inputRedirected);
+        if (offered.Count == 0)
+            return [];
+        var question = offered.Count == 1
+            ? $"Also remove this machine's copy at {Markup.Escape(offered[0].Path)}?"
+            : $"Also remove this machine's {offered.Count} copies ({Markup.Escape(string.Join(", ", offered.Select(c => c.Path)))})?";
+        return AnsiConsole.Confirm(question, defaultValue: false) ? offered : [];
+    }
+
+    // The copies a delete offers to remove: those with nothing unpushed, when there is a terminal to ask on and no --yes.
+    private static List<LocalSkillCopy> Offered(SkillDeleteResult result, bool yes, bool inputRedirected) =>
+        result.Error is not null || yes || inputRedirected ? [] : result.Target.Copies.Where(c => !c.HasLocalChanges).ToList();
+
+    /// <summary>Says which local copies were removed after a delete and returns the exit code: 1 when one could not be.</summary>
+    public static int RenderRemovedCopies(IReadOnlyList<(string Path, string? Error)> removed)
+    {
+        foreach (var (path, error) in removed)
+        {
+            AnsiConsole.MarkupLine(error is null
+                ? $"Removed {Markup.Escape(path)}."
+                : $"[{Theme.Fail}]Could not remove {Markup.Escape(path)}: {Markup.Escape(error)}[/]");
+        }
+
+        return removed.Any(r => r.Error is not null) ? 1 : 0;
     }
 
     /// <summary>Renders a rename and returns the exit code: 0 when renamed, 1 when the registry refused or the follow-up push failed.</summary>
