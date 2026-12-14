@@ -181,7 +181,12 @@ to a CLI.
   answer counts, over `UntracedHttp`). At exit, a collector that has not answered it yet is waited for until the
   deadline counted from start-up or half the deadline from exit, whichever is later (a first request on a slow Windows
   runner took 130 to 220 ms by itself), and one that could not be reached not at all. A collector that answered gets the
-  whole deadline from exit, as before. With `grpc` nothing is asked and the whole deadline applies.
+  whole deadline from exit, as before. With `grpc` nothing is asked and the whole deadline applies. Two corrections
+  after it merged (cli#268's follow-up), when a busy CI runner dropped every hook's span: a hook that itself ran for
+  more than twice its deadline is on a busy machine, where the probe's silence says nothing, so it waits the whole
+  deadline from exit as with no probe; and the probe runs on a thread of its own with no timeout of its own, since on
+  the thread pool it waited behind the providers being built and shut down, and timing out made a slow answer look
+  like a refusal. On two cores with eight hooks at once, 24 of 24 spans arrived with these, 0 of 24 without.
 - **A hook on a slow machine may export nothing.** Building the exporter and the first request to the collector come out
   of the same 300 ms, so where start-up is slow (Windows runners, framework-dependent builds under load) the hook's span
   can be dropped, as this section allows; the pushes a hook starts have 5 s and are unaffected.
