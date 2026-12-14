@@ -29,14 +29,14 @@ internal static class AgentJson
     public static JsonNode CompareRecord(AgentComparison agent) => JsonSerializer.SerializeToNode(
         new Row(
             "agent", agent.Name, agent.Harness.Id, agent.Project is null ? "personal" : "project", agent.Project, agent.State,
-            agent.Remote?.Version, agent.LocalVersion, agent.LocalPath, agent.Remote?.Path, agent.Remote?.Description, agent.Note),
+            agent.Remote?.Version, agent.LocalVersion, agent.LocalPath, agent.Remote?.Path, agent.Remote?.Description, agent.Note, agent.Remote?.Id),
         TranscriptJson.Options)!;
 
     /// <summary>An agent found on this machine, not compared with anything.</summary>
     public static JsonNode LocalRecord(DiscoveredAgent agent) => JsonSerializer.SerializeToNode(
         new Row(
             "agent", agent.Name!, null, agent.Scope == AgentScope.Personal ? "personal" : "project", null, null,
-            null, null, agent.Path, agent.RelativePath, agent.Description, null),
+            null, null, agent.Path, agent.RelativePath, agent.Description, null, null),
         TranscriptJson.Options)!;
 
     /// <summary>The error code for a failure that stopped <c>agents push</c> before it sent anything, or <c>null</c> for none.</summary>
@@ -68,7 +68,7 @@ internal static class AgentJson
 
     private sealed record Row(
         string Type, string Name, string? Harness, string Scope, string? Project, AgentSyncState? State,
-        int? RegistryVersion, int? LocalVersion, string? Path, string? File, string? Description, string? Note);
+        int? RegistryVersion, int? LocalVersion, string? Path, string? File, string? Description, string? Note, Guid? Id);
 
     private sealed record PushRow(
         string Type, string? Name, string Scope, Guid? ProjectId, string? Project, string Path, string File, AgentPushStatus Result, int? Version,

@@ -8,7 +8,7 @@ namespace Protostar.Cli.Sessions;
 internal interface ISessionDeleteService
 {
     /// <summary>Finds the session <paramref name="id"/> names, and what this machine holds of it, without changing anything.</summary>
-    /// <param name="id">A whole session id, or a unique start of one, as <c>sessions show</c> takes it.</param>
+    /// <param name="id">The session's id, its whole key, or a unique start of its key, as <c>sessions show</c> takes it.</param>
     /// <param name="harnessHome">Override the harness config root where this machine's transcripts are looked for.</param>
     /// <remarks>
     /// Refuses a subagent (it goes with its session), a read-only access token, and a registry that does not list
@@ -80,7 +80,8 @@ internal sealed class SessionDeleteService : ISessionDeleteService
     }
 
     /// <inheritdoc />
-    public async Task<SessionDeleteTarget> FindAsync(string? registry, string? harnessId, string? harnessHome, string id, CancellationToken cancellationToken)
+    public async Task<SessionDeleteTarget> FindAsync(
+        string? registry, string? harnessId, string? harnessHome, string id, CancellationToken cancellationToken)
     {
         var opened = await _reader.OpenAsync(registry, harnessId, id, cancellationToken);
         if (opened.Outcome != SessionOpenOutcome.Found)

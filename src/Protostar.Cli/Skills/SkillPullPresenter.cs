@@ -97,7 +97,7 @@ internal static class SkillPullPresenter
                 cells.Add(Markup.Escape(skill.Harness.Id));
             if (showProject)
                 cells.Add(Scope(skill.Project));
-            cells.Add(Markup.Escape(skill.Name));
+            cells.Add(Markup.Escape(skill.Name) + (skill.Remote?.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : ""));
             cells.Add(skill.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             var (state, note) = Parts(skill, result.Version);
             cells.Add(note is null ? state : state + table.Note(Markup.Escape(note)));

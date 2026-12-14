@@ -1798,6 +1798,7 @@ public sealed class SkillPushServiceTests : IDisposable
             Renamed.Add((Key(name, projectId), newName));
             if (RenameError is { } error)
                 return Task.FromResult(ApiResult<string>.Fail(error));
+            (name, projectId) = ById(name, projectId);
 
             // Like the registry: the same skill, versions and content, under the new name.
             var index = Skills.FindIndex(s => s.Name == name && s.ProjectId == projectId);
@@ -1812,9 +1813,14 @@ public sealed class SkillPushServiceTests : IDisposable
             return Task.FromResult(ApiResult<string>.Success(newName));
         }
 
+        // Like the registry's id routes: a route value that is one of the skills' ids names that skill, wherever it is.
+        private (string Name, Guid? ProjectId) ById(string name, Guid? projectId) =>
+            projectId is null && Guid.TryParse(name, out var id) && Skills.FirstOrDefault(s => s.Id == id) is { } byId ? (byId.Name, byId.ProjectId) : (name, projectId);
+
         public Task<ApiResult<bool>> DeleteSkillAsync(Uri registry, string accessToken, string name, Guid? projectId, CancellationToken cancellationToken)
         {
             Deleted.Add(Key(name, projectId));
+            (name, projectId) = ById(name, projectId);
             if (RemembersRemovals && Skills.FirstOrDefault(s => s.Name == name && s.ProjectId == projectId) is { } deleted)
                 Removed.Add(new RegistryRemovedSkill(name, projectId, deleted.Version, null));
             Skills.RemoveAll(s => s.Name == name && s.ProjectId == projectId);

@@ -206,7 +206,7 @@ internal sealed class SessionsDeleteCommand : AsyncCommand<SessionsDeleteCommand
     public sealed class Settings : SessionsSettings
     {
         [CommandArgument(0, "<ID>")]
-        [Description("The session's id from `protostar sessions list`, or enough of its start to name one session. With --yes, the whole id.")]
+        [Description("The session's id or its key, as `protostar sessions list` shows them, or enough of the key's start to name one session. A whole id that is the registry's id for a session wins over a key that is the same. With --yes, a whole id or key.")]
         public string Id { get; init; } = "";
 
         [CommandOption("-H|--harness <ID>")]
@@ -231,7 +231,9 @@ internal sealed class SessionsDeleteCommand : AsyncCommand<SessionsDeleteCommand
         var found = await Waiting.ForAsync($"Looking for the session on {Waiting.Registry(settings.Registry)}", () => _delete.FindAsync(settings.Registry, settings.Harness, settings.HarnessHome, id, cancellation));
         if (SessionDeletePresenter.RenderFind(found, id, _catalog) is { } failed)
             return failed;
-        if (SessionDeletePresenter.Confirm(found, id, settings.Yes, Console.IsInputRedirected) is { } declined)
+        // The session's whole id is as whole as its key, which --yes asks for.
+        var named = found.Session.Id is { } registryId && Guid.TryParse(id, out var given) && given == registryId ? found.Session.Key : id;
+        if (SessionDeletePresenter.Confirm(found, named, settings.Yes, Console.IsInputRedirected) is { } declined)
             return declined;
         return SessionDeletePresenter.RenderDelete(await Waiting.ForAsync($"Deleting the session from {Waiting.Registry(settings.Registry)}", () => _delete.DeleteAsync(found, cancellation)));
     }
@@ -262,7 +264,7 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
         public string? HarnessHome { get; init; }
 
         [CommandArgument(0, "<ID>")]
-        [Description("The session's id from `protostar sessions list`, or enough of its start to name one session. A subagent's full id works too.")]
+        [Description("The session's id or its key, as `protostar sessions list` shows them, or enough of the key's start to name one session. A whole id that is the registry's id for a session wins over a key that is the same. A subagent's id or whole key works too.")]
         public string Id { get; init; } = "";
 
         [CommandOption("-H|--harness <ID>")]
@@ -284,7 +286,8 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var id = settings.Id.Trim();
-        var opened = await Waiting.ForAsync($"Looking for the session on {Waiting.Registry(settings.Registry)}", () => _reader.OpenAsync(settings.Registry, settings.Harness, id, cancellation));
+        var opened = await Waiting.ForAsync($"Looking for the session on {Waiting.Registry(settings.Registry)}",
+            () => _reader.OpenAsync(settings.Registry, settings.Harness, id, cancellation));
         if (SessionShowPresenter.RenderOpen(opened, id, _catalog, settings.Json) is { } exit)
             return exit;
 

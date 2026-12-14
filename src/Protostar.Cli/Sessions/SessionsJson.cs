@@ -13,9 +13,10 @@ namespace Protostar.Cli.Sessions;
 /// The contract, documented for agents in <c>docs/reference/json-output.md</c>: standard output carries data only, as
 /// JSON with no colour or table codes; standard error carries at most one error object,
 /// <c>{"error":{"code":...,"message":...}}</c>, on one line, whose <c>code</c> is one of the constants here. Every
-/// record names its transcript by <c>id</c>, the harness's own transcript key, which is the same on every machine
+/// record names its transcript by <c>key</c>, the harness's own transcript key, which is the same on every machine
 /// because the harness wrote it (a Claude Code session id is the transcript's file name) and the registry stores it
-/// verbatim; <c>harness</c> beside it completes the identity the registry addresses.
+/// verbatim, with <c>harness</c> beside it; a record the registry gave adds <c>id</c>, the registry's own id for it
+/// (registry ADR 0009).
 /// </para>
 /// <para>Field names are camelCase, absent values are left out rather than written as <c>null</c>, and enums are camelCase strings.</para>
 /// </remarks>
@@ -128,12 +129,19 @@ internal static class SessionsJson
     /// <summary><paramref name="node"/> as one line of JSON, written as every <c>--json</c> output is.</summary>
     public static string Serialize(JsonNode node) => node.ToJsonString(Output);
 
-    /// <summary>A <c>sessions list</c> row: the registry's record with <c>id</c> added, and <c>pending</c> when not fully backed up.</summary>
-    /// <remarks>The registry's own fields (<c>key</c> among them) stay as <c>sessions list --json</c> has always printed them.</remarks>
+    /// <summary>A <c>sessions list</c> row: the registry's record, and <c>pending</c> when not fully backed up.</summary>
+    /// <remarks>
+    /// <c>id</c> is the registry's id for the session (registry ADR 0009), first, and <c>key</c> the harness's key for it, as the
+    /// registry names them; <c>id</c> is left out for a session the registry does not hold, or one too old to give it.
+    /// </remarks>
     public static JsonNode ListRecord(ListedSession row)
     {
         var node = JsonSerializer.SerializeToNode(row.Session, TranscriptJson.Options)!.AsObject();
-        node.Insert(0, "id", row.Session.Key);
+        if (node["id"] is { } id)
+        {
+            node.Remove("id");
+            node.Insert(0, "id", id);
+        }
         if (row.Pending is { } pending)
             node["pending"] = JsonSerializer.SerializeToNode(pending, TranscriptJson.Options);
         return node;
@@ -239,7 +247,9 @@ internal static class SessionsJson
     /// <summary>A candidate for an ambiguous id, as the <c>ambiguous_id</c> error lists it.</summary>
     public static JsonNode Candidate(RemoteTranscript t)
     {
-        var node = new JsonObject { ["id"] = t.Key, ["harness"] = t.Harness };
+        var node = new JsonObject { ["key"] = t.Key, ["harness"] = t.Harness };
+        if (t.Id is { } id)
+            node.Insert(0, "id", id);
         if (t.Title is { } title)
             node["title"] = title;
         if (t.LastActivityAt is { } at)
@@ -250,11 +260,11 @@ internal static class SessionsJson
     private static string Kind(LocalTranscript transcript) => transcript.Kind == TranscriptKind.Session ? "session" : "subagent";
 
     private sealed record StatusRow(
-        string Id, string Harness, string Kind, string? ParentId, string Path, TranscriptState State, long Size, long BytesBackedUp,
+        string Key, string Harness, string Kind, string? ParentKey, string Path, TranscriptState State, long Size, long BytesBackedUp,
         long BytesPending, DateTimeOffset LastModifiedAt, DateTimeOffset? LastBackedUpAt, DateTimeOffset? BackupFailedAt,
         VerifiedBackup? Verified);
 
     private sealed record PushRow(
-        string Id, string Harness, string Kind, string? ParentId, string Path, TranscriptSyncStatus Result, long BytesSent,
+        string Key, string Harness, string Kind, string? ParentKey, string Path, TranscriptSyncStatus Result, long BytesSent,
         long BytesPending, bool Rewritten, string? Message, VerifiedBackup? Verified);
 }

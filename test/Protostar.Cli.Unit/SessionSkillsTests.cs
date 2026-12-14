@@ -219,7 +219,7 @@ public sealed class SessionSkillsTests
         var none = SessionsJson.SessionRecord(transcript, null);
 
         Assert.Equal("session", record["type"]!.GetValue<string>());
-        Assert.Equal(Key, record["session"]!["id"]!.GetValue<string>());
+        Assert.Equal(Key, record["session"]!["key"]!.GetValue<string>());
         Assert.False(record["skills"]![0]!["installedHere"]!.GetValue<bool>());
         Assert.Equal(3, record["skills"]![0]!["version"]!.GetValue<int>());
         Assert.Null(record["skills"]![1]!["installedHere"]);

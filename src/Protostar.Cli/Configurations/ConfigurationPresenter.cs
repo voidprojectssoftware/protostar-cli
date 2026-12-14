@@ -105,6 +105,7 @@ internal static partial class ConfigurationPresenter
         var table = new CliTable().Column("Machine").Column("System", drop: 1).Column("Version").Column("Entries", drop: 2).Column("Backed up");
         foreach (var s in snapshots)
         {
+            // The snapshot's id is in --json and `configs show`, as the machine's is: a whole id does not fit this table at 80 columns.
             var name = Markup.Escape(s.MachineName) + (s.MachineId == thisMachine ? $" [{Theme.Muted}](this machine)[/]" : "");
             table.AddRow(name, Markup.Escape(s.OperatingSystem), $"{s.Version}", $"{s.Entries}", s.PushedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
         }
@@ -126,7 +127,8 @@ internal static partial class ConfigurationPresenter
 
         AnsiConsole.MarkupLine(
             $"[{Theme.Accent}]{Markup.Escape(content.MachineName)}[/] ({Markup.Escape(content.OperatingSystem)}), version {content.Version}, " +
-            $"backed up {content.PushedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}.");
+            $"backed up {content.PushedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}." +
+            (content.Id is { } id ? $" [{Theme.Muted}]Snapshot id {id}.[/]" : ""));
         var table = new CliTable().Column("Entry").Column("Kind", drop: 1).Column("Value", CellFit.Text, min: 16);
         foreach (var entry in content.Document["entries"]?.AsArray().OfType<JsonObject>() ?? [])
             table.AddRow(Markup.Escape(entry["key"]?.GetValue<string>() ?? ""), Markup.Escape(entry["kind"]?.GetValue<string>() ?? ""), Summary(entry));
@@ -290,6 +292,7 @@ internal static partial class ConfigurationPresenter
     /// <summary>One <c>configs list --json</c> record.</summary>
     internal static JsonObject Record(RemoteSnapshot s, bool thisMachine) => new()
     {
+        ["id"] = s.Id,
         ["machineId"] = s.MachineId,
         ["machineName"] = s.MachineName,
         ["operatingSystem"] = s.OperatingSystem,

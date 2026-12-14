@@ -193,6 +193,12 @@ internal sealed class AgentEditService : IAgentEditService
         if (found.Target is not { } target)
             return new AgentEditStart(found, null, [], null);
 
+        // An edit's push files a project agent by its folder's facts, which only a checkout of its project has.
+        if (target.Agent.ProjectId is { } owner && target.ProjectFacts is null)
+            return new AgentEditStart(found, null, [],
+                $"The agent '{target.Agent.Name}' belongs to the project {target.Agent.ProjectName ?? owner.ToString()}, and this folder is not in it: " +
+                "run this from a checkout of that project, or pass --project <DIR>.");
+
         // An edit pushed over a copy with unpushed work would leave that copy neither the old version nor the new one.
         var edited = target.Copies.Where(c => c.HasLocalChanges).ToList();
         if (edited.Count > 0)

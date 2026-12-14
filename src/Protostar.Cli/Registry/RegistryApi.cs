@@ -98,7 +98,7 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
 
         return new RegistrySkillList(
             skills.Where(s => s.Name is not null && s.ContentHash is not null)
-                .Select(s => new RegistrySkill(s.Name!, s.Description, s.Version, s.ContentHash!, s.UpdatedAt, s.ProjectId, s.ProjectName, s.FirstVersion ?? 1))
+                .Select(s => new RegistrySkill(s.Name!, s.Description, s.Version, s.ContentHash!, s.UpdatedAt, s.ProjectId, s.ProjectName, s.FirstVersion ?? 1, s.Id))
                 .ToList(),
             null,
             (body.Removed ?? []).Where(r => r.Name is not null)
@@ -295,6 +295,7 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
         [JsonPropertyName("projectId")] public Guid? ProjectId { get; init; }
         [JsonPropertyName("projectName")] public string? ProjectName { get; init; }
         [JsonPropertyName("firstVersion")] public int? FirstVersion { get; init; }
+        [JsonPropertyName("id")] public Guid? Id { get; init; }
     }
 
     private sealed record FilesResponse

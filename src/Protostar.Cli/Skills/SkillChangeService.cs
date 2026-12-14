@@ -51,9 +51,10 @@ internal sealed partial class SkillChangeService : ISkillChangeService
             return SkillTargetResult.Fail(SkillPullRunFailure.ReadOnlyToken, null, registry);
 
         // A project skill needs the registry's projects too; the global skill does not.
-        var check = request.ProjectStart is null
-            ? await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Skills, request.Needs)
-            : await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Skills, request.Needs, RegistryCapability.ProjectSkills, RegistryCapability.Projects);
+        string[] needs = request.ProjectStart is null
+            ? [RegistryCapability.Skills, request.Needs]
+            : [RegistryCapability.Skills, request.Needs, RegistryCapability.ProjectSkills, RegistryCapability.Projects];
+        var check = await _capabilities.RequireAsync(registry, cancellationToken, request.Id is null ? needs : [.. needs, RegistryCapability.SkillIds]);
         if (!check.Ok)
             return SkillTargetResult.Fail(SkillPullService.Failure(check), check.Detail, registry);
 
@@ -74,11 +75,29 @@ internal sealed partial class SkillChangeService : ISkillChangeService
                 hereProblem = resolved.Error;
         }
 
-        var named = skills.Where(s => string.Equals(s.Name, request.Name, StringComparison.Ordinal)).ToList();
-        var skill = (hereProject is { } id ? named.FirstOrDefault(s => s.ProjectId == id) : null)
-            ?? named.FirstOrDefault(s => s.ProjectId is null);
-        if (skill is null)
-            return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound, NotFound(request, registry, named, hereProblem), registry);
+        RegistrySkill? skill;
+        if (request.Id is { } wanted)
+        {
+            skill = skills.FirstOrDefault(s => s.Id == wanted);
+            if (skill is null)
+                return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound,
+                    $"There is no skill with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar skills remote` to see their ids.", registry);
+
+            // A rename or an edit pushes the skill again, which a project skill needs its folder's facts for.
+            if (skill.ProjectId is { } owner && owner != hereProject && request.Needs is RegistryCapability.SkillRename or RegistryCapability.StaleSkillPush)
+                return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound,
+                    $"Skill {wanted} is '{skill.Name}' of the project {skill.ProjectName ?? owner.ToString()}, and this folder is not in it: run this from a " +
+                    "checkout of that project, or pass --project <DIR>." + (hereProblem is null ? "" : $" (Could not tell which project this folder is in: {hereProblem})"),
+                    registry);
+        }
+        else
+        {
+            var named = skills.Where(s => string.Equals(s.Name, request.Name, StringComparison.Ordinal)).ToList();
+            skill = (hereProject is { } id ? named.FirstOrDefault(s => s.ProjectId == id) : null)
+                ?? named.FirstOrDefault(s => s.ProjectId is null);
+            if (skill is null)
+                return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound, NotFound(request, registry, named, hereProblem), registry);
+        }
 
         return new SkillTargetResult(SkillPullRunFailure.None, null, registry,
             new SkillTarget(registry, session.AccessToken, skill,
@@ -88,7 +107,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     /// <inheritdoc />
     public async Task<SkillDeleteResult> DeleteAsync(SkillTarget target, CancellationToken cancellationToken)
     {
-        var deleted = await _registry.DeleteSkillAsync(target.Registry, target.AccessToken, target.Skill.Name, target.Skill.ProjectId, cancellationToken);
+        var deleted = await _registry.DeleteSkillAsync(target.Registry, target.AccessToken, target.Skill.Route, target.Skill.RouteProjectId, cancellationToken);
         return new SkillDeleteResult(target, deleted.Error);
     }
 
@@ -96,7 +115,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     public async Task<SkillRenameResult> RenameAsync(SkillTarget target, string newName, CancellationToken cancellationToken)
     {
         var skill = target.Skill;
-        var renamed = await _registry.RenameSkillAsync(target.Registry, target.AccessToken, skill.Name, skill.ProjectId, newName, cancellationToken);
+        var renamed = await _registry.RenameSkillAsync(target.Registry, target.AccessToken, skill.Route, skill.RouteProjectId, newName, cancellationToken);
         if (!renamed.Ok)
             return new SkillRenameResult(target, null, renamed.Error, []);
         newName = renamed.Value!;

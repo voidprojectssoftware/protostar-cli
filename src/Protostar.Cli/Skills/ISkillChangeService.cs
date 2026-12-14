@@ -61,7 +61,11 @@ internal interface ISkillChangeService
 /// The capability the change will use (<see cref="Auth.RegistryCapability.SkillRename"/> or <see cref="Auth.RegistryCapability.SkillDelete"/>),
 /// checked before anything is looked up so an old registry is refused before the user is asked to confirm.
 /// </param>
-internal sealed record SkillTargetRequest(string Name, string? Registry, string? ProjectStart, string Needs)
+/// <param name="Id">
+/// The skill's id (<c>--id</c>, registry ADR 0009), which names it on its own, wherever it is filed; <c>Name</c> is then empty.
+/// Needs <c>skill-ids</c>.
+/// </param>
+internal sealed record SkillTargetRequest(string Name, string? Registry, string? ProjectStart, string Needs, Guid? Id = null)
 {
     /// <summary>The command changes the skill in the registry, so a read-only access token is refused before anything is looked up.</summary>
     public bool Changes { get; init; }
