@@ -33,7 +33,14 @@ internal interface ISessionSyncService
 
 /// <summary>The sessions to list, newest first, and why the registry's part is missing when it is.</summary>
 /// <param name="Sessions">On a registry failure, only this machine's pending sessions; empty when the failure came before reading them.</param>
-internal sealed record SessionListResult(SessionSyncFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<ListedSession> Sessions);
+internal sealed record SessionListResult(SessionSyncFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<ListedSession> Sessions)
+{
+    /// <summary>Set when the registry's project lookup (<c>project-lookup</c>) refused <c>--project</c>, so nothing is listed.</summary>
+    public NameLookupOutcome? Refused { get; init; }
+
+    /// <summary>For <see cref="Refused"/>, the projects the registry offered.</summary>
+    public IReadOnlyList<ProjectCandidate> Candidates { get; init; } = [];
+}
 
 /// <summary>One row of <c>sessions list</c>.</summary>
 /// <param name="Session">The registry's record, or for a session it does not have yet one made from the file: no title or counts, the file's size as its length.</param>

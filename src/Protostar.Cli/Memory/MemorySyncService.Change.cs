@@ -155,7 +155,8 @@ internal sealed partial class MemorySyncService
         else
         {
             (project, stopped) = await MemoryProjects.FindAsync(
-                _api, _projectApi, _projects, session.MachineId, registry, session.AccessToken, request.Project, request.Directory, cancellationToken);
+                _api, _projectApi, _projects, session.MachineId, registry, session.AccessToken, request.Project, request.Directory,
+                ProjectLookup.Applies(await _capabilities.RequireAsync(registry, cancellationToken), request.Project), cancellationToken);
         }
 
         if (stopped is not null)

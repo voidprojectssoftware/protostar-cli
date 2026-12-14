@@ -28,7 +28,14 @@ internal sealed record SearchRequest(string? Registry, string Text, string? Kind
 /// <param name="Hits">The hits, best first; empty on failure or when nothing matched.</param>
 /// <param name="FolderProject">For <c>--project .</c>, the name of the project the folder resolved to.</param>
 internal sealed record SearchResult(
-    SessionSyncFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<SearchHit> Hits, string? FolderProject = null);
+    SessionSyncFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<SearchHit> Hits, string? FolderProject = null)
+{
+    /// <summary>Set when the registry's project lookup (<c>project-lookup</c>) refused <c>--project</c>, so nothing was searched.</summary>
+    public NameLookupOutcome? Refused { get; init; }
+
+    /// <summary>For <see cref="Refused"/>, the projects the registry offered.</summary>
+    public IReadOnlyList<ProjectCandidate> Candidates { get; init; } = [];
+}
 
 /// <summary>Production <see cref="ISearchService"/>.</summary>
 /// <remarks>
@@ -45,9 +52,9 @@ internal sealed record SearchResult(
 /// </para>
 /// <para>
 /// <c>--project .</c> is resolved with the resolver session backups use, so it names the project this folder's
-/// sessions are filed under, and is sent as that project's id. Any other value is passed through as given, because
-/// the registry matches a name by substring and may match several projects: deciding which here would disagree with
-/// <c>sessions list</c>. A folder whose project the registry has not made yet has nothing backed up, so it gives no hits.
+/// sessions are filed under, and is sent as that project's id. A registry that lists <c>project-lookup</c> resolves any other
+/// value first, and the id is sent, as <c>sessions list</c> does; an older one is passed the value as given, which it matches
+/// by substring. A folder whose project the registry has not made yet has nothing backed up, so it gives no hits.
 /// </para>
 /// </remarks>
 internal sealed class SearchService : ISearchService
@@ -116,6 +123,18 @@ internal sealed class SearchService : ISearchService
             if (resolved.Value.ProjectId is not { } id)
                 return new SearchResult(SessionSyncFailure.None, null, registry, [], folderProject);
             project = id.ToString();
+        }
+
+        else if (ProjectLookup.Applies(check, project))
+        {
+            // Resolved by the registry when it lists project-lookup (registry#133) and sent as the id: a whole short name wins,
+            // and text several projects share stops with them, where the search itself would search every one.
+            var found = await _projects.LookUpProjectAsync(registry, stored.AccessToken, project!, withMemory: false, cancellationToken);
+            if (found.Outcome is NameLookupOutcome.Ambiguous or NameLookupOutcome.NotFound)
+                return new SearchResult(SessionSyncFailure.None, null, registry, []) { Refused = found.Outcome, Candidates = found.Candidates };
+            if (found.Outcome != NameLookupOutcome.Found)
+                return new SearchResult(SessionSyncFailure.RegistryUnreachable, found.Error, registry, []);
+            project = found.Project!.Id.ToString();
         }
 
         var hits = await _api.SearchAsync(registry, stored.AccessToken, new SearchQuery(request.Text, request.Kind, project, request.Limit), cancellationToken);

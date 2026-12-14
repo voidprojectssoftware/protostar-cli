@@ -31,6 +31,9 @@ internal static partial class SearchPresenter
     /// </remarks>
     public static int Render(SearchResult result, SearchRequest request, IHarnessCatalog catalog, bool json)
     {
+        if (result.Refused is { } refused)
+            return Projects.ProjectLookupPresenter.Render(refused, request.Project!, result.Candidates, json);
+
         if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } message)
         {
             if (json)
