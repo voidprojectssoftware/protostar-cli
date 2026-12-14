@@ -77,7 +77,7 @@ public sealed class McpRegistrarTests
 
         public string? Find() => Path;
 
-        public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir)
+        public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null)
         {
             Calls.Add((string.Join(' ', arguments), configDir));
             return arguments[1] == "get"

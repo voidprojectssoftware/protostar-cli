@@ -86,6 +86,7 @@ services.AddSingleton<IClusterService, ClusterService>();
 services.AddSingleton<IClusterStore, ClusterStore>();
 services.AddSingleton<IClusterChoice, ClusterChoice>();
 services.AddSingleton<IConfigurationApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IConfigLedger, ConfigLedger>();
 services.AddSingleton<IConfigurationService, ConfigurationService>();
 services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
@@ -229,7 +230,7 @@ app.Configure(config =>
 
     config.AddBranch(Named("config"), configuration =>
     {
-        configuration.SetDescription("Back up this machine's Claude Code setup (settings, hooks, MCP servers, instruction files). Secret values stay on this machine.");
+        configuration.SetDescription("Back up this machine's Claude Code setup (settings, hooks, MCP servers, instruction files), compare it with another machine's, and apply one to another. Secret values stay on each machine.");
         configuration.AddCommand<ConfigPushCommand>("push")
             .WithDescription("Back up this machine's setup as its snapshot. Nothing is sent when it has not changed.");
         configuration.AddCommand<ConfigListCommand>("list")
@@ -241,6 +242,9 @@ app.Configure(config =>
             .WithDescription("Compare two machines' setups, or one machine's with this machine as it is now. Nothing is stored.")
             .WithExample("config", "diff", "--machine", "laptop", "--machine", "desktop")
             .WithExample("config", "diff", "--machine", "laptop");
+        configuration.AddCommand<ConfigPullCommand>("pull")
+            .WithDescription("Apply another machine's setup to this one, after showing every change and asking. Secret values and protostar's own hooks stay as they are here.")
+            .WithExample("config", "pull", "--machine", "laptop");
         configuration.AddCommand<ConfigDeleteCommand>("delete")
             .WithDescription("Delete a machine's snapshot and its history. The machine's own files are not touched.");
     });

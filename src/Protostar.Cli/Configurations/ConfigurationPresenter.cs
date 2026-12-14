@@ -9,7 +9,7 @@ using Spectre.Console;
 namespace Protostar.Cli.Configurations;
 
 /// <summary>The console face of <see cref="IConfigurationService"/>.</summary>
-internal static class ConfigurationPresenter
+internal static partial class ConfigurationPresenter
 {
     /// <summary>The <c>--json</c> error code for a request the registry refused.</summary>
     private const string Refused = "refused";

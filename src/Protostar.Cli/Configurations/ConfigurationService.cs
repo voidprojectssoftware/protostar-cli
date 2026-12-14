@@ -40,6 +40,23 @@ internal interface IConfigurationService
     /// </remarks>
     Task<ConfigRun<ConfigDiff>> DiffAsync(string? registry, string? harnessHome, IReadOnlyList<string> machines, CancellationToken cancellationToken);
 
+    /// <summary>What pulling <paramref name="machine"/>'s snapshot onto this machine would do, entry by entry; writes nothing.</summary>
+    /// <param name="registry">The <c>--registry</c> option.</param>
+    /// <param name="harnessHome">The <c>--harness-home</c> option: the setup to apply to.</param>
+    /// <param name="machine">The source machine, by name or id, as <c>--machine</c> gives it.</param>
+    /// <param name="cancellationToken">Cancels the planning.</param>
+    /// <remarks>
+    /// The registry's diff of this machine as it is now with the source decides what differs (ADR 0007); the plan adds this
+    /// machine's ledger and its own files (<see cref="ConfigApply"/>). Every registry call happens here, so applying needs none.
+    /// </remarks>
+    Task<ConfigRun<PullPlan>> PlanPullAsync(string? registry, string? harnessHome, string machine, CancellationToken cancellationToken);
+
+    /// <summary>Writes what <paramref name="plan"/> chose and records it in the ledger.</summary>
+    /// <param name="plan">The plan, as shown.</param>
+    /// <param name="force"><c>--force</c>: write the source's side of each conflict too.</param>
+    /// <param name="flagged">Write the entries tied to the source's machine too.</param>
+    ConfigPulled ApplyPull(PullPlan plan, bool force, bool flagged);
+
     /// <summary>Deletes the snapshot of <paramref name="machineId"/> with its history; the machine stays.</summary>
     Task<ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken);
 }
@@ -71,7 +88,7 @@ internal sealed record ConfigPush(
     IReadOnlyList<SkippedFolder> Skipped);
 
 /// <summary>Production <see cref="IConfigurationService"/>.</summary>
-internal sealed class ConfigurationService : IConfigurationService
+internal sealed partial class ConfigurationService : IConfigurationService
 {
     /// <summary>The <c>--machine</c> refusal for a name or id that fits no snapshot, or more than one; local, not the registry's.</summary>
     public const string MachineNotFound = "machine-not-found";
@@ -89,11 +106,13 @@ internal sealed class ConfigurationService : IConfigurationService
     private readonly IHarnessCatalog _catalog;
     private readonly IProjectFactsResolver _projects;
     private readonly IProjectApi _projectApi;
+    private readonly IConfigLedger _ledger;
 
     public ConfigurationService(
         IAccessTokenProvider tokens, IRegistryCapabilities capabilities, IConfigurationApi api, ITranscriptApi machines, IMachineIdentity machine,
-        IHarnessCatalog catalog, IProjectFactsResolver projects, IProjectApi projectApi)
+        IHarnessCatalog catalog, IProjectFactsResolver projects, IProjectApi projectApi, IConfigLedger ledger)
     {
+        _ledger = ledger;
         _projects = projects;
         _projectApi = projectApi;
         _tokens = tokens;
@@ -202,7 +221,7 @@ internal sealed class ConfigurationService : IConfigurationService
     private async Task<ConfigReply<BuiltDocument>> BuildAsync(Uri registry, string token, Guid machineId, HarnessConfiguration read, CancellationToken cancellationToken)
     {
         // Local-scope MCP servers are keyed by project, which only the registry can say.
-        var places = await PlaceFoldersAsync(registry, token, machineId, read.LocalMcpServers, cancellationToken);
+        var places = await PlaceFoldersAsync(registry, token, machineId, read.LocalMcpServers.Select(s => s.Folder), cancellationToken);
         if (places.Refusal is not null)
             return new ConfigReply<BuiltDocument>(default, places.Refusal, false);
         var local = LocalMcpServers.Place(read.LocalMcpServers, places.Value!);
@@ -240,10 +259,10 @@ internal sealed class ConfigurationService : IConfigurationService
     // Asks the registry which project each folder with local-scope MCP servers is in. A folder that is gone is not asked:
     // the resolver would walk up to an ancestor, whose project is not the folder's.
     private async Task<ConfigReply<IReadOnlyDictionary<string, FolderPlace>>> PlaceFoldersAsync(
-        Uri registry, string token, Guid machineId, IReadOnlyList<HarnessLocalMcpServer> servers, CancellationToken cancellationToken)
+        Uri registry, string token, Guid machineId, IEnumerable<string> folders, CancellationToken cancellationToken)
     {
         var places = new Dictionary<string, FolderPlace>(StringComparer.Ordinal);
-        foreach (var folder in servers.Select(s => s.Folder).Distinct(StringComparer.Ordinal))
+        foreach (var folder in folders.Distinct(StringComparer.Ordinal))
         {
             if (!Directory.Exists(folder))
             {

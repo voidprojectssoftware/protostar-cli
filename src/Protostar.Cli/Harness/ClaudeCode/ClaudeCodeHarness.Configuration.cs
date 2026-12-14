@@ -41,6 +41,7 @@ internal sealed partial class ClaudeCodeHarness : IConfigurationCapability
             entries.AddRange(SettingsEntries(settings, commands));
 
         var local = new List<HarnessLocalMcpServer>();
+        var folders = new List<string>();
         if (ReadJson(UserStatePath(location), notes) is { } state)
         {
             if (state["mcpServers"] is JsonObject servers)
@@ -57,6 +58,7 @@ internal sealed partial class ClaudeCodeHarness : IConfigurationCapability
             {
                 foreach (var (folder, project) in projects)
                 {
+                    folders.Add(folder);
                     if (project?["mcpServers"] is not JsonObject folderServers)
                         continue;
                     foreach (var (name, server) in folderServers)
@@ -104,7 +106,7 @@ internal sealed partial class ClaudeCodeHarness : IConfigurationCapability
             }
         }
 
-        return new HarnessConfiguration(_home, entries, notes) { LocalMcpServers = local };
+        return new HarnessConfiguration(_home, entries, notes) { LocalMcpServers = local, Folders = folders };
     }
 
     /// <summary>The file holding Claude Code's user state, <c>mcpServers</c> among it.</summary>

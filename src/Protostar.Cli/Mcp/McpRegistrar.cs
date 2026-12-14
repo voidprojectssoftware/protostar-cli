@@ -54,7 +54,8 @@ internal interface IClaudeCommand
 
     /// <summary>Runs it with <paramref name="arguments"/> and returns its exit code and combined output.</summary>
     /// <param name="configDir">Set as <c>CLAUDE_CONFIG_DIR</c> for the child when not <c>null</c>.</param>
-    (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir);
+    /// <param name="workingDirectory">The folder it runs in, which a local-scope <c>claude mcp</c> command acts on; <c>null</c> for this process's.</param>
+    (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null);
 }
 
 /// <summary>Production <see cref="IMcpRegistrar"/>.</summary>
@@ -127,7 +128,7 @@ internal sealed class ClaudeCommand : IClaudeCommand
     }
 
     /// <inheritdoc />
-    public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir)
+    public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null)
     {
         // A .cmd shim (npm's install on Windows) is not an executable; cmd.exe runs it.
         var viaCmd = executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
@@ -137,6 +138,7 @@ internal sealed class ClaudeCommand : IClaudeCommand
             RedirectStandardError = true,
             RedirectStandardInput = true,
             UseShellExecute = false,
+            WorkingDirectory = workingDirectory ?? "",
         };
         if (viaCmd)
         {
