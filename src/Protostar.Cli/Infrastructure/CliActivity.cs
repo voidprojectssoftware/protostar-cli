@@ -16,6 +16,35 @@ internal static class CliActivity
     /// <summary>The source every span of the CLI's own comes from.</summary>
     public static readonly ActivitySource Source = new(SourceName, CliInfo.Version);
 
+    /// <summary>The process's root span, <c>protostar {command path}</c>; <c>null</c> when telemetry is off and for <c>mcp</c>.</summary>
+    /// <remarks>Set once by the telemetry pipeline when the root starts, before the command runs.</remarks>
+    public static Activity? Root { get; internal set; }
+
+    /// <summary>Records on the root span what a hook (<c>protostar capture</c>) did.</summary>
+    /// <param name="hookEvent">The harness event, recorded only when it looks like an event name (PascalCase letters), else <c>unknown</c>.</param>
+    /// <param name="action">What the hook did, one of <see cref="CliAttributes.CaptureAction"/>'s values.</param>
+    /// <param name="skill">The skill it backed up or failed to, or <c>null</c>.</param>
+    /// <remarks>ADR 0006, "Hooks and detached pushes": never the payload or the transcript path.</remarks>
+    public static void HookHandled(string hookEvent, string action, string? skill)
+    {
+        if (Root is not { } root)
+            return;
+        root.SetTag(CliAttributes.HookEvent, IsEventName(hookEvent) ? hookEvent : "unknown");
+        root.SetTag(CliAttributes.CaptureAction, action);
+        if (skill is not null)
+        {
+            root.SetTag(CliAttributes.ResourceKind, "skill");
+            root.SetTag(CliAttributes.ResourceName, skill);
+        }
+    }
+
+    /// <summary>Records on the root span that the command did nothing on purpose (a hook's push its throttle skipped).</summary>
+    public static void Skipped() => Root?.SetTag(CliAttributes.Outcome, "skipped");
+
+    // Claude Code's events are short PascalCase words; anything else on --hook is not recorded as given.
+    private static bool IsEventName(string value) =>
+        value.Length is > 0 and <= 40 && char.IsAsciiLetterUpper(value[0]) && value.All(char.IsAsciiLetter);
+
     /// <summary>Marks <paramref name="activity"/> failed by <paramref name="exception"/> and adds an <c>exception</c> event.</summary>
     /// <remarks>
     /// Registry ADR 0011, "Status and errors": the type and stack trace always, the message only when the exception is

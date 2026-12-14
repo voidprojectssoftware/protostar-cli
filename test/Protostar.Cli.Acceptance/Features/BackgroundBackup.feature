@@ -55,3 +55,26 @@ Feature: Sessions back up in the background while I work
     Then the hook exits 0 within 10 seconds
     And the hook says "nothing to do"
     And no connection reaches the registry
+
+  Scenario: A Stop hook and the push it starts are one trace
+    Given an OTLP receiver
+    And the telemetry variable TRACEPARENT is "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+    And I am signed in to a registry that accepts connections but never answers
+    And a session transcript on disk
+    When the Stop hook fires for the transcript
+    Then the hook exits 0 within 10 seconds
+    And a background push is connected to the registry after the hook has exited
+    When the registry drops the connection
+    Then the receiver got "protostar sessions push" as children of the hook's span in trace "0af7651916cd43dd8448eb211c80319c" from span "b7ad6b7169203331"
+
+  Scenario: Both pushes a SessionEnd starts join its trace
+    Given an OTLP receiver
+    And the telemetry variable TRACEPARENT is "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+    And I am signed in to a registry that accepts connections but never answers
+    And a Claude Code setup on disk
+    And a session transcript on disk
+    When the SessionEnd hook fires for the transcript
+    Then the hook exits 0 within 10 seconds
+    And a background push is connected to the registry after the hook has exited
+    When the registry drops the connection
+    Then the receiver got "protostar sessions push, protostar configs push" as children of the hook's span in trace "0af7651916cd43dd8448eb211c80319c" from span "b7ad6b7169203331"
