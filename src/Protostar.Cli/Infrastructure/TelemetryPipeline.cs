@@ -51,6 +51,7 @@ internal static class TelemetryPipeline
     internal static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot, bool isHook, OtlpExportProtocol protocol, OtlpConnections? connections)
     {
         var asked = Stopwatch.GetTimestamp();
+        Diag302.Mark("start");
         var probe = isHook && connections is not null ? Task.Run(() => Probe(connections, endpoint)) : null;
 
         // mcp has no root: the MCP SDK's server span for each request is the root of its own trace (ADR 0006).
@@ -60,14 +61,14 @@ internal static class TelemetryPipeline
             .AddSource(sources)
             .AddHttpClientInstrumentation(options => options.FilterHttpRequestMessage = UntracedHttp.IsTraced)
             .AddOtlpExporter(options => Configure(options, endpoint, protocol, "v1/traces", deadline, connections))
-            .Build());
+            .Build()).ContinueWith(t => { Diag302.Mark("tracer-built"); return t.Result; }, TaskScheduler.Default);
 
         var loggers = Task.Run(() => LoggerFactory.Create(logging => logging.AddOpenTelemetry(options =>
         {
             options.SetResourceBuilder(Resource());
             options.IncludeFormattedMessage = true;
             options.AddOtlpExporter(exporter => Configure(exporter, endpoint, protocol, "v1/logs", deadline, connections));
-        })).Prepared());
+        })).Prepared()).ContinueWith(t => { Diag302.Mark("loggers-built"); return t.Result; }, TaskScheduler.Default);
 
         return new Session(tracer, loggers, deadline, hasRoot, probe, asked, connections);
     }
@@ -94,6 +95,7 @@ internal static class TelemetryPipeline
     {
         try
         {
+            Diag302.Mark("probe-running");
             using var http = connections.Client();
             using var request = new HttpRequestMessage(HttpMethod.Post, SignalEndpoint(endpoint.Endpoint, OtlpExportProtocol.HttpProtobuf, "v1/traces"))
             {
@@ -104,6 +106,7 @@ internal static class TelemetryPipeline
                 request.Headers.TryAddWithoutValidation(name, value);
 
             using var response = await http.SendAsync(request).ConfigureAwait(false);
+            Diag302.Mark("probe-answered");
             return true;
         }
         catch (Exception)
@@ -304,8 +307,10 @@ internal static class TelemetryPipeline
         public void Begin()
         {
             // Until the tracer is built nothing listens, so a root started earlier would be null.
+            Diag302.Mark("begin");
             if (_hasRoot && _root is null && Built(_tracer) is not null)
                 _root = StartRoot();
+            Diag302.Mark("begun");
         }
 
         public void CommandIs(string commandPath)
@@ -358,6 +363,7 @@ internal static class TelemetryPipeline
         public void Dispose()
         {
             _root?.Stop();
+            Diag302.Mark("exit");
 
             var started = Stopwatch.StartNew();
             var milliseconds = (int)_deadline.TotalMilliseconds;
@@ -393,6 +399,7 @@ internal static class TelemetryPipeline
             }
             finally
             {
+                Diag302.Mark(sent.IsCompleted ? "dispose-done-sent" : "dispose-done-unsent");
                 // The shared connections close once both providers are done with them. An export still running at the
                 // deadline keeps them, and the process exits under it: closing them would only fail that export early.
                 if (sent.IsCompleted)

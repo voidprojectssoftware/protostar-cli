@@ -69,16 +69,21 @@ function run(binary) {
     const mine = [];
     requests.set(id, mine);
     const started = Date.now();
-    const child = spawn(binary.file, ['capture', '--hook', 'UserPromptSubmit'], { env: { ...env, OTEL_EXPORTER_OTLP_ENDPOINT: `${url}/r${id}` }, stdio: ['pipe', 'ignore', 'ignore'] });
+    const child = spawn(binary.file, ['capture', '--hook', 'UserPromptSubmit'], { env: { ...env, PROTOSTAR_DIAG_302: '1', OTEL_EXPORTER_OTLP_ENDPOINT: `${url}/r${id}` }, stdio: ['pipe', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', c => { stderr += c; });
     child.on('close', () => {
       const exited = Date.now();
       const requests = mine;
       const probe = requests.find(r => r.path.endsWith('/v1/traces') && r.body.length === 0);
       const span = requests.find(r => r.path.endsWith('/v1/traces') && r.body.length > 0);
       const end = span ? Math.max(...endTimes(span.body)) : undefined;
-      resolve({ wall: exited - started, probe: probe ? probe.at - started : undefined, delivered: !!span,
+      const marks = {};
+      for (const line of stderr.split(/\r?\n/)) { const m = /^diag302 (\S+) (\d+)/.exec(line); if (m && !(m[1] in marks)) marks[m[1]] = Number(m[2]); }
+      resolve({ marks, wall: exited - started, probe: probe ? probe.at - started : undefined, delivered: !!span,
         flush: span && Number.isFinite(end) ? span.at - end : undefined, spanAt: span ? span.at - started : undefined });
     });
+    child.stdin.on('error', () => {});
     child.stdin.end('{}');
   });
 }
@@ -90,6 +95,7 @@ const stat = values => {
   return `${at(0.5)} / ${at(0.9)} / ${s.at(-1)}`;
 };
 
+const stat0 = (r, label) => { const s = r.map(x => x.marks[label]).filter(v => v !== undefined).sort((a, b) => a - b); return s[Math.floor(s.length / 2)] ?? 1e9; };
 const lines = [`### Hook flush diagnostic (cli#302), ${runs} runs each, interleaved, ${os.cpus().length} CPUs, ${process.platform}`, ''];
 // unloaded: one hook at a time. concurrent: each round starts every binary twice at once (hooks beside each other, as
 // in a test suite). half / fully loaded: one hook at a time beside a busy loop on half / every CPU.
@@ -118,6 +124,14 @@ for (const condition of conditions) {
   lines.push(`**${load}** (p50 / p90 / max, ms; times from spawn)`, '',
     '| Binary | Delivered | Wall | Probe answered | Span arrived | Flush (span end to arrival) |', '|---|---|---|---|---|---|',
     ...binaries.map(b => { const r = results.get(b); return `| ${b.name} | ${r.filter(x => x.delivered).length} of ${r.length} | ${stat(r.map(x => x.wall))} | ${stat(r.map(x => x.probe))} | ${stat(r.map(x => x.spanAt))} | ${stat(r.map(x => x.flush))} |`; }), '');
+  for (const b of binaries) {
+    const r = results.get(b);
+    const labels = [...new Set(r.flatMap(x => Object.keys(x.marks)))];
+    if (!labels.length) continue;
+    labels.sort((x, y) => stat0(r, x) - stat0(r, y));
+    lines.push(`Timeline, ${b.name} (ms since process start, p50 / p90 / max, runs that reached it):`, '', '| Mark | Time | Runs |', '|---|---|---|',
+      ...labels.map(l => `| ${l} | ${stat(r.map(x => x.marks[l]))} | ${r.filter(x => l in x.marks).length} |`), '');
+  }
 }
 server.close();
 fs.rmSync(home, { recursive: true, force: true });
