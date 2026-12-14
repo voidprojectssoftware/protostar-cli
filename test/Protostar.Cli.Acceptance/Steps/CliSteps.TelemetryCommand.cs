@@ -67,8 +67,7 @@ public sealed partial class CliSteps
     [Given("a hook's 300 ms flush deadline can be met on this machine")]
     public void GivenTheHookDeadlineCanBeMet()
     {
-        if (OperatingSystem.IsWindows())
-            _runtime.TestIgnore("A Windows runner's start-up can use up a hook's 300 ms flush deadline, after which its spans are dropped by design (cli#282).");
+        // EXPERIMENT (cli#302): run it on Windows too, to see whether the warmed connection makes it reliable.
     }
 
     // Windows starts a process more slowly, and its runners are often loaded.
