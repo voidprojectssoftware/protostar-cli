@@ -227,7 +227,7 @@ internal static class SessionShowPresenter
                 t.Kind == "subagent" ? $"subagent of {t.ParentKey}" : null,
             };
             _out.Line(new Span(string.Join(" · ", facts.OfType<string>()), Theme.Muted));
-            _out.Line(new Span(t.Key, Theme.Muted));
+            _out.Line(new Span(t.Key + (t.Id is { } registryId ? $" · registry id {registryId}" : ""), Theme.Muted));
         }
 
         // The skills the session used, aligned in columns, with what each mark means.

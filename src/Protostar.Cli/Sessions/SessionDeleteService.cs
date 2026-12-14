@@ -14,7 +14,8 @@ internal interface ISessionDeleteService
     /// Refuses a subagent (it goes with its session), a read-only access token, and a registry that does not list
     /// <c>session-delete</c>, before anything is deleted.
     /// </remarks>
-    Task<SessionDeleteTarget> FindAsync(string? registry, string? harnessId, string? harnessHome, string id, CancellationToken cancellationToken);
+    /// <param name="registryId">The id the registry gave the session (<c>--id</c>), found by it instead of <paramref name="id"/>.</param>
+    Task<SessionDeleteTarget> FindAsync(string? registry, string? harnessId, string? harnessHome, string id, CancellationToken cancellationToken, Guid? registryId = null);
 
     /// <summary>Deletes the session <paramref name="target"/> found, then records in this machine's ledger that it is gone.</summary>
     /// <remarks>
@@ -80,9 +81,12 @@ internal sealed class SessionDeleteService : ISessionDeleteService
     }
 
     /// <inheritdoc />
-    public async Task<SessionDeleteTarget> FindAsync(string? registry, string? harnessId, string? harnessHome, string id, CancellationToken cancellationToken)
+    public async Task<SessionDeleteTarget> FindAsync(
+        string? registry, string? harnessId, string? harnessHome, string id, CancellationToken cancellationToken, Guid? registryId = null)
     {
-        var opened = await _reader.OpenAsync(registry, harnessId, id, cancellationToken);
+        var opened = registryId is { } byId
+            ? await _reader.OpenByIdAsync(registry, byId, cancellationToken)
+            : await _reader.OpenAsync(registry, harnessId, id, cancellationToken);
         if (opened.Outcome != SessionOpenOutcome.Found)
             return new SessionDeleteTarget(opened, SessionDeleteRefusal.None, []);
 

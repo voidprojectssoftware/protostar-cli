@@ -344,14 +344,17 @@ internal sealed partial class ConfigurationService : IConfigurationService
             return new ConfigRun<RemoteSnapshot>(default, false, listed.Failure, listed.Detail, listed.Registry, listed.Refusal);
 
         var snapshots = listed.Value!.Where(s => s.Harness == Harness).ToList();
+        // An id is a machine's, or a snapshot's own (registry ADR 0009, from a registry that lists snapshot-ids); the two are never the same.
         var matches = Guid.TryParse(machine, out var id)
-            ? snapshots.Where(s => s.MachineId == id).ToList()
+            ? snapshots.Where(s => s.MachineId == id || s.Id == id).ToList()
             : snapshots.Where(s => string.Equals(s.MachineName, machine.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
         return matches.Count switch
         {
             1 => new ConfigRun<RemoteSnapshot>(matches[0], true, SessionSyncFailure.None, null, listed.Registry, null),
             0 => new ConfigRun<RemoteSnapshot>(default, false, SessionSyncFailure.None, null, listed.Registry,
-                new ConfigRefusal(MachineNotFound, $"No machine called '{machine}' has a snapshot.")) { Candidates = snapshots },
+                new ConfigRefusal(MachineNotFound, Guid.TryParse(machine, out _)
+                    ? $"No machine or snapshot with id {machine} has a snapshot here."
+                    : $"No machine called '{machine}' has a snapshot.")) { Candidates = snapshots },
             _ => new ConfigRun<RemoteSnapshot>(default, false, SessionSyncFailure.None, null, listed.Registry,
                 new ConfigRefusal(MachineAmbiguous, $"{matches.Count} machines are called '{machine}'. Name one by its id.")) { Candidates = matches },
         };

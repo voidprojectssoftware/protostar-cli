@@ -22,8 +22,8 @@ internal sealed class AgentsShowCommand : AsyncCommand<AgentsShowCommand.Setting
 
     public sealed class Settings : AgentChangeSettings
     {
-        [CommandArgument(0, "<NAME>")]
-        [Description("The agent's exact name.")]
+        [CommandArgument(0, "[NAME]")]
+        [Description("The agent's exact name. Not given with --id.")]
         public string Name { get; init; } = "";
 
         [CommandOption("--version <N>")]
@@ -45,7 +45,8 @@ internal sealed class AgentsShowCommand : AsyncCommand<AgentsShowCommand.Setting
         public override ValidationResult Validate() =>
             Version is < 1 ? ValidationResult.Error("--version must be 1 or more.")
             : Local && Version is not null ? ValidationResult.Error("--version reads the registry, so it cannot go with --local.")
-            : ValidationResult.Success();
+            : Local && Id is not null ? ValidationResult.Error("--id names a registry agent, so it cannot go with --local.")
+            : ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -143,8 +144,8 @@ internal sealed class AgentsEditCommand : AsyncCommand<AgentsEditCommand.Setting
 
     public sealed class Settings : AgentChangeSettings
     {
-        [CommandArgument(0, "<NAME>")]
-        [Description("The agent's exact name.")]
+        [CommandArgument(0, "[NAME]")]
+        [Description("The agent's exact name. Not given with --id.")]
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
@@ -154,6 +155,8 @@ internal sealed class AgentsEditCommand : AsyncCommand<AgentsEditCommand.Setting
         [CommandOption("--harness-home <DIR>")]
         [Description("Override the harness config root (testing or a non-default location), for this machine's copy to follow.")]
         public string? HarnessHome { get; init; }
+
+        public override ValidationResult Validate() => ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)

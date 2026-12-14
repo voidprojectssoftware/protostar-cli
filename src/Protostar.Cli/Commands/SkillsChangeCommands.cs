@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Skills;
+using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
@@ -21,8 +22,15 @@ internal class SkillChangeSettings : CommandSettings
     [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
     public string? Registry { get; init; }
 
+    [CommandOption("--id <ID>")]
+    [Description("The skill's id, as `protostar skills remote` prints it, instead of its name. It names the skill wherever it is filed, and stays the same through a rename.")]
+    public string? Id { get; init; }
+
     public SkillTargetRequest Target(string name, string needs) =>
-        new(name, Registry, GlobalOnly ? null : Project ?? Directory.GetCurrentDirectory(), needs);
+        new(Id is null ? name : "", Registry, GlobalOnly ? null : Project ?? Directory.GetCurrentDirectory(), needs, ResourceId.Parse(Id));
+
+    /// <summary>Checks that the skill is named once: by <paramref name="name"/>, or by <c>--id</c> alone.</summary>
+    protected ValidationResult ValidateNamed(string name) => ResourceId.Validate(Id, name, "skill", "protostar skills remote");
 }
 
 /// <summary><c>protostar skills delete &lt;name&gt;</c>: deletes a skill and all its versions from the registry, never the local copy.</summary>
@@ -39,13 +47,15 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
 
     public sealed class Settings : SkillChangeSettings
     {
-        [CommandArgument(0, "<NAME>")]
-        [Description("The registry skill's exact name.")]
+        [CommandArgument(0, "[NAME]")]
+        [Description("The registry skill's exact name. Not given with --id.")]
         public string Name { get; init; } = "";
 
         [CommandOption("-y|--yes")]
         [Description("Delete without asking. Needed when input is not a terminal.")]
         public bool Yes { get; init; }
+
+        public override ValidationResult Validate() => ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -73,13 +83,25 @@ internal sealed class SkillsRenameCommand : AsyncCommand<SkillsRenameCommand.Set
 
     public sealed class Settings : SkillChangeSettings
     {
-        [CommandArgument(0, "<OLD>")]
-        [Description("The registry skill's exact current name.")]
+        [CommandArgument(0, "[OLD]")]
+        [Description("The registry skill's exact current name; with --id, the name it takes.")]
         public string OldName { get; init; } = "";
 
-        [CommandArgument(1, "<NEW>")]
-        [Description("The name it takes.")]
+        [CommandArgument(1, "[NEW]")]
+        [Description("The name it takes. Not given with --id.")]
         public string NewName { get; init; } = "";
+
+        /// <summary>The name it takes: the second argument, or with <c>--id</c> the only one.</summary>
+        public string Renamed => Id is null ? NewName : OldName;
+
+        public override ValidationResult Validate() =>
+            Id is not null
+                ? string.IsNullOrWhiteSpace(OldName) || !string.IsNullOrWhiteSpace(NewName)
+                    ? ValidationResult.Error("With --id, give only the new name: `protostar skills rename --id <ID> <NEW>`.")
+                    : ResourceId.Validate(Id, "", "skill", "protostar skills remote")
+                : string.IsNullOrWhiteSpace(OldName) || string.IsNullOrWhiteSpace(NewName)
+                    ? ValidationResult.Error("Give the skill's name and the name it takes, or --id and the name it takes.")
+                    : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -87,7 +109,7 @@ internal sealed class SkillsRenameCommand : AsyncCommand<SkillsRenameCommand.Set
         var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.OldName, RegistryCapability.SkillRename) with { Changes = true }, cancellation));
         if (SkillChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
-        return SkillChangePresenter.RenderRename(await Waiting.ForAsync($"Renaming the skill on {Waiting.Registry(settings.Registry)}", () => _changes.RenameAsync(found.Target!, settings.NewName, cancellation)));
+        return SkillChangePresenter.RenderRename(await Waiting.ForAsync($"Renaming the skill on {Waiting.Registry(settings.Registry)}", () => _changes.RenameAsync(found.Target!, settings.Renamed, cancellation)));
     }
 }
 

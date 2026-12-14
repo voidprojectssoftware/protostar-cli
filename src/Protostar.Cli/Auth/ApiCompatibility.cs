@@ -91,6 +91,10 @@ internal static class RegistryCapability
     public const string Configurations = "configurations";
     public const string ProjectNames = "project-names";
     public const string MemoryMove = "memory-move";
+    public const string SkillIds = "skill-ids";
+    public const string AgentIds = "agent-ids";
+    public const string TranscriptIds = "transcript-ids";
+    public const string SnapshotIds = "snapshot-ids";
 
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
@@ -129,6 +133,10 @@ internal static class RegistryCapability
         Configurations => "named configurations",
         ProjectNames => "listing and renaming projects",
         MemoryMove => "moving memory files between projects",
+        SkillIds => "naming skills by id",
+        AgentIds => "naming custom agents by id",
+        TranscriptIds => "naming sessions by id",
+        SnapshotIds => "naming harness setups by id",
         _ => capability,
     };
 }

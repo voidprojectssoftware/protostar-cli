@@ -66,4 +66,16 @@ public sealed class SessionsJsonTests
         Assert.Equal(SessionId, (string?)record["key"]);
         Assert.False(record.ContainsKey("pending"));
     }
+
+    [Fact]
+    public void A_list_record_keeps_the_key_as_its_id_and_gives_the_registry_id_as_registryId()
+    {
+        var registryId = Guid.NewGuid();
+        var row = new ListedSession(new RemoteTranscript { Id = registryId, Harness = "claude-code", Key = SessionId, Kind = "session" }, null);
+
+        var record = SessionsJson.ListRecord(row).AsObject();
+
+        Assert.Equal(("id", SessionId), (record.First().Key, (string?)record["id"]));
+        Assert.Equal(registryId, record["registryId"]!.GetValue<Guid>());
+    }
 }

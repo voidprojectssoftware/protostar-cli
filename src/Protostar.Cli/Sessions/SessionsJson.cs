@@ -133,7 +133,11 @@ internal static class SessionsJson
     public static JsonNode ListRecord(ListedSession row)
     {
         var node = JsonSerializer.SerializeToNode(row.Session, TranscriptJson.Options)!.AsObject();
+        // `id` is the session's key here, as it always was; the registry's own id (ADR 0009) is `registryId`, as the MCP tools name it.
+        node.Remove("id");
         node.Insert(0, "id", row.Session.Key);
+        if (row.Session.Id is { } registryId)
+            node["registryId"] = registryId;
         if (row.Pending is { } pending)
             node["pending"] = JsonSerializer.SerializeToNode(pending, TranscriptJson.Options);
         return node;

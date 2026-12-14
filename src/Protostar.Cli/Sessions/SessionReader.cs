@@ -18,6 +18,10 @@ internal interface ISessionReader
     /// </remarks>
     Task<SessionOpenResult> OpenAsync(string? registry, string? harnessId, string id, CancellationToken cancellationToken);
 
+    /// <summary>Finds the transcript with the id the registry gave it (<c>--id</c>, registry ADR 0009), subagents included.</summary>
+    /// <remarks>Needs <c>transcript-ids</c>; refuses a registry that does not list <c>redacted-read</c>, as <see cref="OpenAsync"/> does.</remarks>
+    Task<SessionOpenResult> OpenByIdAsync(string? registry, Guid id, CancellationToken cancellationToken);
+
     /// <summary>The session's conversation, in order, read from the registry as it downloads.</summary>
     /// <param name="full">
     /// Also tool results, the lines of subagents written into the session's own file, and each subagent's transcript,
@@ -124,6 +128,44 @@ internal sealed class SessionReader : ISessionReader
         _tokens = tokens;
         _capabilities = capabilities;
         _api = api;
+    }
+
+    /// <inheritdoc />
+    public async Task<SessionOpenResult> OpenByIdAsync(string? registryOption, Guid id, CancellationToken cancellationToken)
+    {
+        Uri registry;
+        try
+        {
+            registry = RegistryEndpoint.Resolve(registryOption);
+        }
+        catch (FormatException ex)
+        {
+            return SessionOpenResult.Fail(SessionSyncFailure.InvalidRegistry, ex.Message);
+        }
+
+        var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
+        if (lookup is not { State: SessionState.Current, Session: { } stored })
+            return SessionOpenResult.Fail(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry);
+
+        var check = await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Sessions, RegistryCapability.TranscriptIds);
+        if (check.Ok)
+            check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.RedactedRead);
+        if (!check.Ok)
+            return SessionOpenResult.Fail(SessionSyncService.CheckFailure(check), check.Detail, registry);
+
+        var got = await _api.GetByIdAsync(registry, stored.AccessToken, id, cancellationToken);
+        if (!got.Ok)
+        {
+            return got.TranscriptUnknown
+                ? new SessionOpenResult(SessionOpenOutcome.NotFound, SessionSyncFailure.None, null, registry, null, [])
+                : SessionOpenResult.Fail(SessionSyncFailure.RegistryUnreachable, got.Error, registry);
+        }
+
+        // Only a harness this machine knows can read the lines back.
+        var harness = _catalog.All.FirstOrDefault(h => h is ISessionCapability && h.Id == got.Value!.Transcript.Harness);
+        return harness is null
+            ? SessionOpenResult.Fail(SessionSyncFailure.UnknownHarness, got.Value!.Transcript.Harness, registry)
+            : Found(registry, stored.AccessToken, harness, got.Value!);
     }
 
     /// <inheritdoc />

@@ -63,6 +63,8 @@ internal sealed class AgentChangeService : IAgentChangeService
             needs.Add(RegistryCapability.Projects);
         if (request.Needs is { } more)
             needs.Add(more);
+        if (request.Id is not null)
+            needs.Add(RegistryCapability.AgentIds);
         var check = await _capabilities.RequireAsync(registry, cancellationToken, [.. needs]);
         if (!check.Ok)
         {
@@ -89,6 +91,18 @@ internal sealed class AgentChangeService : IAgentChangeService
                 hereProblem = resolved.Error;
         }
 
+        if (request.Id is { } wanted)
+        {
+            if (agents.FirstOrDefault(a => a.Id == wanted) is not { } byId)
+                return AgentTargetResult.Fail(AgentPullRunFailure.AgentNotFound,
+                    $"There is no agent with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar agents remote` to see their ids.", registry);
+
+            // Only a project agent of this folder's project gets its facts, which an edit's push needs; elsewhere an edit is refused.
+            return new AgentTargetResult(AgentPullRunFailure.None, null, registry,
+                new AgentTarget(registry, session.AccessToken, byId, await CopiesOfAsync(registry, session.AccessToken, byId, agents, cancellationToken),
+                    byId.ProjectId is { } owner && owner == hereProject ? hereFacts : null));
+        }
+
         var named = agents.Where(a => string.Equals(a.Name, request.Name, StringComparison.Ordinal)).ToList();
         var project = hereProject is { } id ? named.FirstOrDefault(a => a.ProjectId == id) : null;
         var personal = request.ProjectOnly ? null : named.FirstOrDefault(a => a.ProjectId is null);
@@ -105,7 +119,7 @@ internal sealed class AgentChangeService : IAgentChangeService
     /// <inheritdoc />
     public async Task<AgentDeleteResult> DeleteAsync(AgentTarget target, CancellationToken cancellationToken)
     {
-        var deleted = await _api.DeleteAgentAsync(target.Registry, target.AccessToken, target.Agent.Name, target.Agent.ProjectId, cancellationToken);
+        var deleted = await _api.DeleteAgentAsync(target.Registry, target.AccessToken, target.Agent.Route, target.Agent.RouteProjectId, cancellationToken);
         return new AgentDeleteResult(target, deleted.Error);
     }
 
@@ -118,7 +132,7 @@ internal sealed class AgentChangeService : IAgentChangeService
         if (edited.Count > 0)
             return new AgentRenameResult(target, null, null, edited, []);
 
-        var renamed = await _api.RenameAgentAsync(target.Registry, target.AccessToken, agent.Name, agent.ProjectId, newName, cancellationToken);
+        var renamed = await _api.RenameAgentAsync(target.Registry, target.AccessToken, agent.Route, agent.RouteProjectId, newName, cancellationToken);
         if (!renamed.Ok)
             return new AgentRenameResult(target, null, renamed.Error, [], []);
         newName = renamed.Value!;

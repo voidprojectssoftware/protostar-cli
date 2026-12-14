@@ -72,6 +72,12 @@ across harnesses, and it is the value people see and type (the table's Id column
 shows its first 8 characters). Where a command takes an id, `--harness` narrows it
 if two harnesses ever do share a key.
 
+The registry also gives every transcript an id of its own (registry ADR 0009), which
+stays the same when the session is backed up from another machine or its folder
+moves to another project. Records name it `registryId`, never `id`, so the two are
+never mistaken for each other; `sessions show` and `delete` take it with
+`--registry-id`. It is absent from a registry older than `transcript-ids`.
+
 ## `sessions list`
 
 One record per session, newest activity first. Each is the registry's record of
@@ -84,6 +90,7 @@ the session with `id` added first. The registry's fields are the ones
 | `id` | string | The session's [id](#ids). |
 | `harness` | string | The harness that wrote it, for example `claude-code`. |
 | `key` | string | The same as `id`, kept for scripts written before `id`. |
+| `registryId` | string (UUID) | The id the registry gave the session (see [Ids](#ids)). Absent for a session the registry does not hold, and from an older registry. |
 | `kind` | string | `session`. |
 | `title` | string | The harness's title, or the first prompt when it has none. |
 | `firstPrompt` | string | The first prompt, shortened to 200 characters. |
@@ -264,6 +271,7 @@ with `--local` or because the registry could not be asked, has neither.
 |---|---|---|
 | `type` | string | `skill` or `agent`. |
 | `name` | string | The skill's or agent's name, which the other commands take. |
+| `id` | string (UUID) | The registry's id for it (registry ADR 0009), which `--id` takes and a rename or a move to another project keeps. Absent when it is not in the registry, the registry was not asked, or it is older than `skill-ids` or `agent-ids`. |
 | `harness` | string | The harness the copy here belongs to. Absent when the registry was not asked. |
 | `scope` | string | `global` (a personal skill, as the text output calls it; the value stays for scripts) or `project` for a skill, `personal` or `project` for an agent. |
 | `project` | string | The project's name, for a project item. Absent when the registry was not asked. |
@@ -397,6 +405,7 @@ machine's file as it is.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `skill` or `agent`. |
+| `id` | string (UUID) | Read from the registry: its id, as in [`skills list`](#skills-list-and-agents-list). Absent with `--local`. |
 | `name` | string | The name. |
 | `scope` | string | `global` (a personal skill, as the text output calls it; the value stays for scripts) or `project` for a skill, `personal` or `project` for an agent. |
 | `project` | string | The project's name, for a project item read from the registry. |
@@ -454,6 +463,7 @@ not none; a registry without `config-snapshots` leaves `snapshot` out on every m
 
 | Field | Type | Meaning |
 |---|---|---|
+| `id` | string (UUID) | The snapshot's own id (registry ADR 0009), not the machine's; `--id` takes it. A delete ends it, and the next push starts a snapshot with a new one. Absent from a registry older than `snapshot-ids`. |
 | `machineId` | string (UUID) | The machine. |
 | `machineName`, `operatingSystem` | string | As the machine registered itself. |
 | `harness` | string | `claude-code`. |
@@ -468,7 +478,7 @@ With a registry that has named configurations, `list` adds `"configurations": [.
 `id`, `name`, `harness`, `version`, `entries`, `size`, `documentHash` and `pushedAt`, as for a snapshot. The key
 is missing when the registry has none to list because it is too old for them.
 
-`show` prints one version: `machineId`, `machineName`, `operatingSystem`, `harness`, `version`, `documentHash`,
+`show` prints one version: `id` (the snapshot's), `machineId`, `machineName`, `operatingSystem`, `harness`, `version`, `documentHash`,
 `pushedAt`, `redacted` (always `true`) and `document`. The document is the registry's format 1:
 
 ```json

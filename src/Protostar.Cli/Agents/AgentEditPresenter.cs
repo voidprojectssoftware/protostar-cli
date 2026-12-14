@@ -23,12 +23,13 @@ internal static class AgentEditPresenter
         var text = Encoding.UTF8.GetString(content.Content);
         if (json)
         {
-            SessionsJson.WriteObject(Record(content.Name, agent.ProjectId is null ? "personal" : "project", agent.ProjectName, content.Version, content.Path, null, content.Description, true, text));
+            SessionsJson.WriteObject(Record(content.Name, agent.ProjectId is null ? "personal" : "project", agent.ProjectName, content.Version, content.Path, null, content.Description, true, text, agent.Id));
             return 0;
         }
 
         Header(content.Name,
-            $"{Scope(agent.ProjectName)} · v{content.Version}{(content.Version == agent.Version ? "" : $", not the current v{agent.Version}")} · {content.Path} · secrets redacted");
+            $"{Scope(agent.ProjectName)} · v{content.Version}{(content.Version == agent.Version ? "" : $", not the current v{agent.Version}")} · {content.Path} · secrets redacted" +
+            (agent.Id is { } id ? $" · id {id}" : ""));
         Body(text);
         return 0;
     }
@@ -179,9 +180,12 @@ internal static class AgentEditPresenter
     }
 
     /// <summary>The <c>--json</c> object of <c>agents show</c>: one agent's file, from the registry (redacted) or this machine.</summary>
-    private static JsonNode Record(string name, string scope, string? project, int? version, string file, string? path, string? description, bool redacted, string content)
+    private static JsonNode Record(
+        string name, string scope, string? project, int? version, string file, string? path, string? description, bool redacted, string content, Guid? id = null)
     {
         var record = new JsonObject { ["type"] = "agent", ["name"] = name, ["scope"] = scope };
+        if (id is { } known)
+            record["id"] = known;
         if (project is not null)
             record["project"] = project;
         if (version is { } v)

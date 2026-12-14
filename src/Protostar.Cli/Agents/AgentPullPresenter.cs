@@ -105,7 +105,7 @@ internal static class AgentPullPresenter
             if (showHarness)
                 cells.Add(Markup.Escape(agent.Harness.Id));
             cells.Add(Scope(agent.Project));
-            cells.Add(Markup.Escape(agent.Name));
+            cells.Add(Markup.Escape(agent.Name) + (agent.Remote?.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : ""));
             cells.Add(agent.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             var (state, note) = Parts(agent, result.Version);
             cells.Add(note is null ? state : state + table.Note(Markup.Escape(note)));

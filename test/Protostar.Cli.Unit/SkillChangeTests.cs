@@ -33,12 +33,12 @@ public sealed class SkillChangeServiceTests : IDisposable
     private static string Manifest(string name, string body = "body") => $"---\nname: {name}\ndescription: d\n---\n{body}";
 
     // Puts a skill in the fake registry, as the registry would hash and serve it.
-    private void Publish(string name, int version, string text, Guid? projectId = null, string? projectName = null)
+    private void Publish(string name, int version, string text, Guid? projectId = null, string? projectName = null, Guid? id = null)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
         var file = new RegistrySkillFile("SKILL.md", Convert.ToHexString(SHA256.HashData(bytes)), bytes);
         var hash = SkillFileReader.RegistryHash([new SkillUploadFile("SKILL.md", bytes)]);
-        _api.Skills.Add(new RegistrySkill(name, "d", version, hash, DateTimeOffset.UtcNow, projectId, projectName));
+        _api.Skills.Add(new RegistrySkill(name, "d", version, hash, DateTimeOffset.UtcNow, projectId, projectName, Id: id));
         _api.Contents[FakeRegistryApi.Key(name, projectId)] = new RegistrySkillContent(name, version, hash, [file]);
     }
 
@@ -135,6 +135,59 @@ public sealed class SkillChangeServiceTests : IDisposable
 
         Assert.Equal([clean, edited], target.Copies.Select(c => c.Path));
         Assert.Equal([false, true], target.Copies.Select(c => c.HasLocalChanges));
+    }
+
+    [Fact]
+    public async Task Find_by_id_finds_the_skill_wherever_it_is_filed()
+    {
+        _projects.ProjectId = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        Publish("notes", 1, Manifest("notes"), _projects.ProjectId, "here", id: Guid.NewGuid());
+        Publish("notes", 2, Manifest("notes"), Guid.NewGuid(), "elsewhere", id);
+
+        var found = await Build().FindAsync(new SkillTargetRequest("", Registry, _root, RegistryCapability.SkillDelete, id), CancellationToken.None);
+
+        Assert.Equal(SkillPullRunFailure.None, found.Failure);
+        Assert.Equal(("elsewhere", id), (found.Target!.Skill.ProjectName, found.Target.Skill.Id));
+    }
+
+    [Fact]
+    public async Task Find_by_an_id_no_skill_has_fails_and_says_where_ids_are_listed()
+    {
+        Publish("notes", 1, Manifest("notes"), id: Guid.NewGuid());
+
+        var found = await Build().FindAsync(new SkillTargetRequest("", Registry, null, RegistryCapability.SkillDelete, Guid.NewGuid()), CancellationToken.None);
+
+        Assert.Equal(SkillPullRunFailure.SkillNotFound, found.Failure);
+        Assert.Contains("protostar skills remote", found.Detail);
+    }
+
+    [Fact]
+    public async Task Find_by_id_for_a_rename_refuses_another_projects_skill_whose_push_needs_its_folder()
+    {
+        _projects.ProjectId = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        Publish("notes", 1, Manifest("notes"), Guid.NewGuid(), "elsewhere", id);
+
+        var found = await Build().FindAsync(new SkillTargetRequest("", Registry, _root, RegistryCapability.SkillRename, id), CancellationToken.None);
+
+        Assert.Equal(SkillPullRunFailure.SkillNotFound, found.Failure);
+        Assert.Contains("checkout of that project", found.Detail);
+    }
+
+    [Fact]
+    public async Task Delete_and_rename_of_a_skill_with_an_id_go_by_the_id()
+    {
+        var id = Guid.NewGuid();
+        Publish("notes", 1, Manifest("notes"), id: id);
+        var target = await FindAsync("notes");
+
+        await Build().RenameAsync(target, "journal", CancellationToken.None);
+        await Build().DeleteAsync(await FindAsync("journal"), CancellationToken.None);
+
+        Assert.Equal([(FakeRegistryApi.Key(id.ToString(), null), "journal")], _api.Renamed);
+        Assert.Equal([FakeRegistryApi.Key(id.ToString(), null)], _api.Deleted);
+        Assert.Empty(_api.Skills);
     }
 
     // ----- DeleteAsync -----

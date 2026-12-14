@@ -148,6 +148,32 @@ public sealed class SessionReaderTests
     private static RegistryMeta WithoutPrefixLookup => new() { ApiMajors = [1], Capabilities = [RegistryCapability.Sessions, RegistryCapability.RedactedRead] };
 
     [Fact]
+    public async Task A_registry_id_opens_the_session_it_names()
+    {
+        _meta.Meta = new() { ApiMajors = [1], Capabilities = [RegistryCapability.Sessions, RegistryCapability.RedactedRead, RegistryCapability.TranscriptIds] };
+        var registryId = Guid.NewGuid();
+        _api.Add(Session(SessionId) with { Id = registryId }, Conversation);
+
+        var opened = await Sut().OpenByIdAsync(Registry, registryId, CancellationToken.None);
+
+        Assert.Equal(SessionOpenOutcome.Found, opened.Outcome);
+        Assert.Equal((SessionId, registryId), (opened.Session!.Detail.Transcript.Key, opened.Session.Detail.Transcript.Id));
+        Assert.Equal(SessionOpenOutcome.NotFound, (await Sut().OpenByIdAsync(Registry, Guid.NewGuid(), CancellationToken.None)).Outcome);
+    }
+
+    [Fact]
+    public async Task A_registry_id_is_refused_by_name_on_a_registry_without_transcript_ids()
+    {
+        _meta.Meta = WithoutPrefixLookup;
+        _api.Add(Session(SessionId), Conversation);
+
+        var opened = await Sut().OpenByIdAsync(Registry, Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(0, _api.Gets);
+        Assert.Contains("naming sessions by id", opened.Detail);
+    }
+
+    [Fact]
     public async Task A_whole_id_is_looked_up_directly_on_a_registry_without_prefix_lookup()
     {
         _meta.Meta = WithoutPrefixLookup;
@@ -558,6 +584,15 @@ public sealed class SessionReaderTests
 
         public Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<ApiResult<TranscriptDetail>> GetByIdAsync(Uri registry, string accessToken, Guid id, CancellationToken cancellationToken)
+        {
+            Gets++;
+            var transcript = _sessions.FirstOrDefault(s => s.Id == id);
+            return Task.FromResult(transcript is null
+                ? ApiResult<TranscriptDetail>.UnknownTranscript("No transcript with that id.")
+                : ApiResult<TranscriptDetail>.Success(new TranscriptDetail(transcript, _subagents.GetValueOrDefault(transcript.Key) ?? [])));
+        }
 
         public Task<ApiResult<TranscriptDetail>> GetAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken)
         {
