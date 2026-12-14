@@ -146,7 +146,7 @@ internal sealed class VersionHistoryService : IVersionHistoryService
 
         if (request.Kind == HistoryKind.Skill)
         {
-            var found = await _skills.FindAsync(new SkillTargetRequest(request.Name, request.Registry, request.ProjectStart, needs), cancellationToken);
+            var found = await _skills.FindAsync(new SkillTargetRequest(request.Name, request.Registry, request.ProjectStart, needs, request.Id), cancellationToken);
             if (found.Target is { } target)
             {
                 return new HistoryFind(
@@ -154,12 +154,13 @@ internal sealed class VersionHistoryService : IVersionHistoryService
                     found, null, false, found.Registry);
             }
 
-            return includeDeleted && found.Failure == SkillPullRunFailure.SkillNotFound && found.Registry is { } at
+            // A deleted item is found by its name alone: the registry keeps its name, and no route reads it by id.
+            return includeDeleted && request.Id is null && found.Failure == SkillPullRunFailure.SkillNotFound && found.Registry is { } at
                 ? new HistoryFind(await DeletedAsync(at, request, cancellationToken), found, null, false, at)
                 : new HistoryFind(null, found, null, false, found.Registry);
         }
 
-        var agentFound = await _agents.FindAsync(new AgentTargetRequest(request.Name, request.Registry, request.ProjectStart, request.ProjectOnly, needs), cancellationToken);
+        var agentFound = await _agents.FindAsync(new AgentTargetRequest(request.Name, request.Registry, request.ProjectStart, request.ProjectOnly, needs, request.Id), cancellationToken);
         if (agentFound.Target is { } agent)
         {
             return new HistoryFind(
@@ -167,7 +168,7 @@ internal sealed class VersionHistoryService : IVersionHistoryService
                 null, agentFound, false, agentFound.Registry);
         }
 
-        return includeDeleted && agentFound.Failure == AgentPullRunFailure.AgentNotFound && agentFound.Registry is { } agentRegistry
+        return includeDeleted && request.Id is null && agentFound.Failure == AgentPullRunFailure.AgentNotFound && agentFound.Registry is { } agentRegistry
             ? new HistoryFind(await DeletedAsync(agentRegistry, request, cancellationToken), null, agentFound, false, agentRegistry)
             : new HistoryFind(null, null, agentFound, false, agentFound.Registry);
     }

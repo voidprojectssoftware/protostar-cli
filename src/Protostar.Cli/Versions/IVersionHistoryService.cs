@@ -36,7 +36,8 @@ internal interface IVersionHistoryService
 /// <param name="Registry">The <c>--registry</c> option; <c>null</c> falls back to the environment, the saved default, then the built-in one.</param>
 /// <param name="ProjectStart">The folder whose project's skill or agent is meant; <c>null</c> means the global skill or personal agent only.</param>
 /// <param name="ProjectOnly">For an agent, only the project's (<c>--project</c> given).</param>
-internal sealed record HistoryRequest(HistoryKind Kind, string Name, string? Registry, string? ProjectStart, bool ProjectOnly = false);
+/// <param name="Id">The skill's or agent's own id, from <c>--id</c>, instead of <paramref name="Name"/>; <c>null</c> to go by the name.</param>
+internal sealed record HistoryRequest(HistoryKind Kind, string Name, string? Registry, string? ProjectStart, bool ProjectOnly = false, Guid? Id = null);
 
 /// <summary>The skill or agent whose versions were read.</summary>
 /// <param name="Name">Its name, or the name it was deleted under.</param>

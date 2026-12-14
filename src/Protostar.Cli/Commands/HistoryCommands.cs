@@ -21,18 +21,20 @@ internal sealed class SkillsHistoryCommand : AsyncCommand<SkillsHistoryCommand.S
 
     public sealed class Settings : SkillChangeSettings
     {
-        [CommandArgument(0, "<NAME>")]
-        [Description("The skill's exact name. A skill deleted from the registry is listed too, with what the registry kept of it.")]
+        [CommandArgument(0, "[NAME]")]
+        [Description("The skill's exact name. A skill deleted from the registry is listed too, with what the registry kept of it. Not given with --id.")]
         public string Name { get; init; } = "";
 
         [CommandOption("--json")]
         [Description("Print one JSON object instead of the table, for agents and scripts.")]
         public bool Json { get; init; }
+
+        public override ValidationResult Validate() => ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var request = new HistoryRequest(HistoryKind.Skill, settings.Name, settings.Registry, settings.GlobalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory());
+        var request = DiffArguments.Skill(settings, settings.Name);
         var result = await Waiting.ForAsync($"Looking for the skill's versions on {Waiting.Registry(settings.Registry)}", () => _history.HistoryAsync(request, cancellation));
         return VersionHistoryPresenter.RenderHistory(result, _catalog, settings.Json);
     }
@@ -52,8 +54,8 @@ internal sealed class SkillsDiffCommand : AsyncCommand<SkillsDiffCommand.Setting
 
     public sealed class Settings : SkillChangeSettings
     {
-        [CommandArgument(0, "<NAME>")]
-        [Description("The skill's exact name.")]
+        [CommandArgument(0, "[NAME]")]
+        [Description("The skill's exact name. Not given with --id: then the versions come first, `protostar skills diff --id ID 1 3`.")]
         public string Name { get; init; } = "";
 
         [CommandArgument(1, "[V1]")]
@@ -68,13 +70,17 @@ internal sealed class SkillsDiffCommand : AsyncCommand<SkillsDiffCommand.Setting
         [Description("Print one JSON object instead of the diff, for agents and scripts.")]
         public bool Json { get; init; }
 
-        public override ValidationResult Validate() => DiffArguments.Validate(From, To);
+        public override ValidationResult Validate() =>
+            DiffArguments.Versions(Id, Name, From, To) is not { } versions ? ValidationResult.Error("With --id, give only the versions: `protostar skills diff --id ID 1 3`.")
+            : ValidateNamed(Id is null ? Name : "") is { Successful: false } named ? named
+            : DiffArguments.Validate(versions.From, versions.To);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var request = new HistoryRequest(HistoryKind.Skill, settings.Name, settings.Registry, settings.GlobalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory());
-        var result = await Waiting.ForAsync($"Reading the skill's versions from {Waiting.Registry(settings.Registry)}", () => _history.DiffAsync(request, settings.From, settings.To, cancellation));
+        var request = DiffArguments.Skill(settings, settings.Name);
+        var (from, to) = DiffArguments.Versions(settings.Id, settings.Name, settings.From, settings.To)!.Value;
+        var result = await Waiting.ForAsync($"Reading the skill's versions from {Waiting.Registry(settings.Registry)}", () => _history.DiffAsync(request, from, to, cancellation));
         return VersionHistoryPresenter.RenderDiff(result, _catalog, settings.Json);
     }
 }
@@ -93,13 +99,15 @@ internal sealed class AgentsHistoryCommand : AsyncCommand<AgentsHistoryCommand.S
 
     public sealed class Settings : AgentChangeSettings
     {
-        [CommandArgument(0, "<NAME>")]
-        [Description("The agent's exact name. An agent deleted from the registry is listed too, with what the registry kept of it.")]
+        [CommandArgument(0, "[NAME]")]
+        [Description("The agent's exact name. An agent deleted from the registry is listed too, with what the registry kept of it. Not given with --id.")]
         public string Name { get; init; } = "";
 
         [CommandOption("--json")]
         [Description("Print one JSON object instead of the table, for agents and scripts.")]
         public bool Json { get; init; }
+
+        public override ValidationResult Validate() => ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -124,8 +132,8 @@ internal sealed class AgentsDiffCommand : AsyncCommand<AgentsDiffCommand.Setting
 
     public sealed class Settings : AgentChangeSettings
     {
-        [CommandArgument(0, "<NAME>")]
-        [Description("The agent's exact name.")]
+        [CommandArgument(0, "[NAME]")]
+        [Description("The agent's exact name. Not given with --id: then the versions come first, `protostar agents diff --id ID 1 3`.")]
         public string Name { get; init; } = "";
 
         [CommandArgument(1, "[V1]")]
@@ -140,13 +148,17 @@ internal sealed class AgentsDiffCommand : AsyncCommand<AgentsDiffCommand.Setting
         [Description("Print one JSON object instead of the diff, for agents and scripts.")]
         public bool Json { get; init; }
 
-        public override ValidationResult Validate() => DiffArguments.Validate(From, To);
+        public override ValidationResult Validate() =>
+            DiffArguments.Versions(Id, Name, From, To) is not { } versions ? ValidationResult.Error("With --id, give only the versions: `protostar agents diff --id ID 1 3`.")
+            : ValidateNamed(Id is null ? Name : "") is { Successful: false } named ? named
+            : DiffArguments.Validate(versions.From, versions.To);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
+        var (from, to) = DiffArguments.Versions(settings.Id, settings.Name, settings.From, settings.To)!.Value;
         var result = await Waiting.ForAsync($"Reading the agent's versions from {Waiting.Registry(settings.Registry)}",
-            () => _history.DiffAsync(DiffArguments.Agent(settings, settings.Name), settings.From, settings.To, cancellation));
+            () => _history.DiffAsync(DiffArguments.Agent(settings, settings.Name), from, to, cancellation));
         return VersionHistoryPresenter.RenderDiff(result, _catalog, settings.Json);
     }
 }
@@ -159,10 +171,25 @@ internal static class DiffArguments
         : from is { } a && to is { } b && a >= b ? ValidationResult.Error("V1 must be older than V2: `diff NAME 1 3` compares v1 with v3.")
         : ValidationResult.Success();
 
+    /// <summary>The versions to compare. With <c>--id</c> there is no name, so what was read as the name is the first version.</summary>
+    /// <returns><c>null</c> when <c>--id</c> is given and the first argument is not a version, or three versions are.</returns>
+    public static (int? From, int? To)? Versions(string? id, string name, int? from, int? to) =>
+        id is null ? (from, to)
+        : string.IsNullOrEmpty(name) ? (from, to)
+        : to is null && int.TryParse(name, out var first) ? (first, from)
+        : null;
+
+    // The skill change options' scope (SkillChangeSettings.Target) as a history request.
+    public static HistoryRequest Skill(SkillChangeSettings settings, string name)
+    {
+        var target = settings.Target(name, "");
+        return new HistoryRequest(HistoryKind.Skill, target.Name, target.Registry, target.ProjectStart, Id: target.Id);
+    }
+
     // The agent change options' scope (AgentChangeSettings.Target) as a history request.
     public static HistoryRequest Agent(AgentChangeSettings settings, string name)
     {
         var target = settings.Target(name);
-        return new HistoryRequest(HistoryKind.Agent, name, target.Registry, target.ProjectStart, target.ProjectOnly);
+        return new HistoryRequest(HistoryKind.Agent, target.Name, target.Registry, target.ProjectStart, target.ProjectOnly, target.Id);
     }
 }
