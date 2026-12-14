@@ -36,8 +36,9 @@ var services = new ServiceCollection();
 var commandAliases = new Dictionary<string, string>();
 
 // Telemetry is on only when an OTLP endpoint is configured (ADR 0006). Off, this is all it costs: no OpenTelemetry
-// assembly is loaded, no span is made, loggers are NullLogger and requests carry no traceparent. On, the root span
-// started here is the current activity for the whole command, and disposing it sends what is left within one deadline.
+// assembly is loaded, no span is made, loggers are NullLogger and requests carry no traceparent. On, the providers are
+// built on other threads while the command is set up, Begin (below) starts the root span, which is then the current
+// activity for the whole command, and disposing it sends what is left within one deadline.
 using var telemetry = CliTelemetry.Start(args);
 if (telemetry is null)
 {
@@ -45,9 +46,8 @@ if (telemetry is null)
 }
 else
 {
-    services.AddSingleton(telemetry.Loggers);
+    services.AddSingleton(_ => telemetry.Loggers);
     services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
-    CaptureLog.Logger = telemetry.Loggers.CreateLogger(CliLog.Category);
     services.AddSingleton<ICommandInterceptor>(new TelemetryInterceptor(telemetry, commandAliases));
 }
 
@@ -414,6 +414,13 @@ app.Configure(config =>
 // cell (#255). Every line and table is laid out for this width instead.
 AnsiConsole.Profile.Width = CliTable.OutputWidth(
     Environment.GetEnvironmentVariable("COLUMNS"), Console.IsOutputRedirected, AnsiConsole.Profile.Width);
+
+// The telemetry providers were built while the command was set up; from here the root span is the current activity.
+if (telemetry is not null)
+{
+    telemetry.Begin();
+    CaptureLog.Logger = telemetry.Loggers.CreateLogger(CliLog.Category);
+}
 
 // Spectre fails on an option before the first command, and on a lone `-` value, while parsing, before the interceptor could run.
 if ((OptionGuard.CheckRoot(args, commandNames) ?? OptionGuard.CheckLoneDash(args)) is { } misplaced)

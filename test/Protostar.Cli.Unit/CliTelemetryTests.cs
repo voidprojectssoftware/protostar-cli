@@ -225,6 +225,7 @@ public sealed class CliTelemetryTests
         // 10.255.255.1 is not routed: the connection neither succeeds nor is refused, as with a black-holed collector.
         var deadline = TimeSpan.FromMilliseconds(300);
         var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri("http://10.255.255.1:4318"), false), deadline, hasRoot: true);
+        session.Begin();
         CliLog.CommandExited(session.Loggers.CreateLogger(CliLog.Category), "test", 1);
         session.Ended(1);
 

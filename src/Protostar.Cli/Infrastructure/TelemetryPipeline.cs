@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using OpenTelemetry;
 using OpenTelemetry.Exporter;
 using OpenTelemetry.Logs;
@@ -21,32 +22,37 @@ internal static class TelemetryPipeline
     /// <summary>The service name every span and record carries.</summary>
     public const string ServiceName = "protostar";
 
-    /// <summary>Builds both providers and, when <paramref name="hasRoot"/>, starts the root span.</summary>
+    /// <summary>Starts building both providers on the thread pool and returns at once.</summary>
+    /// <remarks>
+    /// Building them costs a short process most of what telemetry costs (about 150 ms on the dev VM, ADR 0006's probe),
+    /// so they are built while <c>Program</c> sets up the command, each on its own thread, and
+    /// <see cref="ITelemetrySession.Begin"/> waits for them before the root span starts.
+    /// </remarks>
     public static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot)
     {
         var protocol = Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable));
 
         // Not CreateDefault: its detectors read OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES, which another tool's
         // settings in the same shell would put on protostar's spans.
-        var resource = ResourceBuilder.CreateEmpty()
+        ResourceBuilder Resource() => ResourceBuilder.CreateEmpty()
             .AddService(ServiceName, serviceVersion: CliInfo.Version, autoGenerateServiceInstanceId: false)
             .AddTelemetrySdk();
 
-        var tracer = Sdk.CreateTracerProviderBuilder()
-            .SetResourceBuilder(resource)
+        var tracer = Task.Run(() => Sdk.CreateTracerProviderBuilder()
+            .SetResourceBuilder(Resource())
             .AddSource(CliActivity.SourceName)
             .AddHttpClientInstrumentation(options => options.FilterHttpRequestMessage = UntracedHttp.IsTraced)
             .AddOtlpExporter(options => Configure(options, endpoint.Endpoint, protocol, "v1/traces", deadline))
-            .Build();
+            .Build());
 
-        var loggers = LoggerFactory.Create(logging => logging.AddOpenTelemetry(options =>
+        var loggers = Task.Run(() => LoggerFactory.Create(logging => logging.AddOpenTelemetry(options =>
         {
-            options.SetResourceBuilder(resource);
+            options.SetResourceBuilder(Resource());
             options.IncludeFormattedMessage = true;
             options.AddOtlpExporter(exporter => Configure(exporter, endpoint.Endpoint, protocol, "v1/logs", deadline));
-        }));
+        })));
 
-        return new Session(tracer, loggers, deadline, hasRoot ? StartRoot() : null);
+        return new Session(tracer, loggers, deadline, hasRoot);
     }
 
     /// <summary>The protocol from <c>OTEL_EXPORTER_OTLP_PROTOCOL</c>: <c>grpc</c> when it says so, otherwise <c>http/protobuf</c>.</summary>
@@ -91,26 +97,39 @@ internal static class TelemetryPipeline
     }
 
     /// <summary>The providers and root span of one process.</summary>
+    /// <remarks>
+    /// The providers are being built when it is made. A provider that fails to build leaves the command without that
+    /// signal, never failing it: the session then does nothing.
+    /// </remarks>
     private sealed class Session : ITelemetrySession
     {
-        private readonly TracerProvider _tracer;
-        private readonly ILoggerFactory _loggers;
-        private readonly ILogger _log;
+        private readonly Task<TracerProvider> _tracer;
+        private readonly Task<ILoggerFactory> _loggers;
         private readonly TimeSpan _deadline;
-        private readonly Activity? _root;
+        private readonly bool _hasRoot;
+        private Activity? _root;
+        private ILogger? _log;
         private string _command = "";
         private bool _threw;
 
-        public Session(TracerProvider tracer, ILoggerFactory loggers, TimeSpan deadline, Activity? root)
+        public Session(Task<TracerProvider> tracer, Task<ILoggerFactory> loggers, TimeSpan deadline, bool hasRoot)
         {
             _tracer = tracer;
             _loggers = loggers;
-            _log = loggers.CreateLogger(CliLog.Category);
             _deadline = deadline;
-            _root = root;
+            _hasRoot = hasRoot;
         }
 
-        public ILoggerFactory Loggers => _loggers;
+        public ILoggerFactory Loggers => Built(_loggers) ?? NullLoggerFactory.Instance;
+
+        private ILogger Log => _log ??= Loggers.CreateLogger(CliLog.Category);
+
+        public void Begin()
+        {
+            // Until the tracer is built nothing listens, so a root started earlier would be null.
+            if (_hasRoot && _root is null && Built(_tracer) is not null)
+                _root = StartRoot();
+        }
 
         public void CommandIs(string commandPath)
         {
@@ -125,13 +144,13 @@ internal static class TelemetryPipeline
         {
             _threw = true;
             CliActivity.RecordFailure(_root, exception);
-            CliLog.CommandThrew(_log, _command, exception.GetType().FullName ?? exception.GetType().Name, CliActivity.IsOurs(exception) ? exception : null);
+            CliLog.CommandThrew(Log, _command, exception.GetType().FullName ?? exception.GetType().Name, CliActivity.IsOurs(exception) ? exception : null);
         }
 
         public void Ended(int exitCode)
         {
             if (exitCode != 0 && !_threw)
-                CliLog.CommandExited(_log, _command, exitCode);
+                CliLog.CommandExited(Log, _command, exitCode);
 
             if (_root is null)
                 return;
@@ -161,12 +180,12 @@ internal static class TelemetryPipeline
 
             var started = Stopwatch.StartNew();
             var milliseconds = (int)_deadline.TotalMilliseconds;
-            var traces = Task.Run(() =>
+            var traces = _tracer.ContinueWith(built =>
             {
-                _tracer.Shutdown(milliseconds);
-                _tracer.Dispose();
-            });
-            var logs = Task.Run(_loggers.Dispose);
+                built.Result.Shutdown(milliseconds);
+                built.Result.Dispose();
+            }, TaskScheduler.Default);
+            var logs = _loggers.ContinueWith(built => built.Result.Dispose(), TaskScheduler.Default);
             try
             {
                 var left = _deadline - started.Elapsed;
@@ -174,7 +193,21 @@ internal static class TelemetryPipeline
             }
             catch (AggregateException)
             {
-                // A provider that fails to shut down has nothing more to send.
+                // A provider that failed to build or to shut down has nothing more to send.
+            }
+        }
+
+        private static T? Built<T>(Task<T> building)
+            where T : class
+        {
+            try
+            {
+                return building.GetAwaiter().GetResult();
+            }
+            catch (Exception)
+            {
+                // Telemetry must never fail a command (for one, a missing OpenTelemetry assembly fails here).
+                return null;
             }
         }
     }

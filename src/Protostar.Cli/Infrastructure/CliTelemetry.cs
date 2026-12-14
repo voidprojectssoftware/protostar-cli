@@ -162,6 +162,9 @@ internal interface ITelemetrySession : IDisposable
     /// <summary>The loggers, whose records go to the OTLP endpoint with the current span's ids.</summary>
     ILoggerFactory Loggers { get; }
 
+    /// <summary>Waits for the providers and starts the root span, which is then the current activity; call it just before the command runs.</summary>
+    void Begin();
+
     /// <summary>Names the root span for the command that runs, such as <c>skills push</c>.</summary>
     void CommandIs(string commandPath);
 
