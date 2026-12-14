@@ -119,6 +119,7 @@ services.AddSingleton<IConfigurationApi>(sp => sp.GetRequiredService<RegistryApi
 services.AddSingleton<IConfigLedger, ConfigLedger>();
 services.AddSingleton<IConfigurationService, ConfigurationService>();
 services.AddSingleton<IMachineService, MachineService>();
+services.AddSingleton<IAccountMachines, AccountMachines>();
 services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();
@@ -130,6 +131,7 @@ services.AddSingleton<IMcpTokenProvider, McpTokenProvider>();
 services.AddSingleton<IRegistryProbe, RegistryProbe>();
 services.AddSingleton<IRegistryForwarding, RegistryForwarding>();
 services.AddSingleton<ICheckoutFinder, CheckoutFinder>();
+services.AddSingleton<ISessionPaths, SessionPathFinder>();
 services.AddSingleton<ISetupService, SetupService>();
 services.AddSingleton<ISyncService, SyncService>();
 services.AddSingleton<ISyncStatusService, SyncStatusService>();
@@ -273,7 +275,7 @@ app.Configure(config =>
         skills.AddCommand<SkillsRenameCommand>("rename")
             .WithDescription("Rename a skill in the registry, keeping its history; this machine's copies follow.");
         skills.AddCommand<SkillsDeleteCommand>("delete")
-            .WithDescription("Delete a skill and all its versions from the registry. A terminal is asked whether this machine's copies go too; --local or --keep-local says so in a script.");
+            .WithDescription("Delete a skill and all its versions from the registry. Then a terminal is asked whether this machine's copies go too; --local or --keep-local says so in a script. A copy with changes never pushed is always kept.");
         skills.AddCommand<SkillsDismissCommand>("dismiss")
             .WithDescription("Keep a local copy of a skill deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
     }).WithAlias(Alias("skill", "skills"));
@@ -303,7 +305,7 @@ app.Configure(config =>
         agents.AddCommand<AgentsRenameCommand>("rename")
             .WithDescription("Rename an agent in the registry, keeping its history. This machine's copies get the new `name:` line, and a file named after the agent is renamed to match.");
         agents.AddCommand<AgentsDeleteCommand>("delete")
-            .WithDescription("Delete an agent and all its versions from the registry. A terminal is asked whether this machine's files go too; --local or --keep-local says so in a script.");
+            .WithDescription("Delete an agent and all its versions from the registry. Then a terminal is asked whether this machine's files go too; --local or --keep-local says so in a script. A file with changes never pushed is always kept.");
         agents.AddCommand<AgentsDismissCommand>("dismiss")
             .WithDescription("Keep a local copy of an agent deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
     }).WithAlias(Alias("agent", "agents"));

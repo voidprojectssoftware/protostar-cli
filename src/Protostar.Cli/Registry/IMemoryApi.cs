@@ -271,6 +271,9 @@ internal sealed record RemoteMemoryVersion
 
     /// <summary>The machine that sent it; <c>null</c> from a registry that does not say.</summary>
     [JsonPropertyName("machineId")] public Guid? MachineId { get; init; }
+
+    /// <summary>When the registry received it: when its content was written, as no pull or copy record ever moves it; <c>null</c> from a registry that does not say.</summary>
+    [JsonPropertyName("createdAt")] public DateTimeOffset? CreatedAt { get; init; }
 }
 
 /// <summary>A project's memory files with their content, as the registry answers it.</summary>

@@ -76,7 +76,8 @@ internal static class SignInPresenter
     /// <param name="check">The session check.</param>
     /// <param name="source">Where the registry checked was chosen, shown so a surprising registry can be traced.</param>
     /// <param name="json">Print one JSON object, the sign-in as <c>protostar status --json</c> gives it, instead of the text.</param>
-    public static int RenderStatus(SessionCheck check, RegistrySource source, bool json = false)
+    /// <param name="machines">How many machines the account has, said beside a verified sign-in; <c>null</c> when not known.</param>
+    public static int RenderStatus(SessionCheck check, RegistrySource source, bool json = false, int? machines = null)
     {
         var exit = check.Verification == SessionVerification.Verified ? 0 : 1;
         if (json)
@@ -90,11 +91,11 @@ internal static class SignInPresenter
         switch (check.Verification)
         {
             case SessionVerification.Verified when check.Token is { } token && check.FromEnvironment:
-                Theme.Line($"{Theme.Done}[{Theme.Ok}]Using the {Markup.Escape(AccessTokenPresenter.Describe(token))}[/] for [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
+                Theme.Line($"{Theme.Done}[{Theme.Ok}]Using the {Markup.Escape(AccessTokenPresenter.Describe(token))}[/] for [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].{Account(machines)}");
                 AnsiConsole.MarkupLine($"[{Theme.Muted}]It comes from {AuthConstants.TokenEnvVar}, which is used instead of any stored sign-in.[/]");
                 break;
             case SessionVerification.Verified when check.Token is { } token:
-                Theme.Line($"{Theme.Done}[{Theme.Ok}]Signed in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/] with the {Markup.Escape(AccessTokenPresenter.Describe(token))}.");
+                Theme.Line($"{Theme.Done}[{Theme.Ok}]Signed in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/] with the {Markup.Escape(AccessTokenPresenter.Describe(token))}.{Account(machines)}");
                 AnsiConsole.MarkupLine($"[{Theme.Muted}]It was stored by `protostar auth login --token`; `protostar auth logout` removes it from this machine.[/]");
                 break;
             case var verification when check.IsAccessToken && !check.FromEnvironment:
@@ -115,7 +116,7 @@ internal static class SignInPresenter
                 Theme.Line($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
                 return exit;
             case SessionVerification.Verified:
-                AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
+                AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].{Account(machines)}");
                 break;
             default:
                 Theme.Line($"{Theme.Warning}[{Theme.Warn}]Signed in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/] " +
@@ -126,6 +127,19 @@ internal static class SignInPresenter
         Theme.Line($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
         return exit;
     }
+
+    /// <summary>What the account is, after a sign-in line: " Everything on this account is yours: 3 machines."; empty when the count is not known.</summary>
+    /// <remarks>
+    /// Council testers who all signed in "as dev" read each other's machines and items as strangers' (wave 3). On a real account
+    /// every machine is its owner's, and saying so with the count explains the names that lists and questions show.
+    /// </remarks>
+    internal static string Account(int? machines) => machines switch
+    {
+        null => "",
+        0 => " Everything on this account is yours: no machines yet.",
+        1 => " Everything on this account is yours: 1 machine.",
+        var n => $" Everything on this account is yours: {n} machines.",
+    };
 
     /// <summary>The <c>auth status --json</c> object: <c>ok</c>, <c>registry</c>, <c>registrySource</c> and <c>signIn</c>, named as in <c>protostar status --json</c>.</summary>
     internal static JsonObject StatusJson(SessionCheck check, RegistrySource source) => new()

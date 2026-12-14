@@ -62,7 +62,8 @@ internal static class SkillPullPresenter
 
     /// <summary>Renders a registry comparison, as a table or as <see cref="SkillJson"/> records, and returns the exit code (0 on success, otherwise 1).</summary>
     /// <param name="names">The names the list was filtered to; empty or <c>null</c> for the whole registry, which the closing line then speaks for.</param>
-    public static int RenderList(SkillRemoteResult result, IHarnessCatalog catalog, bool json, IReadOnlyList<string>? names = null)
+    /// <param name="ids"><c>--ids</c>: put each skill's registry id under its name. <c>--json</c> always has them.</param>
+    public static int RenderList(SkillRemoteResult result, IHarnessCatalog catalog, bool json, IReadOnlyList<string>? names = null, bool ids = false)
     {
         if (json)
         {
@@ -87,9 +88,10 @@ internal static class SkillPullPresenter
         var table = new CliTable();
         if (showHarness)
             table.Column("Harness", drop: 1);
+        // Scope tells two skills of one name apart, so it stays; the description, then the machine, give way first.
         if (showProject)
-            table.Column("Scope", CellFit.Path, drop: 3);
-        table.Column("Name").Column("Registry").Column("This machine").Column("Description", CellFit.Text, drop: 2, max: 60);
+            table.Column("Scope", CellFit.Path);
+        table.Column("Name").Column("Registry").Column("This machine").Column("From", drop: 3).Column("Description", CellFit.Text, drop: 2, max: 60);
         foreach (var skill in result.Skills)
         {
             var cells = new List<CliCell>();
@@ -97,10 +99,11 @@ internal static class SkillPullPresenter
                 cells.Add(Markup.Escape(skill.Harness.Id));
             if (showProject)
                 cells.Add(Scope(skill.Project));
-            cells.Add(Markup.Escape(skill.Name) + (skill.Remote?.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : ""));
+            cells.Add(Markup.Escape(skill.Name) + (ids && skill.Remote?.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : ""));
             cells.Add(skill.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             var (state, note) = Parts(skill, result.Version);
             cells.Add(note is null ? state : state + table.Note(Markup.Escape(note)));
+            cells.Add(Machines.MachineLabels.Cell(skill.Remote?.Provenance, table));
             cells.Add(Markup.Escape(skill.Remote?.Description ?? string.Empty));
             table.AddRow(cells.ToArray());
         }

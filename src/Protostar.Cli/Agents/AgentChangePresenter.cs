@@ -40,7 +40,7 @@ internal static class AgentChangePresenter
                 : $"[{Theme.Muted}]This machine has a copy at {Markup.Escape(copy.Path)}.[/]");
         }
         if (target.Copies.Count > 0)
-            AnsiConsole.MarkupLine($"[{Theme.Muted}]{(local == true ? "This machine's files go too, apart from any with changes never pushed." : "Local files are not deleted: only the registry's copy goes.")}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]{Skills.SkillChangePresenter.LocalFiles(local, asked: !inputRedirected && target.Copies.Any(c => !c.HasLocalChanges), "file")}[/]");
 
         if (inputRedirected)
         {

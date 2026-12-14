@@ -74,7 +74,8 @@ internal static class AgentPullPresenter
 
     /// <summary>Renders a registry comparison, as a table or as <see cref="AgentJson"/> records, and returns the exit code (0 on success, otherwise 1).</summary>
     /// <param name="names">The names the list was filtered to; empty or <c>null</c> for the whole registry, which the closing line then speaks for.</param>
-    public static int RenderList(AgentRemoteResult result, IHarnessCatalog catalog, bool json, IReadOnlyList<string>? names = null)
+    /// <param name="ids"><c>--ids</c>: put each agent's registry id under its name. <c>--json</c> always has them.</param>
+    public static int RenderList(AgentRemoteResult result, IHarnessCatalog catalog, bool json, IReadOnlyList<string>? names = null, bool ids = false)
     {
         if (json)
         {
@@ -98,17 +99,19 @@ internal static class AgentPullPresenter
         var table = new CliTable();
         if (showHarness)
             table.Column("Harness", drop: 1);
-        table.Column("Scope", CellFit.Path, drop: 3).Column("Name").Column("Registry").Column("This machine").Column("File", CellFit.Path, drop: 2, min: 16);
+        // Scope tells two agents of one name apart, so it stays; the file, then the machine, give way first.
+        table.Column("Scope", CellFit.Path).Column("Name").Column("Registry").Column("This machine").Column("From", drop: 3).Column("File", CellFit.Path, drop: 2, min: 16);
         foreach (var agent in result.Agents)
         {
             var cells = new List<CliCell>();
             if (showHarness)
                 cells.Add(Markup.Escape(agent.Harness.Id));
             cells.Add(Scope(agent.Project));
-            cells.Add(Markup.Escape(agent.Name) + (agent.Remote?.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : ""));
+            cells.Add(Markup.Escape(agent.Name) + (ids && agent.Remote?.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : ""));
             cells.Add(agent.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             var (state, note) = Parts(agent, result.Version);
             cells.Add(note is null ? state : state + table.Note(Markup.Escape(note)));
+            cells.Add(Machines.MachineLabels.Cell(agent.Remote?.Provenance, table));
             cells.Add($"[{Theme.Muted}]{Markup.Escape(FileCell(agent))}[/]");
             table.AddRow(cells.ToArray());
         }

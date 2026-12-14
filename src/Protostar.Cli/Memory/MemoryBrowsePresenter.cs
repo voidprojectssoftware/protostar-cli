@@ -13,7 +13,8 @@ internal static class MemoryBrowsePresenter
 {
     /// <summary>Renders the listing and returns the exit code: 0, or 1 when the registry could not be asked.</summary>
     /// <remarks>This machine's files are listed either way, followed by why the rest are missing, as <c>sessions list</c> does.</remarks>
-    public static int RenderList(MemoryListResult result, MemoryListRequest request, IHarnessCatalog catalog, bool json)
+    /// <param name="ids"><c>--ids</c>: add each file's registry id. <c>--json</c> always has them.</param>
+    public static int RenderList(MemoryListResult result, MemoryListRequest request, IHarnessCatalog catalog, bool json, bool ids = false)
     {
         // The registry's project lookup refused --project (project-lookup): its candidates, as memories show gives them.
         if (result.Refused is { } refused)
@@ -41,7 +42,7 @@ internal static class MemoryBrowsePresenter
 
         if (result.Projects.Count > 0)
         {
-            Table(result.Projects).Write();
+            Table(result.Projects, ids).Write();
             if (result.Projects.Any(p => p.Files.Any(f => f.Copies.Count > 1)))
                 Theme.Line($"[{Theme.Muted}]{Markup.Escape(ShellWord.Inline($"protostar memories list --json"))} lists each machine's copy.[/]");
         }
@@ -82,26 +83,33 @@ internal static class MemoryBrowsePresenter
     };
 
     // One row per file. Its copies are counted when there are several, with this machine's state when it needs saying;
-    // --json lists each copy.
-    private static CliTable Table(IReadOnlyList<MemoryListedProject> projects)
+    // --json lists each copy. A file is dated by when its newest version was written, never by a pull.
+    private static CliTable Table(IReadOnlyList<MemoryListedProject> projects, bool ids)
     {
         var table = new CliTable()
             .Column("Project", CellFit.Path, min: 10)
-            .Column("File")
-            .Column("Id", drop: 1)
-            .Column("Versions", drop: 2, right: true)
+            .Column("File");
+        if (ids)
+            table.Column("Id", drop: 1);
+        table.Column("Versions", drop: 2, right: true)
+            .Column("Written", drop: 3)
             .Column("Copies", CellFit.Text, min: 20);
         foreach (var project in projects)
         {
             foreach (var (index, file) in project.Files.Index())
             {
-                table.AddRow(
+                var cells = new List<CliCell>
+                {
                     // Named once on a terminal, where the rows below are read together; a script wants it on each.
                     index == 0 || Console.IsOutputRedirected ? Markup.Escape(project.Name) : "",
                     Markup.Escape(file.Path) + (file.Erased ? $" [{Theme.Warn}]erased from the registry[/]" : file.DeletedAt is not null ? $" [{Theme.Warn}]deleted from the registry[/]" : ""),
-                    file.Id is { } id ? $"[{Theme.Muted}]{id}[/]" : "",
-                    file.Versions?.ToString(CultureInfo.InvariantCulture) ?? "-",
-                    Copies(file.Copies));
+                };
+                if (ids)
+                    cells.Add(file.Id is { } id ? $"[{Theme.Muted}]{id}[/]" : "");
+                cells.Add(file.Versions?.ToString(CultureInfo.InvariantCulture) ?? "-");
+                cells.Add(file.WrittenAt is { } written ? written.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : $"[{Theme.Muted}]-[/]");
+                cells.Add(Copies(file.Copies, table));
+                table.AddRow([.. cells]);
             }
         }
         return table;
@@ -109,10 +117,15 @@ internal static class MemoryBrowsePresenter
 
     /// <summary>A file's copies in one line: the copy itself when there is one, otherwise how many machines hold it.</summary>
     /// <remarks>This machine's copy is named when its state needs the user, such as changed and not backed up.</remarks>
-    internal static string Copies(IReadOnlyList<MemoryCopy> copies)
+    /// <param name="copies">The file's copies.</param>
+    /// <param name="table">The table it goes in, which says what an unregistered machine is under it; <c>null</c> to say nothing.</param>
+    internal static string Copies(IReadOnlyList<MemoryCopy> copies, CliTable? table = null)
     {
         if (copies.Count == 1)
-            return Describe(copies[0], copies);
+        {
+            var copy = Describe(copies[0], copies);
+            return table is not null && copies[0].MachineName is null ? copy + table.Note(Machines.MachineLabels.UnregisteredNote) : copy;
+        }
         var live = copies.Where(c => c.DeletedAt is null).ToList();
         var machines = live.Select(c => c.MachineId).Distinct().Count();
         var text = machines == 0 ? $"[{Theme.Muted}]deleted on every machine[/]" : SessionsPresenter.Count(machines, "machine");
@@ -124,7 +137,7 @@ internal static class MemoryBrowsePresenter
     // "laptop v2", with the checkout named when the machine has more than one copy of the file.
     private static string Describe(MemoryCopy copy, IReadOnlyList<MemoryCopy> all)
     {
-        var name = copy.MachineName ?? $"unregistered machine {SessionsPresenter.Short(copy.MachineId.ToString())}";
+        var name = copy.MachineName ?? Machines.MachineLabels.Unregistered(copy.MachineId);
         // Other machines that share a name are told apart by the start of their id.
         if (copy is { MachineName: not null, ThisMachine: false } && all.Any(c => c.MachineName == copy.MachineName && c.MachineId != copy.MachineId))
             name += $" ({SessionsPresenter.Short(copy.MachineId.ToString())})";
@@ -162,6 +175,8 @@ internal static class MemoryBrowsePresenter
             $"{project.ProjectName} · v{file.Version}{(file.Current ? "" : ", not the current version")}" +
             $" · from {From(file)}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}" +
             (file.Id is { } id ? $" · id {id}" : ""), Theme.Muted));
+        if (Machines.MachineLabels.NamesUnregistered(From(file)))
+            writer.Line(new Span(Machines.MachineLabels.UnregisteredNote, Theme.Muted));
         writer.Line();
         foreach (var line in Encoding.UTF8.GetString(file.Content).TrimEnd('\n').Split('\n'))
             writer.Line(new Span(line.TrimEnd('\r')));

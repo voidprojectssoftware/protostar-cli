@@ -74,6 +74,49 @@ internal sealed class ConversationWriter
             Flush();
     }
 
+    /// <summary>Writes one line of <paramref name="body"/> after <paramref name="lead"/>, which starts each line it wraps onto too.</summary>
+    /// <remarks>
+    /// A tool's input, a result or an edit is indented under its call, and lines that wrapped to the first column made a diff
+    /// or JSON block ragged (council wave 3). The lead (an indent, after the subagent bar when nested) is repeated, and
+    /// the body wraps in what is left. Plain output is not wrapped, so it is the same as <see cref="Line"/> there.
+    /// </remarks>
+    public void Indented(ReadOnlySpan<Span> lead, ReadOnlySpan<Span> body)
+    {
+        var leadWidth = Length(lead);
+        var room = _width - leadWidth;
+        if (_plain || Length(lead) + Length(body) <= _width && AllSimple(body) || room < MinimumBody || !AllSimple(lead))
+        {
+            Line([.. lead, .. body]);
+            return;
+        }
+
+        var leadLine = new List<Span>(lead.ToArray());
+        if (AllSimple(body))
+        {
+            foreach (var line in Split(body, room))
+            {
+                Write(leadLine);
+                Write(line);
+                _buffer.Append(Environment.NewLine);
+            }
+        }
+        else
+        {
+            // Characters this does not measure are laid out by Spectre, at the width the lead leaves.
+            var markup = new StringBuilder();
+            foreach (var span in body)
+                markup.Append(span.Style is null ? Markup.Escape(span.Text) : $"[{span.Style}]{Markup.Escape(span.Text)}[/]");
+            foreach (var line in Narrow(room).ToAnsi(new Markup(markup.ToString())).TrimEnd('\n', '\r').Split('\n'))
+            {
+                Write(leadLine);
+                _buffer.Append(line.TrimEnd('\r')).Append(Environment.NewLine);
+            }
+        }
+
+        if (_buffer.Length >= FlushAt)
+            Flush();
+    }
+
     /// <summary>Writes out what has been gathered.</summary>
     public void Flush()
     {
@@ -101,16 +144,10 @@ internal sealed class ConversationWriter
         return true;
     }
 
-    // A line that fits is written as it is. One that does not is wrapped the way Spectre's Paragraph.SplitLines does it
-    // (Spectre.Console 0.55): the text is cut into words and runs of white space, one style run at a time; a piece that
-    // does not fit ends the line, white space that would start a wrapped line is dropped, and a piece wider than the
-    // whole line is cut into widths that start on a line of their own. Ends with the line's newline.
+    // A line that fits is written as it is. One that does not is wrapped as Split lays it out. Ends with the line's newline.
     private void Wrap(ReadOnlySpan<Span> spans)
     {
-        var length = 0;
-        foreach (var span in spans)
-            length += span.Text.Length;
-        if (length <= _width)
+        if (Length(spans) <= _width)
         {
             foreach (var span in spans)
                 _line.Add(span);
@@ -120,6 +157,49 @@ internal sealed class ConversationWriter
             return;
         }
 
+        // Spectre also loses the newline, or adds a blank line, after a line that ends in white space it dropped;
+        // a wrapped line here ends in exactly one newline either way.
+        foreach (var line in Split(spans, _width))
+        {
+            Write(line);
+            _buffer.Append(Environment.NewLine);
+        }
+    }
+
+    // The fewest columns a wrapped body keeps beside its lead; less than that and the lead is not repeated.
+    private const int MinimumBody = 20;
+
+    private IAnsiConsole? _narrow;
+
+    // A console like this one, but narrower, for a body of characters this does not measure.
+    private IAnsiConsole Narrow(int width)
+    {
+        _narrow ??= AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Ansi = _console.Profile.Capabilities.Ansi ? AnsiSupport.Yes : AnsiSupport.No,
+            ColorSystem = (ColorSystemSupport)_console.Profile.Capabilities.ColorSystem,
+            Out = new AnsiConsoleOutput(TextWriter.Null),
+            Interactive = InteractionSupport.No,
+        });
+        _narrow.Profile.Capabilities.Unicode = _console.Profile.Capabilities.Unicode;
+        _narrow.Profile.Width = width;
+        return _narrow;
+    }
+
+    private static int Length(ReadOnlySpan<Span> spans)
+    {
+        var length = 0;
+        foreach (var span in spans)
+            length += span.Text.Length;
+        return length;
+    }
+
+    // Lays out a line too wide for <paramref name="width"/> the way Spectre's Paragraph.SplitLines does it (Spectre.Console
+    // 0.55): the text is cut into words and runs of white space, one style run at a time; a piece that does not fit ends
+    // the line, white space that would start a wrapped line is dropped, and a piece wider than the whole line is cut into
+    // widths that start on a line of their own. Lines left empty are not returned.
+    private static List<List<Span>> Split(ReadOnlySpan<Span> spans, int width)
+    {
         var lines = new List<List<Span>> { new() };
         foreach (var run in Runs(spans))
         {
@@ -133,29 +213,21 @@ internal sealed class ConversationWriter
                 var piece = run.Text[start..end];
                 start = end;
 
-                if (piece.Length > _width)
+                if (piece.Length > width)
                 {
                     if (Width(lines[^1]) > 0)
                         lines.Add([]);
-                    for (var at = 0; at < piece.Length; at += _width)
-                        Place(lines, new Span(piece.Substring(at, Math.Min(_width, piece.Length - at)), run.Style), space);
+                    for (var at = 0; at < piece.Length; at += width)
+                        Place(lines, new Span(piece.Substring(at, Math.Min(width, piece.Length - at)), run.Style), space, width);
                 }
                 else
                 {
-                    Place(lines, new Span(piece, run.Style), space);
+                    Place(lines, new Span(piece, run.Style), space, width);
                 }
             }
         }
 
-        // Spectre also loses the newline, or adds a blank line, after a line that ends in white space it dropped;
-        // a wrapped line here ends in exactly one newline either way.
-        foreach (var line in lines)
-        {
-            if (line.Count == 0)
-                continue;
-            Write(line);
-            _buffer.Append(Environment.NewLine);
-        }
+        return [.. lines.Where(l => l.Count > 0)];
     }
 
     // Spectre's markup joins neighbouring text of one style before it is cut into words, so a word can span two spans.
@@ -175,9 +247,9 @@ internal sealed class ConversationWriter
         return runs;
     }
 
-    private void Place(List<List<Span>> lines, Span piece, bool space)
+    private static void Place(List<List<Span>> lines, Span piece, bool space, int width)
     {
-        if (Width(lines[^1]) + piece.Text.Length > _width)
+        if (Width(lines[^1]) + piece.Text.Length > width)
         {
             lines.Add([]);
             if (space)

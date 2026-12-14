@@ -144,9 +144,13 @@ internal sealed class CliTable
             profile.Width = width;
         }
 
-        // A note is one line, never wrapped, as it may hold a command to copy (cli-style.md).
+        // A note is one line, never wrapped, as it may hold a command to copy (cli-style.md). One whose markers are all in
+        // columns left out explains nothing shown, so it is left out with them.
         foreach (var (index, note) in _notes.Index())
-            Theme.Line($"{Marker(index + 1)} {note}");
+        {
+            if (_rows.Any(row => shown.Any(i => Mentions(row[i].Markup, index + 1))))
+                Theme.Line($"{Marker(index + 1)} {note}");
+        }
     }
 
     /// <summary>Each column's width once the table fits <paramref name="available"/> columns of output, or <c>null</c> for a column left out.</summary>
@@ -196,6 +200,20 @@ internal sealed class CliTable
     {
         var list = widths.ToList();
         return list.Sum() + 3 * list.Count + 1;
+    }
+
+    // Whether a cell ends a word with note n's marker, and not with a longer one that starts the same (¹ in ¹⁰).
+    private static bool Mentions(string markup, int n)
+    {
+        var marker = " " + Marker(n);
+        for (var at = markup.IndexOf(marker, StringComparison.Ordinal); at >= 0; at = markup.IndexOf(marker, at + 1, StringComparison.Ordinal))
+        {
+            var next = at + marker.Length;
+            if (next == markup.Length || !"⁰¹²³⁴⁵⁶⁷⁸⁹".Contains(markup[next], StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 
     private static string Marker(int n) => Theme.Glyphs

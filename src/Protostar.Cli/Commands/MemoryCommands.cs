@@ -114,12 +114,16 @@ internal sealed class MemoryListCommand : AsyncCommand<MemoryListCommand.Setting
         [CommandOption("--json")]
         [Description("Print one JSON array, a record per file, instead of a table, for agents and scripts.")]
         public bool Json { get; init; }
+
+        [CommandOption("--ids")]
+        [Description("Add each file's registry id, which `protostar memories show --id` takes. `--json` always has them.")]
+        public bool Ids { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var request = new MemoryListRequest(settings.Registry, settings.HarnessHome, settings.Project, settings.Local, Environment.CurrentDirectory);
-        return MemoryBrowsePresenter.RenderList(await Waiting.ForAsync($"Looking for memory on {Waiting.Registry(settings.Registry)}", () => _memory.ListAsync(request, cancellation)), request, _catalog, settings.Json);
+        return MemoryBrowsePresenter.RenderList(await Waiting.ForAsync($"Looking for memory on {Waiting.Registry(settings.Registry)}", () => _memory.ListAsync(request, cancellation)), request, _catalog, settings.Json, settings.Ids);
     }
 }
 

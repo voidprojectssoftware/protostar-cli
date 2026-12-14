@@ -92,9 +92,12 @@ there, in one place, and the unit tests in `CliTableTests` hold it.
   leave out, the other text and path columns are shortened, the widest first. A table that still does not fit is drawn
   wider than the output rather than splitting an id. Give a drop rank to what can be done without (a harness that is
   always the same, a size, a count), and none to what identifies a row or what the command is for.
+- **Ids stay out of list tables.** A UUID under every name doubled each row and read as noise (council wave 3). A list
+  shows them with `--ids`, and `--json` always has them.
 - **Explanations go under the table.** A cell says what, in a few words: `other project ¹`. `table.Note(text)` returns
   that marker and prints the note, numbered, under the table, one line each, never wrapped, since a note may hold a
-  command to copy. The same note on several rows is printed once. Where the terminal has no glyphs for it
+  command to copy. The same note on several rows is printed once, and a note only a left-out column used is left out
+  with it. Where the terminal has no glyphs for it
   (`Theme.Glyphs`, as for the symbols), the marker is `[1]`.
 - `--json` output never goes through `CliTable` and is not affected.
 

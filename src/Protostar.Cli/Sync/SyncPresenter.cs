@@ -32,14 +32,24 @@ internal static class SyncPresenter
     {
         using var paused = Waiting.Pause();
         AnsiConsole.MarkupLine(items.Count == 1 ? "New in the registry since this machine last synced:" : $"New in the registry since this machine last synced ({items.Count}):");
-        foreach (var item in items)
+        // One item is named in the question itself, with the machine it came from, so the answer says what it installs.
+        if (items.Count > 1)
         {
-            var kind = item.Kind == ClusterItemKind.Agent ? "agent" : "skill";
-            var name = Markup.Escape(item.Project is { } project ? $"{item.Name} ({project})" : item.Name);
-            AnsiConsole.MarkupLine($"  {kind} [{Theme.Accent}]{name}[/] [{Theme.Muted}](from {Markup.Escape(item.Machine ?? "another machine")})[/]");
+            foreach (var item in items)
+                AnsiConsole.MarkupLine($"  {NewItem(item)}");
         }
 
-        return AnsiConsole.Confirm(items.Count == 1 ? "Install it here?" : $"Install these {items.Count} here?", defaultValue: true);
+        if (items.Any(i => Machines.MachineLabels.NamesUnregistered(i.Machine)))
+            Theme.Line($"[{Theme.Muted}]{Machines.MachineLabels.UnregisteredNote}[/]");
+        return AnsiConsole.Confirm(items.Count == 1 ? $"Install {NewItem(items[0])} here?" : $"Install these {items.Count} here?", defaultValue: true);
+    }
+
+    // "skill sofia-sql-style (from sofia-laptop)", as markup.
+    private static string NewItem(NewItem item)
+    {
+        var kind = item.Kind == ClusterItemKind.Agent ? "agent" : "skill";
+        var name = Markup.Escape(item.Project is { } project ? $"{item.Name} ({project})" : item.Name);
+        return $"{kind} [{Theme.Accent}]{name}[/] [{Theme.Muted}](from {Markup.Escape(item.Machine ?? "another machine")})[/]";
     }
 
     /// <summary>Prints the summary and returns the exit code: 0 when nothing went wrong, 1 when anything failed, was refused or needs a decision.</summary>

@@ -36,7 +36,7 @@ internal static class SkillChangePresenter
                 : $"[{Theme.Muted}]This machine has a copy at {Markup.Escape(copy.Path)}.[/]");
         }
         if (target.Copies.Count > 0)
-            AnsiConsole.MarkupLine($"[{Theme.Muted}]{(local == true ? "This machine's copies go too, apart from any with changes never pushed." : "Local copies are not deleted: only the registry's copy goes.")}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]{LocalFiles(local, asked: !inputRedirected && target.Copies.Any(c => !c.HasLocalChanges), "copy")}[/]");
 
         if (inputRedirected)
         {
@@ -114,6 +114,25 @@ internal static class SkillChangePresenter
     // The copies a delete offers to remove: those with nothing unpushed, when there is a terminal to ask on and no --yes.
     private static List<LocalSkillCopy> Offered(SkillDeleteResult result, bool yes, bool inputRedirected, bool? local) =>
         result.Error is not null || yes || inputRedirected || local is not null ? [] : result.Target.Copies.Where(c => !c.HasLocalChanges).ToList();
+
+    /// <summary>What a delete does with this machine's copies, as its confirmation says it, in the words the delete commands' help uses.</summary>
+    /// <param name="local"><c>--local</c> (true), <c>--keep-local</c> (false), or neither (<c>null</c>).</param>
+    /// <param name="asked">Neither was given, and a terminal will be asked about a copy after the delete.</param>
+    /// <param name="noun"><c>copy</c> for skills, <c>file</c> for agents.</param>
+    /// <remarks>
+    /// It said "local files are not deleted" even when the next question offered to delete them, while the help said a
+    /// terminal is asked (council wave 3). A copy with changes never pushed is never offered, so it is always kept.
+    /// </remarks>
+    internal static string LocalFiles(bool? local, bool asked, string noun)
+    {
+        var plural = noun == "copy" ? "copies" : "files";
+        return local switch
+        {
+            true => $"This machine's {plural} go too, apart from any with changes never pushed.",
+            null when asked => $"Once it is deleted, you are asked whether this machine's {plural} go too. A {noun} with changes never pushed is kept.",
+            _ => $"This machine's {plural} are kept: only the registry's copy goes.",
+        };
+    }
 
     /// <summary>Says which local copies were removed after a delete and returns the exit code: 1 when one could not be.</summary>
     public static int RenderRemovedCopies(IReadOnlyList<(string Path, string? Error)> removed)

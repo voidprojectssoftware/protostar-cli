@@ -61,6 +61,10 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         [Description("Print one JSON array, a record per skill, instead of a table, for agents and scripts.")]
         public bool Json { get; init; }
 
+        [CommandOption("--ids")]
+        [Description("Show each skill's registry id under its name. `--json` always has them.")]
+        public bool Ids { get; init; }
+
         [CommandOption("--registry <URL>")]
         [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
         public string? Registry { get; init; }
@@ -81,6 +85,6 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         var result = await Waiting.ForAsync($"Looking for skills on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));
         return SkillPullPresenter.RegistryNotAsked(result.Failure)
             ? SkillPullPresenter.RenderLocal(Here(), settings.Names, result, _catalog, settings.Json)
-            : SkillPullPresenter.RenderList(result, _catalog, settings.Json, settings.Names);
+            : SkillPullPresenter.RenderList(result, _catalog, settings.Json, settings.Names, settings.Ids);
     }
 }

@@ -530,6 +530,7 @@ internal static class SetupPresenter
     {
         var check = step.SessionCheck!;
         var authority = Markup.Escape(check.Registry.GetLeftPart(UriPartial.Authority));
+        var account = SignInPresenter.Account(step.AccountMachines);
         if (step.TokenOverridden)
             return [$"[{Theme.Fail}]{AuthConstants.TokenEnvVar} is set[/], and its access token is used instead of any sign-in, so the one given was not stored. Unset it, or leave out --token."];
         if (step.SignIn is { } signIn)
@@ -537,18 +538,18 @@ internal static class SetupPresenter
             if (!signIn.Succeeded)
                 return [.. SignInPresenter.Problem(signIn)];
             if (signIn.Token is { } given)
-                return [$"Signed in to [{Theme.Muted}]{authority}[/]{As(signIn.Login)} with the {Markup.Escape(AccessTokenPresenter.Describe(given))}."];
-            return [$"Signed in to [{Theme.Muted}]{authority}[/]{As(signIn.Login)}."];
+                return [$"Signed in to [{Theme.Muted}]{authority}[/]{As(signIn.Login)} with the {Markup.Escape(AccessTokenPresenter.Describe(given))}.{account}"];
+            return [$"Signed in to [{Theme.Muted}]{authority}[/]{As(signIn.Login)}.{account}"];
         }
 
         if (check.Token is { } token)
-            return [$"Using the {Markup.Escape(AccessTokenPresenter.Describe(token))} for [{Theme.Muted}]{authority}[/]{As(check.Login)}."];
+            return [$"Using the {Markup.Escape(AccessTokenPresenter.Describe(token))} for [{Theme.Muted}]{authority}[/]{As(check.Login)}.{account}"];
         if (check is { Verification: SessionVerification.Rejected or SessionVerification.Unreadable, Problem: { } problem })
             return [$"[{Theme.Fail}]{Markup.Escape(problem)}[/]"];
 
         return check.Verification == SessionVerification.Unreachable
             ? [$"[{Theme.Fail}]Could not reach the registry at[/] [{Theme.Muted}]{authority}[/] to check your session."]
-            : [$"Signed in to [{Theme.Muted}]{authority}[/]{As(check.Login)}."];
+            : [$"Signed in to [{Theme.Muted}]{authority}[/]{As(check.Login)}.{account}"];
     }
 
     private static List<string> Hooks(SetupStepResult step, IHarnessCatalog catalog)

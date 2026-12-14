@@ -194,6 +194,10 @@ public sealed partial class CliSteps : IDisposable
     public void GivenTheRegistryAnswersWithStatus(string request, int status, string body) =>
         _registry.Answer(request, _ => new StubAnswer(status, status < 400 ? "application/json" : "application/problem+json", body));
 
+    // The same, with the JSON as a doc string, for a body too long for one line.
+    [Given("the registry answers {string} with:")]
+    public void GivenTheRegistryAnswersWithDocString(string request, string json) => GivenTheRegistryAnswers(request, json);
+
     [Then("the registry was asked only for its capabilities")]
     public void ThenTheRegistryWasAskedOnlyForMeta() =>
         Assert.All(_registry.Requests, r => Assert.StartsWith("GET /v1/meta ", r, StringComparison.Ordinal));
