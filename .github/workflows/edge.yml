@@ -41,12 +41,23 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      # ReleaseBuild marks the binary as one that `protostar update` may replace.
+      # What this build has that no release has yet: the commit subjects since the newest release tag, which
+      # `protostar changelog` prints above that release's notes (cli#338). Empty on a release commit.
+      - name: Changes since the last release
+        shell: bash
+        run: |
+          last="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
+          git log --no-merges --format=%s ${last:+"$last..HEAD"} > src/Protostar.Cli/edge-changes.txt
+          wc -l < src/Protostar.Cli/edge-changes.txt
+
+      # ReleaseBuild marks the binary as one that `protostar update` may replace. EdgeChangesFile is relative to the
+      # project, so no runner's absolute path has to survive the shell.
       - name: Publish
         run: >
           dotnet publish src/Protostar.Cli/Protostar.Cli.csproj
           -c Release -r ${{ matrix.rid }} --self-contained true
           -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:ReleaseBuild=true
+          -p:EdgeChangesFile=edge-changes.txt
           -o publish
 
       # Same raw-binary asset names as the stable release, so install.{ps1,sh} fetch them identically.

@@ -18,20 +18,27 @@ internal static class ReleaseNotesPresenter
             ? notes.For(running) is { } own ? [own] : []
             : notes.Between(since, running);
 
+        var unreleased = Unreleased(notes, running, since);
+
         if (json)
         {
             SessionsJson.WriteObject(JsonSerializer.SerializeToNode(
-                new ReleaseNotesJson(running?.Text, since?.Text, releases, ReleaseNotes.ChangelogUrl), ReleaseNotes.JsonOptions)!);
+                new ReleaseNotesJson(running?.Text, since?.Text, releases, ReleaseNotes.ChangelogUrl, unreleased), ReleaseNotes.JsonOptions)!);
             return 0;
         }
 
         var console = AnsiConsole.Console;
-        if (releases.Count == 0)
+        if (unreleased is not null)
+        {
+            Write(console, $"This is {running}, an edge build. What it has that no release has yet{(releases.Count > 0 ? $", then {releases[0].Version}'s notes" : "")}:");
+            WriteRelease(console, new ReleaseSection(running!.Text, null, unreleased), int.MaxValue);
+        }
+        else if (releases.Count == 0)
             Write(console, since is null
                 ? "This build has no release notes."
                 : $"Nothing new since {since}{(running is null ? "" : $": this is {running}")}.");
         else if (since is null && running is not null)
-            WriteNewestIn(console, running, releases[0]);
+            WriteOwnOrNewestIn(console, running, releases[0]);
 
         foreach (var release in releases)
             WriteRelease(console, release, int.MaxValue);
@@ -57,6 +64,21 @@ internal static class ReleaseNotesPresenter
     {
         if (release.Parsed.CompareTo(running) != 0)
             Write(console, $"This is {running}{(running.Channel == ReleaseChannel.Edge ? ", an edge build" : "")}. The newest release in it is {release.Version}:");
+    }
+
+    /// <summary>An edge build's own changes, newer than any release it contains, when it was built with them and no <c>--since</c> was given; otherwise <c>null</c>.</summary>
+    internal static IReadOnlyList<ReleaseChange>? Unreleased(ReleaseNotes notes, ReleaseVersion? running, ReleaseVersion? since) =>
+        since is null && running?.Channel == ReleaseChannel.Edge && notes.Unreleased.Count > 0 ? notes.Unreleased : null;
+
+    /// <summary>For <c>protostar changelog</c>: says when the notes are not the build's own, and for an edge build that its newer changes are not in them.</summary>
+    private static void WriteOwnOrNewestIn(IAnsiConsole console, ReleaseVersion running, ReleaseSection release)
+    {
+        if (release.Parsed.CompareTo(running) == 0)
+            return;
+        if (running.Channel == ReleaseChannel.Edge)
+            Write(console, $"This is {running}, an edge build after {release.Version}. These are {release.Version}'s notes; what changed since is not in them:");
+        else
+            WriteNewestIn(console, running, release);
     }
 
     /// <summary>Writes what is new after an update: the releases in <paramref name="news"/> cut at <see cref="Cap"/>, or the changelog's address when there are none.</summary>

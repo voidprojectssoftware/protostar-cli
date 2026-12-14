@@ -457,8 +457,10 @@ was built from, so it needs no network.
 | `--since <VERSION>` | Every release after `VERSION` up to this one, newest first, instead of this version's notes. |
 | `--json` | One JSON object; see [JSON output](./json-output.md#changelog). |
 
-Without options it prints this version's notes. An edge build has none of its own, so
-it prints the newest release it contains and says so. Each release lists its changes
+Without options it prints this version's notes. An edge build is not a release: it
+prints what it has that no release has yet (the changes merged since, from the
+pull request titles), then the notes of the newest release it contains. A local
+build has no such list, and says its notes are that release's. Each release lists its changes
 by kind (Features, Bug Fixes), with the part of protostar they touch first, and the
 output ends with the address of the full changelog on GitHub.
 
@@ -2456,7 +2458,7 @@ on), and so is each subagent, through the call that started it:
 $ protostar sessions show 7d3c9a52
 List files and summarise README
 github.com/example/demo-app · vm-dev-01 · claude-code · 2026-11-19 04:00 to 2026-11-19 04:01
-id 92ce5737-9b3f-4180-9bbb-09e6c3759562 · key 7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d · 4.2 MB, stored as 980 KB
+7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d · 4.2 MB, stored as 980 KB
 Skills used
   code-review                   2 uses  v3?  installed here
   user-stories                   1 use  v1?  not installed here

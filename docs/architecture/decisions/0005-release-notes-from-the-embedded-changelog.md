@@ -64,6 +64,13 @@ use up the notes unseen. Unlike the update notice it does not need a release bui
 with no release between them it shows nothing. `protostar changelog` on an edge build prints the newest release it
 contains and says it is an edge build.
 
+**Amended by protostar-cli#338:** an edge build also carries what it has that no release has yet. The edge workflow writes
+the commit subjects since the newest `v*` tag (the squash-merged PR titles release-please will turn into the next
+section) and embeds them (`EdgeChangesFile`); `protostar changelog` prints the features, fixes and performance changes
+among them above the newest release's notes, and `--json` gives them as `unreleased`. The first-run notice and `update`
+still read release sections only. A local build has no such list, and its `changelog` says the notes are the last
+release's.
+
 ## Consequences
 
 - PR titles are what users read after an update, so they must read as sentences to a user (`docs/develop/releasing.md`).

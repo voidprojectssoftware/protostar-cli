@@ -6,6 +6,7 @@ using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Skills;
+using Protostar.Cli.Sync;
 using Xunit;
 
 namespace Protostar.Cli.Unit;
@@ -53,6 +54,27 @@ public sealed class SkillPushServiceTests : IDisposable
         var sut = new SkillPushService(new FakeSkillService(skills.ToList()), new FakeTokens(lookup ?? SessionLookups.Of(session)), api, new RegistryCapabilities(api), _ledger, _facts, new FakeMachine(), _projects, _branches, _registration, answers ?? NoSyncState.Instance);
         _registration.Before = () => api.Pushed.Count;
         return (sut, api);
+    }
+
+    [Fact]
+    public async Task Backups_says_which_copies_are_backed_up_changed_since_or_never_backed_up_without_asking_the_registry()
+    {
+        // Council wave 4: a skill edited by hand did not show as changed in `skills list --local`.
+        var kept = Skill("kept");
+        var edited = Skill("edited");
+        var fresh = Skill("fresh");
+        var (sut, _) = Build([kept, edited], Session());
+        await sut.PushAsync(Request(), CancellationToken.None);
+        File.AppendAllText(Path.Combine(edited.Path, "SKILL.md"), "\nan edit by hand");
+        var (offline, api) = Build([], Session());
+
+        var backups = offline.Backups([kept, edited, fresh], Registry);
+
+        Assert.Equal(new LocalBackup(LocalBackupState.BackedUp, 1), backups[kept.Path]);
+        Assert.Equal(new LocalBackup(LocalBackupState.Changed, 1), backups[edited.Path]);
+        Assert.Equal(new LocalBackup(LocalBackupState.Never, null), backups[fresh.Path]);
+        Assert.Empty(api.Pushed);
+        Assert.Empty(offline.Backups([kept], "not a url"));
     }
 
     [Fact]

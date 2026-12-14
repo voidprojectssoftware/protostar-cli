@@ -49,6 +49,15 @@
     <EmbeddedResource Include="$(ChangelogFile)" LogicalName="CHANGELOG.md" Link="CHANGELOG.md" />
   </ItemGroup>
 
+  <!--
+    An edge build's changes since the last release: the commit subjects since the newest v* tag, one a line, which
+    .github/workflows/edge.yml writes and passes as EdgeChangesFile. `protostar changelog` on edge prints them above the
+    last release's notes. A release and a local build have none.
+  -->
+  <ItemGroup Condition="'$(EdgeChangesFile)' != '' And Exists('$(EdgeChangesFile)')">
+    <EmbeddedResource Include="$(EdgeChangesFile)" LogicalName="EDGE-CHANGES.txt" Link="EDGE-CHANGES.txt" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Protostar.Cli.Unit" />
     <InternalsVisibleTo Include="Protostar.Cli.Acceptance" />

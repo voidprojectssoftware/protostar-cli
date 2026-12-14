@@ -83,6 +83,31 @@ public sealed class CliTableTests
     }
 
     [Fact]
+    public void A_Column_Shortened_After_A_Rank_Gives_Way_Before_Higher_Ranks_Are_Left_Out_But_Not_Before_Lower_Ones()
+    {
+        // The sessions list since council wave 4: the title and the project give way before the machine is left out.
+        var table = new CliTable()
+            .Column("Last active")
+            .Column("Title", CellFit.Text, min: 10, max: 48, shortenAfter: 3)
+            .Column("Project", CellFit.Path, min: 10, shortenAfter: 3)
+            .Column("Machine", drop: 4)
+            .Column("Harness", drop: 1)
+            .Column("Prompts", drop: 2, right: true)
+            .Column("Size", drop: 3, right: true)
+            .Column("Backup")
+            .Column("Key");
+        table.AddRow("2026-11-03", "CI failing on Node 22: lockfile out of date", "data-pipeline", "old-laptop", "claude-code", "4", "16.9 KB", "backed up", "7a972e16 +1");
+
+        // Room for all but the harness: the harness goes, and the title keeps every character.
+        Assert.Equal([11, 43, 13, 10, null, 7, 7, 9, 11], table.Fit(140));
+        // At 80 columns the harness, prompts and size go, the title then the project give way, and the machine stays.
+        Assert.Equal([11, 10, 10, 10, null, null, null, 9, 11], table.Fit(80));
+        // Narrower, the machine goes and gives its room back, but the title and the project never go.
+        Assert.Equal([11, 11, 12, null, null, null, null, 9, 11], table.Fit(70));
+        Assert.Equal([11, 10, 10, null, null, null, null, 9, 11], table.Fit(40));
+    }
+
+    [Fact]
     public void Whole_Columns_Are_Never_Narrowed_And_A_Table_That_Cannot_Fit_Is_Drawn_Wider()
     {
         Assert.Equal([16, 12, 10, null, null, null, null, 9, 11], Sessions().Fit(20));

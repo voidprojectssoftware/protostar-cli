@@ -29,7 +29,7 @@ internal static class CommandSynonyms
         ["upgrade"] = ("update", "replaces this protostar with the newest release"),
     };
 
-    private static (string, string) Sync => ("sync", "backs up this machine's skills, agents and memory, and pulls what your other machines backed up");
+    private static (string, string) Sync => ("sync", "backs up this machine and brings it level with your others");
 
     private static (string, string) Setup => ("setup", "sets up this machine with everything in the registry");
 

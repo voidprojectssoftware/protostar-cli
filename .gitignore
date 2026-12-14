@@ -44,3 +44,4 @@ Thumbs.db
 
 # PR and comment bodies written by agents (docs/process/working-an-issue.md)
 .bodies/
+src/Protostar.Cli/edge-changes.txt

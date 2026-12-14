@@ -24,7 +24,12 @@ internal sealed record ReleaseSection(string Version, string? Date, IReadOnlyLis
 /// <param name="Since">The <c>--since</c> version, when one was given.</param>
 /// <param name="Releases">The releases asked for, newest first.</param>
 /// <param name="Changelog">Where the whole changelog is on GitHub.</param>
-internal sealed record ReleaseNotesJson(string? Version, string? Since, IReadOnlyList<ReleaseSection> Releases, string Changelog);
+/// <param name="Unreleased">
+/// An edge build's changes since the newest release it contains, when it was built with them (<see cref="ReleaseNotes.Unreleased"/>);
+/// absent otherwise, and with <c>--since</c>.
+/// </param>
+internal sealed record ReleaseNotesJson(
+    string? Version, string? Since, IReadOnlyList<ReleaseSection> Releases, string Changelog, IReadOnlyList<ReleaseChange>? Unreleased = null);
 
 /// <summary>The release notes this build carries: its own <c>CHANGELOG.md</c>, embedded when it was built.</summary>
 /// <remarks>
@@ -40,20 +45,67 @@ internal sealed partial class ReleaseNotes
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public ReleaseNotes(IReadOnlyList<ReleaseSection> releases) =>
+    public ReleaseNotes(IReadOnlyList<ReleaseSection> releases, IReadOnlyList<ReleaseChange>? unreleased = null)
+    {
         Releases = [.. releases.OrderByDescending(r => r.Parsed)];
+        Unreleased = unreleased ?? [];
+    }
 
     /// <summary>Every release in the file, newest first.</summary>
     public IReadOnlyList<ReleaseSection> Releases { get; }
 
+    /// <summary>For an edge build, the changes merged since the newest release it contains; empty for a release and a local build.</summary>
+    /// <remarks>
+    /// The edge workflow writes the subjects of the commits since the last release tag to a file and embeds it
+    /// (<c>EdgeChangesFile</c>), so <c>protostar changelog</c> on edge shows what is new in it, not only the last release's
+    /// notes (council wave 4). Only the kinds release-please lists are kept: features, fixes and performance.
+    /// </remarks>
+    public IReadOnlyList<ReleaseChange> Unreleased { get; }
+
     /// <summary>The notes embedded in this binary; none when the resource is missing.</summary>
     public static ReleaseNotes Embedded()
     {
-        using var stream = typeof(ReleaseNotes).Assembly.GetManifestResourceStream("CHANGELOG.md");
+        var notes = Parse(Resource("CHANGELOG.md"));
+        return Resource("EDGE-CHANGES.txt") is { } edge ? new ReleaseNotes(notes.Releases, ParseCommits(edge)) : notes;
+    }
+
+    private static string? Resource(string name)
+    {
+        using var stream = typeof(ReleaseNotes).Assembly.GetManifestResourceStream(name);
         if (stream is null)
-            return new ReleaseNotes([]);
+            return null;
         using var reader = new StreamReader(stream);
-        return Parse(reader.ReadToEnd());
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>Reads conventional commit subjects, one a line, newest first, as release-please would list them.</summary>
+    /// <remarks>
+    /// <c>feat(cli): a thing (#12) (#34)</c> is a feature of scope <c>cli</c>, "a thing": the pull request numbers at the end go,
+    /// as the changelog's links do. Any other kind (<c>test</c>, <c>chore</c>, <c>docs</c>) and any line that is not a
+    /// conventional commit is left out, as release-please leaves it out of a release.
+    /// </remarks>
+    public static IReadOnlyList<ReleaseChange> ParseCommits(string? subjects)
+    {
+        var changes = new List<ReleaseChange>();
+        foreach (var line in (subjects ?? "").Split('\n'))
+        {
+            if (Commit().Match(line.Trim()) is not { Success: true } commit)
+                continue;
+            var group = commit.Groups["type"].Value switch
+            {
+                "feat" => "Features",
+                "fix" => "Bug Fixes",
+                "perf" => "Performance Improvements",
+                _ => null,
+            };
+            var text = Whitespace().Replace(PullRequests().Replace(commit.Groups["text"].Value, ""), " ").Trim();
+            if (group is not null && text.Length > 0)
+                changes.Add(new ReleaseChange(group, commit.Groups["scope"].Success ? commit.Groups["scope"].Value : null, text));
+        }
+
+        // Grouped as a release is, Features first; newest first within each group.
+        string[] order = ["Features", "Bug Fixes", "Performance Improvements"];
+        return [.. changes.OrderBy(c => Array.IndexOf(order, c.Group))];
     }
 
     /// <summary>The newest release no newer than <paramref name="version"/>: its own, or for an edge build the newest it contains.</summary>
@@ -176,4 +228,12 @@ internal sealed partial class ReleaseNotes
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
     private static partial Regex Whitespace();
+
+    // "feat(cli)!: a thing", "fix: a thing".
+    [GeneratedRegex(@"\A(?<type>[a-z]+)(?:\((?<scope>[^)]+)\))?!?:\s*(?<text>.+)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex Commit();
+
+    // The " (#12) (#34)" a squash merge puts at the end of a subject.
+    [GeneratedRegex(@"(?:\s*\(#\d+\))+\s*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PullRequests();
 }
