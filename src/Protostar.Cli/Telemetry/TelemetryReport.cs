@@ -155,7 +155,8 @@ internal sealed record TelemetryReport(
     /// <summary>Why <paramref name="value"/> is not an endpoint, without repeating it: it may be something pasted by mistake, such as a key.</summary>
     public static string Problem(string value)
     {
-        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri))
+        // "/v1/traces" parses as a file URL on Unix, and "collector:4318" as the scheme "collector": both lack http://.
+        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) || uri.IsFile || !value.Contains("://", StringComparison.Ordinal))
             return "it is not an absolute URL, such as http://localhost:4318";
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
             return uri.Scheme.Length <= 16 && uri.Scheme.All(char.IsAsciiLetterOrDigit)

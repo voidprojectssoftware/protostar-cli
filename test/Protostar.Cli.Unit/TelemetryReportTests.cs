@@ -72,7 +72,8 @@ public sealed class TelemetryReportTests
     [Theory]
     [InlineData("not a url", "it is not an absolute URL")]
     [InlineData("ftp://collector", "its scheme is ftp")]
-    [InlineData("collector:4318", "its scheme is collector")]
+    [InlineData("collector:4318", "it is not an absolute URL")]
+    [InlineData("/v1/traces", "it is not an absolute URL")]
     public void An_invalid_value_is_explained_and_never_repeated(string value, string because)
     {
         var fromVariable = TelemetryReport.Explain(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", value)), ConfiguredTelemetry.None, File);
