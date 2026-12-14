@@ -2279,6 +2279,30 @@ Recognised by  a link you made from this folder (`protostar projects unlink`
 Skills moved   none
 ```
 
+The folder's agent memory moves too, on a registry that lists `memory-follows-link`:
+every memory file when the folder had a project of its own, otherwise the files no
+other folder holds. A file the project already has at the same path, typically
+`MEMORY.md`, is merged into the project's file: both folders' versions are kept,
+the copy changed last is the live content, and every machine's next
+`protostar memories pull` gets the other as a parallel edit (a conflict copy beside
+the file, or for `MEMORY.md` a line merge). The text itself is not merged, so the
+index may need tidying by hand; `protostar memories move` moves a single note that
+belongs to another project:
+
+```console
+$ protostar projects link protostar
+Linked this folder to protostar. Its sessions moved with it.
+...
+Memory moved   ports.md
+Memory merged  MEMORY.md
+This file was already in protostar, so each now keeps both folders' versions in
+one file. The live content is the copy changed last; every machine's next pull
+gets the other as a parallel edit (a conflict copy, or for MEMORY.md a line
+merge), so nothing is lost.
+  The text was not merged. Tidy it by hand (`protostar memories edit <path>`), and move a note that belongs elsewhere with `protostar memories move <id> --to <project>`.
+  MEMORY.md  f4948280-30a0-4716-a614-bcb2140cbdea
+```
+
 A project the registry does not know is an error (exit `1`).
 
 ### `protostar projects list`
@@ -2347,6 +2371,10 @@ In a copy of a repo that shares its project with other copies (a fork, or a
 second clone), with no link to remove, `unlink` gives this folder a project of its
 own instead. Run `protostar projects unlink` again to rejoin. A folder that is not
 linked and is already its own project is left alone (`Nothing changed.`).
+
+An unlink moves no memory back: once merged, two folders' files cannot be told
+apart again. The folder's next `protostar memories push` files what it holds under
+the project it belongs to then.
 
 Project skills you pulled into the folder while it was linked stay the linked
 project's skills after an unlink while you leave them as they are: `skills list`

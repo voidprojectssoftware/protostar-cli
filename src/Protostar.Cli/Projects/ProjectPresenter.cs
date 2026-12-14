@@ -134,14 +134,36 @@ internal static class ProjectPresenter
             }
             if (change.MovedAgents.Count > 0)
                 grid.AddRow($"[{Theme.Muted}]Agents moved[/]", Markup.Escape(string.Join(", ", change.MovedAgents)));
+            if (change.MovedMemory.Count > 0)
+                grid.AddRow($"[{Theme.Muted}]Memory moved[/]", Markup.Escape(string.Join(", ", change.MovedMemory.Select(f => f.Path))));
+            if (change.MergedMemory.Count > 0)
+                grid.AddRow($"[{Theme.Muted}]Memory merged[/]", Markup.Escape(string.Join(", ", change.MergedMemory.Select(f => f.Path))));
         }
         AnsiConsole.Write(grid);
+
+        if (change.MergedMemory.Count > 0)
+            RenderMergedMemory(change.MergedMemory, change.Project.Name);
+        if (change.Outcome == "unlinked")
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Memory stays where the link put it: an unlink moves none back. This folder's next memory push goes to {Markup.Escape(change.Project.Name)}.[/]");
 
         if (result.LeftSkills is { } left)
             RenderLeftSkills(left, result.LeftFrom ?? "the earlier project", change.Project.Name);
         if (result.LeftAgents is { } leftAgents)
             RenderLeftAgents(leftAgents, result.LeftFrom ?? "the earlier project", change.Project.Name);
         return 0;
+    }
+
+    // Memory files at a path the project already had: their versions are kept in its file, but only one content is live (registry#160).
+    private static void RenderMergedMemory(IReadOnlyList<LinkedMemoryFile> merged, string project)
+    {
+        var (files, them) = merged.Count == 1 ? ("This file was", "it") : ("These files were", "them");
+        AnsiConsole.MarkupLine($"{files} already in {Markup.Escape(project)}, so each now keeps both folders' versions in one file. The live " +
+            "content is the copy changed last; every machine's next pull gets the other as a parallel edit (a conflict copy, or for " +
+            "MEMORY.md a line merge), so nothing is lost.");
+        Theme.Line($"  The text was not merged. Tidy {them} by hand ({Markup.Escape("`protostar memories edit <path>`")}), and move a note that " +
+            $"belongs elsewhere with {Markup.Escape("`protostar memories move <id> --to <project>`")}.");
+        foreach (var file in merged)
+            Theme.Line($"  [{Theme.Muted}]{Markup.Escape(file.Path)}  {file.Id}[/]");
     }
 
     // The project skills that stay in the folder as the earlier project's, and what becomes of each (cli#129).
