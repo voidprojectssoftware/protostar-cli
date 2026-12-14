@@ -10,10 +10,15 @@ namespace Protostar.Cli.Machines;
 /// </remarks>
 internal interface IAccountMachines
 {
-    /// <summary>How many machines the registry lists for the account signed in to <paramref name="registry"/>; <c>null</c> when it could not be asked.</summary>
+    /// <summary>How many computers and connected apps the registry lists for the account signed in to <paramref name="registry"/>; <c>null</c> when it could not be asked.</summary>
     /// <remarks>Never fails: the sign-in line is complete without the count.</remarks>
-    Task<int?> CountAsync(Uri registry, CancellationToken cancellationToken);
+    Task<AccountMachineCount?> CountAsync(Uri registry, CancellationToken cancellationToken);
 }
+
+/// <summary>What an account has: its computers, and the MCP clients registered as machines so their writes are attributed.</summary>
+/// <param name="Machines">The computers, which the sign-in line calls machines.</param>
+/// <param name="ConnectedApps">The MCP clients (<see cref="RemoteMachine.ConnectedApp"/>).</param>
+internal sealed record AccountMachineCount(int Machines, int ConnectedApps = 0);
 
 /// <summary>Production <see cref="IAccountMachines"/>.</summary>
 internal sealed class AccountMachines : IAccountMachines
@@ -28,13 +33,16 @@ internal sealed class AccountMachines : IAccountMachines
     }
 
     /// <inheritdoc />
-    public async Task<int?> CountAsync(Uri registry, CancellationToken cancellationToken)
+    public async Task<AccountMachineCount?> CountAsync(Uri registry, CancellationToken cancellationToken)
     {
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } session })
             return null;
         var listed = await _transcripts.ListMachinesAsync(registry, session.AccessToken, cancellationToken);
-        return listed.Ok ? listed.Value!.Count : null;
+        if (!listed.Ok)
+            return null;
+        var apps = listed.Value!.Count(m => m.ConnectedApp);
+        return new AccountMachineCount(listed.Value!.Count - apps, apps);
     }
 }
 
@@ -44,5 +52,5 @@ internal sealed class NoAccountMachines : IAccountMachines
     public static readonly NoAccountMachines Instance = new();
 
     /// <inheritdoc />
-    public Task<int?> CountAsync(Uri registry, CancellationToken cancellationToken) => Task.FromResult<int?>(null);
+    public Task<AccountMachineCount?> CountAsync(Uri registry, CancellationToken cancellationToken) => Task.FromResult<AccountMachineCount?>(null);
 }

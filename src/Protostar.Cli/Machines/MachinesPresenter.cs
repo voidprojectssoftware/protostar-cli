@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 
@@ -35,10 +36,34 @@ internal static class MachinesPresenter
             return 0;
         }
 
-        // Memory is what each machine backed up; what it only pulled is counted apart, so a copy is never credited as a backup.
+        // An MCP client the registry registered as a machine is not a computer, so it is listed apart (cli#331).
+        var label = MachineLabels.For(machines.Select(m => (m.Machine.Id, (string?)m.Machine.Name)));
+        var computers = machines.Where(m => !m.Machine.ConnectedApp).ToList();
+        var apps = machines.Where(m => m.Machine.ConnectedApp).ToList();
+        if (computers.Count > 0)
+            ComputerTable(computers, result.SnapshotsKnown, label).Write();
+        if (apps.Count > 0)
+        {
+            if (computers.Count > 0)
+                AnsiConsole.WriteLine();
+            Theme.Line(Theme.Decorated ? "[bold]Connected apps[/]" : "Connected apps");
+            var width = apps.Max(a => label(a.Machine.Id, a.Machine.Name).Length);
+            foreach (var app in apps)
+                Theme.Line($"  {Markup.Escape(label(app.Machine.Id, app.Machine.Name).PadRight(width))}  [{Theme.Muted}]last seen {Markup.Escape(SessionsPresenter.Ago(app.Machine.LastSeenAt))}[/]");
+        }
+
+        var counted = SessionsPresenter.Count(computers.Count, "machine") + (apps.Count == 0 ? "" : $" and {SessionsPresenter.Count(apps.Count, "connected app")}");
+        Theme.Line($"{counted} on [{Theme.Muted}]{registry}[/]. " +
+            $"[{Theme.Accent}]`protostar machines --json`[/] gives their ids, for [{Theme.Accent}]`protostar sessions list --machine ID`[/].");
+        return 0;
+    }
+
+    // Memory is what each machine backed up; what it only pulled is counted apart, so a copy is never credited as a backup.
+    // Counts only, so the table reads at 80 columns; --json has the times and the projects.
+    private static CliTable ComputerTable(IEnumerable<MachineHoldings> machines, bool snapshotsKnown, Func<Guid, string?, string> label)
+    {
         var table = new CliTable().Column("Machine").Column("System", drop: 1).Column("Last seen").Column("Sessions").Column("Setup").Column("Memory")
             .Column("Memory pulled", drop: 2);
-        var label = MachineLabels.For(machines.Select(m => (m.Machine.Id, (string?)m.Machine.Name)));
         foreach (var m in machines)
         {
             table.AddRow(
@@ -46,7 +71,7 @@ internal static class MachinesPresenter
                 Markup.Escape(m.Machine.OperatingSystem),
                 Markup.Escape(SessionsPresenter.Ago(m.Machine.LastSeenAt)),
                 Sessions(m),
-                !result.SnapshotsKnown ? Unknown : m.Snapshot is { } s ? $"v{s.Version}" : None,
+                !snapshotsKnown ? Unknown : m.Snapshot is { } s ? $"v{s.Version}" : None,
                 m.MemoryFiles switch
                 {
                     null => Unknown,
@@ -56,11 +81,7 @@ internal static class MachinesPresenter
                 m.MemoryFiles is null ? Unknown : m.MemoryPulled == 0 ? None : SessionsPresenter.Count(m.MemoryPulled, "file"));
         }
 
-        // Counts only, so the table reads at 80 columns; --json has the times and the projects.
-        table.Write();
-        Theme.Line($"{SessionsPresenter.Count(machines.Count, "machine")} on [{Theme.Muted}]{registry}[/]. " +
-            $"[{Theme.Accent}]`protostar machines --json`[/] gives their ids, for [{Theme.Accent}]`protostar sessions list --machine ID`[/].");
-        return 0;
+        return table;
     }
 
     /// <summary>Renders a rename and returns the exit code: 0 when the registry has the new name, otherwise 1.</summary>
@@ -103,6 +124,7 @@ internal static class MachinesPresenter
     };
 
     /// <summary>One machine as <c>machines --json</c> writes it; a part that could not be asked about is left out, as is a snapshot it has none of.</summary>
+    /// <remarks><c>kind</c> is <c>computer</c>, or <c>mcp-client</c> for a connected app, which the table lists apart.</remarks>
     internal static JsonObject Record(MachineHoldings m)
     {
         var record = new JsonObject
@@ -113,6 +135,7 @@ internal static class MachinesPresenter
             ["registeredAt"] = Time(m.Machine.RegisteredAt),
             ["lastSeenAt"] = Time(m.Machine.LastSeenAt),
             ["thisMachine"] = m.ThisMachine,
+            ["kind"] = m.Machine.ConnectedApp ? RemoteMachine.ConnectedAppSystem : "computer",
         };
         if (m.Sessions is { } sessions)
         {
