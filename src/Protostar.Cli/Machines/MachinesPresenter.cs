@@ -34,7 +34,7 @@ internal static class MachinesPresenter
             return 0;
         }
 
-        var table = new Table().Border(TableBorder.Rounded).AddColumns("Machine", "System", "Last seen", "Sessions", "Setup", "Memory");
+        var table = new CliTable().Column("Machine").Column("System", drop: 1).Column("Last seen").Column("Sessions").Column("Setup").Column("Memory");
         foreach (var m in machines)
         {
             table.AddRow(
@@ -52,7 +52,7 @@ internal static class MachinesPresenter
         }
 
         // Counts only, so the table reads at 80 columns; --json has the times and the projects.
-        AnsiConsole.Write(table);
+        table.Write();
         Theme.Line($"{SessionsPresenter.Count(machines.Count, "machine")} on [{Theme.Muted}]{registry}[/]. " +
             $"[{Theme.Accent}]`protostar machines --json`[/] gives their ids, for [{Theme.Accent}]`protostar sessions list --machine ID`[/].");
         return 0;
