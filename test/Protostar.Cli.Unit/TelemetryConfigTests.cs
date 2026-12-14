@@ -82,3 +82,26 @@ public sealed class TelemetryConfigTests : IDisposable
         Assert.Equal("b", Assert.Single(headers).Value);
     }
 }
+
+/// <summary>A refused command line never repeats a header value or token typed on it (story 11.8).</summary>
+public sealed class UsageErrorRedactionTests
+{
+    [Theory]
+    [InlineData("Could not match 'SECRET' with an argument.", "telemetry endpoint http://x --header k SECRET")]
+    [InlineData("Run: protostar telemetry endpoint --header k=SECRET http://x", "telemetry --header k=SECRET endpoint http://x")]
+    [InlineData("Could not match 'SECRET'.", "telemetry endpoint http://x --header=k=SECRET")]
+    [InlineData("Could not match 'SECRET'.", "auth login --token SECRET extra")]
+    public void Secret_values_are_written_as_an_ellipsis(string message, string commandLine)
+    {
+        var args = commandLine.Split(' ');
+
+        Assert.True(Protostar.Cli.Infrastructure.UsageErrors.HoldsSecret(args));
+        var redacted = Protostar.Cli.Infrastructure.UsageErrors.Redact(message, args);
+        Assert.DoesNotContain("SECRET", redacted);
+        Assert.Contains("…", redacted);
+    }
+
+    [Fact]
+    public void A_command_line_without_them_is_left_alone() =>
+        Assert.False(Protostar.Cli.Infrastructure.UsageErrors.HoldsSecret(["telemetry", "endpoint", "http://x"]));
+}

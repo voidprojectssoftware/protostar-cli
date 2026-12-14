@@ -154,3 +154,18 @@ Feature: protostar telemetry shows, saves and tests where telemetry goes
       When I run protostar with "telemetry test --json"
       Then the exit code is 1
       And standard error is a JSON error with code "telemetry_off"
+
+  Rule: a refused command line never repeats a header value
+
+    Scenario Outline: A usage error with a header on the command line
+      When I run protostar with "<line>"
+      Then the exit code is 2
+      And neither standard output nor standard error holds "USAGE-CANARY"
+
+      Examples:
+        | line                                                                     |
+        | telemetry endpoint http://c.example --header k=USAGE-CANARY extra        |
+        | telemetry endpoint http://c.example --header k USAGE-CANARY              |
+        | telemetry --header k=USAGE-CANARY endpoint http://c.example              |
+        | telemetry endpoint --clear --header k=USAGE-CANARY                       |
+        | telemetry endpoint http://c.example --header k=USAGE-CANARY --bogus --json |
