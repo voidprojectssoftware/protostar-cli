@@ -47,7 +47,7 @@ internal static class SessionDeletePresenter
             "for good, with its subagents, its search entries and its stored content. It cannot be undone.");
         Field("Title", session.Title ?? session.FirstPrompt ?? "(untitled)");
         Field("Project", session.Project ?? "(none)");
-        Field("Machine", session.MachineName ?? session.MachineId.ToString());
+        Field("Machine", Machines.MachineLabels.For([])(session.MachineId, session.MachineName));
         Field("Active", $"{When(session.StartedAt)} to {When(session.LastActivityAt)}");
         Field("Size", $"{SessionsPresenter.Bytes(session.Length + target.Subagents.Sum(s => s.Length))}, " +
             SessionsPresenter.Count(target.Subagents.Count, "subagent transcript"));
