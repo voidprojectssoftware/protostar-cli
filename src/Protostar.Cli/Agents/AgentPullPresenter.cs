@@ -286,6 +286,7 @@ internal static class AgentPullPresenter
             AgentPullRunFailure.ListFailed => $"Could not list agents in {authority}: {detail}",
             AgentPullRunFailure.AgentNotFound => $"There is no agent named '{detail}' in {authority}. Run `protostar agents list` to see what is there.",
             AgentPullRunFailure.VersionNotFound => $"Could not fetch that version from {authority}: {detail}",
+            AgentPullRunFailure.ReadOnlyToken => Auth.AccessTokenPresenter.ReadOnlyChange,
             AgentPullRunFailure.NothingToDismiss =>
                 $"Nothing to dismiss: no copy of '{detail}' here is a copy of an agent deleted or renamed in {authority}. Run `protostar agents list` to see what is there.",
             _ => detail,

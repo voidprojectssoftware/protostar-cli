@@ -137,6 +137,9 @@ internal enum SkillPullRunFailure
     /// the detail is the name.
     /// </summary>
     NothingToDismiss,
+
+    /// <summary>The access token in use is read-only, so a rename, delete or edit is refused before anything is looked up or asked.</summary>
+    ReadOnlyToken,
 }
 
 /// <summary>How a skill on this machine compares with the registry.</summary>

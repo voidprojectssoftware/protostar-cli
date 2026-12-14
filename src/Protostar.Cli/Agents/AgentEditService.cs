@@ -154,7 +154,7 @@ internal sealed class AgentEditService : IAgentEditService
     /// <inheritdoc />
     public async Task<AgentShowResult> ShowAsync(AgentTargetRequest request, int? version, CancellationToken cancellationToken)
     {
-        var found = await _changes.FindAsync(request with { Needs = RegistryCapability.AgentContent }, cancellationToken);
+        var found = await _changes.FindAsync(request with { Needs = RegistryCapability.AgentContent, Changes = true }, cancellationToken);
         if (found.Target is not { } target)
             return new AgentShowResult(found, null, null);
 

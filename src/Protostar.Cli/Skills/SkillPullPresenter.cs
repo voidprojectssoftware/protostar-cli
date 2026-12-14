@@ -302,6 +302,7 @@ internal static class SkillPullPresenter
             SkillPullRunFailure.SkillNotFound => $"There is no skill named '{detail}' in {authority}. Run `protostar skills list` to see what is there.",
             SkillPullRunFailure.InvalidVersion => detail,
             SkillPullRunFailure.VersionNotFound => $"Could not fetch that version from {authority}: {detail}",
+            SkillPullRunFailure.ReadOnlyToken => Auth.AccessTokenPresenter.ReadOnlyChange,
             SkillPullRunFailure.NothingToDismiss =>
                 $"Nothing to dismiss: no copy of '{detail}' here is a copy of a skill deleted or renamed in {authority}. Run `protostar skills list` to see what is there.",
             _ => detail,

@@ -21,6 +21,7 @@ internal static class AgentJson
         AgentPullRunFailure.Incompatible or AgentPullRunFailure.RegistryTooOld => SessionsJson.RegistryIncompatible,
         AgentPullRunFailure.AgentNotFound or AgentPullRunFailure.VersionNotFound => SessionsJson.NotFound,
         AgentPullRunFailure.InvalidVersion => "invalid_version",
+        AgentPullRunFailure.ReadOnlyToken => SessionsJson.ReadOnlyToken,
         _ => SessionsJson.RegistryUnreachable,
     };
 

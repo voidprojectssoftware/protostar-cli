@@ -153,7 +153,7 @@ internal sealed class SkillEditService : ISkillEditService
     /// <inheritdoc />
     public async Task<SkillEditStart> StartEditAsync(SkillTargetRequest request, CancellationToken cancellationToken)
     {
-        var found = await _changes.FindAsync(request with { Needs = RegistryCapability.StaleSkillPush }, cancellationToken);
+        var found = await _changes.FindAsync(request with { Needs = RegistryCapability.StaleSkillPush, Changes = true }, cancellationToken);
         if (found.Target is not { } target)
             return new SkillEditStart(found, null, [], null);
 

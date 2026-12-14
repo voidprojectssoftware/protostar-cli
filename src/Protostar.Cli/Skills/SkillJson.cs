@@ -27,6 +27,7 @@ internal static class SkillJson
         SkillPullRunFailure.Incompatible => SessionsJson.RegistryIncompatible,
         SkillPullRunFailure.SkillNotFound or SkillPullRunFailure.VersionNotFound => NotFound,
         SkillPullRunFailure.InvalidVersion => "invalid_version",
+        SkillPullRunFailure.ReadOnlyToken => SessionsJson.ReadOnlyToken,
         _ => SessionsJson.RegistryUnreachable,
     };
 
