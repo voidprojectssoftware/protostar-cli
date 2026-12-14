@@ -4,7 +4,7 @@ namespace Protostar.Cli.Infrastructure;
 
 /// <summary>The CLI's log records, each a source-generated <see cref="LoggerMessageAttribute"/> method.</summary>
 /// <remarks>
-/// Registry ADR 0009, "Logs": PascalCase named properties that are ids, names, codes or outcomes, and the exception
+/// Registry ADR 0011, "Logs": PascalCase named properties that are ids, names, codes or outcomes, and the exception
 /// in its own parameter. Records go only to the OTLP endpoint, never to the console, and only when telemetry is on;
 /// each carries the trace and span id of the span it was written in.
 /// </remarks>

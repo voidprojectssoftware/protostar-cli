@@ -2,7 +2,7 @@ namespace Protostar.Cli.Infrastructure;
 
 /// <summary>The names of every attribute the CLI puts on a span or a span event.</summary>
 /// <remarks>
-/// The conventions are registry ADR 0009's, adopted by CLI ADR 0006. A key that is not declared here is refused by
+/// The conventions are registry ADR 0011's, adopted by CLI ADR 0006. A key that is not declared here is refused by
 /// <c>TelemetryArchitectureTests</c>. Each value is a name, id, count, code or outcome, never content, a token, a
 /// command-line argument or an absolute local path, and each constant says why its value is safe.
 /// </remarks>

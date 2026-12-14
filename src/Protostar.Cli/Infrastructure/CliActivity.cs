@@ -10,7 +10,7 @@ namespace Protostar.Cli.Infrastructure;
 /// </remarks>
 internal static class CliActivity
 {
-    /// <summary>The source's name, <c>Protostar.Cli</c>, as registry ADR 0009 names a program's source.</summary>
+    /// <summary>The source's name, <c>Protostar.Cli</c>, as registry ADR 0011 names a program's source.</summary>
     public const string SourceName = "Protostar.Cli";
 
     /// <summary>The source every span of the CLI's own comes from.</summary>
@@ -18,7 +18,7 @@ internal static class CliActivity
 
     /// <summary>Marks <paramref name="activity"/> failed by <paramref name="exception"/> and adds an <c>exception</c> event.</summary>
     /// <remarks>
-    /// Registry ADR 0009, "Status and errors": the type and stack trace always, the message only when the exception is
+    /// Registry ADR 0011, "Status and errors": the type and stack trace always, the message only when the exception is
     /// one of ours (a <c>Protostar.*</c> type), because a library's message can quote the input it choked on. The stack
     /// trace is <see cref="Exception.StackTrace"/>, not <see cref="Exception.ToString"/>, which would carry the message.
     /// </remarks>

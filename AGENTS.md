@@ -75,7 +75,7 @@ sync/async twin.
 
 ### Telemetry
 
-Every action is one trace, from the CLI through the registry (ADR 0006; the shared conventions are registry ADR 0009).
+Every action is one trace, from the CLI through the registry (ADR 0006; the shared conventions are registry ADR 0011).
 The rules:
 
 - **Off costs nothing.** Telemetry is on only when an OTLP endpoint is configured (`OTEL_EXPORTER_OTLP_ENDPOINT`, or
