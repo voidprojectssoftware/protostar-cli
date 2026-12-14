@@ -45,16 +45,33 @@ Feature: Backing up this machine's Claude Code setup
     Then the exit code is 1
     And the output contains "Not signed in"
 
-  Scenario: show, pull and delete name a configuration or a machine, not both
-    When I run protostar with "configs show"
-    Then the exit code is not 0
-    And the output contains "Name a configuration, or a machine with --machine"
-    When I run protostar with "configs pull"
-    Then the exit code is not 0
-    And the output contains "Name a configuration, or a machine with --machine"
-    When I run protostar with "configs delete global --machine laptop"
-    Then the exit code is not 0
-    And the output contains "not both"
+  Scenario Outline: show, pull and delete with nothing named say what to name
+    When I run protostar with "configs <verb>"
+    Then the exit code is 2
+    And standard output is empty
+    And the output, with line breaks joined, contains "Name a configuration, or a machine with --machine NAME (or its snapshot with --id ID). `protostar configs list` shows them."
+    And the output does not contain "not both"
+    When I run protostar with "configs <verb> --json"
+    Then the exit code is 2
+    And standard error is a JSON error with code "invalid_usage"
+
+    Examples:
+      | verb   |
+      | show   |
+      | pull   |
+      | delete |
+
+  Scenario Outline: show, pull and delete name a configuration or a machine, not both
+    When I run protostar with "configs <verb> global --machine laptop"
+    Then the exit code is 2
+    And standard output is empty
+    And the output, with line breaks joined, contains "Name a configuration, or a machine with --machine NAME (or its snapshot with --id ID), not both."
+
+    Examples:
+      | verb   |
+      | show   |
+      | pull   |
+      | delete |
 
   Scenario: create says where the configuration starts
     When I run protostar with "configs create global"

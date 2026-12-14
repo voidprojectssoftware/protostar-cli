@@ -12,6 +12,8 @@ agent "skills" across coding harnesses and installs capture hooks into them.
 - `src/Protostar.Cli/` — the CLI (`AssemblyName` is `protostar`).
 - `test/Protostar.Cli.Unit/` — xUnit unit tests over library types.
 - `test/Protostar.Cli.Acceptance/` — Reqnroll BDD tests that drive the built binary as a child process.
+- `test/Protostar.Cli.EndToEnd/`: Reqnroll scenarios that trace the built binary through the real registry image to its
+  database (Docker, Linux only, not in `protostar.sln`): `dotnet test test/Protostar.Cli.EndToEnd`.
 
 ## Build and test
 
@@ -96,7 +98,9 @@ The rules:
 - **Hooks stay fast.** One flush deadline per process (300 ms for `capture`); a failed export is dropped, never
   retried and never printed. `scripts/check-hook-cost.mjs` holds the budget in ADR 0006.
 - **Checks** (they land with stories 11.6 to 11.12): `TelemetryArchitectureTests`, the hook cost check, and the
-  end-to-end canary scenario, which fails when any exported attribute or log holds content or a token.
+  end-to-end test (`test/Protostar.Cli.EndToEnd`, CI job `e2e (ubuntu-latest)`), whose canary scenario fails when any
+  exported attribute or log holds content or a token. Run it after any change to telemetry, `RegistryApi` or
+  `BackgroundPush`.
 
 ## Process
 

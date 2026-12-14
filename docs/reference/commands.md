@@ -466,6 +466,10 @@ Exits `0` when it was accepted and `1` when it was refused, nothing answered wit
 (`telemetry_off` with `--json`, and nothing is sent). With `--json`, one object: `accepted`, `outcome` (`accepted`,
 `refused` or `timedOut`), `endpoint`, `source`, `protocol`, `elapsedMs` and `deadlineMs`.
 
+A port that nothing listens on is reported as `refused` at once on Linux. Windows retries a connection that
+was refused for about 2 seconds before giving up, so there `refused` takes that long, and on a busy machine the retries
+can outlast the deadline and be reported as `timedOut`. Either way the span was not accepted and the exit code is `1`.
+
 ## `protostar uninstall`
 
 Remove protostar's capture hooks and its own files from the install folder: the
