@@ -152,8 +152,8 @@ internal sealed record SyncStatus(
     /// <remarks>
     /// Hooks are a choice (<c>setup</c> or <c>install-hooks</c> makes it), so a machine that never made it, signed in with
     /// <c>auth login</c> alone, is told how to get them but does not need attention for want of them (cli#259). One whose hooks
-    /// have run is one that chose them, so their going missing later is a problem. Only a hook writes a sessions or memory
-    /// record; skill and agent records also come from pushes the user ran.
+    /// have run is one that chose them, so their going missing later is a problem. Only a hook writes a sessions, memory or
+    /// setup record; skill and agent records also come from pushes the user ran.
     /// </remarks>
     public bool HooksChosen { get; init; }
 
@@ -288,7 +288,7 @@ internal sealed class SyncStatusService : ISyncStatusService
             TokenProblem = check?.Problem,
             SignInProblem = unreadable,
             Cluster = cluster,
-            HooksChosen = hooks.Any(h => h.Installed) || everyRecord.Any(r => r.Kind is CaptureKind.Sessions or CaptureKind.Memory),
+            HooksChosen = hooks.Any(h => h.Installed) || everyRecord.Any(r => r.Kind is CaptureKind.Sessions or CaptureKind.Memory or CaptureKind.Configuration),
         };
     }
 

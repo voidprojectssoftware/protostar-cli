@@ -271,6 +271,16 @@ public sealed class SyncStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task A_background_setup_backup_shows_hooks_were_chosen()
+    {
+        var status = await Service(hooks: HookChange.Unchanged, records: [Ok(CaptureKind.Configuration, DateTimeOffset.UtcNow)])
+            .CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        Assert.True(status.HooksChosen);
+        Assert.Contains(SyncProblem.HooksMissing, status.Problems);
+    }
+
+    [Fact]
     public async Task Hooks_never_installed_here_are_offered_in_one_line_and_need_no_attention()
     {
         // A skill push the user ran writes a record too, so it is no sign that hooks were ever chosen.
