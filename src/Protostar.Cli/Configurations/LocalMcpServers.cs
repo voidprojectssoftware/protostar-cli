@@ -17,6 +17,9 @@ internal sealed record FolderPlace(string Folder, Guid? ProjectId, string? Proje
 /// <param name="Reason">Why, such as that the registry has no project for it.</param>
 internal sealed record SkippedFolder(string Folder, IReadOnlyList<string> Servers, string Reason);
 
+/// <summary>Local-scope MCP servers placed by project: the entries, the folders skipped, and notes on folders that disagreed.</summary>
+internal sealed record PlacedServers(IReadOnlyList<HarnessConfigurationEntry> Entries, IReadOnlyList<SkippedFolder> Skipped, IReadOnlyList<string> Notes);
+
 /// <summary>Turns Claude Code's local-scope MCP servers into <c>mcp/PROJECT/NAME</c> entries keyed by registry project (protostar-cli#229).</summary>
 /// <remarks>
 /// <para>
@@ -39,7 +42,7 @@ internal static class LocalMcpServers
     public static string Key(Guid projectId, string name) => $"mcp/{projectId:D}/{name}";
 
     /// <summary>Places <paramref name="servers"/> by <paramref name="places"/>, which has one place per folder among them.</summary>
-    public static (IReadOnlyList<HarnessConfigurationEntry> Entries, IReadOnlyList<SkippedFolder> Skipped, IReadOnlyList<string> Notes) Place(
+    public static PlacedServers Place(
         IReadOnlyList<HarnessLocalMcpServer> servers, IReadOnlyDictionary<string, FolderPlace> places)
     {
         var skipped = servers
@@ -71,6 +74,6 @@ internal static class LocalMcpServers
             }
         }
 
-        return (entries, skipped, notes);
+        return new PlacedServers(entries, skipped, notes);
     }
 }

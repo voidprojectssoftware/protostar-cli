@@ -231,6 +231,10 @@ app.Configure(config =>
         configuration.AddCommand<ConfigShowCommand>("show")
             .WithDescription("Show a machine's snapshot, secrets redacted.")
             .WithExample("config", "show", "--machine", "laptop");
+        configuration.AddCommand<ConfigDiffCommand>("diff")
+            .WithDescription("Compare two machines' setups, or one machine's with this machine as it is now. Nothing is stored.")
+            .WithExample("config", "diff", "--machine", "laptop", "--machine", "desktop")
+            .WithExample("config", "diff", "--machine", "laptop");
         configuration.AddCommand<ConfigDeleteCommand>("delete")
             .WithDescription("Delete a machine's snapshot and its history. The machine's own files are not touched.");
     });
