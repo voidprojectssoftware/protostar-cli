@@ -198,6 +198,15 @@ internal static partial class ConfigApply
             items.Add(Item(step, write: built.Write, missing: built.Missing));
         }
 
+        // A plugin from a marketplace this pull adds only when that is confirmed is tied the same way: without it, it cannot install.
+        var flaggedMarketplaces = items.Where(i => i.Kind == PluginEntries.MarketplaceKind && i.Write is not null && i.Flags.Count > 0)
+            .Select(i => i.Key["marketplace/".Length..]).ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i] is { Kind: PluginEntries.PluginKind, Write: not null } plugin && PluginEntries.MarketplaceOf(plugin.Key) is { } market && flaggedMarketplaces.Contains(market))
+                items[i] = plugin with { Flags = [.. plugin.Flags, $"its marketplace, {market}, is in a local folder"] };
+        }
+
         return new ApplyItems(items, secrets);
     }
 

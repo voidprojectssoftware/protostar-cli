@@ -197,6 +197,18 @@ public sealed class PluginEntriesTests : IDisposable
         Assert.Contains("a marketplace in a local folder, ~/src/my-market, which this machine may not have", plan.Items[1].Flags);
         Assert.Equal(ApplyStep.NotWritten, plan.Items[2].Step);
         Assert.Equal(ApplyStep.Add, plan.Items[3].Step);
+        Assert.Empty(plan.Items[3].Flags);
+    }
+
+    [Fact]
+    public void A_plugin_from_a_flagged_local_folder_marketplace_is_flagged_with_it()
+    {
+        var local = Marketplace("mine", new JsonObject { ["source"] = "directory", ["path"] = "~/src/my-market" });
+        var plugin = Plugin("notes@mine", "0.2.0");
+
+        var plan = Plan([Diff("only-right", null, local), Diff("only-right", null, plugin)], [local, plugin], []);
+
+        Assert.Equal(["its marketplace, mine, is in a local folder"], plan.Items[1].Flags);
     }
 
     [Fact]
