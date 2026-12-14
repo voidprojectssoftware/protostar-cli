@@ -167,7 +167,7 @@ it. With none of these, protostar never creates `~/.claude`, and `setup` and `sy
 | `~/.protostar/sessions/` | How much of each session transcript has reached each registry (one file per transcript), so a push sends only what is new. |
 | `~/.protostar/machine.json` | This machine's id and name, which sessions are filed under. The id is what `sessions list --machine` takes. |
 | `~/.protostar/capture.log` | Problems from the capture hooks and their background pushes that you may need to act on. |
-| `~/.protostar/capture-records.jsonl` | One JSON line per background backup (kind, outcome, counts, error message; never content), read by `protostar status`. Rotated at 256 KiB to `capture-records.1.jsonl`. |
+| `~/.protostar/capture-records.jsonl` | One JSON line per backup (kind, outcome, counts, error message; never content), read by `protostar status`: each background backup, and each backup that worked from a `setup`, `sync` or push you ran, marked `"fromCommand": true`. Rotated at 256 KiB to `capture-records.1.jsonl`. |
 | `~/.protostar/update-check.json` | When protostar last looked for a newer version, and the newest one it found. |
 | `~/.protostar/version-seen.json` | The newest protostar version this machine has shown the [what's new](./commands.md#whats-new) notes for, or the version that last ran. |
 | `<harness>/settings.json` | Your harness settings. `install-hooks` surgically adds or removes only its own `hooks` entries here and leaves the rest untouched. For Claude Code this is `~/.claude/settings.json`. |
