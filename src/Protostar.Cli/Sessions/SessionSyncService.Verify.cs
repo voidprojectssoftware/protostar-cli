@@ -54,7 +54,7 @@ internal sealed partial class SessionSyncService
             var backedUp = plan.Rewritten ? 0 : plan.Entry?.Length ?? 0;
             return new TranscriptStatus(
                 p.Transcript, plan.Size, backedUp, plan.Pending, plan.Rewritten, plan.Entry?.LastSyncedAt, plan.Modified, verified,
-                failed(p.Transcript));
+                failed(p.Transcript), plan.Entry?.Deleted == true || verified?.Check == BackupCheck.Deleted);
         }).ToList();
 
         return new SessionStatusResult(SessionSyncFailure.None, null, registry, statuses);
@@ -63,6 +63,7 @@ internal sealed partial class SessionSyncService
     /// <summary>How the registry's answer for a transcript compares with what the ledger records of it.</summary>
     internal static VerifiedBackup Classify(SessionLedgerEntry entry, TranscriptLookup? held) => held switch
     {
+        { Deleted: true } => new VerifiedBackup(BackupCheck.Deleted, null, null),
         { Known: true, Revision: { } revision, Length: { } length } when revision == entry.Revision && length == entry.Length =>
             new VerifiedBackup(BackupCheck.Confirmed, revision, length),
         { Known: true, Revision: { } revision, Length: { } length } when revision == entry.Revision && length < entry.Length =>
@@ -84,7 +85,8 @@ internal sealed partial class SessionSyncService
         if (connected.Failure != SessionSyncFailure.None)
             return new Verification(connected.Failure, connected.Detail, null, null);
 
-        var recorded = located.Where(p => p.Plan.Entry is { Registered: true }).ToList();
+        // One already recorded as deleted is done with: nothing to ask.
+        var recorded = located.Where(p => p.Plan.Entry is { Registered: true, Deleted: false }).ToList();
         var checks = new Dictionary<(string Harness, string Key), VerifiedBackup>();
         foreach (var batch in recorded.Chunk(ITranscriptApi.MaxLookup))
         {
@@ -105,6 +107,7 @@ internal sealed partial class SessionSyncService
     // and the progress bar count from there. A rewritten file is re-uploaded in full regardless, so it is unchanged.
     private static UploadPlan AfterCheck(UploadPlan plan, VerifiedBackup? verified) => verified switch
     {
+        { Check: BackupCheck.Deleted } => plan with { UpToDate = true },
         { Check: BackupCheck.Missing or BackupCheck.Short } when !plan.Rewritten && plan.Entry is { } entry =>
             plan with { UpToDate = false, Entry = entry with { Registered = false, Length = verified.Length ?? 0 } },
         _ => plan,

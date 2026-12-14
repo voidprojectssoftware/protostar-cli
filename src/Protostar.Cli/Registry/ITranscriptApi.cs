@@ -29,10 +29,18 @@ internal interface ITranscriptApi
         Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId,
         ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken);
 
+    /// <summary><c>DELETE /v1/transcripts/{harness}/{key}</c>: deletes a session for good, with its subagents and their content.</summary>
+    /// <remarks>
+    /// Callers check the <c>session-delete</c> capability first. A session the registry does not hold comes back with
+    /// <see cref="ApiResult{T}.TranscriptUnknown"/> set, and a subagent's key as <see cref="ApiResult{T}.Refused"/>.
+    /// </remarks>
+    Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken);
+
     /// <summary><c>POST /v1/transcripts/lookup</c>: where each transcript ends in the registry, or that it holds none of it.</summary>
     /// <remarks>
     /// One request per call; the caller batches, at most <see cref="MaxLookup"/> per call. The answers come back in
-    /// request order. A registry from before the endpoint existed fails with a message saying to update it.
+    /// request order. A registry from before the endpoint existed fails with a message saying to update it. A subagent
+    /// is sent with its session's key, so a registry with <c>session-delete</c> answers whether that session was deleted.
     /// </remarks>
     Task<ApiResult<IReadOnlyList<TranscriptLookup>>> LookupAsync(
         Uri registry, string accessToken, IReadOnlyList<LocalTranscript> transcripts, CancellationToken cancellationToken);
@@ -151,10 +159,13 @@ internal sealed record SessionSkill
 /// <param name="MemoryUnknown">The registry answered that the caller has no such project, or no memory file at that path.</param>
 /// <param name="Refused">The registry refused the request as invalid (400), so asking again unchanged would get the same answer.</param>
 /// <param name="AgentUnknown">The registry answered that the caller has no such agent, or no such version of it.</param>
+/// <param name="TranscriptDeleted">The registry refused because the transcript's session was deleted, so it must not be sent again.</param>
 internal sealed record ApiResult<T>(
     T? Value, string? Error, bool MachineUnknown = false, bool TranscriptUnknown = false, bool MemoryUnknown = false, bool Refused = false,
-    bool AgentUnknown = false)
+    bool AgentUnknown = false, bool TranscriptDeleted = false)
 {
+    public static ApiResult<T> DeletedTranscript(string error) => new(default, error, TranscriptDeleted: true);
+
     public bool Ok => Error is null;
 
     public static ApiResult<T> Success(T value) => new(value, null);
@@ -177,7 +188,8 @@ internal sealed record TranscriptPosition(int Revision, long Length);
 
 /// <summary>What the registry holds of one transcript, as a lookup answers it.</summary>
 /// <param name="Known">Whether the registry holds it at all; when false, <paramref name="Revision"/> and <paramref name="Length"/> are <c>null</c>.</param>
-internal sealed record TranscriptLookup(string Harness, string Key, bool Known, int? Revision, long? Length);
+/// <param name="Deleted">Whether its session was deleted from the registry, so it must not be sent again; false from a registry without <c>session-delete</c>.</param>
+internal sealed record TranscriptLookup(string Harness, string Key, bool Known, int? Revision, long? Length, bool Deleted = false);
 
 /// <summary>What happened to an appended chunk.</summary>
 internal enum AppendStatus
@@ -200,6 +212,9 @@ internal enum AppendStatus
     /// <summary>The registry has no record of the transcript itself, typically after its rows were lost or the database reset.</summary>
     /// <remarks>Only the registry's <c>unknown-transcript</c> problem type means this; any other 404 is <see cref="Rejected"/>.</remarks>
     UnknownTranscript,
+
+    /// <summary>The transcript's session was deleted from the registry, so it must not be sent again.</summary>
+    Deleted,
 }
 
 /// <summary>The result of appending a chunk.</summary>

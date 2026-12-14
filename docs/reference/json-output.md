@@ -108,14 +108,14 @@ holds differently) are listed unless you pass `--all`.
 | `kind` | string | `session` or `subagent`. |
 | `parentId` | string | For a subagent, the `id` of its session. |
 | `path` | string | The file. |
-| `state` | string | `backedUp`, `neverBackedUp`, `newContent`, `rewritten` (goes again in full), `backupFailed` (a hook's backup failed; a later hook retries), `missing`, `short` or `diverged` (the last three only with `--verify`). |
+| `state` | string | `backedUp`, `neverBackedUp`, `newContent`, `rewritten` (goes again in full), `backupFailed` (a hook's backup failed; a later hook retries), `missing`, `short` or `diverged` (the last three only with `--verify`), or `deleted` (its session was deleted from the registry, by `sessions delete` or as a backup or `--verify` found; never sent again). |
 | `size` | integer | Bytes on disk. |
 | `bytesBackedUp` | integer | Bytes this machine has sent. |
 | `bytesPending` | integer | Bytes still to send. |
 | `lastModifiedAt` | time | When the file last changed. |
 | `lastBackedUpAt` | time | When the registry last accepted it. |
 | `backupFailedAt` | time | When a hook's backup of its session last failed. |
-| `verified` | object | Only with `--verify`: `check` (`confirmed`, `missing`, `short`, `diverged`), and the registry's `revision` and `length`. |
+| `verified` | object | Only with `--verify`: `check` (`confirmed`, `missing`, `short`, `diverged`, `deleted`), and the registry's `revision` and `length`. |
 
 The exit code is `0` when everything is backed up and `1` while anything is
 pending, as without `--json`. Pending is not an error, so it writes no error
