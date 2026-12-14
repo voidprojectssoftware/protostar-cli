@@ -196,7 +196,9 @@ to a CLI.
   to 87 ms to 40 to 47 ms with eight hooks at once; every span arrived with and without it.
 - **A hook on a slow machine may export nothing.** Building the exporter and the first request to the collector come out
   of the same 300 ms, so where start-up is slow (Windows runners, framework-dependent builds under load) the hook's span
-  can be dropped, as this section allows; the pushes a hook starts have 5 s and are unaffected.
+  can be dropped, as this section allows; the pushes a hook starts have 5 s and are unaffected. The acceptance scenario
+  for a hook's span therefore runs on Linux only: with cli#302 it passed 9 of 11 Windows CI runs, and in the other two
+  the receiver got nothing, or only the probe, before the hook ended.
 
 ### The hook cost budget
 
