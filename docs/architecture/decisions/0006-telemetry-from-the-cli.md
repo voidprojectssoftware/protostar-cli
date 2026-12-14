@@ -239,6 +239,10 @@ run on Windows.
     an allowed semantic-convention name; the only `HttpClient` that propagates is `RegistryApi`'s; the only code that
     starts a protostar child process is `BackgroundPush`, so `TRACEPARENT` cannot be forgotten in a new one; and no
     method calls `LoggerExtensions.Log*`.
+  - `HookModeArchitectureTests` (unit, cli#304): every hook mode is a method marked `[HookMode]`, and nothing it can
+    reach records a backup other than through `CaptureRecords.AppendFromHook` or writes to standard output, except
+    `capture`'s one transcript line; a `--hook`, `--from-hook` or hidden `--session` option on a command with no such
+    method fails it.
   - `scripts/check-hook-cost.mjs` in CI (11.12) holds the budget above.
   - The end-to-end canary scenario holds "no content" for both programs, including library instrumentation.
 

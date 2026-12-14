@@ -119,7 +119,8 @@ internal static class CaptureRecords
     /// For <c>capture</c> and the hidden modes it starts (<c>sessions push --session</c>, <c>agents push --from-hook</c>,
     /// <c>configs push --from-hook</c>), which exit 0 whatever happened: the record is where they decide a backup failed,
     /// so it is where the trace learns it too (cli#296, <see cref="CliActivity.BackupFailed"/>). Commands a person runs
-    /// keep <see cref="Append(CaptureRecord)"/>: their exit code already says whether they failed.
+    /// keep <see cref="Append(CaptureRecord)"/>: their exit code already says whether they failed. A method marked
+    /// <see cref="HookModeAttribute"/> reaches only this, which <c>HookModeArchitectureTests</c> checks (cli#304).
     /// </remarks>
     public static void AppendFromHook(CaptureRecord record)
     {
