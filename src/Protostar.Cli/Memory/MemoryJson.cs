@@ -35,6 +35,34 @@ internal static class MemoryJson
             file.DeletedEverywhere ? true : null, Encoding.UTF8.GetString(file.Content)),
         TranscriptJson.Options)!;
 
+    /// <summary>A <c>memories push</c> record: one memory folder on this machine and what the push did with it.</summary>
+    public static JsonNode PushRecord(MemoryFolderOutcome folder) => JsonSerializer.SerializeToNode(
+        new PushRow(
+            "folder", folder.Folder, folder.Directory, folder.ProjectName, folder.Uploaded, folder.Deleted, folder.UpToDate,
+            folder.Oversized.Count == 0 ? null : [.. folder.Oversized.Select(o => new OversizedRow(o.Path, o.Size))],
+            folder.Conflicts.Count == 0 ? null : folder.Conflicts, folder.Erased.Count == 0 ? null : folder.Erased, folder.Placed ? true : null,
+            folder.Error),
+        TranscriptJson.Options)!;
+
+    /// <summary>A pull record, as <c>sync --json</c> prints it: one checkout the registry's memory was brought to.</summary>
+    public static JsonNode PullRecord(MemoryPullFolder folder) => JsonSerializer.SerializeToNode(
+        new PullRow(
+            "folder", folder.ProjectName, folder.Directory, folder.Written, folder.Updated, folder.UpToDate,
+            folder.Notes.Count == 0 ? null : [.. folder.Notes.Select(n => new NoteRow(n.Path, n.Kind, n.Machines.Count == 0 ? null : n.Machines, n.Detail))],
+            folder.Error),
+        TranscriptJson.Options)!;
+
+    private sealed record PushRow(
+        string Type, string Folder, string Directory, string? Project, int Uploaded, int Deleted, int UpToDate, IReadOnlyList<OversizedRow>? Oversized,
+        IReadOnlyList<string>? Conflicts, IReadOnlyList<string>? Erased, bool? Placed, string? Error);
+
+    private sealed record OversizedRow(string Path, long Size);
+
+    private sealed record PullRow(
+        string Type, string Project, string Directory, int Written, int Updated, int UpToDate, IReadOnlyList<NoteRow>? Notes, string? Error);
+
+    private sealed record NoteRow(string Path, MemoryPullNoteKind Kind, IReadOnlyList<string>? Machines, string? Detail);
+
     private sealed record FileRow(
         string Type, Guid? Id, Guid? ProjectId, string Project, string Path, int? Versions, DateTimeOffset? UpdatedAt, DateTimeOffset? DeletedAt, bool? Erased,
         IReadOnlyList<CopyRow> Copies);

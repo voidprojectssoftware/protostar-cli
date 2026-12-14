@@ -41,7 +41,7 @@ internal sealed class HistoryTools
     internal const int MaxFieldChars = 4_000;
 
     /// <summary>A tool argument is out of range or malformed.</summary>
-    internal const string InvalidArgument = "invalid_argument";
+    internal const string InvalidArgument = SessionsJson.InvalidArgument;
 
     /// <summary>An agent name matches agents in more than one scope; the error's <c>agents</c> lists them.</summary>
     internal const string AmbiguousAgent = "ambiguous_agent";

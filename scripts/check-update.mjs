@@ -179,11 +179,15 @@ const scenarios = {
     const it = install();
     const before = gh.downloads;
     const { code, output } = await run(it.bin, ['update', '--check']);
-    assert.equal(code, 0, output);
+    // 100, not 0: a newer version is there, which a script acts on; 1 would be a failure to check.
+    assert.equal(code, 100, output);
     assert.match(output, /protostar update/);
+    const json = await run(it.bin, ['update', '--check', '--json']);
+    assert.equal(json.code, 100, json.output);
+    assert.deepEqual(JSON.parse(json.output), { outcome: 'available', channel: 'stable', from: '1.0.0', to: NEW });
     assert.equal(gh.downloads, before);
     await expectUntouched(it);
-    return output;
+    return `${output}\n${json.output}`;
   },
 
   async 'a wrong digest'() {
@@ -254,7 +258,7 @@ const scenarios = {
     fs.chmodSync(it.dir, 0o555);
     try {
       const { code, output } = await run(it.bin, ['update']);
-      assert.equal(code, 1);
+      assert.equal(code, 3, output);
       assert.match(output, /You cannot write to/);
       assert.match(output, /install\.sh \| sh$/);
       assert.doesNotMatch(output, /sudo/);
@@ -393,6 +397,7 @@ const scenarios = {
     mode.stable = '0.9.0';
     const back = await run(it.bin, ['update', '--check']);
     assert.match(back.output, /Already newer than the newest stable version/);
+    assert.equal(back.code, 0, back.output);
     const chosen = await run(it.bin, ['update', '--check', '--channel', 'stable']);
     assert.match(chosen.output, /newest stable version is 0\.9\.0/);
     return [edge, back, chosen].map(r => r.output).join('\n');

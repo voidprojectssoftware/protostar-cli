@@ -81,7 +81,9 @@ projects with no checkout found here. None of that changes the exit code. A memo
 conflict stays a decision until you merge the copy and delete it.
 
 With a read-only [access token](configuration.md#access-tokens) it only pulls. When there is nothing left to pull that
-is a success, and the output says once that nothing was uploaded.
+is a success, and the output says once that nothing was uploaded. A skill or agent you edited here is kept as it is,
+listed under "Kept here", and is not a decision, since a read-only token could never push it: a CI job or image with a
+read-only token and one local edit still exits `0`. One changed here and in the registry is still a decision.
 
 `sync` does not sign in, install hooks, register the MCP server or back up
 sessions: run [`protostar setup`](#protostar-setup) once on a new machine for
@@ -144,6 +146,7 @@ Summary (https://registry.example), cluster laptop
 | `--all` | Forget the cluster and sync everything. |
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
 | `--harness-home <DIR>` | Override the harness config root. |
+| `--json` | Print one JSON object at the end instead of the steps and summary. See [JSON output](json-output.md#sync). |
 
 ## `protostar status`
 
@@ -226,12 +229,23 @@ and to. When it is already the newest, it says so and exits `0`.
 
 | Option | Description |
 |---|---|
-| `--check` | Only say whether there is a newer version. Changes nothing and exits `0` either way. |
+| `--check` | Only say whether there is a newer version. Changes nothing. |
 | `--channel <stable\|edge>` | Take the release from this [channel](../guides/choose-a-channel.md), even an older one. Without it, the channel is the one this version came from, and an update never goes back. |
+| `--json` | Print one JSON object instead of the text. See [JSON output](json-output.md#update). |
 
 The release comes from this project's GitHub releases. Before it replaces anything,
 protostar checks its size and sha256 digest and runs it once. When an update fails or
 you stop it with Ctrl+C, the version you had stays and the exit code is `1`.
+
+| Exit code | `update` | `update --check` |
+|---|---|---|
+| `0` | Updated, or already the newest. | This is the newest. |
+| `100` | | There is a newer version. |
+| `3` | This protostar cannot update itself here: a development build, a platform with no release binary, or a folder you cannot write to. | This protostar cannot check: a development build, or a platform with no release binary. |
+| `1` | The update failed or was stopped; the old version is in place. | The check failed, such as GitHub not answering. |
+
+To pin a version in an image instead, use the install script's `--version`; see
+[Installation](../get-started/installation.md#a-particular-version).
 
 - It replaces the binary that is running, wherever that is. A symbolic link to it stays.
 - A coding agent that is open keeps using the old `protostar mcp` until it restarts.
@@ -422,6 +436,7 @@ Takes the same options as `protostar skills`, plus:
 | `--registry <URL>` | Registry to back up to. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--force` | Upload every selected skill even if it has not changed since its last backup. When the registry has a newer version than the one this copy was based on, replace it (keep yours): the output names the version replaced, which stays in the registry's history. Also needed to push to a registry that cannot detect overwrites (it lists capabilities without `stale-skill-push`); the push then warns. See [Troubleshooting](troubleshooting.md#registry-too-old). |
 | `--as <NEW-NAME>` | Push the one named skill as a new registry skill called `NEW-NAME`, and rename the copy here to match (its `SKILL.md` name, and its folder when the folder has the old name). Refused before anything is pushed or changed when `NEW-NAME` is already taken in the skill's scope (global, or its project): by another skill here (its folder or its `SKILL.md` name, in any harness), by any folder of that name beside it, or by a registry skill, or one deleted or renamed away from the registry. The refusal names what holds the name and suggests a free one. |
+| `--json` | Print one JSON array, a record per skill and what the push did with it, instead of the table. See [JSON output](json-output.md#skills-push-and-agents-push). |
 
 protostar remembers what it last backed up to each registry in
 `~/.protostar/skill-ledger.json`, so a skill that has not changed is not uploaded
@@ -750,6 +765,11 @@ Which skill a name means works as for `rename`. The exit code is `0` when the
 skill was deleted or you answered no, and `1` when it was not found, the
 registry refused, or confirmation was needed and not possible.
 
+With a read-only [access token](configuration.md#access-tokens), `delete`, `rename`
+and `edit` refuse at once, before they look the skill up or ask anything: "The
+access token in use is read-only, so it cannot change anything in the registry."
+The same goes for `agents delete`, `rename` and `edit`.
+
 | Option | Description |
 |---|---|
 | `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the global skill is meant. |
@@ -801,6 +821,7 @@ its last backup. Run it inside a project to include that project's agents.
 | `--personal-only` | Skip the project's agents. |
 | `--force` | Upload even if unchanged, replace the registry's version when it changed elsewhere since this copy was synced (keep mine; the replaced version stays in history), and restore an agent deleted or renamed in the registry. |
 | `--as <NEW-NAME>` | Push the one named agent as a new registry agent called `NEW-NAME` (keep both), and move the file here to `NEW-NAME.md` in the same folder, with its `name` line set to match. The registry keeps that new path, so the original agent can be pulled back to the path it had, on this machine and on any other. Refused before anything is pushed or changed when `NEW-NAME` is already taken in the agent's scope (personal, or its project): by another agent here (in any harness), by a file of that name beside it, or by a registry agent, or one deleted or renamed away from the registry. The refusal names what holds the name and suggests a free one. |
+| `--json` | Print one JSON array, a record per agent file and what the push did with it, instead of the table. See [JSON output](json-output.md#skills-push-and-agents-push). |
 | `-H, --harness`, `--harness-home`, `--registry` | As for `skills push`. |
 
 A file whose front matter has no `name` (or no `description`) is refused without
@@ -1468,7 +1489,7 @@ and `1` otherwise.
 | Option | Description |
 |---|---|
 | `--verify` | Ask the registry what it holds of every backed-up transcript, in batches, and back up again what it lost. A transcript the registry holds differently from this machine's record is left alone and reported. |
-| `--json` | Print one JSON record per transcript instead of progress and a table. See [JSON output](json-output.md#sessions-push). |
+| `--json` | Print one JSON array, a record per transcript, instead of progress and a table. See [JSON output](json-output.md#sessions-push). |
 
 `--verify` costs requests even when nothing changed, so plain pushes and the
 capture hooks never do it.
@@ -1499,7 +1520,7 @@ pending.
 |---|---|
 | `-a, --all` | List every transcript, backed up ones too, not only the pending ones. |
 | `--verify` | Also ask the registry what it holds, to confirm the backups are really there (before wiping a machine, say). Changes nothing; it needs you to be signed in. |
-| `--json` | Print one JSON record per transcript instead of a table. See [JSON output](json-output.md#sessions-status). |
+| `--json` | Print one JSON array, a record per transcript, instead of a table. See [JSON output](json-output.md#sessions-status). |
 
 ```console
 $ protostar sessions status --verify
@@ -1529,7 +1550,7 @@ this machine's pending sessions, says why the rest are missing, and exits `1`.
 | `--machine <ID>` | Only sessions from this machine id. |
 | `--since <DATE>` | Only sessions active on or after this date or time (for example `2026-11-12`, read in your local time zone). |
 | `-n, --limit <N>` | How many to show, from 1 to 200. Defaults to 25. |
-| `--json` | Print one JSON record per session instead of a table, for agents and scripts. |
+| `--json` | Print one JSON array, a record per session, instead of a table, for agents and scripts. |
 
 With `--json`, each row is the registry's record of the session, with its stable
 `id` first. A row for a session not fully backed up has a `pending` object added,
@@ -1624,7 +1645,9 @@ Backed up 5 files for 2 projects from vm-dev-01. Registry: https://localhost:744
 ```
 
 The exit code is `0` when every memory folder that could be backed up was, and `1`
-otherwise. Skipped folders and files are reported but do not fail the push.
+otherwise. Skipped folders and files are reported but do not fail the push. `--json`
+prints one JSON array, a record per memory folder, instead of the table; see
+[JSON output](json-output.md#memories-push).
 
 When a push places a folder that was backed up under a stand-in, it says so:
 
@@ -1701,7 +1724,7 @@ whatever the filter.
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (which may match several projects), or `.` for the project this folder belongs to. |
 | `--local` | Only the files on this machine, without contacting the registry. Exits `0`. |
-| `--json` | Print one JSON record per file instead of the table. See [JSON output](json-output.md#memory-list). |
+| `--json` | Print one JSON array, a record per file, instead of the table. See [JSON output](json-output.md#memory-list). |
 
 ### `protostar memories show [PATH]`
 
@@ -2266,7 +2289,12 @@ Show whether you are signed in to the registry, and where that registry came fro
 With `PROTOSTAR_TOKEN` set, or a machine signed in with `auth login --token`, it names the access token in use, when it
 expires and whether it is read-only, or says why the registry does not accept it. The token's value is never printed.
 
-When the credentials file cannot be read, it says so, names the file and exits `1`, rather than report you signed out.
+When the credentials file cannot be read, it says so, names the file, rather than report you signed out.
+
+It exits `0` only when the registry accepted the sign-in. Not signed in, a sign-in or access token the registry refused,
+a registry that did not answer, and a credentials file that cannot be read all exit `1`, so a script can test a sign-in
+with `protostar auth status >/dev/null`. `--json` prints one object with the sign-in, named as in
+[`protostar status --json`](#protostar-status); see [JSON output](json-output.md#auth-status).
 
 ### `protostar auth logout`
 

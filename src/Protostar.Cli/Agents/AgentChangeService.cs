@@ -54,6 +54,9 @@ internal sealed class AgentChangeService : IAgentChangeService
             return AgentTargetResult.Fail(failure, lookup.Problem, registry);
         }
 
+        if (request.Changes && lookup.ReadOnly)
+            return AgentTargetResult.Fail(AgentPullRunFailure.ReadOnlyToken, null, registry);
+
         // Rename and delete are part of the `agents` capability; a project agent needs the registry's projects too, and show and edit read the content.
         var needs = new List<string> { RegistryCapability.Agents };
         if (request.ProjectStart is not null)

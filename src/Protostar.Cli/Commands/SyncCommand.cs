@@ -33,6 +33,10 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
         [Description("Stop keeping to a cluster and sync everything again.")]
         public bool All { get; init; }
 
+        [CommandOption("--json")]
+        [Description("Print one JSON object at the end instead of the steps and summary: ok, the steps with what each pushed and pulled, decisions, kept and notBackedUp. See docs/reference/json-output.md.")]
+        public bool Json { get; init; }
+
         public override ValidationResult Validate() =>
             All && Name is not null ? ValidationResult.Error("Name a cluster or use --all, not both.") : ValidationResult.Success();
     }
@@ -48,9 +52,9 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
         SyncResult result;
         using (var waiting = Waiting.Start(SetupPresenter.Doing(SetupStep.SignIn, registry)))
         {
-            result = await _sync.RunAsync(scope, SyncPresenter.StepFinished(_catalog, CaptureRecords.Append), ctrlC.Token,
+            result = await _sync.RunAsync(scope, SyncPresenter.StepFinished(_catalog, CaptureRecords.Append, settings.Json), ctrlC.Token,
                 step => waiting.Say(SetupPresenter.Doing(step, registry)));
         }
-        return SyncPresenter.Render(result, scope.Pick);
+        return settings.Json ? SyncJson.Render(result, _catalog) : SyncPresenter.Render(result, scope.Pick);
     }
 }

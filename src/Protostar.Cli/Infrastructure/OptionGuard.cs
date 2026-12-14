@@ -254,7 +254,7 @@ internal sealed class OptionGuard : ICommandInterceptor
     }
 }
 
-/// <summary>A command line with a misplaced or unknown option; Spectre prints the message and exits non-zero.</summary>
+/// <summary>A command line with a misplaced or unknown option; <see cref="UsageErrors"/> prints the message and picks the exit code.</summary>
 internal sealed class RefusedOptionException : Exception
 {
     public RefusedOptionException(string message)

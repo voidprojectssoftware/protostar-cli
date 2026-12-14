@@ -61,6 +61,23 @@ live in **`voidprojectssoftware/protostar-cli`**, which is also where the
 terminal (or open a new tab) before running `protostar` for the first time.
 :::
 
+### A particular version
+
+For an image or a CI runner that must be the same every time, pass `--version` with a
+[release](https://github.com/voidprojectssoftware/protostar-cli/releases)'s number:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.sh | sh -s -- --version 0.12.0
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.ps1))) -Version 0.12.0
+```
+
+A version with no release fails the download and installs nothing. Set
+`PROTOSTAR_NO_UPDATE_CHECK=1` in the image too, so the pinned protostar does not tell
+each run that a newer one exists.
+
 ## Verify the install
 
 Open a fresh terminal and run:

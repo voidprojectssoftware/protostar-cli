@@ -13,6 +13,9 @@ internal static class AccessTokenPresenter
     /// <summary>Why a push does nothing with a read-only token.</summary>
     public const string ReadOnly = "The access token in use is read-only, so nothing is backed up from here.";
 
+    /// <summary>Why a rename, delete or edit in the registry is refused with a read-only token.</summary>
+    public const string ReadOnlyChange = "The access token in use is read-only, so it cannot change anything in the registry. Run this where you are signed in with a token that can write, or through the browser.";
+
     /// <summary>Prints the new token's value, alone on standard output, and everything about it on standard error.</summary>
     /// <remarks>
     /// So <c>$(protostar auth token create --name ci)</c> is the value and nothing else. The <c>auth login</c> command that signs another
@@ -37,7 +40,9 @@ internal static class AccessTokenPresenter
             Console.Error.WriteLine($"  {login}");
         }
 
-        Console.Error.WriteLine($"In a container, set {AuthConstants.TokenEnvVar} to it instead.");
+        Console.Error.WriteLine($"In a container or CI, set these instead; nothing is stored, and `protostar --help` lists the other variables:");
+        Console.Error.WriteLine($"  {AuthConstants.TokenEnvVar}=<the value above>");
+        Console.Error.WriteLine($"  {AuthConstants.RegistryEnvVar}={registry}");
         return 0;
     }
 

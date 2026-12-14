@@ -103,7 +103,9 @@ This is the only time its value is shown:
 protostar_pat_...
 To sign another machine in with it, run this there:
   protostar auth login --registry https://registry.example --token protostar_pat_...
-In a container, set PROTOSTAR_TOKEN to it instead.
+In a container or CI, set these instead; nothing is stored, and `protostar --help` lists the other variables:
+  PROTOSTAR_TOKEN=<the value above>
+  PROTOSTAR_REGISTRY_URL=https://registry.example
 ```
 
 Paste the printed command on the remote machine:
@@ -178,8 +180,9 @@ $ protostar auth logout
 Signed out of https://your-registry.example.
 ```
 
-When you are not signed in, `auth status` says so and exits cleanly (it works
-offline — it never needs to reach the registry to tell you that):
+When you are not signed in, `auth status` says so and exits `1`, so a script can
+test a sign-in by the exit code alone (it works offline: it never needs to reach the
+registry to tell you that):
 
 ```console
 $ protostar auth status

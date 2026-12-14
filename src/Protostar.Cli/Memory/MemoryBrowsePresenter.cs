@@ -20,8 +20,11 @@ internal static class MemoryBrowsePresenter
             // An unusable --registry lists nothing at all: even this machine's files are known per registry.
             if (result.Failure != SessionSyncFailure.InvalidRegistry)
             {
-                SessionsJson.WriteArray(
-                    result.Projects.SelectMany(p => p.Files.Select(f => MemoryJson.FileRecord(p, f))).Concat(result.Skipped.Select(MemoryJson.SkippedRecord)));
+                var records = result.Projects.SelectMany(p => p.Files.Select(f => MemoryJson.FileRecord(p, f))).Concat(result.Skipped.Select(MemoryJson.SkippedRecord));
+                if (failure is null)
+                    SessionsJson.WriteArray(records);
+                else
+                    SessionsJson.WriteIncompleteArray(records);
             }
             return failure is null ? 0 : SessionsJson.Error(SessionsJson.Code(result.Failure)!, failure);
         }

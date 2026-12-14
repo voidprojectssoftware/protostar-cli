@@ -72,7 +72,7 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
         public bool Verify { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON record per transcript instead of progress and a table, for agents and scripts.")]
+        [Description("Print one JSON array, a record per transcript, instead of progress and a table, for agents and scripts.")]
         public bool Json { get; init; }
 
         // Hooks run on every turn; a verify costs requests even when nothing changed, so it is never part of one. A
@@ -135,7 +135,7 @@ internal sealed class SessionsStatusCommand : AsyncCommand<SessionsStatusCommand
         public bool Verify { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON record per transcript instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array, a record per transcript, instead of a table, for agents and scripts.")]
         public bool Json { get; init; }
     }
 
@@ -179,7 +179,7 @@ internal sealed class SessionsListCommand : AsyncCommand<SessionsListCommand.Set
         public int Limit { get; init; } = 25;
 
         [CommandOption("--json")]
-        [Description("Print one JSON record per session instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array, a record per session, instead of a table, for agents and scripts.")]
         public bool Json { get; init; }
     }
 
@@ -274,7 +274,7 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
         public bool Full { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON record per message (JSON Lines) instead of the conversation, for agents and scripts.")]
+        [Description("Print JSON Lines, one record per line for each message, instead of the conversation, for agents and scripts.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>

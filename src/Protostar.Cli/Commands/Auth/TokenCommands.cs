@@ -63,7 +63,7 @@ internal sealed class TokenListCommand : AsyncCommand<TokenListCommand.Settings>
     public sealed class Settings : AuthSettings
     {
         [CommandOption("--json")]
-        [Description("Print one JSON record per token instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array, a record per token, instead of a table, for agents and scripts.")]
         public bool Json { get; init; }
     }
 

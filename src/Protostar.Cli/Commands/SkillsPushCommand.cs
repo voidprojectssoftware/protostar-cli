@@ -56,6 +56,10 @@ internal sealed class SkillsPushCommand : AsyncCommand<SkillsPushCommand.Setting
         [CommandOption("--as <NEW-NAME>")]
         [Description("Push the one named skill as a new registry skill with this name, and rename the copy here to match (keep both).")]
         public string? As { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON array, a record per skill and what the push did with it, instead of the table. See docs/reference/json-output.md.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -70,6 +74,6 @@ internal sealed class SkillsPushCommand : AsyncCommand<SkillsPushCommand.Setting
             settings.As);
 
         var result = await Waiting.ForAsync($"Backing up skills to {Waiting.Registry(settings.Registry)}", () => _push.PushAsync(request, cancellation));
-        return SkillPushPresenter.Render(result, _catalog);
+        return SkillPushPresenter.Render(result, _catalog, settings.Json);
     }
 }

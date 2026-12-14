@@ -21,6 +21,7 @@ internal static class AgentJson
         AgentPullRunFailure.Incompatible or AgentPullRunFailure.RegistryTooOld => SessionsJson.RegistryIncompatible,
         AgentPullRunFailure.AgentNotFound or AgentPullRunFailure.VersionNotFound => SessionsJson.NotFound,
         AgentPullRunFailure.InvalidVersion => "invalid_version",
+        AgentPullRunFailure.ReadOnlyToken => SessionsJson.ReadOnlyToken,
         _ => SessionsJson.RegistryUnreachable,
     };
 
@@ -38,7 +39,41 @@ internal static class AgentJson
             null, null, agent.Path, agent.RelativePath, agent.Description, null),
         TranscriptJson.Options)!;
 
+    /// <summary>The error code for a failure that stopped <c>agents push</c> before it sent anything, or <c>null</c> for none.</summary>
+    public static string? Code(AgentPushRunFailure failure) => failure switch
+    {
+        AgentPushRunFailure.None => null,
+        AgentPushRunFailure.InvalidRegistry => SessionsJson.InvalidRegistry,
+        AgentPushRunFailure.UnknownHarness or AgentPushRunFailure.Unsupported => SessionsJson.UnknownHarness,
+        AgentPushRunFailure.AgentNotFound => SessionsJson.NotFound,
+        AgentPushRunFailure.NotLoggedIn => SessionsJson.NotSignedIn,
+        AgentPushRunFailure.SessionExpired => SessionsJson.SessionExpired,
+        AgentPushRunFailure.Incompatible => SessionsJson.RegistryIncompatible,
+        AgentPushRunFailure.ReadOnlyToken => SessionsJson.ReadOnlyToken,
+        AgentPushRunFailure.InvalidAs => SessionsJson.InvalidArgument,
+        _ => SessionsJson.RegistryUnreachable,
+    };
+
+    /// <summary>An <c>agents push</c> record: one agent file on this machine and what the push did with it.</summary>
+    public static JsonNode PushRecord(AgentPushEntry entry) => JsonSerializer.SerializeToNode(
+        new PushRow(
+            "agent", entry.Agent.Name, entry.Agent.Scope == AgentScope.Personal ? "personal" : "project", entry.Outcome.ProjectId, entry.Outcome.ProjectName,
+            entry.Agent.Path, entry.Agent.RelativePath, entry.Outcome.Status, entry.Outcome.Version, entry.Outcome.RenamedTo, entry.Outcome.Message),
+        TranscriptJson.Options)!;
+
+    /// <summary>A pull record, as <c>sync --json</c> prints it: one registry agent and what the pull did on this machine.</summary>
+    public static JsonNode PullRecord(AgentPullEntry entry) => JsonSerializer.SerializeToNode(
+        new PullRow("agent", entry.Name, entry.Harness.Id, entry.Project, entry.Status, entry.Version, entry.Path, entry.Message, entry.Dismissed ? true : null),
+        TranscriptJson.Options)!;
+
     private sealed record Row(
         string Type, string Name, string? Harness, string Scope, string? Project, AgentSyncState? State,
         int? RegistryVersion, int? LocalVersion, string? Path, string? File, string? Description, string? Note);
+
+    private sealed record PushRow(
+        string Type, string? Name, string Scope, Guid? ProjectId, string? Project, string Path, string File, AgentPushStatus Result, int? Version,
+        string? RenamedTo, string? Message);
+
+    private sealed record PullRow(
+        string Type, string Name, string Harness, string? Project, AgentPullStatus Result, int Version, string Path, string? Message, bool? Dismissed);
 }

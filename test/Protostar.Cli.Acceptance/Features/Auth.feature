@@ -10,20 +10,20 @@ Feature: Authenticate to the registry
     And the output contains "logout"
     And the output contains "status"
 
-  Scenario: status reports not logged in when there is no stored session
+  Scenario: status reports not logged in when there is no stored session, and exits 1
     When I run protostar with "auth status --registry https://unused.invalid"
-    Then the exit code is 0
+    Then the exit code is 1
     And the output contains "Not logged in"
 
   Scenario: status names where the registry came from
     When I run protostar with "auth status --registry https://unused.invalid"
-    Then the exit code is 0
+    Then the exit code is 1
     And the output contains "Registry from --registry"
 
   Scenario Outline: status with a stored session while the registry is down says it could not verify (<token> token)
     Given a stored session for "https://127.0.0.1:3" whose access token is <token>
     When I run protostar with "auth status --registry https://127.0.0.1:3"
-    Then the exit code is 0
+    Then the exit code is 1
     And the output contains "Logged in to https://127.0.0.1:3 as octocat"
     And the output contains "could not verify with the registry"
     And the output does not contain "discovery document"
@@ -32,6 +32,31 @@ Feature: Authenticate to the registry
       | token   |
       | current |
       | expired |
+
+  Scenario: status --json says not signed in on standard output, and exits 1
+    When I run protostar with "auth status --json --registry https://unused.invalid"
+    Then the exit code is 1
+    And standard output is the JSON object {"ok":false,"registry":"https://unused.invalid","registrySource":"flag","signIn":{"state":"signedOut"}}
+
+  Scenario: status --json with a stored session while the registry is down says unreachable, and exits 1
+    Given a stored session for "https://127.0.0.1:3" whose access token is current
+    When I run protostar with "auth status --json --registry https://127.0.0.1:3"
+    Then the exit code is 1
+    And standard output is the JSON object {"ok":false,"registry":"https://127.0.0.1:3","registrySource":"flag","signIn":{"state":"unreachable","login":"octocat"}}
+
+  Scenario: status --json with a value that is no access token says it was rejected, and exits 1
+    Given PROTOSTAR_TOKEN is "hunter2"
+    When I run protostar with "auth status --json --registry https://unused.invalid"
+    Then the exit code is 1
+    And standard output is a JSON object whose "signIn.state" is "rejected"
+    And standard output is a JSON object whose "signIn.accessToken.source" is "environment"
+    And the output does not contain "hunter2"
+
+  Scenario: a value that is no access token is invalid_token in a --json error, not session_expired
+    Given PROTOSTAR_TOKEN is "hunter2"
+    When I run protostar with "search notes --json --registry https://unused.invalid"
+    Then the exit code is 1
+    And standard error is a JSON error with code "invalid_token"
 
   # Access tokens, for a machine without a browser (protostar-cli#158). What one does against a real registry is in the
   # registry's AccessTokens.feature and the unit tests; these need none.

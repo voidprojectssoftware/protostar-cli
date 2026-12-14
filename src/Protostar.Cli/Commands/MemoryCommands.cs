@@ -27,13 +27,18 @@ internal sealed class MemoryPushCommand : AsyncCommand<MemoryPushCommand.Setting
         _catalog = catalog;
     }
 
-    public sealed class Settings : MemorySettings;
+    public sealed class Settings : MemorySettings
+    {
+        [CommandOption("--json")]
+        [Description("Print one JSON array, a record per memory folder and what the push did with it, instead of the table. See docs/reference/json-output.md.")]
+        public bool Json { get; init; }
+    }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         using var ctrlC = new CtrlCCancellation(cancellation);
         var result = await Waiting.ForAsync($"Backing up memory to {Waiting.Registry(settings.Registry)}", () => _memory.PushAsync(new MemoryPushRequest(settings.Registry, settings.HarnessHome), ctrlC.Token));
-        return MemoryPresenter.RenderPush(result, _catalog);
+        return MemoryPresenter.RenderPush(result, _catalog, settings.Json);
     }
 }
 
@@ -105,7 +110,7 @@ internal sealed class MemoryListCommand : AsyncCommand<MemoryListCommand.Setting
         public bool Local { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON record per file instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array, a record per file, instead of a table, for agents and scripts.")]
         public bool Json { get; init; }
     }
 

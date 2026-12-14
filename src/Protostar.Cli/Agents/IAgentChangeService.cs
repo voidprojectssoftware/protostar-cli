@@ -56,7 +56,11 @@ internal interface IAgentChangeService
 /// <param name="ProjectStart">The folder whose project's agent may be meant; <c>null</c> (<c>--personal-only</c>) means the personal agent only.</param>
 /// <param name="ProjectOnly">True when <c>--project</c> was given: only that folder's project agent is meant, never the personal one.</param>
 /// <param name="Needs">A capability the command will use besides <c>agents</c>, such as <c>agent-content</c> for show and edit; checked before the lookup.</param>
-internal sealed record AgentTargetRequest(string Name, string? Registry, string? ProjectStart, bool ProjectOnly = false, string? Needs = null);
+internal sealed record AgentTargetRequest(string Name, string? Registry, string? ProjectStart, bool ProjectOnly = false, string? Needs = null)
+{
+    /// <summary>The command changes the agent in the registry, so a read-only access token is refused before anything is looked up.</summary>
+    public bool Changes { get; init; }
+}
 
 /// <summary>A registry agent to rename or delete, with what is needed to change it.</summary>
 /// <param name="Registry">The registry it is in.</param>

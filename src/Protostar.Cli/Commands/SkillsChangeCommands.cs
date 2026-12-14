@@ -50,7 +50,7 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name, RegistryCapability.SkillDelete), cancellation));
+        var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name, RegistryCapability.SkillDelete) with { Changes = true }, cancellation));
         if (SkillChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
         if (SkillChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
@@ -84,7 +84,7 @@ internal sealed class SkillsRenameCommand : AsyncCommand<SkillsRenameCommand.Set
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.OldName, RegistryCapability.SkillRename), cancellation));
+        var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.OldName, RegistryCapability.SkillRename) with { Changes = true }, cancellation));
         if (SkillChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
         return SkillChangePresenter.RenderRename(await Waiting.ForAsync($"Renaming the skill on {Waiting.Registry(settings.Registry)}", () => _changes.RenameAsync(found.Target!, settings.NewName, cancellation)));

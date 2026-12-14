@@ -27,7 +27,10 @@ internal static class SkillPullPresenter
         {
             if (here.Failure != SkillQueryFailure.None)
                 return Sessions.SessionsJson.Error(Sessions.SessionsJson.UnknownHarness, LocalFailure(here, catalog));
-            Sessions.SessionsJson.WriteArray(skills.Select(SkillJson.LocalRecord));
+            if (problem is null)
+                Sessions.SessionsJson.WriteArray(skills.Select(SkillJson.LocalRecord));
+            else
+                Sessions.SessionsJson.WriteIncompleteArray(skills.Select(SkillJson.LocalRecord));
             return problem is null ? 0 : Sessions.SessionsJson.Error(SkillJson.Code(failure!.Failure)!, problem);
         }
 
@@ -299,6 +302,7 @@ internal static class SkillPullPresenter
             SkillPullRunFailure.SkillNotFound => $"There is no skill named '{detail}' in {authority}. Run `protostar skills list` to see what is there.",
             SkillPullRunFailure.InvalidVersion => detail,
             SkillPullRunFailure.VersionNotFound => $"Could not fetch that version from {authority}: {detail}",
+            SkillPullRunFailure.ReadOnlyToken => Auth.AccessTokenPresenter.ReadOnlyChange,
             SkillPullRunFailure.NothingToDismiss =>
                 $"Nothing to dismiss: no copy of '{detail}' here is a copy of a skill deleted or renamed in {authority}. Run `protostar skills list` to see what is there.",
             _ => detail,

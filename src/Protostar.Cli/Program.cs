@@ -141,12 +141,25 @@ app.Configure(config =>
         new("Your resources", ["skills", "agents", "memories", "sessions", "configs", "projects", "clusters"]),
         new("Find", ["search", "mcp"]),
         new("This install", ["install", "update", "changelog", "install-hooks", "uninstall"]),
+    ],
+    [
+        new(AuthConstants.TokenEnvVar, "An access token to use instead of any stored sign-in, for a container or CI. `protostar auth token create` makes one."),
+        new(AuthConstants.RegistryEnvVar, "The registry, when --registry is not given. Before the one setup or auth login saved."),
+        new(ProtostarPaths.ConfigDirEnvVar, "The folder for the sign-in, ledgers and logs, as a full path. Defaults to ~/.protostar."),
+        new(UpdateNotice.OptOutVariable, "Set to any value to stop the notice of a newer version and the what's-new notes."),
+        new("CLAUDE_CONFIG_DIR", "Claude Code's config folder, when not ~/.claude. --harness-home overrides it."),
+        new("PROTOSTAR_HARNESS_ROOT", "Any harness's config folder, before CLAUDE_CONFIG_DIR."),
+        new("PROTOSTAR_CLAUDE", "The claude command to run, when not the first on PATH."),
+        new("NO_COLOR", "Set to any value for output without colour."),
     ]));
 
     // Every option belongs to a subcommand; one typed before it (`skills --global-only push`) is refused with the
     // command line that puts it after, and one the command does not declare (`skills pull --forse`) is refused with
     // the closest real one, instead of either being silently dropped. See OptionGuard.
     config.SetInterceptor(new OptionGuard());
+
+    // A refused command line goes to standard error, as JSON with --json, and exits 2. See UsageErrors.
+    config.SetExceptionHandler((exception, _) => UsageErrors.Handle(exception, args));
 
     config.AddCommand<SetupCommand>(Named("setup"))
         .WithDescription("Set up this machine in one step: sign in, install hooks, push and pull skills, agents and memory, register the MCP server with Claude Code, and back up sessions. Safe to run again.");
@@ -370,10 +383,7 @@ AnsiConsole.Profile.Width = CliTable.OutputWidth(
 
 // Spectre fails on an option before the first command, and on a lone `-` value, while parsing, before the interceptor could run.
 if ((OptionGuard.CheckRoot(args, commandNames) ?? OptionGuard.CheckLoneDash(args)) is { } misplaced)
-{
-    AnsiConsole.MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(misplaced)}");
-    return -1;
-}
+    return UsageErrors.Refuse(args, misplaced);
 
 // On a terminal the version comes with the mark. Anywhere else the framework prints the bare version, which scripts read.
 if (Theme.Decorated && args is ["--version" or "-v"])

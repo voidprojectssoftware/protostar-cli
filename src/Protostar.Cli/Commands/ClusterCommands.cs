@@ -33,7 +33,7 @@ internal sealed class ClusterListCommand : AsyncCommand<ClusterListCommand.Setti
     public sealed class Settings : ClusterSettings
     {
         [CommandOption("--json")]
-        [Description("Print one JSON record per cluster, with its members, instead of a table.")]
+        [Description("Print one JSON array, a record per cluster with its members, instead of a table.")]
         public bool Json { get; init; }
     }
 

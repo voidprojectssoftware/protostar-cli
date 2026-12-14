@@ -36,6 +36,15 @@ internal sealed class EnvironmentToken : IEnvironmentToken
     /// <inheritdoc />
     public bool IsSet => _value is not null;
 
+    /// <summary>Whether <c>PROTOSTAR_TOKEN</c> is set to something that is not shaped like a protostar access token at all.</summary>
+    /// <remarks>
+    /// Such a value is used in place of any stored sign-in and can never work, so every sign-in failure of the process is
+    /// this one; <see cref="Sessions.SessionsJson.ErrorObject"/> reads it to give the failure its own error code.
+    /// </remarks>
+    public static bool HoldsNoToken =>
+        Environment.GetEnvironmentVariable(AuthConstants.TokenEnvVar) is { } value && !string.IsNullOrWhiteSpace(value) &&
+        !AccessTokenCheck.IsShapedLikeOne(value.Trim());
+
     /// <inheritdoc />
     public async Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken)
     {

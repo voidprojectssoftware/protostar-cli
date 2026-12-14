@@ -128,6 +128,9 @@ internal enum AgentPullRunFailure
     /// the detail is the name.
     /// </summary>
     NothingToDismiss,
+
+    /// <summary>The access token in use is read-only, so a rename, delete or edit is refused before anything is looked up or asked.</summary>
+    ReadOnlyToken,
 }
 
 /// <summary>How an agent on this machine compares with the registry.</summary>

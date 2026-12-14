@@ -17,11 +17,13 @@ internal static class SyncPresenter
     private const string ReadOnlyToken = "because the access token in use is read-only.";
 
     /// <summary>Prints each step as it finishes, as setup does, and records a settled agent push as <c>agents push</c> does.</summary>
-    public static Action<SetupStepResult> StepFinished(IHarnessCatalog catalog, Action<CaptureRecord> record) => step =>
+    /// <param name="json">With <c>--json</c> nothing is printed until the end, when <see cref="SyncJson"/> prints every step at once.</param>
+    public static Action<SetupStepResult> StepFinished(IHarnessCatalog catalog, Action<CaptureRecord> record, bool json = false) => step =>
     {
         if (step.AgentPush is { } agentPush)
             CapturePresenter.RecordSettled(agentPush, record);
-        SetupPresenter.Step(step, catalog, summaryFollows: true);
+        if (!json)
+            SetupPresenter.Step(step, catalog, summaryFollows: true);
     };
 
     /// <summary>Prints the summary and returns the exit code: 0 when nothing went wrong, 1 when anything failed, was refused or needs a decision.</summary>
@@ -72,6 +74,7 @@ internal static class SyncPresenter
         var decisionCount = steps.Sum(s => s.Decisions);
         var notBackedUp = result.NotBackedUp;
         var leftOut = LeftOut(steps);
+        var kept = steps.SelectMany(s => s.KeptSkills.Select(e => $"skill {e.Name}").Concat(s.KeptAgents.Select(e => $"agent {e.Name}"))).ToList();
 
         var registry = $"[{Theme.Muted}]({Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority))})[/]";
         var cluster = result.Cluster;
@@ -82,7 +85,7 @@ internal static class SyncPresenter
             .. cluster is null ? [] : ClusterPresenter.NewsLines(cluster),
             .. result.ForgotCluster is { } forgot ? new[] { $"This machine no longer keeps to the cluster {ClusterPresenter.Name(forgot)}: it syncs everything." } : [],
         ];
-        if (up is null && down is null && failed.Count + decisionCount + notBackedUp.Count + leftOut.Count == 0)
+        if (up is null && down is null && failed.Count + decisionCount + notBackedUp.Count + leftOut.Count + kept.Count == 0)
         {
             return result.PullOnly
                 ? [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine {has} {registry}.", $"Nothing was uploaded, {ReadOnlyToken}", .. clusterNews]
@@ -92,6 +95,8 @@ internal static class SyncPresenter
         var lines = new List<string> { $"[bold]Summary[/] {registry}{(cluster is null ? "" : $", cluster {ClusterPresenter.Name(cluster.Name)}")}" };
         if (result.PullOnly)
             lines.Add($"  Up: nothing was uploaded, {ReadOnlyToken}");
+        if (kept.Count > 0)
+            lines.Add($"  Kept here: {Markup.Escape(string.Join(", ", kept))}, with local changes that stay on this machine.");
         if (up is not null)
             lines.Add($"  Up: {up}.");
         if (down is not null)

@@ -608,7 +608,7 @@ public sealed class SetupServiceTests
     {
         _signIn.Verification = SessionVerification.Verified;
         _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
-        _skills.Status = SkillPullStatus.LocalChanges;
+        _skills.Status = SkillPullStatus.ChangedBoth;
         _agentPull.Status = AgentPullStatus.ChangedBoth;
 
         var summary = string.Join('\n', SyncPresenter.Summary(await Sync()));
@@ -616,6 +616,70 @@ public sealed class SetupServiceTests
         Assert.Contains("skills pull", summary);
         Assert.Contains("agents pull", summary);
         Assert.DoesNotContain("push", summary);
+    }
+
+    [Fact]
+    public async Task Sync_with_a_read_only_access_token_keeps_local_edits_without_a_decision_and_exits_0()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+        _skills.Status = SkillPullStatus.LocalChanges;
+        _agentPull.Status = AgentPullStatus.LocalChanges;
+
+        var result = await Sync();
+        var summary = Spectre.Console.Markup.Remove(string.Join('\n', SyncPresenter.Summary(result)));
+
+        Assert.True(result.Succeeded);
+        Assert.All(result.Steps, s => Assert.Equal(0, s.Decisions));
+        Assert.Contains("Kept here: skill ", summary);
+        Assert.Contains(", agent ", summary);
+        Assert.DoesNotContain("decision", summary);
+        Assert.Equal(0, SyncPresenter.Render(result, new ClusterPick()));
+    }
+
+    [Fact]
+    public async Task A_local_edit_the_push_could_have_sent_is_still_a_decision()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _skills.Status = SkillPullStatus.LocalChanges;
+
+        var result = await Sync();
+
+        Assert.False(result.Succeeded);
+        Assert.Single(result.Steps.Single(s => s.Step == SetupStep.Skills).SkillDecisions);
+        Assert.Empty(result.Steps.Single(s => s.Step == SetupStep.Skills).KeptSkills);
+    }
+
+    [Fact]
+    public async Task Sync_json_names_each_step_and_what_a_read_only_sync_kept()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+        _skills.Status = SkillPullStatus.LocalChanges;
+
+        var json = SyncJson.Object(await Sync(), new HarnessCatalog([]));
+
+        Assert.True(json["ok"]!.GetValue<bool>());
+        Assert.True(json["pullOnly"]!.GetValue<bool>());
+        Assert.Equal(["skills", "agents", "memory"], json["steps"]!.AsArray().Select(s => s!["step"]!.GetValue<string>()));
+        Assert.All(json["steps"]!.AsArray(), s => Assert.Null(s!["pushed"]));
+        Assert.Equal("localChanges", Assert.Single(json["kept"]!.AsArray())!["result"]!.GetValue<string>());
+        Assert.Empty(json["decisions"]!.AsArray());
+    }
+
+    [Fact]
+    public async Task Sync_json_lists_a_decision_and_the_push_records()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _skills.Status = SkillPullStatus.ChangedBoth;
+
+        var json = SyncJson.Object(await Sync(), new HarnessCatalog([]));
+
+        Assert.False(json["ok"]!.GetValue<bool>());
+        Assert.Null(json["pullOnly"]);
+        Assert.NotNull(json["steps"]![0]!["pushed"]);
+        var decision = Assert.Single(json["decisions"]!.AsArray())!;
+        Assert.Equal(("skill", "changedBoth"), (decision["type"]!.GetValue<string>(), decision["result"]!.GetValue<string>()));
     }
 
     [Fact]

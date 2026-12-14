@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 
@@ -32,6 +33,9 @@ internal static class SessionsJson
     /// <summary>The stored sign-in expired and could not be refreshed, or the access token in <c>PROTOSTAR_TOKEN</c> cannot be used; the message says why.</summary>
     public const string SessionExpired = "session_expired";
 
+    /// <summary><c>PROTOSTAR_TOKEN</c> holds something that is not a protostar access token at all, such as a mistyped or truncated value.</summary>
+    public const string InvalidToken = "invalid_token";
+
     /// <summary>The registry could not be reached, or refused or failed the request.</summary>
     public const string RegistryUnreachable = "registry_unreachable";
 
@@ -43,6 +47,9 @@ internal static class SessionsJson
 
     /// <summary>The cluster this machine keeps to cannot be used. Only a hook's push meets it, so no command prints it today.</summary>
     public const string NoCluster = "no_cluster";
+
+    /// <summary>A command-line value is out of range or malformed, such as an MCP tool's <c>limit</c> or <c>push --as</c>'s new name.</summary>
+    public const string InvalidArgument = "invalid_argument";
 
     /// <summary><c>sessions push</c> ran but some transcripts failed or were left part way; the records say which.</summary>
     public const string Incomplete = "incomplete";
@@ -78,6 +85,19 @@ internal static class SessionsJson
     public static void WriteArray(IEnumerable<JsonNode> records) =>
         Console.Out.WriteLine(Serialize(new JsonArray([.. records])));
 
+    /// <summary>Writes the records of a list the registry could not complete: each gets <c>"complete": false</c>.</summary>
+    /// <remarks>
+    /// A list command that cannot ask the registry still lists what this machine has, so a script that reads only standard
+    /// output would take a partial list for the whole one. The mark is on each record rather than around the array, which
+    /// stays an array as it always was; the error object on standard error and exit code 1 say the same for the list.
+    /// </remarks>
+    public static void WriteIncompleteArray(IEnumerable<JsonNode> records) =>
+        WriteArray(records.Select(record =>
+        {
+            record["complete"] = false;
+            return record;
+        }));
+
     /// <summary>Writes <paramref name="record"/> to standard output as one JSON object on one line, for a command that reports one thing.</summary>
     public static void WriteObject(JsonNode record) => Console.Out.WriteLine(Serialize(record));
 
@@ -90,8 +110,15 @@ internal static class SessionsJson
     }
 
     /// <summary>The error object, <c>{"error":{"code":...,"message":...}}</c>, with <paramref name="extra"/>'s fields added to <c>error</c>.</summary>
+    /// <remarks>
+    /// A sign-in that cannot be used is <see cref="SessionExpired"/> wherever it is found, but when <c>PROTOSTAR_TOKEN</c> holds
+    /// no access token at all, nothing was ever signed in: it is <see cref="InvalidToken"/>, decided here once rather than in
+    /// every service that looks a sign-in up.
+    /// </remarks>
     public static JsonObject ErrorObject(string code, string message, JsonObject? extra = null)
     {
+        if (code == SessionExpired && EnvironmentToken.HoldsNoToken)
+            code = InvalidToken;
         var error = new JsonObject { ["code"] = code, ["message"] = message };
         foreach (var (name, value) in extra ?? [])
             error[name] = value?.DeepClone();

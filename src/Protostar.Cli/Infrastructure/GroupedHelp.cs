@@ -8,30 +8,35 @@ namespace Protostar.Cli.Infrastructure;
 /// <summary>A heading in the root help and the top-level commands listed under it, in order.</summary>
 internal sealed record HelpGroup(string Heading, IReadOnlyList<string> Commands);
 
+/// <summary>An environment variable the root help lists, and what it does.</summary>
+internal sealed record HelpVariable(string Name, string Description);
+
 /// <summary>Spectre's help, with the root's commands listed under headings instead of in one block.</summary>
 /// <remarks>
 /// Spectre.Console.Cli has no command groups, so only the commands section of the root help is drawn here; every other
 /// section, and the help of every subcommand, is Spectre's own. A visible command no group names is listed under
 /// "Other" rather than left out, so a new command is never missing from help. Hidden commands and aliases stay out.
+/// The root help ends with the environment variables protostar reads, since nothing else on the command line names them.
 /// </remarks>
 internal sealed class GroupedHelp : HelpProvider
 {
     private readonly IReadOnlyList<HelpGroup> _groups;
+    private readonly IReadOnlyList<HelpVariable> _environment;
     private readonly CommandStyle? _style;
     private readonly bool _trimTrailingPeriod;
 
-    public GroupedHelp(ICommandAppSettings settings, IReadOnlyList<HelpGroup> groups)
+    public GroupedHelp(ICommandAppSettings settings, IReadOnlyList<HelpGroup> groups, IReadOnlyList<HelpVariable> environment)
         : base(settings)
     {
         _groups = groups;
+        _environment = environment;
         _style = settings.HelpProviderStyles?.Commands;
         _trimTrailingPeriod = settings.TrimTrailingPeriod;
     }
 
     public override IEnumerable<IRenderable> GetCommands(ICommandModel model, ICommandInfo? command)
     {
-        // The root help comes with no command, or with the root's default command when the app has one.
-        if (command is not null && (command.Parent is not null || !command.IsDefaultCommand))
+        if (!IsRoot(command))
             return base.GetCommands(model, command);
 
         var visible = model.Commands.Where(c => !c.IsHidden).ToList();
@@ -63,6 +68,23 @@ internal sealed class GroupedHelp : HelpProvider
 
         return result;
     }
+
+    public override IEnumerable<IRenderable> GetFooter(ICommandModel model, ICommandInfo? command)
+    {
+        if (!IsRoot(command) || _environment.Count == 0)
+            return base.GetFooter(model, command);
+
+        var width = _environment.Max(v => v.Name.Length);
+        var grid = new Grid();
+        grid.AddColumn(new GridColumn { Padding = new Padding(4, 0, 4, 0), NoWrap = true, Width = width });
+        grid.AddColumn(new GridColumn { Padding = new Padding(0) });
+        foreach (var variable in _environment)
+            grid.AddRow(new Text(variable.Name, _style?.ChildCommand), new Text(variable.Description));
+        return [Text.NewLine, new Text("ENVIRONMENT:", _style?.Header), Text.NewLine, grid, .. base.GetFooter(model, command)];
+    }
+
+    // The root help comes with no command, or with the root's default command when the app has one.
+    private static bool IsRoot(ICommandInfo? command) => command is null || (command.Parent is null && command.IsDefaultCommand);
 
     // What Spectre's own list shows for a command: its name and the placeholders of its required arguments.
     private static string Name(ICommandInfo command) =>
