@@ -147,6 +147,73 @@ public sealed class WhoseItIsTests
     public void A_path_under_the_other_machine_s_checkout_is_shown_relative_to_the_project(string path, string expected) =>
         Assert.Equal(expected, new SessionPaths("/home/old/repos/acme-web", "acme-web", null).Relative(path));
 
+    [Fact]
+    public void The_new_item_question_names_the_item_and_the_machine_it_came_from()
+    {
+        var output = new StringWriter();
+        var inner = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(output), Interactive = InteractionSupport.Yes,
+        });
+        inner.Profile.Width = 160;
+        bool answer;
+        using (FlowConsole.Capture(new Answering(inner, 'n')))
+            answer = Sync.SyncPresenter.AskNew([new Sync.NewItem(ClusterItemKind.Skill, "sofia-sql-style", null, null, "sofia-laptop")]);
+
+        Assert.False(answer);
+        Assert.Contains("Install skill sofia-sql-style (from sofia-laptop) here?", output.ToString());
+    }
+
+    [Fact]
+    public void Several_new_items_are_listed_each_with_its_machine_and_an_unregistered_one_is_explained()
+    {
+        var output = new StringWriter();
+        var inner = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(output), Interactive = InteractionSupport.Yes,
+        });
+        inner.Profile.Width = 200;
+        using (FlowConsole.Capture(new Answering(inner, 'y')))
+        {
+            Sync.SyncPresenter.AskNew(
+            [
+                new Sync.NewItem(ClusterItemKind.Skill, "sofia-sql-style", null, null, "sofia-laptop"),
+                new Sync.NewItem(ClusterItemKind.Agent, "money-math", null, null, MachineLabels.Unregistered(Unnamed)),
+            ]);
+        }
+
+        var text = output.ToString();
+        Assert.Contains("skill sofia-sql-style (from sofia-laptop)", text);
+        Assert.Contains("agent money-math (from unregistered machine d6921baa)", text);
+        Assert.Contains(MachineLabels.UnregisteredNote, text);
+        Assert.Contains("Install these 2 here?", text);
+    }
+
+    // A console whose keyboard gives one key, then Enter, so a prompt can be answered in a test.
+    private sealed class Answering : IAnsiConsole, IAnsiConsoleInput
+    {
+        private readonly IAnsiConsole _inner;
+        private readonly Queue<ConsoleKeyInfo> _keys;
+
+        public Answering(IAnsiConsole inner, char key)
+        {
+            _inner = inner;
+            _keys = new Queue<ConsoleKeyInfo>([new ConsoleKeyInfo(key, (ConsoleKey)char.ToUpperInvariant(key), false, false, false), new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)]);
+        }
+
+        public Profile Profile => _inner.Profile;
+        public IAnsiConsoleCursor Cursor => _inner.Cursor;
+        public IAnsiConsoleInput Input => this;
+        public IExclusivityMode ExclusivityMode => _inner.ExclusivityMode;
+        public Spectre.Console.Rendering.RenderPipeline Pipeline => _inner.Pipeline;
+        public void Clear(bool home) => _inner.Clear(home);
+        public void Write(Spectre.Console.Rendering.IRenderable renderable) => _inner.Write(renderable);
+        public void WriteAnsi(Action<AnsiWriter> action) => _inner.WriteAnsi(action);
+        public bool IsKeyAvailable() => _keys.Count > 0;
+        public ConsoleKeyInfo? ReadKey(bool intercept) => _keys.Count > 0 ? _keys.Dequeue() : null;
+        public Task<ConsoleKeyInfo?> ReadKeyAsync(bool intercept, CancellationToken cancellationToken) => Task.FromResult(ReadKey(intercept));
+    }
+
     private static string Render(int width, Func<int> render)
     {
         var output = new StringWriter();
