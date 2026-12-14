@@ -611,7 +611,7 @@ message is the error object `invalid_usage`; without it, the text for people.
 |---|---|
 | `0` | Success. For `sessions status`, everything is backed up. For `auth status`, signed in. For `update --check`, this is the newest version. |
 | `1` | An error (with an error object), or for `sessions status`, `protostar status`, `auth status` and `sync`, something pending, not signed in, or needing a decision (no error object). |
-| `2` | The command line was refused (`invalid_usage`): an unknown command or option, a misplaced option, a missing argument, or an invalid value such as `search --kind other`. Before 0.13 this was `255`. `protostar capture`, which only harness hooks run, exits `1` instead, because Claude Code reads a hook's `2` as "block". |
+| `2` | The command line was refused (`invalid_usage`): an unknown command or option, a misplaced option, a missing argument, or an invalid value such as `search --kind other`. Until this change it was `255`. `protostar capture`, which only harness hooks run, exits `1` instead, because Claude Code reads a hook's `2` as "block". |
 | `3` | `update` and `update --check`: this protostar cannot update itself, or check for one, where it is (`cannot_update`): a development build, or a folder you cannot write to. |
 | `100` | `update --check`: there is a newer version. As `dnf check-update` has it: not `0`, so a script can act on it, and not `1`, which is a failure to check. |
 | `130` | `sessions push` was stopped with Ctrl+C (`interrupted`). |

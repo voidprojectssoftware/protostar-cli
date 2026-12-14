@@ -180,8 +180,9 @@ $ protostar auth logout
 Signed out of https://your-registry.example.
 ```
 
-When you are not signed in, `auth status` says so and exits cleanly (it works
-offline — it never needs to reach the registry to tell you that):
+When you are not signed in, `auth status` says so and exits `1`, so a script can
+test a sign-in by the exit code alone (it works offline: it never needs to reach the
+registry to tell you that):
 
 ```console
 $ protostar auth status
