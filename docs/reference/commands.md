@@ -196,13 +196,14 @@ you run `protostar sync`. Once hooks have been installed, or have backed somethi
 
 ```console
 $ protostar status
-Registry  https://registry.example (from ~/.protostar/config.json (saved by setup or auth login))
-Sign-in   signed in as octocat
-Hooks     claude-code: installed (~/.claude/settings.json)
-Skills    last backed up 3 min ago (2026-11-20 10:40)
-Sessions  2 failures since the last backup 1 h ago (2026-11-20 09:12); newest 3 min ago (2026-11-20 10:40): session not backed up: the registry could not be reached. ...
-Memory    last backed up 1 h ago (2026-11-20 09:12)
-Pending   130 B in 1 transcript (goes with the next hook, or run `protostar sessions push`)
+Registry   https://registry.example (from ~/.protostar/config.json (saved by setup or auth login))
+Sign-in    signed in as octocat
+Hooks      claude-code: installed (~/.claude/settings.json)
+Skills     last backed up 3 min ago (2026-11-20 10:40)
+Sessions   2 failures since the last backup 1 h ago (2026-11-20 09:12); newest 3 min ago (2026-11-20 10:40): session not backed up: the registry could not be reached. ...
+Memory     last backed up 1 h ago (2026-11-20 09:12)
+Pending    130 B in 1 transcript (goes with the next hook, or run `protostar sessions push`)
+Telemetry  on, to http://localhost:4318 (from telemetry.endpoint in ~/.protostar/config.json)
 
 Needs attention:
   - Session backups are failing: the registry could not be reached. They resume on their own once it can.
@@ -222,7 +223,7 @@ With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 per `kind`: `skills`, `sessions`, `memory`, `agents`, `configuration` (the **Setup** row), with `failing`, `lastSuccessAt`,
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
-`transcripts`) and `problems`, the stable reasons for a non-zero exit:
+`transcripts`), `telemetry` (`on`, `source`, `endpoint`, and `reason` when off; see [`protostar telemetry`](#protostar-telemetry); never a problem) and `problems`, the stable reasons for a non-zero exit:
 `notSignedIn`, `sessionRejected`, `registryUnreachable`, `noHarness`,
 `hooksMissing`, `skillsFailing`, `sessionsFailing`, `memoryFailing`, `agentsFailing`,
 `configurationFailing`, `sessionsAwaitingRetry`, `clusterUnusable`, `signInUnreadable`. Names are camelCase and absent values are left out. An
@@ -366,6 +367,80 @@ $ protostar changelog --since 0.9.0
     sessions: sessions delete removes a session from the registry for good
 The full changelog: https://github.com/voidprojectssoftware/protostar-cli/blob/main/CHANGELOG.md
 ```
+
+## `protostar telemetry`
+
+Say whether protostar sends [telemetry](configuration.md#telemetry), where to, and why: the endpoint and where it came
+from (`OTEL_EXPORTER_OTLP_ENDPOINT`, or `telemetry.endpoint` saved in `config.json`), the protocol, the names of the
+headers sent with it, and any value that was ignored and why. It reads only this machine and exits `0`.
+
+```console
+$ protostar telemetry
+Telemetry  on
+Endpoint   http://localhost:4318 (from telemetry.endpoint in ~/.protostar/config.json)
+Protocol   http/protobuf
+Headers    x-api-key (from telemetry.headers; values are never shown)
+
+Every protostar command and hook on this machine sends its trace there. `protostar telemetry test` checks that the collector accepts it.
+```
+
+The variable wins over the setting, as `PROTOSTAR_REGISTRY_URL` wins over the default registry, and the report says so
+when both are there. `OTEL_SDK_DISABLED=true` wins over both and is named as the reason telemetry is off. A value that
+is not a usable URL is explained without being repeated, since it may be something pasted in the wrong place.
+
+| Option | Description |
+|---|---|
+| `--json` | One JSON object: `on`, `source` (`environment`, `setting` or `none`), `endpoint`, `protocol`, `headers` (names only), `headersFrom`, `disabled` (only when true), `saved` (the endpoint in `config.json`, in use or not), `configFile`, and `notes`, each with a stable `code` (`disabled`, `invalidVariable`, `invalidSetting`, `settingOverridden`, `settingHeadersUnused`, `variableHeadersUnused`, `unsupportedProtocol`, `configUnreadable`) and a `message`. |
+
+An endpoint is always shown without a user name, password or query string, which can hold a key: those parts are
+written `…`. Header values are never shown anywhere, in `--json` either.
+
+### `protostar telemetry endpoint <URL> | --clear`
+
+Save the OTLP endpoint every protostar command and hook sends to, as `telemetry.endpoint` in `config.json`. Hooks and
+the backups they start run with your harness's environment, not your shell's, so this is how they get an endpoint
+without `OTEL_*` variables in the harness.
+
+```console
+$ protostar telemetry endpoint http://localhost:4318 --header x-api-key=...
+Saved: hooks and commands send telemetry to http://localhost:4318, with header x-api-key (values not shown). (~/.protostar/config.json)
+$ protostar telemetry endpoint --clear
+Removed the telemetry endpoint and its headers. (~/.protostar/config.json)
+```
+
+| Option | Description |
+|---|---|
+| `--header <NAME=VALUE>` | A header to send with every export, such as a collector's API key. Repeat it for more. The headers given replace any saved before, and none removes them. |
+| `--clear` | Remove the saved endpoint and its headers. Already done, and exit `0`, when none is saved. |
+| `--json` | The same object as `protostar telemetry --json`, with `changed` added. |
+
+- **Only an absolute `http` or `https` URL is saved.** Anything else is refused with exit code `1`
+  (`invalid_endpoint` with `--json`), and nothing is written. A `--header` that is not `NAME=VALUE`, or whose value
+  holds a line break, is refused the same way (`invalid_header`).
+- **A `config.json` that is not valid JSON is never written over**, which would lose the default registry. The command
+  names the file and exits `1` (`config_unusable`).
+- **The file is owner-only** (`0600` on Linux and macOS), and the rest of it, such as the default registry, is kept.
+- **A header value typed on the command line** is in your shell's history and, while the command runs, visible to
+  other users' `ps`. On a shared machine, edit `config.json` instead.
+- If `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_SDK_DISABLED` is set in the shell you saved from, the command says that the
+  shell sends elsewhere, or nothing, while hooks use what was saved.
+
+### `protostar telemetry test`
+
+Send one span, `Telemetry.Test`, where telemetry goes (the same endpoint, protocol and headers as every command), and
+say whether the collector accepted it within 5 seconds.
+
+```console
+$ protostar telemetry test
+Accepted: the collector at http://localhost:4318 (http/protobuf, from telemetry.endpoint in ~/.protostar/config.json) took a test span in 63 ms.
+$ protostar telemetry test
+Not accepted: the collector at http://localhost:4319 (http/protobuf, from telemetry.endpoint in ~/.protostar/config.json) refused the test span or could not be reached, after 58 ms.
+  Check the address and port (4318 for http/protobuf, 4317 for grpc), OTEL_EXPORTER_OTLP_PROTOCOL, and any headers the collector needs.
+```
+
+Exits `0` when it was accepted and `1` when it was refused, nothing answered within 5 seconds, or telemetry is off
+(`telemetry_off` with `--json`, and nothing is sent). With `--json`, one object: `accepted`, `outcome` (`accepted`,
+`refused` or `timedOut`), `endpoint`, `source`, `protocol`, `elapsedMs` and `deadlineMs`.
 
 ## `protostar uninstall`
 
