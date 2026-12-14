@@ -60,6 +60,9 @@ internal sealed record MemoryListedFile(string Path, int? Versions, DateTimeOffs
     /// <summary>Whether every version was erased from the registry (<c>memory delete --all-versions</c>).</summary>
     public bool Erased { get; init; }
 
+    /// <summary>The file's id in the registry (registry ADR 0009); <c>null</c> for a file only on this machine, or from a registry without <c>memory-file-ids</c>.</summary>
+    public Guid? Id { get; init; }
+
     /// <summary>The highest version number the registry keeps; <c>null</c> as for <c>Versions</c>.</summary>
     /// <remarks>Not always <c>Versions</c>: a file created again after an erase is numbered after the erased versions.</remarks>
     public int? Latest { get; init; }
@@ -213,6 +216,7 @@ internal sealed partial class MemorySyncService
         {
             DeletedAt = file.DeletedAt,
             Erased = file.Erased,
+            Id = file.Id,
             Latest = file.Versions.Count == 0 ? null : file.Versions.Max(v => v.Version),
         };
     }

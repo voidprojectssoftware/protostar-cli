@@ -20,7 +20,7 @@ internal static class MemoryJson
     /// <summary>A <c>memory list</c> record: one file of one project, with each machine's copy.</summary>
     public static JsonNode FileRecord(MemoryListedProject project, MemoryListedFile file) => JsonSerializer.SerializeToNode(
         new FileRow(
-            "file", project.ProjectId, project.Name, file.Path, file.Versions, file.UpdatedAt, file.DeletedAt, file.Erased ? true : null,
+            "file", file.Id, project.ProjectId, project.Name, file.Path, file.Versions, file.UpdatedAt, file.DeletedAt, file.Erased ? true : null,
             [.. file.Copies.Select(c => new CopyRow(c.MachineId, c.MachineName, c.ThisMachine ? true : null, c.Folder, c.Version, c.DeletedAt, c.State))]),
         TranscriptJson.Options)!;
 
@@ -31,17 +31,17 @@ internal static class MemoryJson
     /// <summary>The <c>memory show</c> record: one version of one file, with its redacted text.</summary>
     public static JsonNode ShowRecord(RemoteMemoryContent project, RemoteMemoryFile file) => JsonSerializer.SerializeToNode(
         new ShowRow(
-            project.ProjectId, project.ProjectName, file.Path, file.Version, file.Current, file.MachineId, file.MachineName,
+            file.Id, project.ProjectId, project.ProjectName, file.Path, file.Version, file.Current, file.MachineId, file.MachineName,
             file.DeletedEverywhere ? true : null, Encoding.UTF8.GetString(file.Content)),
         TranscriptJson.Options)!;
 
     private sealed record FileRow(
-        string Type, Guid? ProjectId, string Project, string Path, int? Versions, DateTimeOffset? UpdatedAt, DateTimeOffset? DeletedAt, bool? Erased,
+        string Type, Guid? Id, Guid? ProjectId, string Project, string Path, int? Versions, DateTimeOffset? UpdatedAt, DateTimeOffset? DeletedAt, bool? Erased,
         IReadOnlyList<CopyRow> Copies);
 
     private sealed record CopyRow(
         Guid MachineId, string? MachineName, bool? ThisMachine, string Folder, int? Version, DateTimeOffset? DeletedAt, MemoryLocalState? State);
 
     private sealed record ShowRow(
-        Guid ProjectId, string Project, string Path, int Version, bool Current, Guid MachineId, string? MachineName, bool? DeletedEverywhere, string Content);
+        Guid? Id, Guid ProjectId, string Project, string Path, int Version, bool Current, Guid MachineId, string? MachineName, bool? DeletedEverywhere, string Content);
 }

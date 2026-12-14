@@ -11,7 +11,8 @@ namespace Protostar.Cli.Memory;
 /// <param name="Path">The file's path in the project's memory folder.</param>
 /// <param name="AllVersions">Erase every version for good, rather than keep them.</param>
 /// <param name="Directory">The folder the command runs in: what <c>.</c> stands for, and a checkout whose copy is named in the question.</param>
-internal sealed record MemoryDeleteRequest(string? Registry, string? HarnessHome, string Project, string Path, bool AllVersions, string? Directory);
+/// <param name="Id">The file's id (registry ADR 0009) instead of <paramref name="Project"/> and <paramref name="Path"/>, which are then filled in from the registry.</param>
+internal sealed record MemoryDeleteRequest(string? Registry, string? HarnessHome, string Project, string Path, bool AllVersions, string? Directory, Guid? Id = null);
 
 /// <summary>A memory file found for a delete: what the question names before anything changes.</summary>
 /// <param name="Versions">How many versions the registry keeps of it.</param>
@@ -84,13 +85,30 @@ internal sealed partial class MemorySyncService
         if (!TryResolveRegistry(request.Registry, out var registry, out var detail))
             return Stop(new MemoryDeleteResult(MemoryDeleteOutcome.Failed, SessionSyncFailure.InvalidRegistry, detail, null) { Path = path });
 
-        var connected = await ConnectAsync(registry, push: true, cancellationToken, RegistryCapability.MemoryDelete);
+        var connected = await ConnectAsync(
+            registry, push: true, cancellationToken,
+            request.Id is null ? [RegistryCapability.MemoryDelete] : [RegistryCapability.MemoryDelete, RegistryCapability.MemoryFileIds]);
         if (connected.Failure != SessionSyncFailure.None)
             return Stop(new MemoryDeleteResult(MemoryDeleteOutcome.Failed, connected.Failure, connected.Detail, registry) { Path = path });
         var session = connected.Session!;
 
-        var (project, stopped) = await MemoryProjects.FindAsync(
-            _api, _projectApi, _projects, session.MachineId, registry, session.AccessToken, request.Project, request.Directory, cancellationToken);
+        (Guid Id, string Name) project;
+        MemoryReadResult? stopped = null;
+        if (request.Id is { } id)
+        {
+            // Named by id: the question and the delete name the project and path the registry has it under now.
+            var (located, missing) = await MemoryProjects.LocateAsync(_api, registry, session.AccessToken, id, cancellationToken);
+            stopped = missing;
+            project = located is null ? default : (located.ProjectId, located.ProjectName);
+            if (located is not null)
+                (request, path) = (request with { Project = located.ProjectId.ToString(), Path = located.Path }, located.Path);
+        }
+        else
+        {
+            (project, stopped) = await MemoryProjects.FindAsync(
+                _api, _projectApi, _projects, session.MachineId, registry, session.AccessToken, request.Project, request.Directory, cancellationToken);
+        }
+
         if (stopped is not null)
         {
             var outcome = stopped.Outcome switch

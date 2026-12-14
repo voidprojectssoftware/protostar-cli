@@ -129,15 +129,19 @@ internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Setting
     }
 
     // Not MemorySettings: show reads only the registry, so it has no use for a harness home.
-    public sealed class Settings : SessionsSettings
+    public sealed class Settings : SessionsSettings, IMemoryFileNamed
     {
-        [CommandArgument(0, "<PATH>")]
-        [Description("The file's path in the project's memory folder, as `protostar memory list` shows it.")]
+        [CommandArgument(0, "[PATH]")]
+        [Description("The file's path in the project's memory folder, as `protostar memory list` shows it. Not given with --id.")]
         public string Path { get; init; } = "";
 
         [CommandOption("-p|--project <ID|NAME|.>")]
         [Description("The project: its id, text in its name, or `.` for this folder's project (the default). It need not be checked out here.")]
-        public string Project { get; init; } = ".";
+        public string? Project { get; init; }
+
+        [CommandOption("--id <ID>")]
+        [Description(MemoryFileNamed.IdDescription)]
+        public string? Id { get; init; }
 
         [CommandOption("--version <N>")]
         [Description("Show version N instead of the current one.")]
@@ -148,42 +152,104 @@ internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Setting
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
-            string.IsNullOrWhiteSpace(Path) ? ValidationResult.Error("Give a memory file's path. Run `protostar memory list` to see them.")
-            : string.IsNullOrWhiteSpace(Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
-            : Version is < 1 ? ValidationResult.Error("--version must be 1 or more.")
-            : ValidationResult.Success();
+            Version is < 1 ? ValidationResult.Error("--version must be 1 or more.") : MemoryFileNamed.Validate(this);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var request = new MemoryReadRequest(settings.Registry, settings.Project, settings.Path, settings.Version, Environment.CurrentDirectory);
+        var request = new MemoryReadRequest(
+            settings.Registry, settings.Project ?? ".", settings.Path, settings.Version, Environment.CurrentDirectory, MemoryFileNamed.ParsedId(settings));
         return MemoryBrowsePresenter.RenderShow(await Waiting.ForAsync($"Reading the memory file from {Waiting.Registry(settings.Registry)}", () => _reader.ReadAsync(request, cancellation)), request, _catalog, settings.Json);
     }
 }
 
-/// <summary>Options shared by <c>protostar memory create</c> and <c>memory edit</c>.</summary>
-internal class MemoryChangeSettings : MemorySettings
+/// <summary>A memory command's way of naming one file: a path in a project, or the file's id (registry ADR 0009).</summary>
+internal interface IMemoryFileNamed
 {
-    [CommandArgument(0, "<PATH>")]
-    [Description("The file's path in the project's memory folder, as `protostar memory list` shows it.")]
-    public string Path { get; init; } = "";
+    string Path { get; }
 
+    /// <summary>The <c>--project</c> given; <c>null</c> when left out, which means <c>.</c> for a path.</summary>
+    string? Project { get; }
+
+    /// <summary>The <c>--id</c> given, as typed; <c>null</c> when left out.</summary>
+    string? Id { get; }
+}
+
+/// <summary>The rules for <see cref="IMemoryFileNamed"/>: a path, or an id with neither a path nor a project.</summary>
+internal static class MemoryFileNamed
+{
+    public const string IdDescription =
+        "The file's id, as `protostar memory list` and `memory show` print it, instead of its path and project. It finds the file wherever it is filed now.";
+
+    public static ValidationResult Validate(IMemoryFileNamed named) =>
+        named.Id is { } id
+            ? !Guid.TryParse(id, out _) ? ValidationResult.Error($"--id needs a memory file's full id, such as {Guid.Empty}; `protostar memory list` prints them.")
+            : !string.IsNullOrWhiteSpace(named.Path) || named.Project is not null ? ValidationResult.Error("--id names the file on its own: give it without a path or --project.")
+            : ValidationResult.Success()
+        : string.IsNullOrWhiteSpace(named.Path) ? ValidationResult.Error("Give a memory file's path, or its --id. Run `protostar memory list` to see them.")
+        : named.Project is not null && string.IsNullOrWhiteSpace(named.Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
+        : ValidationResult.Success();
+
+    /// <summary>The id given, already validated; <c>null</c> when the file is named by its path.</summary>
+    public static Guid? ParsedId(IMemoryFileNamed named) => named.Id is { } id ? Guid.Parse(id) : null;
+}
+
+/// <summary>Options shared by <c>protostar memory create</c> and <c>memory edit</c>.</summary>
+internal abstract class MemoryChangeSettings : MemorySettings
+{
     [CommandOption("-p|--project <ID|NAME|.>")]
     [Description("The project: its id, text in its name, or `.` for this folder's project (the default). It need not be checked out here.")]
-    public string Project { get; init; } = ".";
+    public string? Project { get; init; }
 
     [CommandOption("--from <FILE>")]
     [Description($"Take the new content from this file, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
     public string? From { get; init; }
 
+    /// <summary>The file's path; for an edit by <see cref="FileId"/>, empty until the registry says.</summary>
+    public abstract string FilePath { get; }
+
+    /// <summary>The file's id, for an edit that names it so.</summary>
+    public abstract Guid? FileId { get; }
+}
+
+/// <summary>Options of <c>protostar memory create</c>.</summary>
+internal sealed class MemoryCreateSettings : MemoryChangeSettings
+{
+    [CommandArgument(0, "<PATH>")]
+    [Description("The file's path in the project's memory folder, such as notes/deploy.md.")]
+    public string Path { get; init; } = "";
+
+    public override string FilePath => Path;
+
+    public override Guid? FileId => null;
+
     public override ValidationResult Validate() =>
         string.IsNullOrWhiteSpace(Path) ? ValidationResult.Error("Give a memory file's path, such as notes.md.")
-        : string.IsNullOrWhiteSpace(Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
+        : Project is not null && string.IsNullOrWhiteSpace(Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
         : ValidationResult.Success();
 }
 
+/// <summary>Options of <c>protostar memory edit</c>.</summary>
+internal sealed class MemoryEditSettings : MemoryChangeSettings, IMemoryFileNamed
+{
+    [CommandArgument(0, "[PATH]")]
+    [Description("The file's path in the project's memory folder, as `protostar memory list` shows it. Not given with --id.")]
+    public string Path { get; init; } = "";
+
+    [CommandOption("--id <ID>")]
+    [Description(MemoryFileNamed.IdDescription)]
+    public string? Id { get; init; }
+
+    public override string FilePath => Path;
+
+    public override Guid? FileId => MemoryFileNamed.ParsedId(this);
+
+    public override ValidationResult Validate() => MemoryFileNamed.Validate(this);
+}
+
 /// <summary>Runs <c>memory create</c> and <c>memory edit</c>: the content from <c>--from</c> or the editor, then the change.</summary>
-internal abstract class MemoryChangeCommand : AsyncCommand<MemoryChangeSettings>
+internal abstract class MemoryChangeCommand<TSettings> : AsyncCommand<TSettings>
+    where TSettings : MemoryChangeSettings
 {
     private readonly IMemorySyncService _memory;
     private readonly ITextEditor _editor;
@@ -198,7 +264,7 @@ internal abstract class MemoryChangeCommand : AsyncCommand<MemoryChangeSettings>
 
     protected abstract bool Create { get; }
 
-    protected override async Task<int> ExecuteAsync(CommandContext context, MemoryChangeSettings settings, CancellationToken cancellation)
+    protected override async Task<int> ExecuteAsync(CommandContext context, TSettings settings, CancellationToken cancellation)
     {
         // Read first, so a --from that cannot be read costs no request.
         byte[]? from = null;
@@ -209,10 +275,12 @@ internal abstract class MemoryChangeCommand : AsyncCommand<MemoryChangeSettings>
                 return MemoryChangePresenter.RenderEditorProblem(unreadable!, null);
         }
 
-        var request = new MemoryChangeRequest(settings.Registry, settings.HarnessHome, settings.Project, settings.Path, Create, Environment.CurrentDirectory);
+        var request = new MemoryChangeRequest(
+            settings.Registry, settings.HarnessHome, settings.Project ?? ".", settings.FilePath, Create, Environment.CurrentDirectory, settings.FileId);
+        var named = settings.FileId is { } id ? $"memory file {id}" : settings.FilePath;
         using var ctrlC = new CtrlCCancellation(cancellation);
         var start = await Waiting.ForAsync(
-            Create ? $"Checking {settings.Path} on {Waiting.Registry(settings.Registry)}" : $"Downloading {settings.Path} from {Waiting.Registry(settings.Registry)}",
+            Create ? $"Checking {named} on {Waiting.Registry(settings.Registry)}" : $"Downloading {named} from {Waiting.Registry(settings.Registry)}",
             () => _memory.StartChangeAsync(request, ctrlC.Token));
         if (start.Stopped is { } stopped)
             return MemoryChangePresenter.Render(stopped, Create, _catalog);
@@ -225,13 +293,13 @@ internal abstract class MemoryChangeCommand : AsyncCommand<MemoryChangeSettings>
             return MemoryChangePresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft.Path, draft.Original));
 
         var result = await Waiting.ForAsync(
-            $"Saving {settings.Path} to {Waiting.Registry(settings.Registry)}", () => _memory.FinishChangeAsync(draft, ctrlC.Token));
+            $"Saving {draft.Request.Path} to {Waiting.Registry(settings.Registry)}", () => _memory.FinishChangeAsync(draft, ctrlC.Token));
         return MemoryChangePresenter.Render(result, Create, _catalog);
     }
 }
 
 /// <summary><c>protostar memory create</c>: starts a memory file in the registry, from an empty note.</summary>
-internal sealed class MemoryCreateCommand : MemoryChangeCommand
+internal sealed class MemoryCreateCommand : MemoryChangeCommand<MemoryCreateSettings>
 {
     public MemoryCreateCommand(IMemorySyncService memory, ITextEditor editor, IHarnessCatalog catalog)
         : base(memory, editor, catalog)
@@ -253,15 +321,19 @@ internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Set
         _catalog = catalog;
     }
 
-    public sealed class Settings : MemorySettings
+    public sealed class Settings : MemorySettings, IMemoryFileNamed
     {
-        [CommandArgument(0, "<PATH>")]
-        [Description("The file's path in the project's memory folder, as `protostar memory list` shows it.")]
+        [CommandArgument(0, "[PATH]")]
+        [Description("The file's path in the project's memory folder, as `protostar memory list` shows it. Not given with --id.")]
         public string Path { get; init; } = "";
 
         [CommandOption("-p|--project <ID|NAME|.>")]
         [Description("The project: its id, text in its name, or `.` for this folder's project (the default). It need not be checked out here.")]
-        public string Project { get; init; } = ".";
+        public string? Project { get; init; }
+
+        [CommandOption("--id <ID>")]
+        [Description(MemoryFileNamed.IdDescription)]
+        public string? Id { get; init; }
 
         [CommandOption("--all-versions")]
         [Description("Erase every version for good, as for a secret written into the note. Without it the versions are kept and can still be read.")]
@@ -271,29 +343,29 @@ internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Set
         [Description("Delete without asking. Needed when input is not a terminal.")]
         public bool Yes { get; init; }
 
-        public override ValidationResult Validate() =>
-            string.IsNullOrWhiteSpace(Path) ? ValidationResult.Error("Give a memory file's path. Run `protostar memory list` to see them.")
-            : string.IsNullOrWhiteSpace(Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
-            : ValidationResult.Success();
+        public override ValidationResult Validate() => MemoryFileNamed.Validate(this);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var request = new MemoryDeleteRequest(settings.Registry, settings.HarnessHome, settings.Project, settings.Path, settings.AllVersions, Environment.CurrentDirectory);
+        var id = MemoryFileNamed.ParsedId(settings);
+        var request = new MemoryDeleteRequest(
+            settings.Registry, settings.HarnessHome, settings.Project ?? ".", settings.Path, settings.AllVersions, Environment.CurrentDirectory, id);
         using var ctrlC = new CtrlCCancellation(cancellation);
-        var found = await Waiting.ForAsync($"Looking for {settings.Path} on {Waiting.Registry(settings.Registry)}", () => _memory.FindDeleteAsync(request, ctrlC.Token));
+        var named = id is null ? settings.Path : $"memory file {id}";
+        var found = await Waiting.ForAsync($"Looking for {named} on {Waiting.Registry(settings.Registry)}", () => _memory.FindDeleteAsync(request, ctrlC.Token));
         if (found.Stopped is { } stopped)
             return MemoryDeletePresenter.Render(stopped, _catalog);
         if (MemoryDeletePresenter.Confirm(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
             return declined;
         return MemoryDeletePresenter.Render(
-            await Waiting.ForAsync($"Deleting {settings.Path} from {Waiting.Registry(settings.Registry)}", () => _memory.DeleteAsync(found.Target!, ctrlC.Token)),
+            await Waiting.ForAsync($"Deleting {found.Target!.Request.Path} from {Waiting.Registry(settings.Registry)}", () => _memory.DeleteAsync(found.Target!, ctrlC.Token)),
             _catalog);
     }
 }
 
 /// <summary><c>protostar memory edit</c>: changes the registry's version of a memory file in an editor.</summary>
-internal sealed class MemoryEditCommand : MemoryChangeCommand
+internal sealed class MemoryEditCommand : MemoryChangeCommand<MemoryEditSettings>
 {
     public MemoryEditCommand(IMemorySyncService memory, ITextEditor editor, IHarnessCatalog catalog)
         : base(memory, editor, catalog)
