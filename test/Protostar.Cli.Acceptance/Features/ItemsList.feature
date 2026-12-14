@@ -34,12 +34,12 @@ Feature: Listing skills and agents
     Then the exit code is 0
     And standard output is a JSON array whose records have names "greeter,helper"
 
-  Scenario: Signed out, skills list --json prints this machine's records and one error
+  Scenario: Signed out, skills list --json prints the error with this machine's records in it
     Given a fake claude-code harness
     And a global skill named "greeter" in the harness
     When I run protostar with "skills list --json --harness-home {harnessHome} --personal-only --registry https://unused.invalid"
     Then the exit code is 1
-    And standard output is a JSON array whose records have names "greeter"
+    And standard output is the JSON error "not_signed_in" with local names "greeter"
     And standard error is a JSON error with code "not_signed_in"
 
   Scenario: agents list --local lists this machine's agents
@@ -49,12 +49,12 @@ Feature: Listing skills and agents
     Then the exit code is 0
     And the output contains "planner"
 
-  Scenario: Signed out, agents list --json prints this machine's records and one error
+  Scenario: Signed out, agents list --json prints the error with this machine's records in it
     Given a fake claude-code harness
     And an agent named "planner" in the harness
     When I run protostar with "agents list --json --harness-home {harnessHome} --personal-only --registry https://unused.invalid"
     Then the exit code is 1
-    And standard output is a JSON array whose records have names "planner"
+    And standard output is the JSON error "not_signed_in" with local names "planner"
     And standard error is a JSON error with code "not_signed_in"
 
   Scenario: --version cannot go with --local
