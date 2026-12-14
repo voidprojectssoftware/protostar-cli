@@ -11,8 +11,8 @@ namespace Protostar.Cli.Sessions;
 /// <remarks>
 /// <para>
 /// The contract, documented for agents in <c>docs/reference/json-output.md</c>: standard output carries data only, as
-/// JSON with no colour or table codes; standard error carries at most one error object,
-/// <c>{"error":{"code":...,"message":...}}</c>, on one line, whose <c>code</c> is one of the constants here. Every
+/// JSON with no colour or table codes, and exactly one value (<see cref="EndOutput"/>); standard error carries at most one
+/// error object, <c>{"error":{"code":...,"message":...}}</c>, on one line, whose <c>code</c> is one of the constants here. Every
 /// record names its transcript by <c>key</c>, the harness's own transcript key, which is the same on every machine
 /// because the harness wrote it (a Claude Code session id is the transcript's file name) and the registry stores it
 /// verbatim, with <c>harness</c> beside it; a record the registry gave adds <c>id</c>, the registry's own id for it
@@ -31,10 +31,10 @@ internal static class SessionsJson
     /// <summary>No stored sign-in for the registry.</summary>
     public const string NotSignedIn = "not_signed_in";
 
-    /// <summary>The stored sign-in expired and could not be refreshed, or the access token in <c>PROTOSTAR_TOKEN</c> cannot be used; the message says why.</summary>
+    /// <summary>The stored browser sign-in expired and could not be refreshed, or the credentials file could not be read; the message says why.</summary>
     public const string SessionExpired = "session_expired";
 
-    /// <summary><c>PROTOSTAR_TOKEN</c> holds something that is not a protostar access token at all, such as a mistyped or truncated value.</summary>
+    /// <summary>The access token in use cannot be used: not a protostar access token at all, or one the registry refused (expired, revoked, unknown).</summary>
     public const string InvalidToken = "invalid_token";
 
     /// <summary>The registry could not be reached, or refused or failed the request.</summary>
@@ -62,6 +62,10 @@ internal static class SessionsJson
     // a JSON parser, never into HTML, and "\u002B00:00" in every timestamp only makes it harder to read.
     private static readonly JsonSerializerOptions Output = new(TranscriptJson.Options) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    // What this process has printed, for EndOutput. One command runs per process; the MCP server never reaches EndOutput.
+    private static bool _wroteOutput;
+    private static JsonObject? _firstError;
+
     /// <summary>No transcript has the id given, and no session id starts with it.</summary>
     public const string NotFound = "not_found";
 
@@ -83,8 +87,7 @@ internal static class SessionsJson
     };
 
     /// <summary>Writes <paramref name="records"/> to standard output as one JSON array on one line.</summary>
-    public static void WriteArray(IEnumerable<JsonNode> records) =>
-        Console.Out.WriteLine(Serialize(new JsonArray([.. records])));
+    public static void WriteArray(IEnumerable<JsonNode> records) => Out(new JsonArray([.. records]));
 
     /// <summary>
     /// Ends a list the registry could not complete: the error object with this machine's records as <c>local</c> on standard
@@ -98,7 +101,7 @@ internal static class SessionsJson
     /// </remarks>
     public static int FailedList(string code, string message, IEnumerable<JsonNode> local)
     {
-        Console.Out.WriteLine(Serialize(FailedListObject(code, message, local)));
+        Out(FailedListObject(code, message, local));
         return Error(code, message);
     }
 
@@ -111,25 +114,50 @@ internal static class SessionsJson
     }
 
     /// <summary>Writes <paramref name="record"/> to standard output as one JSON object on one line, for a command that reports one thing.</summary>
-    public static void WriteObject(JsonNode record) => Console.Out.WriteLine(Serialize(record));
+    public static void WriteObject(JsonNode record) => Out(record);
 
     /// <summary>Writes the error object to standard error and returns <paramref name="exitCode"/>.</summary>
     /// <param name="extra">More fields for the error object, such as the candidates for an ambiguous id; <c>null</c> for none.</param>
+    /// <remarks>The first error object of the run is also what <see cref="EndOutput"/> puts on standard output when nothing else went there.</remarks>
     public static int Error(string code, string message, int exitCode = 1, JsonObject? extra = null)
     {
-        Console.Error.WriteLine(Serialize(ErrorObject(code, message, extra)));
+        var error = ErrorObject(code, message, extra);
+        Console.Error.WriteLine(Serialize(error));
+        _firstError ??= error;
         return exitCode;
+    }
+
+    /// <summary>Ends a <c>--json</c> run: when the command failed and printed nothing on standard output, prints its error object there.</summary>
+    /// <remarks>
+    /// Under <c>--json</c> every outcome is exactly one JSON value on standard output (cli#326): the command's documented
+    /// shape when it has one to print, otherwise the error object, a refused command line included. Standard error keeps the
+    /// error object as before. It is done here, once, after the command, rather than in each failure path, because some
+    /// commands print their own object for a failure (<c>setup</c>, <c>sync</c>, <c>update</c>) and then the error, and
+    /// those must stay one value.
+    /// </remarks>
+    public static void EndOutput()
+    {
+        if (!_wroteOutput && _firstError is { } error)
+            Out(error);
+    }
+
+    // Every --json value on standard output goes through here, so EndOutput knows whether there was one.
+    private static void Out(JsonNode node)
+    {
+        Console.Out.WriteLine(Serialize(node));
+        _wroteOutput = true;
     }
 
     /// <summary>The error object, <c>{"error":{"code":...,"message":...}}</c>, with <paramref name="extra"/>'s fields added to <c>error</c>.</summary>
     /// <remarks>
-    /// A sign-in that cannot be used is <see cref="SessionExpired"/> wherever it is found, but when <c>PROTOSTAR_TOKEN</c> holds
-    /// no access token at all, nothing was ever signed in: it is <see cref="InvalidToken"/>, decided here once rather than in
-    /// every service that looks a sign-in up.
+    /// A sign-in that cannot be used is <see cref="SessionExpired"/> wherever it is found, but an access token has no session
+    /// to expire: when <c>PROTOSTAR_TOKEN</c> holds no access token at all, or the access token in use (from the variable or
+    /// stored by <c>auth login --token</c>) was refused, it is <see cref="InvalidToken"/> (cli#326), decided here once rather
+    /// than in every service that looks a sign-in up.
     /// </remarks>
     public static JsonObject ErrorObject(string code, string message, JsonObject? extra = null)
     {
-        if (code == SessionExpired && EnvironmentToken.HoldsNoToken)
+        if (code == SessionExpired && (EnvironmentToken.HoldsNoToken || AccessTokenCheck.Unusable))
             code = InvalidToken;
         var error = new JsonObject { ["code"] = code, ["message"] = message };
         foreach (var (name, value) in extra ?? [])

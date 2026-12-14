@@ -1,10 +1,13 @@
+using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
+using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
+using Protostar.Cli.Skills;
 using Protostar.Cli.Telemetry;
 
 namespace Protostar.Cli.Status;
@@ -66,12 +69,34 @@ internal sealed record HookStatus(string Harness, string SettingsPath, bool Inst
 /// <param name="LastError">The last failure's message.</param>
 /// <param name="LastNoteAt">When the newest backup with a <see cref="CaptureRecord.Note"/> finished; <c>null</c> for none.</param>
 /// <param name="LastNote">That note.</param>
+/// <remarks>
+/// Backups say what went up from here; <see cref="Here"/> says what came down (cli#326). Right after a setup that pulled
+/// everything, a status that told only of backups said "no backup recorded yet", which three testers read as nothing synced.
+/// </remarks>
 internal sealed record BackupStatus(
     CaptureKind Kind, DateTimeOffset? LastSuccessAt, DateTimeOffset? LastFailureAt, int FailuresSinceSuccess,
     CaptureFailure? LastReason, string? LastError, DateTimeOffset? LastNoteAt = null, string? LastNote = null)
 {
+    /// <summary>What this machine holds in step with the registry, from the sync ledgers; <c>null</c> for sessions and setup, which only go up.</summary>
+    public SyncedHere? Here { get; init; }
+
     /// <summary>Whether the newest backup of this kind failed, so the latest work is not in the registry.</summary>
     public bool Failing => FailuresSinceSuccess > 0;
+}
+
+/// <summary>The items of one kind this machine's sync ledger records for a registry: what is here as the registry has it.</summary>
+/// <param name="Items">Skills, agents or memory files the ledger records as synced here, by a push or a pull.</param>
+/// <param name="CameDown">Of those, the ones a pull wrote here and that have not changed since.</param>
+/// <param name="LastPulledAt">When the newest of <paramref name="CameDown"/> came down; <c>null</c> when none did.</param>
+internal sealed record SyncedHere(int Items, int CameDown, DateTimeOffset? LastPulledAt)
+{
+    /// <summary>Counts <paramref name="pulledAt"/>, one per item synced here, each with its pull time or <c>null</c>.</summary>
+    public static SyncedHere Of(IEnumerable<DateTimeOffset?> pulledAt)
+    {
+        var all = pulledAt.ToList();
+        var pulled = all.OfType<DateTimeOffset>().ToList();
+        return new SyncedHere(all.Count, pulled.Count, pulled.Count == 0 ? null : pulled.Max());
+    }
 }
 
 /// <summary>A reason <c>protostar status</c> exits non-zero; the values are stable, as <c>--json</c> prints them.</summary>
@@ -222,20 +247,23 @@ internal sealed class SyncStatusService : ISyncStatusService
     private readonly ISessionLedger _ledger;
     private readonly IClusterChoice _clusters;
     private readonly Func<IReadOnlyList<CaptureRecord>> _records;
+    private readonly Func<Uri, CaptureKind, SyncedHere?> _here;
     private readonly TimeProvider _time;
 
     public SyncStatusService(
         ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
-        IClusterChoice clusters, TimeProvider time)
-        : this(tokens, environment, signIn, hooks, sessions, ledger, clusters, () => CaptureRecords.Read(CaptureRecords.DefaultPath()), time)
+        IClusterChoice clusters, ISkillLedger skills, IAgentLedger agents, IMemoryLedger memory, TimeProvider time)
+        : this(tokens, environment, signIn, hooks, sessions, ledger, clusters, () => CaptureRecords.Read(CaptureRecords.DefaultPath()), time,
+            (registry, kind) => Here(skills, agents, memory, registry, kind))
     {
     }
 
-    /// <summary>For tests: reads the capture records from <paramref name="records"/>.</summary>
+    /// <summary>For tests: reads the capture records from <paramref name="records"/>, and the sync ledgers through <paramref name="here"/>.</summary>
     internal SyncStatusService(
         ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
-        IClusterChoice clusters, Func<IReadOnlyList<CaptureRecord>> records, TimeProvider time)
+        IClusterChoice clusters, Func<IReadOnlyList<CaptureRecord>> records, TimeProvider time, Func<Uri, CaptureKind, SyncedHere?>? here = null)
     {
+        _here = here ?? ((_, _) => null);
         _tokens = tokens;
         _environment = environment;
         _signIn = signIn;
@@ -281,7 +309,9 @@ internal sealed class SyncStatusService : ISyncStatusService
         var records = everyRecord
             .Where(r => (r.Registry is null || string.Equals(r.Registry, authority, StringComparison.OrdinalIgnoreCase)) && !Settled(r, cluster))
             .ToList();
-        var backups = Enum.GetValues<CaptureKind>().Select(kind => Summarize(kind, records.Where(r => r.Kind == kind).ToList())).ToList();
+        var backups = Enum.GetValues<CaptureKind>()
+            .Select(kind => Summarize(kind, records.Where(r => r.Kind == kind).ToList()) with { Here = _here(registry, kind) })
+            .ToList();
 
         var pending = _sessions.Status(registry.ToString(), null, request.HarnessHome).Transcripts.Where(t => t.BytesPending > 0).ToList();
 
@@ -346,6 +376,15 @@ internal sealed class SyncStatusService : ISyncStatusService
             return (SignInState.Unreachable, stored?.Login, null);
         }
     }
+
+    // What the ledgers hold for the registry: a refusal-only record (no content synced) and a deletion are not items here.
+    private static SyncedHere? Here(ISkillLedger skills, IAgentLedger agents, IMemoryLedger memory, Uri registry, CaptureKind kind) => kind switch
+    {
+        CaptureKind.Skills => SyncedHere.Of(skills.Entries(registry).Values.Where(e => e.ContentHash.Length > 0).Select(e => e.PulledAt)),
+        CaptureKind.Agents => SyncedHere.Of(agents.Entries(registry).Values.Where(e => e.ContentHash.Length > 0).Select(e => e.PulledAt)),
+        CaptureKind.Memory => SyncedHere.Of(memory.All(registry).Where(e => !e.Deleted).Select(e => e.PulledAt)),
+        _ => null,
+    };
 
     internal static BackupStatus Summarize(CaptureKind kind, IReadOnlyList<CaptureRecord> records)
     {

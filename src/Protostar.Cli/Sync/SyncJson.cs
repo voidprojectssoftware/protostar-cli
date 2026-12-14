@@ -13,8 +13,8 @@ namespace Protostar.Cli.Sync;
 /// <summary>What <c>sync --json</c> prints, under the contract of <see cref="SessionsJson"/>.</summary>
 /// <remarks>
 /// One object on standard output for a sync that ran its steps, with the push and pull records of each step in the shapes
-/// <c>skills push --json</c> and the others print. A sync that stopped before its steps prints nothing on standard output and
-/// the error object on standard error. The exit code is the one without <c>--json</c>.
+/// <c>skills push --json</c> and the others print. A sync that stopped before its steps prints the error object instead, on
+/// standard output and standard error. The exit code is the one without <c>--json</c>.
 /// </remarks>
 internal static class SyncJson
 {
@@ -27,7 +27,7 @@ internal static class SyncJson
         SessionsJson.WriteObject(Object(result, catalog));
         if (result.Succeeded)
             return 0;
-        var failed = result.Steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => s.Step.ToString()).ToList();
+        var failed = result.Steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => SetupPresenter.Part(s.Step)).ToList();
         if (failed.Count > 0 || result.NotBackedUp.Count > 0)
         {
             var what = failed.Count > 0 ? $"{string.Join(", ", failed)} failed" : "some items were not backed up";

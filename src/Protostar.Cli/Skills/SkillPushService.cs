@@ -294,7 +294,7 @@ internal sealed class SkillPushService : ISkillPushService
             return SkillPushRunResult.Fail(failure, lookup.Problem, registry);
         }
         if (lookup.ReadOnly)
-            return SkillPushRunResult.Fail(SkillPushRunFailure.ReadOnlyToken, AccessTokenPresenter.ReadOnly, registry);
+            return SkillPushRunResult.Fail(SkillPushRunFailure.ReadOnlyToken, AccessTokenPresenter.ReadOnlyRefused, registry);
 
         if (request.As is { } asNew && pending.Count > 0)
         {

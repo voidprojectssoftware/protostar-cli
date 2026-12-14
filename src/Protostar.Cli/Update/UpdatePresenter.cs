@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
@@ -9,6 +10,16 @@ namespace Protostar.Cli.Update;
 internal static class UpdatePresenter
 {
     private const string Scripts = "https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts";
+
+    /// <summary>The installation docs, which say how to pin a version in an image or on a CI runner.</summary>
+    public const string InstallationDocs = "https://docs.voidprojects.ai/cli/get-started/installation";
+
+    /// <summary>The end of <c>update --help</c>: how to pin a version without a browser, with both install lines.</summary>
+    /// <remarks>Help is often read where there is no browser, such as a container being built (cli#326), so it carries the exact lines.</remarks>
+    public static HelpSection PinHelp => new(
+        "Pin a version",
+        "A container image or CI runner installs exactly one version with the install script (sh, then PowerShell), and sets PROTOSTAR_NO_UPDATE_CHECK=1:",
+        [Pinned(windows: false, "VERSION"), Pinned(windows: true, "VERSION"), "More in " + InstallationDocs]);
 
     /// <summary>Runs <paramref name="update"/> under a download bar on a terminal. Redirected output gets only the result.</summary>
     /// <param name="json">With <c>--json</c> there is no bar.</param>
@@ -79,6 +90,27 @@ internal static class UpdatePresenter
     /// <param name="check">Whether only a check was asked for (<c>--check</c>), so nothing is said to be "not updated".</param>
     /// <param name="pinned">Whether a version was asked for with <c>--version</c>, which the printed command has to repeat.</param>
     public static int Render(UpdateResult result, ReleaseChannel? chosen, bool check, bool pinned = false)
+    {
+        var exit = RenderResult(result, chosen, check, pinned);
+        if (check && result.Outcome is not UpdateOutcome.Stopped)
+            RenderPin(result);
+        return exit;
+    }
+
+    // How to install exactly one version where protostar does not update itself: in an image, on a CI runner (cli#326).
+    private static void RenderPin(UpdateResult result)
+    {
+        var version = result.Asked?.Text
+            ?? result.To?.Text
+            ?? (ReleaseVersion.Parse(result.From) is { Channel: ReleaseChannel.Stable } stable ? stable.Text : "VERSION");
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine($"To pin {(version == "VERSION" ? "a version" : version)} in a container image or on a CI runner (sh, then PowerShell):");
+        Theme.Line($"  [{Theme.Accent}]{Markup.Escape(Pinned(windows: false, version))}[/]");
+        Theme.Line($"  [{Theme.Accent}]{Markup.Escape(Pinned(windows: true, version))}[/]");
+        Theme.Line($"[{Theme.Muted}]More in[/] {InstallationDocs}");
+    }
+
+    private static int RenderResult(UpdateResult result, ReleaseChannel? chosen, bool check, bool pinned)
     {
         var exit = ExitCode(result);
         var track = ReleaseFeed.Name(result.Channel);
@@ -157,13 +189,17 @@ internal static class UpdatePresenter
     /// <summary>The install one-liner from the docs for a track, or for exactly <paramref name="version"/> when one was asked for.</summary>
     internal static string Installer(ReleaseChannel channel, bool windows, ReleaseVersion? version = null) => (windows, channel) switch
     {
-        (true, _) when version is not null => $"& ([scriptblock]::Create((irm {Scripts}/install.ps1))) -Version {version}",
-        (_, _) when version is not null => $"curl -fsSL {Scripts}/install.sh | sh -s -- --version {version}",
+        (_, _) when version is not null => Pinned(windows, version.Text),
         (true, ReleaseChannel.Edge) => $"& ([scriptblock]::Create((irm {Scripts}/install.ps1))) -Channel edge",
         (true, _) => $"irm {Scripts}/install.ps1 | iex",
         (_, ReleaseChannel.Edge) => $"curl -fsSL {Scripts}/install.sh | sh -s -- --channel edge",
         _ => $"curl -fsSL {Scripts}/install.sh | sh",
     };
+
+    // The install one-liner for exactly <version>, which may be a placeholder.
+    private static string Pinned(bool windows, string version) => windows
+        ? $"& ([scriptblock]::Create((irm {Scripts}/install.ps1))) -Version {version}"
+        : $"curl -fsSL {Scripts}/install.sh | sh -s -- --version {version}";
 
     // Applies each report as it is made, as SessionsPresenter does and for the same reason.
     private sealed class Reporter(Action<DownloadProgress> report) : IProgress<DownloadProgress>

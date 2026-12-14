@@ -102,7 +102,7 @@ internal static class SyncPresenter
             steps.Sum(s => s.AgentPull?.Entries.Count(e => e.Status is AgentPullStatus.Installed or AgentPullStatus.Updated or AgentPullStatus.FollowedRename) ?? 0),
             steps.Sum(s => (s.MemoryPull?.Written ?? 0) + (s.MemoryPull?.Updated ?? 0)),
             steps.Sum(s => s.ClusterConfiguration?.Pulled?.Outcomes.Count(o => o.Done) ?? 0));
-        var failed = steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => s.Step.ToString()).ToList();
+        var failed = steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => SetupPresenter.Part(s.Step)).ToList();
         var decisionCount = steps.Sum(s => s.Decisions);
         var notBackedUp = result.NotBackedUp;
         var leftOut = LeftOut(steps);

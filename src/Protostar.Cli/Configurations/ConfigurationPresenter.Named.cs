@@ -174,7 +174,7 @@ internal static partial class ConfigurationPresenter
 
     // A read-only token's refusal, worded for a change to a configuration rather than a backup.
     private static ConfigRun<T> ReadOnly<T>(ConfigRun<T> run) => run.Failure == SessionSyncFailure.ReadOnlyToken
-        ? run with { Refusal = new ConfigRefusal(null, "The access token in use is read-only, so it cannot change configurations in the registry. Reading, comparing and pulling work.") }
+        ? run with { Refusal = new ConfigRefusal(null, "The access token in use is read-only, so it cannot change configurations in the registry. Reading, comparing and pulling work. " + Auth.AccessTokenPresenter.WriteAccess) }
         : run;
 
     private static void KeptDraft(ConfigurationDraft? draft)

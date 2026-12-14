@@ -90,6 +90,41 @@ public sealed class ClusterTests
         Assert.Equal(new ClusterCandidate(ClusterItemKind.Project, ProjectId, "x", false), Assert.Single(run.Refusal.Candidates!));
     }
 
+    private const string UnknownCluster = """{"type":"https://protostar.dev/problems/unknown-cluster","title":"You have no cluster named 'desk'."}""";
+
+    [Fact]
+    public async Task Adding_to_a_cluster_you_do_not_have_creates_it_then_adds()
+    {
+        // cli#326: a tester expected `clusters add` to make the cluster, and was told only that it did not exist.
+        var registry = new Script(
+            (HttpStatusCode.NotFound, UnknownCluster),
+            (HttpStatusCode.Created, """{"name":"desk"}"""),
+            (HttpStatusCode.OK, """{"cluster":{"name":"desk","skills":[{"id":"84ae7ab4-363a-4328-b80c-81c5f6495764","name":"notes"}]},"changed":[{"kind":"skill","name":"notes"}],"unchanged":[]}"""));
+
+        var run = await Service(registry).AddAsync(Url, "desk", ["notes"], ".", default);
+
+        Assert.Equal(["POST /v1/clusters/desk/members", "POST /v1/clusters", "POST /v1/clusters/desk/members"], registry.Asked);
+        Assert.True(run.Ok);
+        Assert.True(run.Value!.Created);
+        Assert.Equal(new ClusterItem(ClusterItemKind.Skill, "notes"), Assert.Single(run.Value.Changed));
+    }
+
+    [Fact]
+    public async Task A_cluster_created_for_items_the_registry_then_refuses_is_deleted_again()
+    {
+        var registry = new Script(
+            (HttpStatusCode.NotFound, UnknownCluster),
+            (HttpStatusCode.Created, """{"name":"desk"}"""),
+            (HttpStatusCode.NotFound, """{"type":"https://protostar.dev/problems/cluster-item-ambiguous","title":"You have no skill named 'nope'.","item":{"kind":null,"name":"nope"},"candidates":[]}"""),
+            (HttpStatusCode.NoContent, ""));
+
+        var run = await Service(registry).AddAsync(Url, "desk", ["nope"], ".", default);
+
+        Assert.Equal(["POST /v1/clusters/desk/members", "POST /v1/clusters", "POST /v1/clusters/desk/members", "DELETE /v1/clusters/desk"], registry.Asked);
+        Assert.False(run.Ok);
+        Assert.Equal(new ClusterItem(null, "nope"), run.Refusal!.Item);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(".")]
@@ -113,7 +148,7 @@ public sealed class ClusterTests
         Assert.Contains("too old for clusters", run.Detail);
     }
 
-    private static ClusterService Service(Handler registry, Projects? projects = null, RegistryMeta? meta = null) => new(
+    private static ClusterService Service(HttpMessageHandler registry, Projects? projects = null, RegistryMeta? meta = null) => new(
         new Tokens(), MetaOnlyRegistry.Capabilities(meta ?? new RegistryMeta { ApiMajors = [1], Capabilities = [RegistryCapability.Clusters] }),
         new RegistryApi(registry), projects ?? new Projects(null), new NotGit(), new Machine());
 
@@ -131,6 +166,24 @@ public sealed class ClusterTests
             {
                 Content = new StringContent(body, Encoding.UTF8, status == HttpStatusCode.OK ? "application/json" : "application/problem+json"),
             };
+        }
+    }
+
+    // Answers each request with the next of the answers, in order, and keeps every request line.
+    private sealed class Script(params (HttpStatusCode Status, string Body)[] answers) : HttpMessageHandler
+    {
+        private int _next;
+
+        public List<string> Asked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Asked.Add($"{request.Method} {request.RequestUri!.AbsolutePath}");
+            var (status, body) = answers[_next++];
+            return Task.FromResult(new HttpResponseMessage(status)
+            {
+                Content = new StringContent(body, Encoding.UTF8, (int)status < 300 ? "application/json" : "application/problem+json"),
+            });
         }
     }
 

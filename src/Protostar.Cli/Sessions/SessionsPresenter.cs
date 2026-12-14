@@ -364,7 +364,7 @@ internal static class SessionsPresenter
             return null;
         if (json)
             return SessionsJson.Error(SessionsJson.Code(failure)!, message);
-        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
+        Theme.Line($"[{Theme.Fail}]{Markup.Escape(message)}[/]"); // may end with a command to copy, so never wrapped
         return 1;
     }
 
@@ -393,7 +393,7 @@ internal static class SessionsPresenter
             SessionSyncFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             SessionSyncFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             SessionSyncFailure.Incompatible or SessionSyncFailure.NoCluster => detail,
-            SessionSyncFailure.ReadOnlyToken => AccessTokenPresenter.ReadOnly,
+            SessionSyncFailure.ReadOnlyToken => AccessTokenPresenter.ReadOnlyRefused,
             _ => $"Could not reach the registry at {authority}." + (detail is null ? "" : $" {detail}"),
         };
     }

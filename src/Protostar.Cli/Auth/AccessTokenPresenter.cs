@@ -13,8 +13,15 @@ internal static class AccessTokenPresenter
     /// <summary>Why a push does nothing with a read-only token.</summary>
     public const string ReadOnly = "The access token in use is read-only, so nothing is backed up from here.";
 
+    /// <summary>What to do about a read-only token's refusal: the command that makes one that can write, and where it runs.</summary>
+    /// <remarks>An access token cannot manage access tokens (<c>access_token_in_use</c>), so it has to be made where the browser sign-in is.</remarks>
+    public const string WriteAccess = "Create one with write access where you are signed in through the browser: `protostar auth token create --name NAME`.";
+
+    /// <summary>Why a push is refused with a read-only token, and what to do.</summary>
+    public const string ReadOnlyRefused = ReadOnly + " " + WriteAccess;
+
     /// <summary>Why a rename, delete or edit in the registry is refused with a read-only token.</summary>
-    public const string ReadOnlyChange = "The access token in use is read-only, so it cannot change anything in the registry. Run this where you are signed in with a token that can write, or through the browser.";
+    public const string ReadOnlyChange = "The access token in use is read-only, so it cannot change anything in the registry. " + WriteAccess;
 
     /// <summary>Prints the new token's value, alone on standard output, and everything about it on standard error.</summary>
     /// <remarks>

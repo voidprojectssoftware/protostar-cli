@@ -130,6 +130,8 @@ internal static class ClusterPresenter
             return failed;
 
         var change = run.Value!;
+        if (change.Created)
+            AnsiConsole.MarkupLine($"Created the cluster {Name(change.Cluster.Name)}: you had none of that name.");
         Items(changed, change.Changed);
         Items(unchanged, change.Unchanged);
         AnsiConsole.MarkupLine($"{Theme.Done}{Name(change.Cluster.Name)} now holds {Contents(change.Cluster)}.");

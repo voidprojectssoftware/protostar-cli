@@ -66,6 +66,10 @@ internal interface ISkillLedger
 /// While the copy has this content it is never uploaded or renamed, and pull, remote and setup no longer list it as a
 /// decision. <c>null</c> when not dismissed.
 /// </param>
+/// <param name="PulledAt">
+/// When a pull wrote <paramref name="ContentHash"/> here from the registry; <c>null</c> when this machine pushed it, found it
+/// already the same, or recorded it before pulls were dated (cli#326). What <c>protostar status</c> calls "came down".
+/// </param>
 internal sealed record SkillLedgerEntry(
     string ContentHash, int? Version, string? Name = null, Guid? ProjectId = null, string? RefusedHash = null, int? RefusedVersion = null,
-    bool RefusedAsRemoved = false, string? RefusedRenamedTo = null, string? DismissedHash = null);
+    bool RefusedAsRemoved = false, string? RefusedRenamedTo = null, string? DismissedHash = null, DateTimeOffset? PulledAt = null);

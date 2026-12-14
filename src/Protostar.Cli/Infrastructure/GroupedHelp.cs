@@ -8,6 +8,9 @@ namespace Protostar.Cli.Infrastructure;
 /// <summary>A heading in the root help and the top-level commands listed under it, in order.</summary>
 internal sealed record HelpGroup(string Heading, IReadOnlyList<string> Commands);
 
+/// <summary>A section at the end of one top-level command's help: a heading, a sentence, and lines to copy, never wrapped.</summary>
+internal sealed record HelpSection(string Heading, string Text, IReadOnlyList<string> Lines);
+
 /// <summary>An environment variable the root help lists, and what it does.</summary>
 internal sealed record HelpVariable(string Name, string Description);
 
@@ -40,6 +43,13 @@ internal sealed class GroupedHelp : HelpProvider
 
     /// <summary>The command a new user starts with, named under <see cref="Tagline"/> as "Start here"; none when empty.</summary>
     public string StartHere { get; init; } = "";
+
+    /// <summary>A section to end a top-level command's help with, by the command's name.</summary>
+    /// <remarks>
+    /// For lines a person copies from help, such as <c>update</c>'s install lines (cli#326): Spectre wraps option
+    /// descriptions at the terminal's width, which breaks a URL in two, and these are drawn whole however wide.
+    /// </remarks>
+    public IReadOnlyDictionary<string, HelpSection> Sections { get; init; } = new Dictionary<string, HelpSection>();
 
     public override IEnumerable<IRenderable> GetHeader(ICommandModel model, ICommandInfo? command)
     {
@@ -91,6 +101,17 @@ internal sealed class GroupedHelp : HelpProvider
 
     public override IEnumerable<IRenderable> GetFooter(ICommandModel model, ICommandInfo? command)
     {
+        if (command is { Parent: null } && !IsRoot(command) && Sections.TryGetValue(command.Name, out var section))
+        {
+            return
+            [
+                Text.NewLine, new Text($"{section.Heading.ToUpperInvariant()}:", _style?.Header), Text.NewLine,
+                new Padder(new Text(section.Text), new Padding(4, 0, 0, 0)),
+                .. section.Lines.Select(line => new Whole("    " + line, _style?.ChildCommand)),
+                .. base.GetFooter(model, command),
+            ];
+        }
+
         if (!IsRoot(command) || _environment.Count == 0)
             return base.GetFooter(model, command);
 
@@ -101,6 +122,15 @@ internal sealed class GroupedHelp : HelpProvider
         foreach (var variable in _environment)
             grid.AddRow(new Text(variable.Name, _style?.ChildCommand), new Text(variable.Description));
         return [Text.NewLine, new Text("ENVIRONMENT:", _style?.Header), Text.NewLine, grid, .. base.GetFooter(model, command)];
+    }
+
+    // One line drawn as it is, however narrow the terminal, so it can be copied whole (the terminal may fold it, never Spectre).
+    private sealed class Whole(string text, Style? style) : Renderable
+    {
+        protected override Measurement Measure(RenderOptions options, int maxWidth) => new(text.Length, text.Length);
+
+        protected override IEnumerable<Segment> Render(RenderOptions options, int maxWidth) =>
+            [new Segment(text, style ?? Style.Plain), Segment.LineBreak];
     }
 
     // The root help comes with no command, or with the root's default command when the app has one.

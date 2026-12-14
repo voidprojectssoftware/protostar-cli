@@ -671,9 +671,11 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
                 if (stats.TryGetValue(file.Path, out var stat) && file.Version is { } version)
                 {
+                    // A file the registry already had as it is here keeps the time a pull brought it, if one did.
+                    var before = entries.GetValueOrDefault(file.Path);
                     entries[file.Path] = new MemoryLedgerEntry(
-                        stat.Sha256, stat.Size, stat.Modified, version, DateTimeOffset.UtcNow, Dismissed: entries.GetValueOrDefault(file.Path)?.Dismissed,
-                        Id: file.Id ?? entries.GetValueOrDefault(file.Path)?.Id);
+                        stat.Sha256, stat.Size, stat.Modified, version, DateTimeOffset.UtcNow, Dismissed: before?.Dismissed,
+                        Id: file.Id ?? before?.Id, PulledAt: file.Change == "unchanged" && before?.Sha256 == stat.Sha256 ? before.PulledAt : null);
                     if (file.Change == "unchanged")
                         upToDate++;
                     else
