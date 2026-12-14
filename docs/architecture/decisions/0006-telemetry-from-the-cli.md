@@ -191,7 +191,9 @@ to a CLI.
   pool of connections (`OtlpConnections`), so the trace export at exit reuses the connection the probe opened, and the
   HTTP code the first request runs is already compiled. Each exporter has a client of its own over the pool, because an
   OTLP exporter cancels its client's pending requests at shutdown and the two providers shut down at once; the session
-  closes the pool once, after both are done.
+  closes the pool once, after both are done. On the Windows runner (4 CPUs) it took the flush, from the root span's end
+  to its arrival at the collector, from 31 to 34 ms to 26 to 27 ms at the median with nothing else running, and from 56
+  to 87 ms to 40 to 47 ms with eight hooks at once; every span arrived with and without it.
 - **A hook on a slow machine may export nothing.** Building the exporter and the first request to the collector come out
   of the same 300 ms, so where start-up is slow (Windows runners, framework-dependent builds under load) the hook's span
   can be dropped, as this section allows; the pushes a hook starts have 5 s and are unaffected.
