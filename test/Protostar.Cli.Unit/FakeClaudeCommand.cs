@@ -8,6 +8,6 @@ internal sealed class FakeClaudeCommand(string? path = null) : IClaudeCommand
 {
     public string? Find() => path;
 
-    public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir) =>
+    public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null, string? input = null) =>
         throw new InvalidOperationException("Looking for the harness must not run claude.");
 }

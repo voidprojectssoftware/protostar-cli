@@ -1028,7 +1028,7 @@ Back up this machine's Claude Code setup to the registry as this machine's **sna
 servers and its instruction files, entry by entry. Each machine has its own snapshot, and every change to it is a new
 version. Secret values never leave the machine: only their names do. The commands need a registry that lists the
 `config-snapshots` capability, and refuse one that lists none. All of them take `--registry <URL>`. With a read-only
-access token, only `list` and `show` work.
+access token, only `list`, `show`, `diff` and `pull` work.
 
 What a snapshot holds, from Claude Code's files:
 
@@ -1135,6 +1135,80 @@ Different:
 |---|---|
 | `--harness-home <DIR>` | Read this machine's setup from this folder instead of `~/.claude`, when it is a side. |
 | `--json` | Print the [registry's comparison](json-output.md#config-diff). |
+
+### `protostar config pull --machine <MACHINE>` {#config-pull}
+
+Apply another machine's setup to this one. It first shows every entry it would add, change or remove, the conflicts, and
+what it cannot write, then asks. Nothing is written before you answer. It overlays: an entry only this machine has is kept.
+The registry decides what differs, as for `config diff` (it needs the `config-diff` capability); this machine decides what
+to do about it, from its own files and its record of earlier pulls. A read-only access token may pull, since nothing is
+written to the registry.
+
+- **Added, changed:** an entry the other machine has and this one lacks or has differently.
+- **Removed:** only an entry an earlier pull of the same machine wrote, and that is still as that pull left it. So a
+  setting the other machine dropped leaves this one too, and this machine's own extras stay.
+- **Conflicts:** an entry changed here since the last pull of that machine, and changed there too. Both values are shown,
+  and it is written only with `--force`. An entry changed (or removed) only here is kept as it is.
+- **Home folder:** `~` at the start of a path becomes this machine's home, in settings, hooks, MCP servers and scripts.
+  Markdown files (`CLAUDE.md`, commands, output styles) are written as stored.
+- **Secrets:** no secret value comes from the registry, which never has one. An MCP server keeps this machine's `env` and
+  `headers` values, those the other machine does not name included. One this machine lacks is left out, and listed with
+  every other missing value for `protostar config secrets`. A file the other machine held back whole, or a value the
+  registry redacted, is not written.
+- **Tied to the other machine:** an absolute path outside the home folder, a Windows drive path on Linux or macOS, a `.sh`
+  script on Windows or a `.ps1` one elsewhere. These are marked, and in a terminal a second question asks about them
+  (default no). `--yes` writes them too.
+- **Protostar's own hooks and MCP server** are never written or removed: `setup` manages them on each machine.
+
+How it writes: `settings.json` is read, changed key by key, and written through a temporary file, keeping every key the
+pull does not name. A hook entry replaces only the other handlers of its event and matcher. Files are written only under
+`~/.claude/`, with their executable bit. MCP servers go through Claude Code's own command, never by editing
+`~/.claude.json`: `claude mcp add-json --scope user NAME -`, with the JSON on standard input so no secret value is ever
+in the process list (a changed one is removed first with `claude mcp remove --scope user NAME`, and put back if the add
+fails). `claude` runs without the variables that mark a Claude Code session (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`
+and the like), since Claude Code refuses JSON on standard input inside a session; a pull run by an agent still writes. A
+`claude` that will not read standard input gets the JSON as an argument only for a server with no secret value in it;
+any other is listed as not written, with the command to run yourself. A local-scope server (`mcp/PROJECT/NAME`) is
+written with `--scope local`, run in this machine's checkout of the project: a folder Claude Code has been used in that the
+registry places in that project, the main worktree first. With no such checkout it is listed as not written. Without a
+`claude` command, MCP servers are listed with the commands to run, secret values shown as placeholders.
+
+```console
+$ protostar config pull --machine laptop
+Pulling laptop (linux, version 3) onto this machine (windows).
+
+To add:
+  mcp/db  {"args":["--data","~/data"],"type":"stdio","command":"/opt/db/bin/db-mcp"}
+    tied to laptop: a path outside the home folder: /opt/db/bin/db-mcp
+  settings/permissions  {"allow":["Bash(git status)"]}
+
+To change:
+  settings/model
+    this machine  "sonnet"
+    laptop        "opus"
+
+Secret values laptop has and this machine does not (the registry never holds them):
+  settings/env/GITHUB_TOKEN
+Set them here with `protostar config secrets`.
+
+2 to add, 1 to change, 9 already the same.
+Write these 2 changes to this machine? [y/n] (n): y
+Also write the 1 entry tied to laptop (marked above)? [y/n] (n): n
+✓ Pulled laptop's setup, version 3: 1 added, 1 changed.
+  settings/model
+  settings/permissions
+- 1 entry tied to laptop not written, as you chose.
+```
+
+Without a terminal and without `--yes`, it shows the preview, writes nothing and exits `1`. It also exits `1` when a
+conflict is left unwritten or an MCP server could not be written. What each pull wrote is recorded in
+`~/.protostar/config-ledger.json`.
+
+| Option | |
+|---|---|
+| `--harness-home <DIR>` | Apply to the setup in this folder instead of `~/.claude`. `.claude.json` is then read, and `claude` run, with this folder as `CLAUDE_CONFIG_DIR`. |
+| `-y`, `--yes` | Write without asking, the entries tied to the other machine included. Needed without a terminal. |
+| `--force` | In a conflict, write the other machine's side. |
 
 ### `protostar config delete --machine <MACHINE>`
 

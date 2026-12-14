@@ -127,6 +127,44 @@ internal sealed class ConfigDiffCommand : AsyncCommand<ConfigDiffCommand.Setting
             settings.Json, _catalog);
 }
 
+/// <summary><c>protostar config pull --machine M</c>: applies another machine's setup to this one, after a preview and a question.</summary>
+internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Settings>
+{
+    private readonly IConfigurationService _config;
+    private readonly IHarnessCatalog _catalog;
+
+    public ConfigPullCommand(IConfigurationService config, IHarnessCatalog catalog) => (_config, _catalog) = (config, catalog);
+
+    public sealed class Settings : MachineConfigSettings
+    {
+        [CommandOption("--harness-home <DIR>")]
+        [Description("Apply to the Claude Code setup in this folder instead of ~/.claude.")]
+        public string? HarnessHome { get; init; }
+
+        [CommandOption("-y|--yes")]
+        [Description("Write without asking, entries tied to the other machine included. Needed when input is not a terminal.")]
+        public bool Yes { get; init; }
+
+        [CommandOption("--force")]
+        [Description("In a conflict, an entry changed both here and on the other machine since the last pull, write the other machine's side.")]
+        public bool Force { get; init; }
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        var planned = await Waiting.ForAsync(
+            $"Comparing this machine with {settings.Machine} on {Waiting.Registry(settings.Registry)}",
+            () => _config.PlanPullAsync(settings.Registry, settings.HarnessHome, settings.Machine!, cancellation));
+        if (ConfigurationPresenter.RenderPullPlan(planned, settings.Force, _catalog) is { } stopped)
+            return stopped;
+
+        var (exit, flagged) = ConfigurationPresenter.ConfirmPull(planned.Value!, settings.Yes, Console.IsInputRedirected, settings.Force);
+        if (exit is { } code)
+            return code;
+        return ConfigurationPresenter.RenderPulled(_config.ApplyPull(planned.Value!, settings.Force, flagged));
+    }
+}
+
 /// <summary><c>protostar config delete --machine M</c>: drops a machine's snapshot and its history, after asking.</summary>
 internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Settings>
 {
