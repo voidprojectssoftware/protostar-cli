@@ -11,16 +11,42 @@ internal interface IMachineService
     /// <param name="registry">The <c>--registry</c> option.</param>
     /// <param name="cancellationToken">Cancels the requests.</param>
     Task<MachineListResult> ListAsync(string? registry, CancellationToken cancellationToken);
+
+    /// <summary>Renames a machine in the registry: this one, or the one <paramref name="machine"/> names.</summary>
+    /// <remarks>
+    /// The registry keeps one name per machine, and every list, history and search shows it. Renaming this machine also keeps
+    /// the name in <c>machine.json</c>, so its next registration sends it rather than the old one.
+    /// </remarks>
+    /// <param name="registry">The <c>--registry</c> option.</param>
+    /// <param name="name">The new name, trimmed.</param>
+    /// <param name="machine">Another machine's id, the start of it, or its name; <c>null</c> for this machine.</param>
+    /// <param name="cancellationToken">Cancels the requests.</param>
+    Task<MachineRenameResult> RenameAsync(string? registry, string name, string? machine, CancellationToken cancellationToken);
+}
+
+/// <summary>A renamed machine, or why it was not renamed.</summary>
+/// <param name="Before">The machine as the registry had it; <c>null</c> for this machine when it was not registered yet.</param>
+/// <param name="Candidates">The machines <c>--machine</c> could mean, when it was not found or matched several.</param>
+internal sealed record MachineRenameResult(
+    SessionSyncFailure Failure, string? Detail, Uri? Registry, Guid MachineId, RemoteMachine? Before, string Name, bool ThisMachine,
+    IReadOnlyList<RemoteMachine> Candidates)
+{
+    /// <summary>Whether <c>--machine</c> matched no machine, or more than one.</summary>
+    public bool NoMatch => Failure == SessionSyncFailure.None && Detail is not null;
+
+    public bool Renamed => Failure == SessionSyncFailure.None && Detail is null;
 }
 
 /// <summary>One machine and what the registry holds from it.</summary>
 /// <param name="ThisMachine">Whether it is the machine the command runs on.</param>
 /// <param name="Sessions">How many of its sessions the registry holds, up to <see cref="MachineService.SessionLimit"/>; <c>null</c> when that could not be asked.</param>
 /// <param name="Snapshot">Its setup snapshot; <c>null</c> when it has none, or <see cref="MachineListResult.SnapshotsKnown"/> is false.</param>
-/// <param name="MemoryFiles">How many memory files it holds a copy of; <c>null</c> when that could not be asked.</param>
+/// <param name="MemoryFiles">How many memory files it backed up, a version of each at least; <c>null</c> when that could not be asked.</param>
 /// <param name="MemoryProjects">How many projects those files are in.</param>
+/// <param name="MemoryPulled">How many memory files it holds a copy of only because it pulled them: it never backed up a version.</param>
 internal sealed record MachineHoldings(
-    RemoteMachine Machine, bool ThisMachine, int? Sessions, DateTimeOffset? LastSessionAt, RemoteSnapshot? Snapshot, int? MemoryFiles, int MemoryProjects)
+    RemoteMachine Machine, bool ThisMachine, int? Sessions, DateTimeOffset? LastSessionAt, RemoteSnapshot? Snapshot, int? MemoryFiles, int MemoryProjects,
+    int MemoryPulled = 0)
 {
     /// <summary>Whether <see cref="Sessions"/> stopped at the limit, so there are at least that many.</summary>
     public bool MoreSessions => Sessions >= MachineService.SessionLimit;
@@ -99,7 +125,7 @@ internal sealed class MachineService : IMachineService
             ? Task.FromResult<ConfigReply<IReadOnlyList<RemoteSnapshot>>?>(null)
             : SnapshotsAsync();
         var memory = check.Supports(RegistryCapability.Memory) == CapabilitySupport.Missing
-            ? Task.FromResult<Dictionary<Guid, (int Files, int Projects)>?>(null)
+            ? Task.FromResult<Dictionary<Guid, MemoryHeld>?>(null)
             : MemoryByMachineAsync(registry, token, cancellationToken);
         await Task.WhenAll([.. sessions, snapshots, memory]);
 
@@ -112,20 +138,93 @@ internal sealed class MachineService : IMachineService
         var rows = machines.Select((m, i) =>
         {
             var page = sessions[i].Result;
-            var copies = held is null ? ((int, int)?)null : held.GetValueOrDefault(m.Id);
+            var copies = held?.GetValueOrDefault(m.Id) ?? (held is null ? null : new MemoryHeld(0, 0, 0));
             return new MachineHoldings(
                 m, m.Id == thisMachine,
                 page.Ok ? page.Value!.Count : null,
                 page.Ok ? page.Value!.Max(t => t.LastActivityAt) : null,
                 snapshotList?.FirstOrDefault(s => s.MachineId == m.Id),
-                copies?.Item1, copies?.Item2 ?? 0);
+                copies?.Files, copies?.Projects ?? 0, copies?.Pulled ?? 0);
         }).ToList();
         return new MachineListResult(SessionSyncFailure.None, null, registry, rows, SnapshotsKnown: snapshotList is not null);
     }
 
-    // Each machine's live memory copies: how many files, in how many projects. Null when any project could not be read,
-    // since a count missing one project would be wrong without saying so.
-    private async Task<Dictionary<Guid, (int Files, int Projects)>?> MemoryByMachineAsync(Uri registry, string token, CancellationToken cancellationToken)
+    /// <inheritdoc />
+    public async Task<MachineRenameResult> RenameAsync(string? registryOption, string name, string? machine, CancellationToken cancellationToken)
+    {
+        var here = _machine.Get();
+        MachineRenameResult Fail(SessionSyncFailure failure, string? detail, Uri? registry) => new(failure, detail, registry, here.Id, null, name, false, []);
+
+        Uri registry;
+        try
+        {
+            registry = RegistryEndpoint.Resolve(registryOption);
+        }
+        catch (FormatException ex)
+        {
+            return Fail(SessionSyncFailure.InvalidRegistry, ex.Message, null);
+        }
+
+        var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
+        if (lookup is not { State: SessionState.Current, Session: { } session })
+            return Fail(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry);
+        if (lookup.ReadOnly)
+            return Fail(SessionSyncFailure.ReadOnlyToken, null, registry);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Sessions);
+        if (!check.Ok)
+            return Fail(SessionSyncService.CheckFailure(check), check.Detail, registry);
+
+        var listed = await _transcripts.ListMachinesAsync(registry, session.AccessToken, cancellationToken);
+        if (!listed.Ok)
+            return Fail(SessionSyncFailure.RegistryUnreachable, listed.Error, registry);
+
+        // Read again: a token's machine is known only once the registry has described the token, which the session lookup did.
+        here = _machine.Get();
+        var target = here.Id;
+        if (machine is not null)
+        {
+            var matches = Match(listed.Value!, machine.Trim());
+            if (matches.Count != 1)
+            {
+                var detail = matches.Count == 0 ? $"No machine has the id or name '{machine.Trim()}'." : $"'{machine.Trim()}' could mean {matches.Count} machines.";
+                return new MachineRenameResult(SessionSyncFailure.None, detail, registry, Guid.Empty, null, name, false, matches.Count == 0 ? listed.Value! : matches);
+            }
+
+            target = matches[0].Id;
+        }
+
+        var before = listed.Value!.FirstOrDefault(m => m.Id == target);
+        var thisMachine = target == here.Id;
+        var registered = await _transcripts.RegisterMachineAsync(registry, session.AccessToken, target, name, before?.OperatingSystem ?? here.OperatingSystem, cancellationToken);
+        if (!registered.Ok)
+            return Fail(SessionSyncFailure.RegistryUnreachable, registered.Error, registry);
+
+        if (thisMachine)
+        {
+            _machine.Rename(name);
+            _machine.MarkRegistered(registry);
+        }
+
+        return new MachineRenameResult(SessionSyncFailure.None, null, registry, target, before, name, thisMachine, []);
+    }
+
+    // A full id, the start of one (as tables print it), or a name, ignoring case. An exact id wins outright.
+    private static List<RemoteMachine> Match(IReadOnlyList<RemoteMachine> machines, string wanted)
+    {
+        if (Guid.TryParse(wanted, out var id))
+            return [.. machines.Where(m => m.Id == id)];
+        var byName = machines.Where(m => string.Equals(m.Name, wanted, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (byName.Count > 0)
+            return byName;
+        return wanted.Length >= 4
+            ? [.. machines.Where(m => m.Id.ToString().StartsWith(wanted, StringComparison.OrdinalIgnoreCase))]
+            : [];
+    }
+
+    // What each machine holds of the live memory files: those it backed up (sent a version of), in how many projects, and those
+    // it holds only because it pulled them. Null when any project could not be read, since a count missing one project would be
+    // wrong without saying so.
+    private async Task<Dictionary<Guid, MemoryHeld>?> MemoryByMachineAsync(Uri registry, string token, CancellationToken cancellationToken)
     {
         var projects = await _memory.ListMemoryProjectsAsync(registry, token, cancellationToken);
         if (!projects.Ok)
@@ -134,12 +233,23 @@ internal sealed class MachineService : IMachineService
         if (files.Any(f => !f.Ok))
             return null;
 
-        return files
-            .SelectMany(f => f.Value!.Files
-                .Where(file => file.DeletedAt is null)
-                .SelectMany(file => file.Copies.Where(c => c.DeletedAt is null).Select(c => (c.MachineId, Project: f.Value.ProjectId, file.Path)))
-                .Distinct())
-            .GroupBy(c => c.MachineId)
-            .ToDictionary(g => g.Key, g => (g.Count(), g.Select(c => c.Project).Distinct().Count()));
+        var live = files.SelectMany(f => f.Value!.Files.Where(file => file.DeletedAt is null).Select(file => (Project: f.Value.ProjectId, File: file))).ToList();
+        var sent = live
+            .SelectMany(l => l.File.Versions.Where(v => v.MachineId is not null).Select(v => (MachineId: v.MachineId!.Value, l.Project, l.File.Path)))
+            .Distinct()
+            .ToList();
+        var pulled = live
+            .SelectMany(l => l.File.Copies.Where(c => c.DeletedAt is null).Select(c => (c.MachineId, l.Project, l.File.Path)))
+            .Distinct()
+            .Except(sent)
+            .ToList();
+        return sent.Select(s => s.MachineId).Concat(pulled.Select(p => p.MachineId)).Distinct().ToDictionary(
+            m => m,
+            m => new MemoryHeld(
+                sent.Count(s => s.MachineId == m),
+                sent.Where(s => s.MachineId == m).Select(s => s.Project).Distinct().Count(),
+                pulled.Count(p => p.MachineId == m)));
     }
+
+    private sealed record MemoryHeld(int Files, int Projects, int Pulled);
 }

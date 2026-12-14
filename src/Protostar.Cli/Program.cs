@@ -335,6 +335,9 @@ app.Configure(config =>
         machines.SetDefaultCommand<MachinesListCommand>();
         machines.AddCommand<MachinesListCommand>("list")
             .WithDescription("List your machines and what the registry holds from each. The same as `protostar machines`.");
+        machines.AddCommand<MachinesRenameCommand>("rename")
+            .WithDescription("Rename this machine in the registry, or another with --machine. History, sessions, search and every table show the new name.")
+            .WithExample("machines", "rename", "work-laptop");
     }).WithAlias(Named("machine"));
 
     config.AddBranch(Named("configs"), configuration =>

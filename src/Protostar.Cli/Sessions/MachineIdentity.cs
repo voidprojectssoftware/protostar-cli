@@ -15,6 +15,13 @@ internal interface IMachineIdentity
 
     /// <summary>Records that this machine registered with <paramref name="registry"/>.</summary>
     void MarkRegistered(Uri registry);
+
+    /// <summary>Names this machine <paramref name="name"/> from now on, and forgets every registration so the next one sends the name.</summary>
+    /// <remarks>
+    /// Kept in <c>machine.json</c>. A machine that is an access token's keeps its name there by the token's machine id, so it
+    /// outlives the token's name; without one, a token's machine is named after the token.
+    /// </remarks>
+    void Rename(string name);
 }
 
 /// <summary>This machine's id, display name and operating system.</summary>
@@ -27,7 +34,7 @@ internal sealed record MachineInfo(Guid Id, string Name, string OperatingSystem)
 /// <para>
 /// With an access token in use, from <c>PROTOSTAR_TOKEN</c> or stored by <c>auth login --token</c>, the machine is the token's
 /// instead: its id, under its name, so a container made anew for every run is not a new machine each time. Nothing about it is
-/// written to <c>machine.json</c>.
+/// written to <c>machine.json</c> unless it is given a name of its own (<see cref="Rename"/>).
 /// </para>
 /// </remarks>
 internal sealed class MachineIdentity : IMachineIdentity
@@ -55,7 +62,11 @@ internal sealed class MachineIdentity : IMachineIdentity
         // Not known until the registry has described the token, which every command asks before it sends a machine id.
         // An empty id matches no machine.
         if (TokenInUse)
-            return new MachineInfo(_tokens.Current?.MachineId ?? Guid.Empty, _tokens.Current?.Name ?? "this machine", OperatingSystemName());
+        {
+            var id = _tokens.Current?.MachineId ?? Guid.Empty;
+            var chosen = id == Guid.Empty ? null : Existing()?.TokenMachineNames.GetValueOrDefault(id);
+            return new MachineInfo(id, chosen ?? _tokens.Current?.Name ?? "this machine", OperatingSystemName());
+        }
 
         var file = Load();
         return new MachineInfo(file.Id, file.Name, OperatingSystemName());
@@ -80,7 +91,37 @@ internal sealed class MachineIdentity : IMachineIdentity
             Save(file);
     }
 
+    /// <inheritdoc />
+    public void Rename(string name)
+    {
+        var file = Load();
+        if (TokenInUse)
+        {
+            _tokenRegisteredWith.Clear();
+            if (_tokens.Current?.MachineId is { } id && id != Guid.Empty)
+                file.TokenMachineNames[id] = name;
+        }
+        else
+        {
+            file.Name = name;
+            file.RegisteredWith.Clear();
+        }
+
+        Save(file);
+    }
+
     private MachineFile Load()
+    {
+        if (Existing() is { } existing)
+            return existing;
+
+        var created = new MachineFile { Id = Guid.NewGuid(), Name = Environment.MachineName };
+        Save(created);
+        return _cached = created;
+    }
+
+    // The saved identity, or null when there is none yet or it cannot be read. Creates nothing, so a token's machine writes no file.
+    private MachineFile? Existing()
     {
         if (_cached is not null)
             return _cached;
@@ -92,12 +133,10 @@ internal sealed class MachineIdentity : IMachineIdentity
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            // Unreadable: fall through and create a new identity.
+            // Unreadable: the caller creates a new identity.
         }
 
-        var created = new MachineFile { Id = Guid.NewGuid(), Name = Environment.MachineName };
-        Save(created);
-        return _cached = created;
+        return null;
     }
 
     private static void Save(MachineFile file)
@@ -123,5 +162,8 @@ internal sealed class MachineIdentity : IMachineIdentity
         public Guid Id { get; set; }
         public string Name { get; set; } = "unnamed";
         public HashSet<string> RegisteredWith { get; set; } = new(StringComparer.Ordinal);
+
+        /// <summary>Names chosen for access tokens' machines, by machine id: the token's name is the default.</summary>
+        public Dictionary<Guid, string> TokenMachineNames { get; set; } = [];
     }
 }

@@ -207,6 +207,9 @@ internal sealed record RemoteMemoryListedFile
 internal sealed record RemoteMemoryVersion
 {
     [JsonPropertyName("version")] public int Version { get; init; }
+
+    /// <summary>The machine that sent it; <c>null</c> from a registry that does not say.</summary>
+    [JsonPropertyName("machineId")] public Guid? MachineId { get; init; }
 }
 
 /// <summary>A project's memory files with their content, as the registry answers it.</summary>
