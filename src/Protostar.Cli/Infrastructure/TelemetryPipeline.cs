@@ -42,9 +42,16 @@ internal static class TelemetryPipeline
     /// <param name="isHook">Whether this is a hook, the only kind of process that asks (<see cref="Probe"/>): a hook runs on every tool use, and a command or a background push can afford its whole deadline.</param>
     public static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot, bool isHook)
     {
-        var asked = Stopwatch.GetTimestamp();
         var protocol = Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable));
-        var probe = isHook && protocol == OtlpExportProtocol.HttpProtobuf ? Task.Run(() => Probe(endpoint, deadline)) : null;
+        // One pool of connections for the probe and both exporters (cli#302), so the probe warms what the flush uses.
+        return Start(endpoint, deadline, hasRoot, isHook, protocol, protocol == OtlpExportProtocol.HttpProtobuf ? new OtlpConnections(deadline) : null);
+    }
+
+    /// <summary>As <see cref="Start(TelemetryEndpoint, TimeSpan, bool, bool)"/>, with the protocol and the shared connections given (a test's stand-in).</summary>
+    internal static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot, bool isHook, OtlpExportProtocol protocol, OtlpConnections? connections)
+    {
+        var asked = Stopwatch.GetTimestamp();
+        var probe = isHook && connections is not null ? Task.Run(() => Probe(connections, endpoint)) : null;
 
         // mcp has no root: the MCP SDK's server span for each request is the root of its own trace (ADR 0006).
         string[] sources = hasRoot ? [CliActivity.SourceName] : [CliActivity.SourceName, McpSourceName];
@@ -52,17 +59,17 @@ internal static class TelemetryPipeline
             .SetResourceBuilder(Resource())
             .AddSource(sources)
             .AddHttpClientInstrumentation(options => options.FilterHttpRequestMessage = UntracedHttp.IsTraced)
-            .AddOtlpExporter(options => Configure(options, endpoint, protocol, "v1/traces", deadline))
+            .AddOtlpExporter(options => Configure(options, endpoint, protocol, "v1/traces", deadline, connections))
             .Build());
 
         var loggers = Task.Run(() => LoggerFactory.Create(logging => logging.AddOpenTelemetry(options =>
         {
             options.SetResourceBuilder(Resource());
             options.IncludeFormattedMessage = true;
-            options.AddOtlpExporter(exporter => Configure(exporter, endpoint, protocol, "v1/logs", deadline));
+            options.AddOtlpExporter(exporter => Configure(exporter, endpoint, protocol, "v1/logs", deadline, connections));
         })).Prepared());
 
-        return new Session(tracer, loggers, deadline, hasRoot, probe, asked);
+        return new Session(tracer, loggers, deadline, hasRoot, probe, asked, connections);
     }
 
     /// <summary>Whether the collector answers at all: sends it an empty trace export and says whether any HTTP answer came back.</summary>
@@ -74,16 +81,20 @@ internal static class TelemetryPipeline
     /// URL and the configured headers), over <see cref="UntracedHttp"/>, so it makes no span and carries no trace context.
     /// </para>
     /// <para>
-    /// False when the connection is refused, unreachable or reset, or nothing comes back within <paramref name="deadline"/>.
+    /// It goes over the connections the exporters use (<see cref="OtlpConnections"/>, cli#302), and reads the whole
+    /// answer, so once it is answered the connection is back in the pool, open, for the flush at exit.
+    /// </para>
+    /// <para>
+    /// False when the connection is refused, unreachable or reset, or nothing comes back within the deadline (the clients' timeout).
     /// Only for a hook, and only with <c>http/protobuf</c>; otherwise there is no question, and the process waits its whole
     /// deadline at exit.
     /// </para>
     /// </remarks>
-    internal static async Task<bool> Probe(TelemetryEndpoint endpoint, TimeSpan deadline)
+    internal static async Task<bool> Probe(OtlpConnections connections, TelemetryEndpoint endpoint)
     {
         try
         {
-            using var http = new HttpClient(UntracedHttp.Handler()) { Timeout = deadline };
+            using var http = connections.Client();
             using var request = new HttpRequestMessage(HttpMethod.Post, SignalEndpoint(endpoint.Endpoint, OtlpExportProtocol.HttpProtobuf, "v1/traces"))
             {
                 Content = new ByteArrayContent([]),
@@ -92,7 +103,7 @@ internal static class TelemetryPipeline
             foreach (var (name, value) in HeaderPairs(ProbeHeaders(endpoint)))
                 request.Headers.TryAddWithoutValidation(name, value);
 
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            using var response = await http.SendAsync(request).ConfigureAwait(false);
             return true;
         }
         catch (Exception)
@@ -206,11 +217,16 @@ internal static class TelemetryPipeline
         .AddService(ServiceName, serviceVersion: CliInfo.Version, autoGenerateServiceInstanceId: false)
         .AddTelemetrySdk();
 
-    private static void Configure(OtlpExporterOptions options, TelemetryEndpoint endpoint, OtlpExportProtocol protocol, string signalPath, TimeSpan deadline)
+    private static void Configure(OtlpExporterOptions options, TelemetryEndpoint endpoint, OtlpExportProtocol protocol, string signalPath, TimeSpan deadline, OtlpConnections? connections = null)
     {
         options.Protocol = protocol;
         options.Endpoint = SignalEndpoint(endpoint.Endpoint, protocol, signalPath);
         options.TimeoutMilliseconds = (int)deadline.TotalMilliseconds;
+
+        // A client of its own over the shared connections, whose timeout is the deadline (the exporter reads its
+        // timeout from the client it is given). Never one client for both exporters: OtlpConnections says why.
+        if (connections is not null)
+            options.HttpClientFactory = connections.Client;
 
         // Headers go with the endpoint they were configured with. From the variable, the exporter has already read
         // OTEL_EXPORTER_OTLP_HEADERS. From config.json, telemetry.headers replace them, or none: a key meant for the
@@ -261,6 +277,7 @@ internal static class TelemetryPipeline
         private readonly bool _hasRoot;
         private readonly Task<bool>? _probe;
         private readonly long _asked;
+        private readonly OtlpConnections? _connections;
         private Activity? _root;
         private ILogger? _log;
         private string _command = "";
@@ -268,8 +285,10 @@ internal static class TelemetryPipeline
 
         /// <param name="probe">Whether the collector answered <see cref="Probe"/>, or <c>null</c> when it was not asked.</param>
         /// <param name="asked">When it was asked, as a <see cref="Stopwatch"/> timestamp.</param>
-        public Session(Task<TracerProvider> tracer, Task<ILoggerFactory> loggers, TimeSpan deadline, bool hasRoot, Task<bool>? probe, long asked)
+        /// <param name="connections">The connections the probe and the exporters share, disposed here once both providers are done, or <c>null</c> with <c>grpc</c>.</param>
+        public Session(Task<TracerProvider> tracer, Task<ILoggerFactory> loggers, TimeSpan deadline, bool hasRoot, Task<bool>? probe, long asked, OtlpConnections? connections)
         {
+            _connections = connections;
             _tracer = tracer;
             _loggers = loggers;
             _deadline = deadline;
@@ -371,6 +390,13 @@ internal static class TelemetryPipeline
             catch (AggregateException)
             {
                 // A provider that failed to build or to shut down has nothing more to send.
+            }
+            finally
+            {
+                // The shared connections close once both providers are done with them. An export still running at the
+                // deadline keeps them, and the process exits under it: closing them would only fail that export early.
+                if (sent.IsCompleted)
+                    _connections?.Dispose();
             }
         }
 
