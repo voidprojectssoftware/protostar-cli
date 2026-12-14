@@ -1187,18 +1187,25 @@ Every subcommand takes these, except that `show` reads only the registry and has
 
 Some memory folders are reported as skipped rather than backed up:
 
-- a folder whose transcripts record no working directory (or that has none), since
-  its project cannot be known. A folder with no transcript of its own borrows one
-  from a worktree or subfolder session only when that session's checkout is the
-  one the folder is named after. A folder that `memory pull` (or `sync`) wrote is
-  recognised without a transcript: pull records which checkout it wrote it for, and
-  that record is used while the checkout is still there and still the same repo
-  (same root commit, or with none, the same remotes). If it was moved, deleted or
-  replaced, the folder is skipped and the message names the checkout. A transcript
-  always wins over the record, and a folder pulled by protostar 0.5.0 or earlier
-  has no record until it is pulled again;
+- a folder whose project cannot be known. A folder with no transcript of its own
+  borrows one from a worktree or subfolder session only when that session's
+  checkout is the one the folder is named after. A folder that `memory pull` (or
+  `sync`) wrote, or that a push once backed up, is recognised without a
+  transcript: protostar records which git checkout it was for, and that record is
+  used while the checkout is still there and still the same repo (same root
+  commit, or with none, the same remotes). If it was moved, deleted or replaced,
+  the folder is skipped and the message names the checkout. A transcript always
+  wins over the record. Last, since Claude Code deletes old transcripts but never
+  memory, protostar looks on disk for the directory the folder is named after,
+  encoding real paths the way the harness does (never decoding the name): exactly
+  one match is used, and when the name fits more than one (`/tmp/x/my-repo` and
+  `/tmp/x/my/repo`) the folder is skipped and the message names them. The capture
+  hooks never look on disk;
 - a second memory folder of the same checkout: worktrees share their main
-  worktree's memory, which is backed up once;
+  worktree's memory, which is backed up once. Nothing is lost, so these are not
+  named one by one: `memory push` and `memory status` count them on one line,
+  `setup` and `sync` say nothing, and `memory list --json` lists them with
+  `kind` `shared`;
 - any file over 256 KiB. Memory notes are a few KiB; the limit only stops something
   that is not a note.
 

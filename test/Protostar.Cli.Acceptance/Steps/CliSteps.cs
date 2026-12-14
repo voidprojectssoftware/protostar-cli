@@ -192,6 +192,7 @@ public sealed partial class CliSteps : IDisposable
     {
         var record = Assert.Single(JsonNode.Parse(Result.StandardOutput)!.AsArray())!;
         Assert.Equal("skippedFolder", record["type"]!.GetValue<string>());
+        Assert.Equal("unknown", record["kind"]!.GetValue<string>());
         Assert.Equal("-fixture-project", record["folder"]!.GetValue<string>());
         Assert.False(string.IsNullOrWhiteSpace(record["reason"]!.GetValue<string>()));
     }

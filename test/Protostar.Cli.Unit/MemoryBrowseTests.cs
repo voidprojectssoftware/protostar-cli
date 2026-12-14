@@ -34,7 +34,7 @@ public sealed class MemoryBrowseTests : IDisposable
     {
         var api = new RegistryApi(_registry);
         var sut = new MemorySyncService(
-            new Catalog(_harness), new Tokens(() => SessionLookups.Of(_token)), new RegistryCapabilities(api), api, api, _ledger, _machine, new NotGit(), api);
+            new Catalog(_harness), new Tokens(() => SessionLookups.Of(_token)), new RegistryCapabilities(api), api, api, _ledger, _machine, new NotGit(), api, new EncodedDirectorySearch([_root], Directory.EnumerateDirectories));
         return sut.ListAsync(new MemoryListRequest(Registry, _root, project, local, directory), CancellationToken.None);
     }
 
@@ -124,6 +124,16 @@ public sealed class MemoryBrowseTests : IDisposable
         var skipped = Assert.Single(result.Skipped);
         Assert.Equal("-src-orphan", skipped.Folder);
         Assert.Contains("No transcript records", skipped.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_skipped_folders_json_record_says_whether_it_is_a_worktree_share_or_of_an_unknown_project()
+    {
+        var shared = MemoryJson.SkippedRecord(new SkippedMemoryFolder("-src-beta-wt", "shares") { Shared = true });
+        var unknown = MemoryJson.SkippedRecord(new SkippedMemoryFolder("-src-orphan", "unknown"));
+
+        Assert.Equal(("skippedFolder", "shared"), (shared["type"]!.GetValue<string>(), shared["kind"]!.GetValue<string>()));
+        Assert.Equal(("skippedFolder", "unknown"), (unknown["type"]!.GetValue<string>(), unknown["kind"]!.GetValue<string>()));
     }
 
     [Fact]

@@ -771,6 +771,18 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
+    public async Task A_worktree_memory_folder_that_shares_its_checkouts_is_not_named_and_level_is_still_claimed()
+    {
+        _memory.Skipped.Add(new SkippedMemoryFolder("-src-repo-wt", "/src/repo shares one memory folder; it is backed up from -src-repo.") { Shared = true });
+
+        var summary = await QuietSummary();
+
+        Assert.DoesNotContain("-src-repo-wt", summary);
+        Assert.Contains("level with the registry", summary);
+        Assert.DoesNotContain("-src-repo-wt", StepText(SetupStep.Memory, summaryFollows: false));
+    }
+
+    [Fact]
     public async Task Registry_memory_with_no_checkout_here_is_named_and_level_is_not_claimed()
     {
         _memory.NotHere.Add(new MemoryPullAbsent(Guid.NewGuid(), "other-app", 3));
