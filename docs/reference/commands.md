@@ -954,6 +954,73 @@ still backs a dismissed copy up as a separate agent.
 | `--personal-only` | Only personal agents. |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
+## `protostar config`
+
+Back up this machine's Claude Code setup to the registry as this machine's **snapshot**: its settings, its hooks, its MCP
+servers and its instruction files, entry by entry. Each machine has its own snapshot, and every change to it is a new
+version. Secret values never leave the machine: only their names do. The commands need a registry that lists the
+`config-snapshots` capability, and refuse one that lists none. All of them take `--registry <URL>`. With a read-only
+access token, only `list` and `show` work.
+
+What a snapshot holds, from Claude Code's files:
+
+| Entry | From | Rule |
+|---|---|---|
+| `settings/KEY` | `~/.claude/settings.json` | One entry per top-level key. `hooks` and `env` are split, below. |
+| `settings/env/NAME` | the `env` block of the settings | The name only. The value is never read into the snapshot, whatever it is. |
+| `hooks/EVENT/MATCHER` | the `hooks` block of the settings | One entry per event and matcher (empty for a hook with no matcher). Protostar's own capture hooks are left out: `setup` manages them on each machine. |
+| `mcp/NAME` | the `mcpServers` object of `~/.claude.json` | Every `env` and `headers` value is held back, by name. The server that runs `protostar mcp` is left out. Nothing else in that file is read, and it is never written. |
+| `file/PATH` | under `~/.claude/` | `CLAUDE.md`, `keybindings.json`, `commands/**/*.md`, `output-styles/**/*.md`, and any file under `~/.claude/` that a hook or the status line names. A command naming a file outside `~/.claude/` is kept as a command; that file is not taken. A file over 1 MiB is left out, with a note. |
+
+Never taken: `settings.local.json`, `.credentials.json`, `skills/` and `agents/` (they have their own commands),
+`projects/`, `plugins/`, history, sessions and caches.
+
+Before anything is sent:
+
+- **Held back always:** every `env` value, and every MCP server's `env` and `headers` value. The entry keeps its name,
+  with `{"heldBack": true}` where the value was.
+- **Held back when it looks like a secret:** any other string, MCP `args` included, that matches the same patterns the
+  registry redacts (a GitHub token, a `password=` assignment, a private key). It becomes
+  `{"heldBack": true, "secretType": "github-token"}` in place.
+- **A file that holds a secret is held back whole:** its name is sent, its bytes are not. Move the secret into an
+  environment variable the script reads, and the script is backed up on the next push.
+- **The home folder is stored as `~`,** in every setting and text file, with either separator, so `/home/me/x` and
+  `C:\Users\Me\x` are stored as `~/x` and `~\x`.
+
+The registry checks every value again and refuses, by entry and pattern type, anything that should have been held back.
+
+### `protostar config push`
+
+Back up this machine's setup as its snapshot. When the registry already holds the same entries, nothing is sent:
+
+```console
+$ protostar config push
+✓ Backed up this machine's Claude Code setup as version 3, 17 entries.
+  Kept on this machine, sent by name only: file/hooks/deploy.sh (github-token), mcp/github/env/GITHUB_TOKEN (env), settings/env/EDITOR (env).
+$ protostar config push
+✓ Already backed up: this machine's Claude Code setup is version 3, 17 entries.
+```
+
+| Option | |
+|---|---|
+| `--harness-home <DIR>` | Read Claude Code's setup from this folder instead of `~/.claude`. `.claude.json` is then read from inside it. |
+
+### `protostar config list`
+
+List every machine's snapshot: the machine, its operating system, the version and how many entries it has. This machine
+is marked. `--json` prints [one record per snapshot](json-output.md#config-list-and-config-show).
+
+### `protostar config show --machine <MACHINE>`
+
+Show a machine's snapshot, entry by entry, with held-back values as `held back` and secrets redacted. `MACHINE` is a
+name or an id, as `list` shows them; a name more than one machine has is refused, with their ids. `--version N` shows an
+earlier version. `--json` prints the [document](json-output.md#config-list-and-config-show).
+
+### `protostar config delete --machine <MACHINE>`
+
+Delete a machine's snapshot and every version of it, after asking (`--yes` to skip the question). The machine stays
+registered, its own files are not touched, and its next push starts again at version 1.
+
 ## `protostar cluster`
 
 Group some of your skills, agents and projects under a name. A cluster holds references: a member that is renamed

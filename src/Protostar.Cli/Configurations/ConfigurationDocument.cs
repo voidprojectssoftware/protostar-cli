@@ -140,11 +140,11 @@ internal sealed class ConfigurationDocument
     };
 
     /// <summary>A regex matching <paramref name="home"/> as a whole path, with either separator.</summary>
-    /// <remarks>Not inside a longer name: <c>/home/me</c> does not match in <c>/home/meg</c> or <c>/x/home/me</c>.</remarks>
+    /// <remarks>Not inside a longer name: <c>/home/me</c> does not match in <c>/home/meg</c>, <c>/home/me.old</c> or <c>/x/home/me</c>, but does before a full stop.</remarks>
     internal static Regex HomePattern(string home, bool ignoreCase)
     {
         var options = RegexOptions.CultureInvariant | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None);
-        return new Regex($@"(?<![\w.\-\\/~]){ClaudeCodeHarness.AnySeparator(home.TrimEnd('/', '\\'))}(?![\w.\-])", options, TimeSpan.FromSeconds(1));
+        return new Regex($@"(?<![\w.\-\\/~]){ClaudeCodeHarness.AnySeparator(home.TrimEnd('/', '\\'))}(?![\w\-]|\.[\w\-])", options, TimeSpan.FromSeconds(1));
     }
 
     // Text files with the home folder as ~; bytes that are not UTF-8 text are sent as they are.

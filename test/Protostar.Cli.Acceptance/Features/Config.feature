@@ -1,0 +1,28 @@
+Feature: Backing up this machine's Claude Code setup
+  As a developer with more than one machine
+  I want protostar config
+  So that my setup is in my registry, with its secret values left on this machine
+
+  Scenario: config --help lists its commands
+    When I run protostar with "config --help"
+    Then the exit code is 0
+    And the output contains "push"
+    And the output contains "list"
+    And the output contains "show"
+    And the output contains "delete"
+
+  Scenario: A registry without snapshots is refused by name before anything is sent
+    Given I am signed in to a registry whose capabilities are "skills,sessions"
+    When I run protostar with "config push --registry {registry}"
+    Then the exit code is 1
+    And the output contains "too old"
+    And the registry was asked only for its capabilities
+
+  Scenario: Listing needs a sign-in
+    When I run protostar with "config list --registry https://unused.invalid"
+    Then the exit code is 1
+    And the output contains "Not logged in"
+
+  Scenario: show and delete name the machine
+    When I run protostar with "config show"
+    Then the output contains "--machine"
