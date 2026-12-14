@@ -331,7 +331,7 @@ public sealed class ClusterSyncTests : IDisposable
         _clusters.Asked = 0;
 
         await HookSkill("brew");
-        await new CaptureService(SkillPush(), background, AgentPush(), new FakeClusterChoice { Hook = Choice().ForHook(RegistryUrl) })
+        await new CaptureService(SkillPush(), background, AgentPush(), new FakeClusterChoice { Hook = Choice().ForHook(RegistryUrl) }, new SessionCaptureTests.FakeConfiguration())
             .HandleAsync("SessionEnd", "{}", CancellationToken.None);
 
         Assert.Equal(0, _clusters.Asked);

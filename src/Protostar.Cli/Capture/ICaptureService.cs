@@ -32,10 +32,10 @@ internal enum CaptureAction
     SessionHandedOff,
 
     /// <summary>
-    /// Only changed custom agents were handed to a background push (a <c>SessionEnd</c> with no transcript to back up);
-    /// <see cref="CaptureResult.AgentsHandedOff"/> says how many.
+    /// Only changed custom agents, or this machine's changed setup, were handed to background pushes (a <c>SessionEnd</c> with
+    /// no transcript to back up); <see cref="CaptureResult.AgentsHandedOff"/> and <see cref="CaptureResult.SetupHandedOff"/> say which.
     /// </summary>
-    AgentsHandedOff,
+    ChangesHandedOff,
 
     /// <summary>The event looked actionable but could not be handled (bad payload, timeout, error).</summary>
     Failed,
@@ -47,4 +47,8 @@ internal enum CaptureAction
 /// <param name="Push">The push run for <see cref="CaptureAction.SkillBackedUp"/>; <c>null</c> otherwise.</param>
 /// <param name="Message">Why the capture was ignored or failed; <c>null</c> on success.</param>
 /// <param name="AgentsHandedOff">At <c>SessionEnd</c>, how many changed custom agents were handed to a background push.</param>
-internal sealed record CaptureResult(CaptureAction Action, string? SkillName, SkillPushRunResult? Push, string? Message, int AgentsHandedOff = 0);
+internal sealed record CaptureResult(CaptureAction Action, string? SkillName, SkillPushRunResult? Push, string? Message, int AgentsHandedOff = 0)
+{
+    /// <summary>At <c>SessionEnd</c>, whether this machine's changed setup was handed to a background push.</summary>
+    public bool SetupHandedOff { get; init; }
+}

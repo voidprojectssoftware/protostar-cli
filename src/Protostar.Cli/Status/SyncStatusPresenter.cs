@@ -172,6 +172,7 @@ internal static class SyncStatusPresenter
         CaptureKind.Skills => "Skills",
         CaptureKind.Sessions => "Sessions",
         CaptureKind.Agents => "Agents",
+        CaptureKind.Configuration => "Setup",
         _ => "Memory",
     };
 
@@ -204,6 +205,7 @@ internal static class SyncStatusPresenter
         SyncProblem.SignInUnreadable => status.SignInProblem!,
         SyncProblem.ClusterUnusable => $"{status.Cluster!.Problem} Until then skills, agents and memory do not sync.",
         SyncProblem.AgentsFailing => $"Agent backups are failing{Hint(status, CaptureKind.Agents)}",
+        SyncProblem.ConfigurationFailing => $"Backups of this machine's setup are failing{Hint(status, CaptureKind.Configuration)}",
         _ => "Sessions whose backup failed are waiting to be retried. Run `protostar sessions push` to retry them now.",
     };
 

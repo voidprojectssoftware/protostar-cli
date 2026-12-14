@@ -24,7 +24,7 @@ public sealed class SessionCaptureTests : IDisposable
     public async Task Stop_hands_the_named_transcript_to_a_throttled_background_push()
     {
         var background = new FakeBackground();
-        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice());
+        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), new SessionCaptureTests.FakeConfiguration());
 
         var result = await sut.HandleAsync("Stop", Payload("Stop"), CancellationToken.None);
 
@@ -37,7 +37,7 @@ public sealed class SessionCaptureTests : IDisposable
     public async Task SessionEnd_hands_off_without_a_throttle()
     {
         var background = new FakeBackground();
-        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice());
+        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), new SessionCaptureTests.FakeConfiguration());
 
         await sut.HandleAsync("SessionEnd", Payload("SessionEnd"), CancellationToken.None);
 
@@ -48,7 +48,7 @@ public sealed class SessionCaptureTests : IDisposable
     public async Task A_payload_without_a_transcript_is_ignored()
     {
         var background = new FakeBackground();
-        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice());
+        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), new SessionCaptureTests.FakeConfiguration());
 
         var result = await sut.HandleAsync("Stop", """{"session_id":"s"}""", CancellationToken.None);
 
@@ -59,7 +59,7 @@ public sealed class SessionCaptureTests : IDisposable
     [Fact]
     public async Task A_push_that_cannot_start_is_logged_and_the_hook_still_exits_0()
     {
-        var sut = new CaptureService(new NoSkills(), new FakeBackground { Failure = new System.ComponentModel.Win32Exception("no such file") }, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice());
+        var sut = new CaptureService(new NoSkills(), new FakeBackground { Failure = new System.ComponentModel.Win32Exception("no such file") }, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), new SessionCaptureTests.FakeConfiguration());
         var logged = new List<string>();
 
         var result = await sut.HandleAsync("SessionEnd", Payload("SessionEnd"), CancellationToken.None);
@@ -196,6 +196,47 @@ public sealed class SessionCaptureTests : IDisposable
                 throw Failure;
             AgentsStarted.Add(projectStart);
         }
+
+        public int ConfigurationStarted { get; private set; }
+
+        public void StartConfiguration()
+        {
+            if (Failure is not null)
+                throw Failure;
+            ConfigurationStarted++;
+        }
+    }
+
+    /// <summary>A setup that changed or did not, as <see cref="Changed"/> says; nothing else is used by the hook.</summary>
+    internal sealed class FakeConfiguration : Protostar.Cli.Configurations.IConfigurationService
+    {
+        public bool SetupChanged { get; init; }
+
+        public Exception? Failure { get; init; }
+
+        public int Asked { get; private set; }
+
+        public bool Changed(string? registry, string? harnessHome)
+        {
+            Asked++;
+            return Failure is null ? SetupChanged : throw Failure;
+        }
+
+        public Task<Protostar.Cli.Configurations.ConfigRun<Protostar.Cli.Configurations.ConfigPush>> PushAsync(string? registry, string? harnessHome, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Protostar.Cli.Configurations.ConfigRun<IReadOnlyList<Protostar.Cli.Registry.RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Protostar.Cli.Configurations.ConfigRun<Protostar.Cli.Registry.SnapshotContent>> ShowAsync(string? registry, string machine, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Protostar.Cli.Configurations.ConfigRun<Protostar.Cli.Registry.RemoteSnapshot>> FindAsync(string? registry, string machine, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Protostar.Cli.Configurations.ConfigRun<Protostar.Cli.Registry.ConfigDiff>> DiffAsync(string? registry, string? harnessHome, IReadOnlyList<string> machines, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Protostar.Cli.Configurations.ConfigRun<Protostar.Cli.Configurations.PullPlan>> PlanPullAsync(string? registry, string? harnessHome, string machine, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Protostar.Cli.Configurations.ConfigPulled ApplyPull(Protostar.Cli.Configurations.PullPlan plan, bool force, bool flagged) => throw new NotSupportedException();
+
+        public Task<Protostar.Cli.Configurations.ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class NoSkills : ISkillPushService

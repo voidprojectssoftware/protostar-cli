@@ -16,6 +16,19 @@ internal interface IConfigurationService
     /// <param name="cancellationToken">Cancels the push.</param>
     Task<ConfigRun<ConfigPush>> PushAsync(string? registry, string? harnessHome, CancellationToken cancellationToken);
 
+    /// <summary>Whether this machine's setup changed since it was last backed up to <paramref name="registry"/>, read from disk and the ledger alone.</summary>
+    /// <param name="registry">The <c>--registry</c> option; <c>null</c> for the registry hooks use.</param>
+    /// <param name="harnessHome">The <c>--harness-home</c> option.</param>
+    /// <remarks>
+    /// For the <c>SessionEnd</c> hook, which must not wait on the network: no request is made. <c>false</c> when Claude Code is not
+    /// on this machine. <c>true</c> when the setup was never backed up here, or was last backed up by a CLI that kept no fingerprint.
+    /// The fingerprint is <see cref="ConfigurationDocument"/>'s hash with local-scope MCP servers keyed by folder rather than by
+    /// project, since only the registry can place them; so a folder the registry gains a project for later is noticed by the
+    /// next <c>config push</c> or <c>sync</c>, not by the hook.
+    /// </remarks>
+    /// <exception cref="FormatException">The registry URL is not valid.</exception>
+    bool Changed(string? registry, string? harnessHome);
+
     /// <summary>Every machine's snapshot.</summary>
     Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken);
 
@@ -191,8 +204,11 @@ internal sealed partial class ConfigurationService : IConfigurationService
                 return new ConfigReply<ConfigPush>(default, built.Refusal, false);
             var (document, local) = built.Value!;
 
-            ConfigPush Pushed(bool sent, bool created, int version) =>
-                new(sent, created, version, document.EntryCount, document.HeldBack, [.. read.Notes, .. local.Notes], machine, local.Skipped);
+            ConfigPush Pushed(bool sent, bool created, int version)
+            {
+                _ledger.RecordPushed(registry, location.ConfigDir, Fingerprint(read), version);
+                return new(sent, created, version, document.EntryCount, document.HeldBack, [.. read.Notes, .. local.Notes], machine, local.Skipped);
+            }
 
             // The registry's hash of its current version is this machine's own when nothing changed: then nothing is sent.
             var listed = await _api.ListSnapshotsAsync(registry, token, cancellationToken);
@@ -209,6 +225,22 @@ internal sealed partial class ConfigurationService : IConfigurationService
                 : new ConfigReply<ConfigPush>(default, pushed.Refusal, false);
         }, cancellationToken);
     }
+
+    /// <inheritdoc />
+    public bool Changed(string? registry, string? harnessHome)
+    {
+        if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
+            return false;
+        return _ledger.Pushed(RegistryEndpoint.Resolve(registry), location.ConfigDir) != Fingerprint(configuration.ReadConfiguration(location));
+    }
+
+    /// <summary>What <see cref="Changed"/> compares: the document's hash, built by a push's rules, with each local-scope MCP server under its folder.</summary>
+    /// <remarks>Kept on this machine only, so the folder may be in it.</remarks>
+    internal static string Fingerprint(HarnessConfiguration read) =>
+        ConfigurationDocument.Build(Harness, read with
+        {
+            Entries = [.. read.Entries, .. read.LocalMcpServers.Select(s => new HarnessConfigurationEntry($"local/{s.Folder}/{s.Name}", LocalMcpServers.Kind, s.Definition))],
+        }, ignoreCase: OperatingSystem.IsWindows()).Hash;
 
     /// <inheritdoc />
     public Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken) =>

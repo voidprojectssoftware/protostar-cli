@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Skills;
 
 namespace Protostar.Cli.Capture;
@@ -24,7 +25,9 @@ namespace Protostar.Cli.Capture;
 /// ledger in process (<see cref="IAgentPushService.Changed"/>), with no network call, and hands a detached
 /// <c>agents push</c> the work only when one changed (ADR 0003). On a machine that keeps to a cluster, the
 /// <see cref="ClusterFilter"/> both pushes are given decides what goes, and a session goes whatever the cluster.
-/// No new hook is installed: <c>SessionEnd</c> already is.
+/// <c>SessionEnd</c> likewise compares this machine's setup with the fingerprint of its last backup
+/// (<see cref="IConfigurationService.Changed"/>) and starts a detached <c>config push</c> only when it changed; no cluster
+/// filters it. No new hook is installed: <c>SessionEnd</c> already is.
 /// </remarks>
 internal sealed class CaptureService : ICaptureService
 {
@@ -42,9 +45,11 @@ internal sealed class CaptureService : ICaptureService
     private readonly IBackgroundPush _background;
     private readonly IAgentPushService _agents;
     private readonly IClusterChoice _clusters;
+    private readonly IConfigurationService _configuration;
 
-    public CaptureService(ISkillPushService push, IBackgroundPush background, IAgentPushService agents, IClusterChoice clusters)
+    public CaptureService(ISkillPushService push, IBackgroundPush background, IAgentPushService agents, IClusterChoice clusters, IConfigurationService configuration)
     {
+        _configuration = configuration;
         _push = push;
         _background = background;
         _agents = agents;
@@ -88,24 +93,27 @@ internal sealed class CaptureService : ICaptureService
 
     // Hands the session named by the payload's transcript_path (and its subagents) to a detached push, so the
     // harness is not kept waiting for the upload. Stop fires after every reply, so it is throttled; SessionEnd
-    // always runs.
+    // always runs, and also hands off changed agents and a changed setup.
     private CaptureResult HandOffSession(string hookEvent, string payload)
     {
-        var agents = hookEvent == "SessionEnd" ? HandOffAgents(payload) : new AgentHandOff(0, null);
+        var agents = hookEvent == "SessionEnd" ? HandOffAgents(payload) : new HandOff(0, null);
         if (agents.Error is { } agentError)
             return new CaptureResult(CaptureAction.Failed, null, null, agentError);
+        var setup = hookEvent == "SessionEnd" ? HandOffSetup() : new HandOff(0, null);
+        if (setup.Error is { } setupError)
+            return new CaptureResult(CaptureAction.Failed, null, null, setupError);
 
         if (ReadString(payload, "transcript_path") is not { } transcriptPath || !File.Exists(transcriptPath))
         {
-            return agents.Started > 0
-                ? new CaptureResult(CaptureAction.AgentsHandedOff, null, null, null, agents.Started)
+            return agents.Started > 0 || setup.Started > 0
+                ? new CaptureResult(CaptureAction.ChangesHandedOff, null, null, null, agents.Started) { SetupHandedOff = setup.Started > 0 }
                 : Ignore(null, "No transcript to back up.");
         }
 
         try
         {
             _background.Start(transcriptPath, hookEvent == "Stop" ? StopThrottle : null);
-            return new CaptureResult(CaptureAction.SessionHandedOff, null, null, null, agents.Started);
+            return new CaptureResult(CaptureAction.SessionHandedOff, null, null, null, agents.Started) { SetupHandedOff = setup.Started > 0 };
         }
         catch (Exception ex)
         {
@@ -115,7 +123,7 @@ internal sealed class CaptureService : ICaptureService
     }
 
     // Hashes the session's agents against the ledger (no network) and starts a detached push when any changed.
-    private AgentHandOff HandOffAgents(string payload)
+    private HandOff HandOffAgents(string payload)
     {
         var cwd = ReadString(payload, "cwd") is { } dir && Directory.Exists(dir) ? dir : null;
         try
@@ -124,18 +132,36 @@ internal sealed class CaptureService : ICaptureService
             var changed = _agents.Changed(harnessHome: null, projectStart: cwd, registry: null)
                 .Where(a => cluster?.LeavesAlone(LocalItem.Of(a)) != true).ToList();
             if (changed.Count == 0)
-                return new AgentHandOff(0, null);
+                return new HandOff(0, null);
             _background.StartAgents(cwd);
-            return new AgentHandOff(changed.Count, null);
+            return new HandOff(changed.Count, null);
         }
         catch (Exception ex)
         {
             // Unreadable files, a failed process start: none may fail the harness.
-            return new AgentHandOff(0, $"Could not start the agent backup: {ex.Message}");
+            return new HandOff(0, $"Could not start the agent backup: {ex.Message}");
         }
     }
 
-    private sealed record AgentHandOff(int Started, string? Error);
+    // Compares this machine's setup with the fingerprint of its last backup (no network) and starts a detached push when it
+    // changed. No cluster is asked: a snapshot is this machine's own record, like its sessions (registry ADR 0004).
+    private HandOff HandOffSetup()
+    {
+        try
+        {
+            if (!_configuration.Changed(registry: null, harnessHome: null))
+                return new HandOff(0, null);
+            _background.StartConfiguration();
+            return new HandOff(1, null);
+        }
+        catch (Exception ex)
+        {
+            // An invalid registry URL, a failed process start: none may fail the harness.
+            return new HandOff(0, $"Could not start the setup backup: {ex.Message}");
+        }
+    }
+
+    private sealed record HandOff(int Started, string? Error);
 
     private static string? ReadString(string payload, string property)
     {
