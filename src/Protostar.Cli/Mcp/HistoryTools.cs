@@ -225,17 +225,29 @@ internal sealed class HistoryTools
 
     [McpServerTool(Name = "get_memory", Title = "Read memory", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read the memory files the developer's agents keep about a project, as the registry has them now, with secrets redacted: each " +
-        "file's path, version, the machine that wrote it and its content. Without path, every file of the project; files that do not fit are " +
-        "listed under omitted, to read one at a time with path.")]
+        "file's id, path, version, the machine that wrote it and its content. Without path, every file of the project; files that do not fit are " +
+        "listed under omitted, to read one at a time with path. With id, the one file that id names wherever it is filed now, without project or path.")]
     public async Task<CallToolResult> GetMemoryAsync(
-        [Description("The project: its name or id, or text in its name or origin. search and list_sessions show projects.")] string project,
-        [Description("Only this file, by its path in the project's memory folder (for example MEMORY.md).")] string? path = null,
+        [Description("The project: its name or id, or text in its name or origin. search and list_sessions show projects. Not given with id.")] string? project = null,
+        [Description("Only this file, by its path in the project's memory folder (for example MEMORY.md). Not given with id.")] string? path = null,
+        [Description("One file by its id, as get_memory and search give it; it finds the file after a move or a project rename. Needs a registry that lists memory-file-ids.")] string? id = null,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(project))
-            return Invalid("project is required: a project name or id, or text in its name or origin.");
+        Guid? fileId = null;
+        if (!string.IsNullOrWhiteSpace(id))
+        {
+            if (!Guid.TryParse(id.Trim(), out var parsed))
+                return Invalid($"id must be a memory file's full id, such as {Guid.Empty}; get_memory and search give them.");
+            if (!string.IsNullOrWhiteSpace(project) || !string.IsNullOrWhiteSpace(path))
+                return Invalid("id names the file on its own: give it without project or path.");
+            fileId = parsed;
+        }
+        else if (string.IsNullOrWhiteSpace(project))
+        {
+            return Invalid("project is required: a project name or id, or text in its name or origin. Or give a file's id.");
+        }
 
-        var result = await _history.GetMemoryAsync(_registry, project.Trim(), string.IsNullOrWhiteSpace(path) ? null : path, cancellationToken);
+        var result = await _history.GetMemoryAsync(_registry, project?.Trim() ?? "", string.IsNullOrWhiteSpace(path) ? null : path, fileId, cancellationToken);
         switch (result.Outcome)
         {
             case MemoryReadOutcome.NotFound:

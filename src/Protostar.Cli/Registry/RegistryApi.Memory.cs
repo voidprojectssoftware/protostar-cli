@@ -136,7 +136,7 @@ internal sealed partial class RegistryApi
             if (response.IsSuccessStatusCode)
             {
                 var body = await ReadAsync<WriteResponse>(response, cancellationToken);
-                return ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(MemoryWriteRefusal.None, body?.Version ?? 0, body?.Change));
+                return ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(MemoryWriteRefusal.None, body?.Version ?? 0, body?.Change, Id: body?.Id));
             }
 
             var problem = await ReadAsync<ProblemResponse>(response, cancellationToken);
@@ -221,5 +221,6 @@ internal sealed partial class RegistryApi
     {
         [System.Text.Json.Serialization.JsonPropertyName("version")] public int Version { get; init; }
         [System.Text.Json.Serialization.JsonPropertyName("change")] public string? Change { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("id")] public Guid? Id { get; init; }
     }
 }
