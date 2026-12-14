@@ -94,6 +94,39 @@ internal sealed class ConfigShowCommand : AsyncCommand<ConfigShowCommand.Setting
             settings.Json, _catalog);
 }
 
+/// <summary><c>protostar config diff --machine A [--machine B]</c>: the registry's comparison of two machines, or of one with this machine as it is now.</summary>
+internal sealed class ConfigDiffCommand : AsyncCommand<ConfigDiffCommand.Settings>
+{
+    private readonly IConfigurationService _config;
+    private readonly IHarnessCatalog _catalog;
+
+    public ConfigDiffCommand(IConfigurationService config, IHarnessCatalog catalog) => (_config, _catalog) = (config, catalog);
+
+    public sealed class Settings : ConfigSettings
+    {
+        [CommandOption("--machine <MACHINE>")]
+        [Description("A machine, by name or id, as `protostar config list` shows them. Give it twice to compare two machines; once to compare one with this machine as it is now.")]
+        public string[] Machines { get; init; } = [];
+
+        [CommandOption("--harness-home <DIR>")]
+        [Description("Read this machine's Claude Code setup from this folder instead of ~/.claude, when it is a side.")]
+        public string? HarnessHome { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print the registry's comparison as JSON.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() => Machines.Length is 1 or 2
+            ? ValidationResult.Success()
+            : ValidationResult.Error("Name one machine with --machine to compare it with this one, or two to compare them.");
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
+        ConfigurationPresenter.RenderDiff(
+            await Waiting.ForAsync($"Comparing setups on {Waiting.Registry(settings.Registry)}", () => _config.DiffAsync(settings.Registry, settings.HarnessHome, settings.Machines, cancellation)),
+            settings.Json, _catalog);
+}
+
 /// <summary><c>protostar config delete --machine M</c>: drops a machine's snapshot and its history, after asking.</summary>
 internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Settings>
 {

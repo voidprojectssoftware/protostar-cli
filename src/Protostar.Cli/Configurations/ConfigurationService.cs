@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Projects;
@@ -27,6 +28,17 @@ internal interface IConfigurationService
 
     /// <summary>Finds the snapshot <paramref name="machine"/> names, so a delete can say what it is about to delete.</summary>
     Task<ConfigRun<RemoteSnapshot>> FindAsync(string? registry, string machine, CancellationToken cancellationToken);
+
+    /// <summary>The registry's comparison of two machines' snapshots, or of one machine's snapshot with this machine as it is now.</summary>
+    /// <param name="registry">The <c>--registry</c> option.</param>
+    /// <param name="harnessHome">The <c>--harness-home</c> option, read when this machine is a side.</param>
+    /// <param name="machines">One or two machines, by name or id, as <c>--machine</c> gives them; with one, this machine's files as they are now are the other side.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <remarks>
+    /// This machine's side is built as <see cref="PushAsync"/> builds it, values held back, and sent only to be compared: the
+    /// registry stores nothing. The registry decides what differs (ADR 0007); this only gathers the sides.
+    /// </remarks>
+    Task<ConfigRun<ConfigDiff>> DiffAsync(string? registry, string? harnessHome, IReadOnlyList<string> machines, CancellationToken cancellationToken);
 
     /// <summary>Deletes the snapshot of <paramref name="machineId"/> with its history; the machine stays.</summary>
     Task<ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken);
@@ -106,13 +118,10 @@ internal sealed class ConfigurationService : IConfigurationService
             if (!_machine.IsRegisteredWith(registry) && !await RegisterAsync(registry, token, machine, cancellationToken))
                 return new ConfigReply<ConfigPush>(default, null, false);
 
-            // Local-scope MCP servers are keyed by project, which only the registry can say.
-            var places = await PlaceFoldersAsync(registry, token, machine.Id, read.LocalMcpServers, cancellationToken);
-            if (places.Refusal is not null)
-                return new ConfigReply<ConfigPush>(default, places.Refusal, false);
-            var local = LocalMcpServers.Place(read.LocalMcpServers, places.Value!);
-            var document = ConfigurationDocument.Build(
-                Harness, read with { Entries = [.. read.Entries, .. local.Entries] }, ignoreCase: OperatingSystem.IsWindows());
+            var built = await BuildAsync(registry, token, machine.Id, read, cancellationToken);
+            if (built.Refusal is not null)
+                return new ConfigReply<ConfigPush>(default, built.Refusal, false);
+            var (document, local) = built.Value!;
 
             ConfigPush Pushed(bool sent, bool created, int version) =>
                 new(sent, created, version, document.EntryCount, document.HeldBack, [.. read.Notes, .. local.Notes], machine, local.Skipped);
@@ -145,6 +154,63 @@ internal sealed class ConfigurationService : IConfigurationService
             return new ConfigRun<SnapshotContent>(default, false, found.Failure, found.Detail, found.Registry, found.Refusal) { Candidates = found.Candidates };
         return await RunAsync(registry, write: false, (url, token) => _api.GetSnapshotAsync(url, token, found.Value!.MachineId, version, cancellationToken), cancellationToken);
     }
+
+    /// <inheritdoc />
+    public async Task<ConfigRun<ConfigDiff>> DiffAsync(string? registryOption, string? harnessHome, IReadOnlyList<string> machines, CancellationToken cancellationToken)
+    {
+        HarnessConfiguration? read = null;
+        if (machines.Count == 1)
+        {
+            if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
+                return Refused<ConfigDiff>(null, "Claude Code was not found on this machine, so there is no setup to compare.");
+            read = configuration.ReadConfiguration(location);
+        }
+
+        // Asked first, so a registry too old to diff is refused by name before machines are looked up on it.
+        var ready = await RunAsync(registryOption, write: false, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken, RegistryCapability.ConfigDiff);
+        if (!ready.Ok)
+            return new ConfigRun<ConfigDiff>(default, false, ready.Failure, ready.Detail, ready.Registry, ready.Refusal);
+
+        var sides = new List<RemoteSnapshot>();
+        foreach (var machine in machines)
+        {
+            var found = await FindAsync(registryOption, machine, cancellationToken);
+            if (!found.Ok)
+                return new ConfigRun<ConfigDiff>(default, false, found.Failure, found.Detail, found.Registry, found.Refusal) { Candidates = found.Candidates };
+            sides.Add(found.Value!);
+        }
+
+        return await RunAsync(registryOption, write: false, async (registry, token) =>
+        {
+            var left = new JsonObject { ["machineId"] = sides[0].MachineId };
+            if (read is null)
+                return await _api.DiffAsync(registry, token, left, new JsonObject { ["machineId"] = sides[1].MachineId }, cancellationToken);
+
+            var machine = _machine.Get();
+            var built = await BuildAsync(registry, token, machine.Id, read, cancellationToken);
+            if (built.Refusal is not null)
+                return new ConfigReply<ConfigDiff>(default, built.Refusal, false);
+
+            // Its system goes with it, since a machine that never wrote anything (a read-only token's) is not registered,
+            // and a diff registers nothing.
+            var now = new JsonObject { ["machineId"] = machine.Id, ["operatingSystem"] = machine.OperatingSystem, ["document"] = built.Value!.Document.ToPush() };
+            return await _api.DiffAsync(registry, token, left, now, cancellationToken);
+        }, cancellationToken, RegistryCapability.ConfigDiff);
+    }
+
+    // This machine's document as a push sends it: local-scope MCP servers placed by project, values held back, home as ~.
+    private async Task<ConfigReply<BuiltDocument>> BuildAsync(Uri registry, string token, Guid machineId, HarnessConfiguration read, CancellationToken cancellationToken)
+    {
+        // Local-scope MCP servers are keyed by project, which only the registry can say.
+        var places = await PlaceFoldersAsync(registry, token, machineId, read.LocalMcpServers, cancellationToken);
+        if (places.Refusal is not null)
+            return new ConfigReply<BuiltDocument>(default, places.Refusal, false);
+        var local = LocalMcpServers.Place(read.LocalMcpServers, places.Value!);
+        var document = ConfigurationDocument.Build(Harness, read with { Entries = [.. read.Entries, .. local.Entries] }, ignoreCase: OperatingSystem.IsWindows());
+        return new ConfigReply<BuiltDocument>(new BuiltDocument(document, local), null, true);
+    }
+
+    private sealed record BuiltDocument(ConfigurationDocument Document, PlacedServers Local);
 
     /// <inheritdoc />
     public async Task<ConfigRun<RemoteSnapshot>> FindAsync(string? registry, string machine, CancellationToken cancellationToken)
@@ -215,7 +281,8 @@ internal sealed class ConfigurationService : IConfigurationService
     }
 
     // write: a read-only access token is refused here, before anything is read from or sent to the registry.
-    private async Task<ConfigRun<T>> RunAsync<T>(string? registryOption, bool write, Func<Uri, string, Task<ConfigReply<T>>> call, CancellationToken cancellationToken)
+    private async Task<ConfigRun<T>> RunAsync<T>(
+        string? registryOption, bool write, Func<Uri, string, Task<ConfigReply<T>>> call, CancellationToken cancellationToken, string capability = RegistryCapability.ConfigSnapshots)
     {
         Uri registry;
         try
@@ -234,7 +301,7 @@ internal sealed class ConfigurationService : IConfigurationService
             return new ConfigRun<T>(default, false, SessionSyncFailure.ReadOnlyToken, null, registry, null);
 
         // Strict: a registry that lists no capabilities is older than snapshots, and its answer to a push could not be trusted.
-        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.ConfigSnapshots);
+        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, capability);
         if (!check.Ok)
             return new ConfigRun<T>(default, false, SessionSyncService.CheckFailure(check), check.Detail, registry, null);
 

@@ -343,6 +343,30 @@ Entries are sorted by `key`. `kind` is `setting`, `env`, `hook`, `mcp-server` or
 `content`. A file's `content` is base64. A name that fits no machine is `not_found`, and one that fits several is
 `ambiguous_id`; both add `candidates`, records as `list` prints them.
 
+## `config diff` {#config-diff}
+
+The registry's comparison, as it answers it:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `harness` | string | `claude-code`. |
+| `left`, `right` | object | The sides, in the order given: `machineId`, `machineName`, `operatingSystem` and `version`. `version` is `null` for this machine as it is now, which was not stored; its `machineName` is `this machine` when it never registered (a read-only token's). |
+| `equal` | number | How many entries both sides have with the same value. They are not listed. |
+| `entries` | array | Every other entry, sorted by `key`. |
+
+Each entry:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key`, `kind` | string | As in `config show`. |
+| `change` | string | `only-left`, `only-right` or `changed`. |
+| `left`, `right` | object or `null` | The entry on each side as `config show` prints it, without a file's `content`; `null` on the side that lacks it. Redacted. |
+| `textDiff` | string or `null` | For a file that is UTF-8 text of at most 64 KiB on both sides, a unified diff from left to right. |
+| `machineSpecific` | array | `{"side": "left" or "right", "reason": "..."}` for each value tied to its machine compared with the other side. |
+
+Held-back values compare by name: `{"heldBack": true}` on both sides is equal. A machine that fits no snapshot is
+`not_found` and one that fits several is `ambiguous_id`, with `candidates`, as for `config show`.
+
 ## `search`
 
 One record per hit, best match first. Every field but the snippet comes from the

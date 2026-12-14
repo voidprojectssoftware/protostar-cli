@@ -149,6 +149,118 @@ internal static class ConfigurationPresenter
         return 0;
     }
 
+    /// <summary>Shows the registry's diff: what is only on one side, what differs and how, and what is tied to its machine.</summary>
+    /// <remarks>
+    /// The registry has classified every entry (ADR 0007); this only lays it out. A changed value shows both sides; a changed
+    /// file shows its line diff when the registry made one. <c>--json</c> prints the registry's answer as it came.
+    /// </remarks>
+    public static int RenderDiff(ConfigRun<ConfigDiff> run, bool json, IHarnessCatalog catalog)
+    {
+        if (run.Refusal?.Secrets is { Count: > 0 } secrets && !json)
+        {
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not compared: the registry found values in this machine's setup it never takes.[/]");
+            foreach (var secret in secrets)
+                Theme.Line($"  {Markup.Escape(secret.Key)}  [{Theme.Muted}]{Markup.Escape(secret.Type)}[/]");
+            Theme.Line($"Update protostar with {Command("protostar update")}.");
+            return 1;
+        }
+
+        if (Failed(run, catalog, json) is { } failed)
+            return failed;
+
+        var diff = run.Value!;
+        if (json)
+        {
+            SessionsJson.WriteObject(diff.Json);
+            return 0;
+        }
+
+        var left = SideName(diff.Left);
+        var right = SideName(diff.Right);
+        AnsiConsole.MarkupLine($"Comparing {SideTitle(diff.Left)} with {SideTitle(diff.Right)}.");
+
+        foreach (var (change, heading) in new[] { ("only-left", $"Only on {left}:"), ("only-right", $"Only on {right}:"), ("changed", "Different:") })
+        {
+            var entries = diff.Entries.Where(e => e.Change == change).ToList();
+            if (entries.Count == 0)
+                continue;
+
+            AnsiConsole.WriteLine();
+            AnsiConsole.MarkupLine(Markup.Escape(heading));
+            foreach (var entry in entries)
+            {
+                if (change == "changed")
+                {
+                    Theme.Line($"  {Markup.Escape(entry.Key)}");
+                    if (entry.TextDiff is { Length: > 0 } text)
+                    {
+                        foreach (var line in text.TrimEnd('\n').Split('\n'))
+                            Theme.Line($"    {DiffLine(line)}");
+                    }
+                    else
+                    {
+                        var width = Math.Max(left.Length, right.Length);
+                        Theme.Line($"    [{Theme.Muted}]{Markup.Escape(left.PadRight(width))}[/]  {Value(entry.Left!)}");
+                        Theme.Line($"    [{Theme.Muted}]{Markup.Escape(right.PadRight(width))}[/]  {Value(entry.Right!)}");
+                    }
+                }
+                else
+                {
+                    Theme.Line($"  {Markup.Escape(entry.Key)}  {Value((entry.Left ?? entry.Right)!)}");
+                }
+
+                foreach (var mark in entry.MachineSpecific)
+                    Theme.Line($"    [{Theme.Warn}]machine-specific on {Markup.Escape(mark.Side == "left" ? left : right)}: {Markup.Escape(mark.Reason)}[/]");
+            }
+        }
+
+        var counts = new[]
+        {
+            (diff.Entries.Count(e => e.Change == "only-left"), $"only on {left}"),
+            (diff.Entries.Count(e => e.Change == "only-right"), $"only on {right}"),
+            (diff.Entries.Count(e => e.Change == "changed"), "different"),
+            (diff.Equal, "the same"),
+        }.Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}");
+        var marked = diff.Entries.Count(e => e.MachineSpecific.Count > 0);
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine(diff.Entries.Count == 0
+            ? $"{Theme.Done}No differences: {diff.Equal} {(diff.Equal == 1 ? "entry is" : "entries are")} the same."
+            : $"{Theme.Done}{Markup.Escape(string.Join(", ", counts))}." + (marked > 0 ? $" {marked} tied to {(marked == 1 ? "its" : "their")} machine." : ""));
+        return 0;
+
+        static string SideName(ConfigDiffSide side) => side.Version is null ? "this machine" : side.MachineName;
+
+        static string SideTitle(ConfigDiffSide side) => side.Version is { } version
+            ? $"[{Theme.Accent}]{Markup.Escape(side.MachineName)}[/] ({Markup.Escape(side.OperatingSystem)}, version {version})"
+            : side.MachineName == "this machine"
+                ? $"this machine as it is now ({Markup.Escape(side.OperatingSystem)}, not stored)"
+                : $"this machine as it is now ([{Theme.Accent}]{Markup.Escape(side.MachineName)}[/], {Markup.Escape(side.OperatingSystem)}, not stored)";
+    }
+
+    // A line of a unified diff, coloured by what it does; the leading +, - or space says the same without colour.
+    private static string DiffLine(string line) => line switch
+    {
+        _ when line.StartsWith("+++", StringComparison.Ordinal) || line.StartsWith("---", StringComparison.Ordinal) => $"[{Theme.Muted}]{Markup.Escape(line)}[/]",
+        _ when line.StartsWith("@@", StringComparison.Ordinal) => $"[{Theme.Muted}]{Markup.Escape(line)}[/]",
+        _ when line.StartsWith('+') => $"[{Theme.Ok}]{Markup.Escape(line)}[/]",
+        _ when line.StartsWith('-') => $"[{Theme.Fail}]{Markup.Escape(line)}[/]",
+        _ => Markup.Escape(line),
+    };
+
+    // An entry's value in full on one line, for a diff: held back, a file's hash and size, or the value's JSON.
+    private static string Value(JsonObject entry)
+    {
+        if (entry["heldBack"] is JsonValue held && held.TryGetValue<bool>(out var isHeld) && isHeld)
+            return $"[{Theme.Muted}]held back{(entry["secretType"] is { } type ? $" ({Markup.Escape(type.ToString())})" : "")}[/]";
+        if (entry["kind"]?.GetValue<string>() == "file")
+        {
+            var hash = entry["sha256"]?.GetValue<string>() is { Length: >= 12 } sha ? sha[..12] : "?";
+            return $"[{Theme.Muted}]{entry["size"]} bytes, sha256 {hash}{(entry["executable"] is not null ? ", executable" : "")}[/]";
+        }
+
+        return Markup.Escape(entry["value"]?.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) ?? "null");
+    }
+
     /// <summary>One <c>config list --json</c> record.</summary>
     internal static JsonObject Record(RemoteSnapshot s, bool thisMachine) => new()
     {

@@ -19,6 +19,22 @@ Feature: Backing up this machine's Claude Code setup
     And the output contains "too old for backing up harness setups"
     And the registry was asked only for its capabilities
 
+  Scenario: A registry without config diff is refused by name before anything is sent
+    Given a fake claude-code harness
+    And I am signed in to a registry whose capabilities are "config-snapshots"
+    When I run protostar with "config diff --machine laptop --harness-home {harnessHome} --registry {registry}"
+    Then the exit code is 1
+    And the output contains "too old for comparing harness setups"
+    And the registry was asked only for its capabilities
+
+  Scenario: config diff takes one machine or two
+    When I run protostar with "config diff"
+    Then the exit code is not 0
+    And the output contains "Name one machine with --machine"
+    When I run protostar with "config diff --machine a --machine b --machine c"
+    Then the exit code is not 0
+    And the output contains "Name one machine with --machine"
+
   Scenario: Listing needs a sign-in
     When I run protostar with "config list --registry https://unused.invalid"
     Then the exit code is 1
