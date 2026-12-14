@@ -243,25 +243,40 @@ app.Configure(config =>
 
     config.AddBranch(Named("configs"), configuration =>
     {
-        configuration.SetDescription("Back up this machine's Claude Code setup (settings, hooks, MCP servers, instruction files), compare it with another machine's, and apply one to another. Secret values stay on each machine.");
+        configuration.SetDescription("Back up this machine's Claude Code setup (settings, hooks, MCP servers, instruction files), keep named configurations made from one, compare them, and apply one to a machine. Secret values stay on each machine.");
         configuration.AddCommand<ConfigPushCommand>("push")
             .WithDescription("Back up this machine's setup as its snapshot. Nothing is sent when it has not changed.");
         configuration.AddCommand<ConfigListCommand>("list")
-            .WithDescription("List every machine's snapshot.");
+            .WithDescription("List every machine's snapshot and the named configurations.");
         configuration.AddCommand<ConfigShowCommand>("show")
-            .WithDescription("Show a machine's snapshot, secrets redacted.")
+            .WithDescription("Show a named configuration, or a machine's snapshot with --machine, secrets redacted.")
+            .WithExample("configs", "show", "global")
             .WithExample("configs", "show", "--machine", "laptop");
+        configuration.AddCommand<ConfigCreateCommand>("create")
+            .WithDescription("Make a named configuration, belonging to no machine, as a copy of a machine's snapshot or from a document.")
+            .WithExample("configs", "create", "global", "--from-machine", "laptop")
+            .WithExample("configs", "create", "global", "--from=-");
+        configuration.AddCommand<ConfigEditCommand>("edit")
+            .WithDescription("Edit a named configuration's document and store it as the next version. Refused when someone saved a newer one meanwhile.")
+            .WithExample("configs", "edit", "global");
+        configuration.AddCommand<ConfigRenameCommand>("rename")
+            .WithDescription("Rename a named configuration. Its versions stay.")
+            .WithExample("configs", "rename", "global", "base");
         configuration.AddCommand<ConfigDiffCommand>("diff")
-            .WithDescription("Compare two machines' setups, or one machine's with this machine as it is now. Nothing is stored.")
+            .WithDescription("Compare two setups, each a named configuration or a machine's with --machine, or one with this machine as it is now. Nothing is stored.")
+            .WithExample("configs", "diff", "--machine", "desktop", "global")
             .WithExample("configs", "diff", "--machine", "laptop", "--machine", "desktop")
-            .WithExample("configs", "diff", "--machine", "laptop");
+            .WithExample("configs", "diff", "global");
         configuration.AddCommand<ConfigPullCommand>("pull")
-            .WithDescription("Apply another machine's setup to this one, after showing every change and asking. Secret values and protostar's own hooks stay as they are here.")
+            .WithDescription("Apply a named configuration, or another machine's setup with --machine, to this one, after showing every change and asking. Secret values and protostar's own hooks stay as they are here.")
+            .WithExample("configs", "pull", "global")
             .WithExample("configs", "pull", "--machine", "laptop");
         configuration.AddCommand<ConfigSecretsCommand>("secrets")
             .WithDescription("Type in, at a hidden prompt, each secret value a pulled setup held back and this machine lacks. Values are written here only, never sent.");
         configuration.AddCommand<ConfigDeleteCommand>("delete")
-            .WithDescription("Delete a machine's snapshot and its history. The machine's own files are not touched.");
+            .WithDescription("Delete a named configuration, or a machine's snapshot and its history with --machine. No machine's own files are touched.")
+            .WithExample("configs", "delete", "global")
+            .WithExample("configs", "delete", "--machine", "laptop");
     }).WithAlias(Named("config"));
 
     config.AddBranch(Named("sessions"), sessions =>

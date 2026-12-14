@@ -59,27 +59,49 @@ internal static partial class ConfigurationPresenter
         return 0;
     }
 
-    public static int RenderList(ConfigRun<IReadOnlyList<RemoteSnapshot>> run, bool json, Guid thisMachine, IHarnessCatalog catalog)
+    /// <summary>Lists every machine's snapshot, then the named configurations when the registry has them.</summary>
+    public static int RenderList(ConfigRun<ConfigListing> run, bool json, Guid thisMachine, IHarnessCatalog catalog)
     {
         if (Failed(run, catalog, json) is { } failed)
             return failed;
 
-        var snapshots = run.Value!;
+        var snapshots = run.Value!.Snapshots;
+        var named = run.Value.Configurations;
         if (json)
         {
-            SessionsJson.WriteObject(new JsonObject
+            var listed = new JsonObject
             {
                 ["snapshots"] = new JsonArray([.. snapshots.Select(s => Record(s, s.MachineId == thisMachine))]),
-            });
+            };
+            if (named is not null)
+                listed["configurations"] = new JsonArray([.. named.Configurations.Select(Record)]);
+            SessionsJson.WriteObject(listed);
             return 0;
         }
 
         if (snapshots.Count == 0)
-        {
             Theme.Line($"No machine has a snapshot yet. Back this one up with {Command("protostar configs push")}.");
+        else
+            SnapshotTable(snapshots, thisMachine).Write();
+
+        if (named is null)
+            return 0;
+        AnsiConsole.WriteLine();
+        if (named.Configurations.Count == 0)
+        {
+            Theme.Line($"No named configurations yet. Make one from a machine's snapshot with {Command("protostar configs create NAME --from-machine MACHINE")}.");
             return 0;
         }
 
+        var configurations = new CliTable().Column("Configuration").Column("Version").Column("Entries", drop: 1).Column("Saved");
+        foreach (var c in named.Configurations)
+            configurations.AddRow($"[{Theme.Accent}]{Markup.Escape(c.Name)}[/]", $"{c.Version}", $"{c.Entries}", c.PushedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+        configurations.Write();
+        return 0;
+    }
+
+    private static CliTable SnapshotTable(IReadOnlyList<RemoteSnapshot> snapshots, Guid thisMachine)
+    {
         var table = new CliTable().Column("Machine").Column("System", drop: 1).Column("Version").Column("Entries", drop: 2).Column("Backed up");
         foreach (var s in snapshots)
         {
@@ -87,8 +109,7 @@ internal static partial class ConfigurationPresenter
             table.AddRow(name, Markup.Escape(s.OperatingSystem), $"{s.Version}", $"{s.Entries}", s.PushedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
         }
 
-        table.Write();
-        return 0;
+        return table;
     }
 
     public static int RenderShow(ConfigRun<SnapshotContent> run, bool json, IHarnessCatalog catalog)
@@ -228,13 +249,18 @@ internal static partial class ConfigurationPresenter
             : $"{Theme.Done}{Markup.Escape(string.Join(", ", counts))}." + (marked > 0 ? $" {marked} tied to {(marked == 1 ? "its" : "their")} machine." : ""));
         return 0;
 
-        static string SideName(ConfigDiffSide side) => side.Version is null ? "this machine" : side.MachineName;
+        static string SideName(ConfigDiffSide side) => side.Configuration ?? (side.Version is null ? "this machine" : side.MachineName!);
 
-        static string SideTitle(ConfigDiffSide side) => side.Version is { } version
-            ? $"[{Theme.Accent}]{Markup.Escape(side.MachineName)}[/] ({Markup.Escape(side.OperatingSystem)}, version {version})"
-            : side.MachineName == "this machine"
-                ? $"this machine as it is now ({Markup.Escape(side.OperatingSystem)}, not stored)"
-                : $"this machine as it is now ([{Theme.Accent}]{Markup.Escape(side.MachineName)}[/], {Markup.Escape(side.OperatingSystem)}, not stored)";
+        static string SideTitle(ConfigDiffSide side) => side switch
+        {
+            { Configuration: { } named } => $"the configuration [{Theme.Accent}]{Markup.Escape(named)}[/] (version {side.Version})",
+            { Version: { } version } => $"[{Theme.Accent}]{Markup.Escape(side.MachineName!)}[/] ({Markup.Escape(side.OperatingSystem)}, version {version})",
+            _ => Now(side),
+        };
+
+        static string Now(ConfigDiffSide side) => side.MachineName is null or "this machine"
+            ? $"this machine as it is now ({Markup.Escape(side.OperatingSystem)}, not stored)"
+            : $"this machine as it is now ([{Theme.Accent}]{Markup.Escape(side.MachineName)}[/], {Markup.Escape(side.OperatingSystem)}, not stored)";
     }
 
     // A line of a unified diff, coloured by what it does; the leading +, - or space says the same without colour.
@@ -294,7 +320,7 @@ internal static partial class ConfigurationPresenter
             return null;
 
         var message = run.Refusal?.Title ?? SessionsPresenter.FailureMessage(run.Failure, run.Detail, run.Registry, catalog)!;
-        var notFound = run.Refusal?.Type is ConfigurationService.MachineNotFound or ConfigRefusal.UnknownSnapshot;
+        var notFound = run.Refusal?.Type is ConfigurationService.MachineNotFound or ConfigRefusal.UnknownSnapshot or ConfigRefusal.UnknownConfiguration;
         if (json)
         {
             var extra = run.Candidates.Count == 0 ? null : new JsonObject { ["candidates"] = new JsonArray([.. run.Candidates.Select(c => Record(c, false))]) };
@@ -309,6 +335,10 @@ internal static partial class ConfigurationPresenter
             AnsiConsole.MarkupLine(run.Refusal?.Type == ConfigurationService.MachineAmbiguous ? "Name one of them by its id:" : "These machines have one:");
             foreach (var c in run.Candidates)
                 Theme.Line($"  [{Theme.Accent}]{Markup.Escape(c.MachineName)}[/]  [{Theme.Muted}]{c.MachineId}[/]");
+        }
+        else if (run.Refusal?.Type == ConfigRefusal.UnknownConfiguration)
+        {
+            Theme.Line($"{Command("protostar configs list")} shows the configurations there are. A machine is named with --machine.");
         }
         else if (notFound)
         {

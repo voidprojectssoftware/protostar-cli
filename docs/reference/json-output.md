@@ -327,6 +327,10 @@ machine's file as it is.
 | `pushedAt` | time | When the current version was pushed. |
 | `thisMachine` | boolean | Whether it is this machine's. |
 
+With a registry that has named configurations, `list` adds `"configurations": [...]`, one record per configuration:
+`id`, `name`, `harness`, `version`, `entries`, `size`, `documentHash` and `pushedAt`, as for a snapshot. The key
+is missing when the registry has none to list because it is too old for them.
+
 `show` prints one version: `machineId`, `machineName`, `operatingSystem`, `harness`, `version`, `documentHash`,
 `pushedAt`, `redacted` (always `true`) and `document`. The document is the registry's format 1:
 
@@ -344,6 +348,12 @@ Entries are sorted by `key`. `kind` is `setting`, `env`, `hook`, `mcp-server` or
 `content`. A file's `content` is base64. A name that fits no machine is `not_found`, and one that fits several is
 `ambiguous_id`; both add `candidates`, records as `list` prints them.
 
+`show NAME` prints a named configuration's version: `id`, `name`, `harness`, `version`, `documentHash`, `pushedAt`,
+`source`, `redacted` (always `true`) and `document`, in the same format. `source` is the machine snapshot it was
+copied from (`machineId`, `machineName`, `operatingSystem`, `version`), and is left out for a version written as a document.
+A name the registry has no configuration by is `not_found`. The document, with `content` as base64, is what
+`configs create --from` and `configs edit --from` take.
+
 ## `configs diff` {#config-diff}
 
 The registry's comparison, as it answers it:
@@ -351,7 +361,7 @@ The registry's comparison, as it answers it:
 | Field | Type | Meaning |
 |---|---|---|
 | `harness` | string | `claude-code`. |
-| `left`, `right` | object | The sides, in the order given: `machineId`, `machineName`, `operatingSystem` and `version`. `version` is `null` for this machine as it is now, which was not stored; its `machineName` is `this machine` when it never registered (a read-only token's). |
+| `left`, `right` | object | The sides, in the order given: `machineId`, `machineName`, `operatingSystem`, `version` and `configuration`. `version` is `null` for this machine as it is now, which was not stored; its `machineName` is `this machine` when it never registered (a read-only token's). For a named configuration, `configuration` is its name, `machineId` and `machineName` are `null`, and `operatingSystem` is that of the machine it was copied from, or `unknown`. |
 | `equal` | number | How many entries both sides have with the same value. They are not listed. |
 | `entries` | array | Every other entry, sorted by `key`. |
 

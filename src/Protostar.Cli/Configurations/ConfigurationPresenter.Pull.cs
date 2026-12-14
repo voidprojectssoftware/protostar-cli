@@ -26,9 +26,9 @@ internal static partial class ConfigurationPresenter
             return failed;
 
         var plan = run.Value!;
-        var source = plan.Source.MachineName;
+        var source = plan.Source.Name;
         AnsiConsole.MarkupLine(
-            $"Pulling [{Theme.Accent}]{Markup.Escape(source)}[/] ({Markup.Escape(plan.Source.OperatingSystem)}, version {plan.Version}) " +
+            $"Pulling [{Theme.Accent}]{Markup.Escape(source)}[/] ({Markup.Escape(plan.Source.Describe)}, version {plan.Version}) " +
             $"onto this machine ({Markup.Escape(plan.ThisMachine.OperatingSystem)}).");
 
         var sections = new (ApplyStep Step, string Heading)[]
@@ -97,7 +97,7 @@ internal static partial class ConfigurationPresenter
             return (1, false);
         }
 
-        var source = Markup.Escape(plan.Source.MachineName);
+        var source = Markup.Escape(plan.Source.Name);
         if (plain > 0 && !AnsiConsole.Confirm(plain == 1 ? "Write this change to this machine?" : $"Write these {plain} changes to this machine?", defaultValue: false))
         {
             AnsiConsole.MarkupLine("Nothing was written.");
@@ -119,7 +119,7 @@ internal static partial class ConfigurationPresenter
     public static int RenderPulled(ConfigPulled pulled)
     {
         var plan = pulled.Plan;
-        var source = plan.Source.MachineName;
+        var source = plan.Source.Name;
         var steps = plan.Items.ToDictionary(i => i.Key, i => i.Step, StringComparer.Ordinal);
         var done = pulled.Outcomes.Where(o => o.Done).ToList();
         var failed = pulled.Outcomes.Where(o => !o.Done).ToList();
@@ -166,7 +166,7 @@ internal static partial class ConfigurationPresenter
         if (conflicts > 0 && !pulled.Force)
         {
             Theme.Line($"{Theme.Decision}{conflicts} conflict{(conflicts == 1 ? " is" : "s are")} left as {(conflicts == 1 ? "it is" : "they are")} here. To write {Markup.Escape(source)}'s side:");
-            Theme.Line($"  {Command(ShellWord.Line($"protostar configs pull --machine {source} --force") ?? "protostar configs pull --machine NAME --force")}");
+            Theme.Line($"  {Command(plan.Source.Command)}");
             exit = 1;
         }
 
