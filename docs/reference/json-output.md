@@ -409,7 +409,7 @@ when it was skipped (`notSignedIn`, `registryUnreachable`, `noHarness`, `registr
 | `hooks` | `harnesses`: `harness`, `change` (`added`, `updated`, `unchanged`), `settings` (the file) and `error`. |
 | `cluster` | `cluster`, its name. |
 | `checkouts` | `found`: `project` and `directory` of each checkout found. |
-| `configuration` | `backedUp` (`version`, `created`) when this machine's setup was backed up, `otherMachines` and `configurations` (names). |
+| `configuration` | `backedUp` (`version`, `created`, and `unchanged` when it matched its last backup so nothing was sent) when this machine's setup was backed up, `otherMachines` and `configurations` (names). |
 | `mcp` | `command`, the command to run yourself, when `claude` was not found or failed. |
 | `sessions` | `pending`: `sessions`, `transcripts` and `bytes` not backed up before the step. |
 

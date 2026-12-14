@@ -88,6 +88,25 @@ public sealed class SetupBackupTests : IDisposable
     }
 
     [Fact]
+    public async Task A_plugin_installed_since_the_last_backup_is_a_change_and_one_unchanged_is_not()
+    {
+        WriteSettings("""{"model":"opus"}""");
+        WritePlugins("""{ "version": 2, "plugins": { "b-fac@b-fac": [ { "scope": "user", "installPath": "p", "version": "1.4.0" } ] } }""");
+        var ledger = new ConfigLedger();
+        ledger.RecordPushed(new Uri(Registry), Claude, Fingerprint(), 2);
+
+        var same = await Service(ledger, new NoRequests()).BackUpAsync(Registry, Claude, CancellationToken.None);
+        WritePlugins("""{ "version": 2, "plugins": { "b-fac@b-fac": [ { "scope": "user", "installPath": "p", "version": "1.4.0" } ], "notes@mine": [ { "scope": "user", "installPath": "q", "version": "0.2.0" } ] } }""");
+        var tokens = new CountingTokens();
+        var added = await Service(ledger, tokens).BackUpAsync(Registry, Claude, CancellationToken.None);
+
+        Assert.True(same.Value!.Unchanged);
+        Assert.Equal(2, same.Value.Entries);
+        Assert.Equal(1, tokens.Asked);
+        Assert.Null(added.Value);
+    }
+
+    [Fact]
     public void A_registry_too_old_for_snapshots_or_no_Claude_Code_is_a_skip_and_a_refusal_fails()
     {
         var url = new Uri(Registry);
@@ -170,6 +189,12 @@ public sealed class SetupBackupTests : IDisposable
     {
         Directory.CreateDirectory(Claude);
         File.WriteAllText(Path.Combine(Claude, "settings.json"), json);
+    }
+
+    private void WritePlugins(string json)
+    {
+        Directory.CreateDirectory(Path.Combine(Claude, "plugins"));
+        File.WriteAllText(Path.Combine(Claude, "plugins", "installed_plugins.json"), json);
     }
 
     private ConfigurationService Service(IConfigLedger ledger, IAccessTokenProvider tokens) =>
