@@ -188,6 +188,11 @@ public sealed class MachineServiceTests
         public Task<ConfigReply<SnapshotContent>> GetSnapshotAsync(Uri registry, string accessToken, Guid machineId, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigReply<ConfigDiff>> DiffAsync(Uri registry, string accessToken, JsonObject left, JsonObject right, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigReply<bool>> DeleteSnapshotAsync(Uri registry, string accessToken, Guid machineId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigReply<ConfigurationList>> ListConfigurationsAsync(Uri registry, string accessToken, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigReply<ConfigurationContent>> GetConfigurationAsync(Uri registry, string accessToken, string name, int? version, bool redacted, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigReply<ConfigurationPushed>> PushConfigurationAsync(Uri registry, string accessToken, string name, int baseVersion, JsonObject? document, Guid? fromMachine, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigReply<bool>> RenameConfigurationAsync(Uri registry, string accessToken, string name, string newName, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigReply<bool>> DeleteConfigurationAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class Memory : IMemoryApi
