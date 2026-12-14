@@ -46,7 +46,7 @@ internal sealed record CheckoutBranch(BranchState State, string? Current, string
     /// <summary>What a run says once when the default branch could not be told; <c>null</c> otherwise.</summary>
     public string? Unknown(string what) => State == BranchState.DefaultUnknown
         ? $"Could not tell this repo's default branch (no origin/HEAD, and not exactly one of main and master), so {what} synced from " +
-          $"{(Current is null ? "a detached HEAD" : $"branch {Current}")} as before. `git remote set-head origin --auto` sets it."
+          $"{(Current is null ? "a detached HEAD" : $"branch {Current}")} as before. Where the repo has an origin, `git remote set-head origin --auto` sets it."
         : null;
 }
 

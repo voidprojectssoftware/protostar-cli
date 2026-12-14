@@ -323,13 +323,17 @@ internal static class SetupPresenter
 
     // What moved, then a line per skill that was pushed, pulled or had a problem. A skill the push held back because it
     // changed, was deleted or was renamed in the registry is left to the pull, which lists it, so it is counted here only
-    // when the pull did not run. Decisions are listed uncapped, each with its way out, unless a summary will list them.
+    // when the pull did not run. A project skill held back because its checkout is off the default branch (cli#78) is said
+    // once: by the pull when it compared that copy, otherwise (a skill new on the branch, say) by the push.
+    // Decisions are listed uncapped, each with its way out, unless a summary will list them.
     private static List<string> Skills(SetupStepResult step, IHarnessCatalog catalog, bool summaryFollows)
     {
         if (NotRun(step) is { } reason)
             return [reason];
 
         var (push, pull, decisions) = (step.SkillPush, step.Skills!, step.SkillDecisions);
+        var saidByPull = pull.Entries.Where(e => e.Status == SkillPullStatus.OffDefaultBranch).Select(e => e.Path).ToHashSet(StringComparer.Ordinal);
+        bool PushOnly(SkillPushEntry e) => e.Outcome.Status == SkillPushStatus.OffDefaultBranch && !saidByPull.Contains(e.Skill.Path);
         int Pushed(params SkillPushStatus[] any) => push?.Entries.Count(e => any.Contains(e.Outcome.Status)) ?? 0;
         int Pulled(SkillPullStatus status) => pull.Entries.Count(e => e.Status == status);
         var pullFailure = SkillPullPresenter.FailureMessage(pull.Failure, pull.Detail, pull.Registry, catalog);
@@ -339,7 +343,7 @@ internal static class SetupPresenter
             : Counts("Pushed",
                 (Pushed(SkillPushStatus.Created), "backed up", null),
                 (pullFailure is null ? 0 : Pushed(SkillPushStatus.Stale, SkillPushStatus.Removed), HeldBack, Theme.Warn),
-                (Pushed(SkillPushStatus.OffDefaultBranch), "not uploaded from this branch", Theme.Warn),
+                (push?.Entries.Count(PushOnly) ?? 0, "not uploaded from this branch", Theme.Warn),
                 (Pushed(SkillPushStatus.Refused, SkillPushStatus.Conflict, SkillPushStatus.Failed), "not backed up", Theme.Fail));
         var pulled = pullFailure is not null
             ? $"Pull: [{Theme.Fail}]{Markup.Escape(pullFailure)}[/]"
@@ -352,7 +356,8 @@ internal static class SetupPresenter
 
         var showHarness = pull.Entries.Select(e => e.Harness.Id).Distinct().Count() > 1;
         var pushLines = (push?.Entries ?? [])
-            .Where(e => e.Outcome.Status is SkillPushStatus.Created or SkillPushStatus.Failed or SkillPushStatus.OffDefaultBranch ||
+            .Where(e => e.Outcome.Status is SkillPushStatus.Created or SkillPushStatus.Failed ||
+                PushOnly(e) ||
                 (!summaryFollows && e.Outcome.Status is SkillPushStatus.Refused or SkillPushStatus.Conflict))
             .Select(e => Markup.Escape(e.Outcome.ProjectName is { } project ? $"{e.Skill.Name} ({project})" : e.Skill.Name) + ": " +
                 SkillPushPresenter.Describe(e.Outcome));
@@ -383,6 +388,8 @@ internal static class SetupPresenter
             return [reason];
 
         var (push, pull, decisions) = (step.AgentPush, step.AgentPull!, step.AgentDecisions);
+        var saidByPull = pull.Entries.Where(e => e.Status == AgentPullStatus.OffDefaultBranch).Select(e => e.Path).ToHashSet(StringComparer.Ordinal);
+        bool PushOnly(AgentPushEntry e) => e.Outcome.Status == AgentPushStatus.OffDefaultBranch && !saidByPull.Contains(e.Agent.Path);
         int Pushed(params AgentPushStatus[] any) => push?.Entries.Count(e => any.Contains(e.Outcome.Status)) ?? 0;
         int Pulled(AgentPullStatus status) => pull.Entries.Count(e => e.Status == status);
         var pullFailure = AgentPullPresenter.FailureMessage(pull.Failure, pull.Detail, pull.Registry, catalog);
@@ -392,7 +399,7 @@ internal static class SetupPresenter
             : Counts("Pushed",
                 (Pushed(AgentPushStatus.Created), "backed up", null),
                 (pullFailure is null ? 0 : Pushed(AgentPushStatus.Stale, AgentPushStatus.Removed), HeldBack, Theme.Warn),
-                (Pushed(AgentPushStatus.OffDefaultBranch), "not uploaded from this branch", Theme.Warn),
+                (push?.Entries.Count(PushOnly) ?? 0, "not uploaded from this branch", Theme.Warn),
                 (Pushed(AgentPushStatus.Refused, AgentPushStatus.Conflict, AgentPushStatus.Failed), "not backed up", Theme.Fail));
         var pulled = pullFailure is not null
             ? $"Pull: [{(step.Skip == SetupSkip.RegistryTooOld ? Theme.Warn : Theme.Fail)}]{Markup.Escape(pullFailure)}[/]"
@@ -404,7 +411,8 @@ internal static class SetupPresenter
                 (Pulled(AgentPullStatus.Failed), "failed", Theme.Fail));
 
         var pushLines = (push?.Entries ?? [])
-            .Where(e => e.Outcome.Status is AgentPushStatus.Created or AgentPushStatus.Failed or AgentPushStatus.OffDefaultBranch ||
+            .Where(e => e.Outcome.Status is AgentPushStatus.Created or AgentPushStatus.Failed ||
+                PushOnly(e) ||
                 (!summaryFollows && e.Outcome.Status is AgentPushStatus.Refused or AgentPushStatus.Conflict))
             .Select(e => Markup.Escape(e.Outcome.ProjectName is { } project ? $"{e.Agent.Name} ({project})" : e.Agent.Name ?? e.Agent.RelativePath) + ": " +
                 AgentPushPresenter.Describe(e.Outcome));
