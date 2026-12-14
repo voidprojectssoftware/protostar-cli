@@ -55,3 +55,10 @@ Feature: Listing and comparing the versions of a skill or an agent
     When I run protostar with "agents history --id 6f1c2a8e-0b7d-4c1e-9f3a-2d4b5c6e7f80 --registry {registry}"
     Then the exit code is 1
     And the output contains "does not keep version lists yet"
+
+  Scenario: diff --local compares this machine's copy with the current version, so it takes no versions
+    When I run protostar with "skills diff notes 1 --local"
+    Then the exit code is not 0
+    And the output contains "--local compares this machine's copy with the current version"
+    When I run protostar with "agents diff --help"
+    Then the output contains "--local"

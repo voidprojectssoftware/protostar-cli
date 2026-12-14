@@ -95,7 +95,8 @@ internal static class VersionHistoryPresenter
                 ["name"] = target.Name,
                 ["projectId"] = target.ProjectId?.ToString(),
                 ["from"] = result.From,
-                ["to"] = result.To,
+                ["to"] = result.LocalPath is null ? result.To : "local",
+                ["localPath"] = result.LocalPath,
                 ["files"] = new JsonArray(result.Files.Select(f => (JsonNode)new JsonObject
                 {
                     ["path"] = f.Path,
@@ -107,17 +108,21 @@ internal static class VersionHistoryPresenter
             return 0;
         }
 
+        var local = result.LocalPath is not null;
+        var command = Kind(result.Find) == "skill" ? "skills" : "agents";
         if (result.Files.Count == 0)
         {
-            AnsiConsole.MarkupLine($"{Theme.Done}v{result.From} and v{result.To} of [bold]{Markup.Escape(target.Name)}[/] are the same.");
+            AnsiConsole.MarkupLine(local
+                ? $"{Theme.Done}This machine's copy of [bold]{Markup.Escape(target.Name)}[/] is the same as v{result.From} in the registry."
+                : $"{Theme.Done}v{result.From} and v{result.To} of [bold]{Markup.Escape(target.Name)}[/] are the same.");
             return 0;
         }
 
         var main = result.Files[0];
         if (main.Lines is { } lines)
         {
-            Theme.Line(ConfigurationPresenter.DiffLine($"--- {main.OldPath ?? main.Path} (v{result.From})"));
-            Theme.Line(ConfigurationPresenter.DiffLine($"+++ {main.Path} (v{result.To})"));
+            Theme.Line(ConfigurationPresenter.DiffLine($"--- {main.OldPath ?? main.Path} (v{result.From}{(local ? " in the registry" : "")})"));
+            Theme.Line(ConfigurationPresenter.DiffLine($"+++ {main.Path} ({(local ? "this machine" : $"v{result.To}")})"));
             foreach (var line in lines)
                 Theme.Line(ConfigurationPresenter.DiffLine(line));
         }
@@ -132,6 +137,15 @@ internal static class VersionHistoryPresenter
 
         if (main.OldPath is { } moved)
             Theme.Line($"[{Theme.Muted}]The file moved from {Markup.Escape(moved)} to {Markup.Escape(main.Path)}.[/]");
+        if (local)
+        {
+            Theme.Line($"[{Theme.Muted}]v{result.From} in the registry against this machine's copy, {Markup.Escape(CliTable.FromHome(result.LocalPath!))}.[/]");
+            Theme.Line(result.LocalUnedited
+                ? $"This machine's copy is unedited since it synced. {Paste($"protostar {command} pull {target.Name}")} brings it to v{result.From}."
+                : $"{Paste($"protostar {command} push {target.Name}")} backs it up. {Paste($"protostar {command} pull {target.Name} --force")} takes the registry's.");
+            return 0;
+        }
+
         AnsiConsole.MarkupLine($"[{Theme.Muted}]v{result.From} against v{result.To} of {Markup.Escape(target.Name)}, secrets redacted.[/]");
         return 0;
     }

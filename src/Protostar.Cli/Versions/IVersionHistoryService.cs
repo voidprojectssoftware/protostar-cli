@@ -28,6 +28,16 @@ internal interface IVersionHistoryService
     /// <param name="to">The newer side; <c>null</c> for the current version.</param>
     /// <param name="cancellationToken">Cancels the requests.</param>
     Task<DiffResult> DiffAsync(HistoryRequest request, int? from, int? to, CancellationToken cancellationToken);
+
+    /// <summary>Compares the registry's current version of the skill or agent <paramref name="request"/> names with this machine's copy.</summary>
+    /// <remarks>
+    /// Sends nothing: it downloads the current version as <c>pull</c> does, reads the copy as <c>show --local</c> does, and
+    /// compares the two here. Neither side is redacted, since the copy on this machine is shown as it is by <c>show --local</c>.
+    /// </remarks>
+    /// <param name="request">Which skill or agent.</param>
+    /// <param name="harnessHome">The <c>--harness-home</c> option, where this machine's copy is looked for.</param>
+    /// <param name="cancellationToken">Cancels the requests.</param>
+    Task<DiffResult> DiffLocalAsync(HistoryRequest request, string? harnessHome, CancellationToken cancellationToken);
 }
 
 /// <summary>Which skill or agent's versions to read.</summary>
@@ -63,7 +73,14 @@ internal sealed record HistoryResult(HistoryFind Find, RegistryHistory? History,
 /// <param name="To">The newer version compared.</param>
 /// <param name="Files">Every file added, removed or changed, the main file (<c>SKILL.md</c>, or the agent's file) first.</param>
 /// <param name="Error">Why there is no comparison; <c>null</c> otherwise.</param>
-internal sealed record DiffResult(HistoryFind Find, int From, int To, IReadOnlyList<FileDiff> Files, string? Error);
+internal sealed record DiffResult(HistoryFind Find, int From, int To, IReadOnlyList<FileDiff> Files, string? Error)
+{
+    /// <summary>For <c>diff --local</c>, this machine's copy, the newer side: <see cref="To"/> is then the registry's version too.</summary>
+    public string? LocalPath { get; init; }
+
+    /// <summary>For <c>diff --local</c>, whether the copy is as this machine last synced it, so the registry's is simply newer.</summary>
+    public bool LocalUnedited { get; init; }
+}
 
 /// <summary>One file that differs between two versions.</summary>
 /// <param name="Path">Its path in the newer version (in the older one for a removed file).</param>

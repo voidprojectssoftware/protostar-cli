@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
@@ -19,11 +20,16 @@ internal sealed class VersionHistoryService : IVersionHistoryService
     private readonly IAgentApi _agentApi;
     private readonly ISkillReadApi _skillReads;
     private readonly IVersionHistoryApi _versions;
+    private readonly ISkillEditService _skillCopies;
+    private readonly IAgentEditService _agentCopies;
 
     public VersionHistoryService(
         ISkillChangeService skills, IAgentChangeService agents, IRegistryCapabilities capabilities, IAccessTokenProvider tokens,
-        IRegistryApi registry, IAgentApi agentApi, ISkillReadApi skillReads, IVersionHistoryApi versions)
+        IRegistryApi registry, IAgentApi agentApi, ISkillReadApi skillReads, IVersionHistoryApi versions, ISkillEditService skillCopies,
+        IAgentEditService agentCopies)
     {
+        _skillCopies = skillCopies;
+        _agentCopies = agentCopies;
         _skills = skills;
         _agents = agents;
         _capabilities = capabilities;
@@ -82,6 +88,42 @@ internal sealed class VersionHistoryService : IVersionHistoryService
             return new DiffResult(find, older, newer, [], $"Could not read v{newer}: {y.Error}");
         return new DiffResult(find, older, newer, CompareAgent(oldAgent, newAgent), null);
     }
+
+    /// <inheritdoc />
+    public async Task<DiffResult> DiffLocalAsync(HistoryRequest request, string? harnessHome, CancellationToken cancellationToken)
+    {
+        var needs = request.Kind == HistoryKind.Skill ? RegistryCapability.SkillRedactedRead : RegistryCapability.AgentContent;
+        var find = await FindAsync(request, needs, includeDeleted: false, cancellationToken);
+        if (find.Target is not { } target)
+            return new DiffResult(find, 0, 0, [], null);
+
+        var (current, _) = Range(find);
+        if (target.Kind == HistoryKind.Skill)
+        {
+            var local = _skillCopies.ShowLocal(target.Name, harnessHome, request.ProjectStart);
+            if (local is not { Skill: { } skill, Files: { } files })
+                return new DiffResult(find, current, current, [], local.Problem);
+            var stored = await _registry.GetSkillFilesAsync(target.Registry, target.AccessToken, target.Name, target.ProjectId, null, cancellationToken);
+            if (stored.Content is null)
+                return new DiffResult(find, current, current, [], $"Could not read v{current}: {stored.Error}");
+            var here = files.Select(f => new RegistrySkillFile(f.RelativePath, Convert.ToHexString(SHA256.HashData(f.Content)), f.Content)).ToList();
+            return new DiffResult(find, stored.Content.Version, stored.Content.Version, CompareSkill(stored.Content.Files, here), null) { LocalPath = skill.Path, LocalUnedited = find.SkillFind?.Target?.Copies.Any(c => SamePath(c.Path, skill.Path) && !c.HasLocalChanges) == true };
+        }
+
+        var copy = _agentCopies.ShowLocal(target.Name, harnessHome, request.ProjectStart);
+        if (copy is not { Agent: { } agent, Content: { } content })
+            return new DiffResult(find, current, current, [], copy.Problem);
+        var read = await _agentApi.GetAgentContentAsync(target.Registry, target.AccessToken, target.Name, target.ProjectId, null, cancellationToken);
+        if (read.Value is not { } registryAgent)
+            return new DiffResult(find, current, current, [], $"Could not read v{current}: {read.Error}");
+        var same = registryAgent.Content.AsSpan().SequenceEqual(content);
+        IReadOnlyList<FileDiff> diff = same ? [] : [new FileDiff(Path.GetFileName(agent.Path), "changed", LineDiff.Unified(Text(registryAgent.Content), Text(content)))];
+        return new DiffResult(find, registryAgent.Version, registryAgent.Version, diff, null) { LocalPath = agent.Path, LocalUnedited = find.AgentFind?.Target?.Copies.Any(c => SamePath(c.Path, agent.Path) && !c.HasLocalChanges) == true };
+    }
+
+    private static bool SamePath(string a, string b) => string.Equals(
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     /// <summary>The files that differ between two versions of a skill, <c>SKILL.md</c> first with its unified diff, then the rest by path.</summary>
     /// <remarks>Files are compared by the hash the registry sends with each, which stays the stored file's for a file left out as binary.</remarks>

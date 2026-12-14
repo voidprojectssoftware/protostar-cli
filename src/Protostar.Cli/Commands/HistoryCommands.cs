@@ -70,9 +70,18 @@ internal sealed class SkillsDiffCommand : AsyncCommand<SkillsDiffCommand.Setting
         [Description("Print one JSON object instead of the diff, for agents and scripts.")]
         public bool Json { get; init; }
 
+        [CommandOption("--local")]
+        [Description("Compare this machine's copy with the registry's current version, instead of two versions. Sends nothing.")]
+        public bool Local { get; init; }
+
+        [CommandOption("--harness-home <DIR>")]
+        [Description("Override the harness config root where --local looks for this machine's copy (testing or a non-default location).")]
+        public string? HarnessHome { get; init; }
+
         public override ValidationResult Validate() =>
             DiffArguments.Versions(Id, Name, From, To) is not { } versions ? ValidationResult.Error("With --id, give only the versions: `protostar skills diff --id ID 1 3`.")
             : ValidateNamed(Id is null ? Name : "") is { Successful: false } named ? named
+            : Local && (versions.From ?? versions.To) is not null ? ValidationResult.Error("--local compares this machine's copy with the current version: give no versions.")
             : DiffArguments.Validate(versions.From, versions.To);
     }
 
@@ -80,7 +89,9 @@ internal sealed class SkillsDiffCommand : AsyncCommand<SkillsDiffCommand.Setting
     {
         var request = DiffArguments.Skill(settings, settings.Name);
         var (from, to) = DiffArguments.Versions(settings.Id, settings.Name, settings.From, settings.To)!.Value;
-        var result = await Waiting.ForAsync($"Reading the skill's versions from {Waiting.Registry(settings.Registry)}", () => _history.DiffAsync(request, from, to, cancellation));
+        var result = await Waiting.ForAsync($"Reading the skill's versions from {Waiting.Registry(settings.Registry)}", () => settings.Local
+            ? _history.DiffLocalAsync(request, settings.HarnessHome, cancellation)
+            : _history.DiffAsync(request, from, to, cancellation));
         return VersionHistoryPresenter.RenderDiff(result, _catalog, settings.Json);
     }
 }
@@ -148,17 +159,28 @@ internal sealed class AgentsDiffCommand : AsyncCommand<AgentsDiffCommand.Setting
         [Description("Print one JSON object instead of the diff, for agents and scripts.")]
         public bool Json { get; init; }
 
+        [CommandOption("--local")]
+        [Description("Compare this machine's copy with the registry's current version, instead of two versions. Sends nothing.")]
+        public bool Local { get; init; }
+
+        [CommandOption("--harness-home <DIR>")]
+        [Description("Override the harness config root where --local looks for this machine's copy (testing or a non-default location).")]
+        public string? HarnessHome { get; init; }
+
         public override ValidationResult Validate() =>
             DiffArguments.Versions(Id, Name, From, To) is not { } versions ? ValidationResult.Error("With --id, give only the versions: `protostar agents diff --id ID 1 3`.")
             : ValidateNamed(Id is null ? Name : "") is { Successful: false } named ? named
+            : Local && (versions.From ?? versions.To) is not null ? ValidationResult.Error("--local compares this machine's copy with the current version: give no versions.")
             : DiffArguments.Validate(versions.From, versions.To);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var (from, to) = DiffArguments.Versions(settings.Id, settings.Name, settings.From, settings.To)!.Value;
-        var result = await Waiting.ForAsync($"Reading the agent's versions from {Waiting.Registry(settings.Registry)}",
-            () => _history.DiffAsync(DiffArguments.Agent(settings, settings.Name), from, to, cancellation));
+        var request = DiffArguments.Agent(settings, settings.Name);
+        var result = await Waiting.ForAsync($"Reading the agent's versions from {Waiting.Registry(settings.Registry)}", () => settings.Local
+            ? _history.DiffLocalAsync(request, settings.HarnessHome, cancellation)
+            : _history.DiffAsync(request, from, to, cancellation));
         return VersionHistoryPresenter.RenderDiff(result, _catalog, settings.Json);
     }
 }
