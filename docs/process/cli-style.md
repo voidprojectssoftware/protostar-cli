@@ -105,6 +105,10 @@ var result = await Waiting.ForAsync($"Looking for skills on {Waiting.Registry(se
 
 The session backup is the one progress bar, because it alone knows how many bytes are left.
 
+- **Never a bare time on a progress line.** `00:13:23` beside a bar reads as time spent: the owner took a 14-minute
+  backup for a 10-hour one (#246). Say what it is, in words, with `TimeLeftColumn`: `about 13 min left`,
+  `less than a minute left`, and nothing before there is a rate. It rounds to minutes because the estimate jumps.
+
 ## Words
 
 - Short, plain sentences, in the present or past tense. Say "this machine", "the registry", "checkout".

@@ -31,7 +31,7 @@ internal static class SessionsPresenter
             .Columns(
                 new TaskDescriptionColumn(),
                 new ProgressBarColumn { CompletedStyle = Style.Parse(Theme.Accent), FinishedStyle = Style.Parse(Theme.Ok), IndeterminateStyle = Style.Parse(Theme.Accent) },
-                new PercentageColumn(), new DownloadedColumn(), new RemainingTimeColumn { Style = Style.Parse(Theme.Muted) },
+                new PercentageColumn(), new DownloadedColumn(), new TimeLeftColumn(),
                 // Where the waiting line is off, as with NO_COLOR, the bar stays exactly as it was.
                 new SpinnerColumn(Waiting.Shown ? Waiting.Star : Spinner.Known.Default) { Style = Style.Parse(Theme.Accent) })
             .StartAsync(async context =>
