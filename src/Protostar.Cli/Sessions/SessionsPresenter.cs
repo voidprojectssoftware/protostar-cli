@@ -267,10 +267,10 @@ internal static class SessionsPresenter
         if (json)
         {
             if (partial)
-                SessionsJson.WriteIncompleteArray(result.Sessions.Select(SessionsJson.ListRecord));
-            else
-                SessionsJson.WriteArray(result.Sessions.Select(SessionsJson.ListRecord));
-            return partial ? JsonFailure(result.Failure, result.Detail, result.Registry, catalog) : 0;
+                return SessionsJson.FailedList(
+                    SessionsJson.Code(result.Failure)!, FailureMessage(result.Failure, result.Detail, result.Registry, catalog)!, result.Sessions.Select(SessionsJson.ListRecord));
+            SessionsJson.WriteArray(result.Sessions.Select(SessionsJson.ListRecord));
+            return 0;
         }
 
         // With a filter, an empty list says nothing about whether anything is backed up, only that nothing matched.
@@ -363,9 +363,6 @@ internal static class SessionsPresenter
         AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         return 1;
     }
-
-    private static int JsonFailure(SessionSyncFailure failure, string? detail, Uri? registry, IHarnessCatalog catalog) =>
-        SessionsJson.Error(SessionsJson.Code(failure)!, FailureMessage(failure, detail, registry, catalog)!);
 
     /// <summary>What a transcript's backup state is, as the status table words it and its JSON names it.</summary>
     /// <remarks>Checked in this order, so a verify's finding outranks what the ledger alone says.</remarks>

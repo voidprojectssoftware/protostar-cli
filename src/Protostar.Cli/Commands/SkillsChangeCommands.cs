@@ -23,14 +23,14 @@ internal class SkillChangeSettings : CommandSettings
     public string? Registry { get; init; }
 
     [CommandOption("--id <ID>")]
-    [Description("The skill's id, as `protostar skills remote` prints it, instead of its name. It names the skill wherever it is filed, and stays the same through a rename.")]
+    [Description("The skill's id, as `protostar skills list --json` prints it, instead of its name. It names the skill wherever it is filed, and stays the same through a rename.")]
     public string? Id { get; init; }
 
     public SkillTargetRequest Target(string name, string needs) =>
         new(Id is null ? name : "", Registry, GlobalOnly ? null : Project ?? Directory.GetCurrentDirectory(), needs, ResourceId.Parse(Id));
 
     /// <summary>Checks that the skill is named once: by <paramref name="name"/>, or by <c>--id</c> alone.</summary>
-    protected ValidationResult ValidateNamed(string name) => ResourceId.Validate(Id, name, "skill", "protostar skills remote");
+    protected ValidationResult ValidateNamed(string name) => ResourceId.Validate(Id, name, "skill", "protostar skills list --json");
 }
 
 /// <summary><c>protostar skills delete &lt;name&gt;</c>: deletes a skill and all its versions from the registry, never the local copy.</summary>
@@ -101,7 +101,7 @@ internal sealed class SkillsRenameCommand : AsyncCommand<SkillsRenameCommand.Set
             Id is not null
                 ? string.IsNullOrWhiteSpace(OldName) || !string.IsNullOrWhiteSpace(NewName)
                     ? ValidationResult.Error("With --id, give only the new name: `protostar skills rename --id <ID> <NEW>`.")
-                    : ResourceId.Validate(Id, "", "skill", "protostar skills remote")
+                    : ResourceId.Validate(Id, "", "skill", "protostar skills list --json")
                 : string.IsNullOrWhiteSpace(OldName) || string.IsNullOrWhiteSpace(NewName)
                     ? ValidationResult.Error("Give the skill's name and the name it takes, or --id and the name it takes.")
                     : ValidationResult.Success();

@@ -175,7 +175,9 @@ The one change under an old name is that `remote`, signed out or offline, lists 
   a deleted file again makes it present.
 - `--project` still means a folder on skills and agents, and an id or name elsewhere. Changing it would break scripts,
   so it stays.
-- The MCP server stays read-only (ADR 0001). None of the changing verbs becomes a tool.
+- ~~The MCP server stays read-only (ADR 0001). None of the changing verbs becomes a tool.~~ Replaced by registry ADR 0007
+  (protostar-cli#226): the registry's `/mcp` serves the changing verbs as tools (writes, and deletes that name the item
+  in full in `confirm`), read-only by token rather than by construction, and `protostar mcp` forwards to it.
 - Output follows the style guide from #155 once it exists. It did not when this was written, so this record fixes
   no layout.
 

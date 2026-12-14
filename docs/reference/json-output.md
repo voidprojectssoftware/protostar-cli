@@ -56,6 +56,7 @@ codes. The output without `--json` is unchanged.
   Enum values are camelCase strings (`neverBackedUp`, `upToDate`). Sizes are
   bytes, as integers. Times are ISO 8601 with an offset
   (`2026-11-19T10:00:00+00:00`).
+- **A list that failed is never an array.** See [A list that failed](#a-list-that-failed).
 - **Fields may be added** in later versions. Read the fields you need and ignore
   the rest. A field is not removed or renamed without a major version.
 
@@ -112,9 +113,9 @@ the session, `id` first.
 | `provenance` | object | Where it came from, as its latest backup recorded it: a [provenance](#provenance) object, without `source`. Absent from a registry older than `version-provenance`. |
 | `pending` | object | Only for a session on this machine not fully backed up: `bytes` still to send, `inRegistry` (whether the registry holds part of it), `fromFile` (the registry has none of it, so the row was made from the file and has no title or counts), `path`, `changedAt`. |
 
-When the registry cannot be asked (not signed in, unreachable), the array still
-lists this machine's pending sessions, the error object goes to standard error,
-and the exit code is `1`.
+When the registry cannot be asked (not signed in, unreachable), this machine's
+pending sessions are listed as a [failed list](#a-list-that-failed): the error
+object, with them in `local`.
 
 ## `sessions status`
 
@@ -262,9 +263,9 @@ Each copy has:
 | `deletedAt` | time | When the registry was told the file was deleted there. Absent while it is present. |
 | `state` | string | Only for a file on this machine: `backedUp`, `new`, `changed`, `deletedHere` (and the registry not told yet), `tooLarge`, `conflictCopy`, `missing` (synced once, but the registry does not hold that version), or `movedAway` (moved to another project while changed here, so kept and not backed up). |
 
-When the registry cannot be asked, the array still lists this machine's files, each
-with `"complete": false`, the error object goes to standard error, and the exit code
-is `1`. A state other than `backedUp` is not an error.
+When the registry cannot be asked, this machine's files are listed as a
+[failed list](#a-list-that-failed): the error object, with them in `local`. A state
+other than `backedUp` is not an error.
 
 ## `skills list` and `agents list` {#skills-list-and-agents-list}
 
@@ -289,12 +290,9 @@ with `--local` or because the registry could not be asked, has neither.
 | `note` | string | Why it is a conflict, whose it is, or what happened to it in the registry. |
 | `provenance` | object | Where the registry's current version came from: a [provenance](#provenance) object. Absent when the registry has none, or is older than `version-provenance`. |
 
-When the registry cannot be asked, the array still lists this machine's items, the
-error object goes to standard error, and the exit code is `1`. Each record then has
-`"complete": false`, so the list says it is partial on standard output too:
-`jq 'any(.[]; .complete == false)'`. A record from `--local`, which asked only this
-machine, has no `complete`. An empty array with exit code `1` means this machine has
-none either, so the error object is the only way to know more.
+When the registry cannot be asked, this machine's items are listed as a
+[failed list](#a-list-that-failed): the error object, with them in `local`, each
+record read from this machine alone.
 
 ## `skills push` and `agents push` {#skills-push-and-agents-push}
 
@@ -433,16 +431,17 @@ One object about what `protostar update`, or `update --check`, did.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `outcome` | string | `updated`, `alreadyNewest`, `available` (only with `--check`), `refused` (this protostar cannot update itself here), `failed` or `stopped`. |
-| `channel` | string | `stable` or `edge`. |
+| `outcome` | string | `updated`, `alreadyNewest`, `alreadyInstalled` (the `--version` asked for is this one), `available` (only with `--check`), `refused` (this protostar cannot update itself here), `failed` or `stopped`. |
+| `channel` | string | `stable` or `edge`: the one chosen, or that of the `--version` asked for, else this version's, as [`changelog`](#changelog) says it. |
 | `from` | string | The version that ran. |
-| `to` | string | The newest version on the channel, when it was found out. |
+| `to` | string | The newest version on the channel, or the `--version` asked for, when it was found out. |
 | `path` | string | The binary that was, or would have been, replaced. |
 | `problem` | string | Why it was refused or failed. |
-| `installer` | string | The install one-liner to use instead, when that is the way on. |
+| `installer` | string | The install one-liner to use instead, when that is the way on; with `--version`, for that version. |
 
 `refused` adds the error object `cannot_update`, `failed` adds `update_failed`, and
-`stopped` adds `interrupted`. See [Exit codes](#exit-codes) for `update`'s own.
+`stopped` adds `interrupted`. `--version` with `--json` needs `--yes` (or `--check`), since nothing can be
+asked; without it the command line is refused (`invalid_usage`). See [Exit codes](#exit-codes) for `update`'s own.
 
 ## `skills show` and `agents show` {#skills-show-and-agents-show}
 
@@ -727,6 +726,25 @@ codes add fields of their own, listed below.
 A refused command line goes to standard error, never standard output, with exit
 code `2`. With `--json` anywhere on the command line, wherever it was meant to go, the
 message is the error object `invalid_usage`; without it, the text for people.
+
+## A list that failed {#a-list-that-failed}
+
+`skills list`, `agents list`, `memories list` and `sessions list` read this machine
+and the registry. When the registry cannot be asked (not signed in, a bad access
+token, unreachable, too old), standard output is not the usual array, so a script
+that ignores the exit code cannot take what this machine holds for the whole list.
+It is the error object, with this machine's records beside `error` as `local`:
+
+```json
+{"error":{"code":"registry_unreachable","message":"Could not reach https://registry.example ..."},"local":[{"type":"skill","name":"commit-message","scope":"global","path":"/home/me/.claude/skills/commit-message"}]}
+```
+
+The error object alone is on standard error too, as for every command, and the exit
+code is `1`. `local` is empty when this machine has none. A failure before anything was
+read, such as an unusable `--registry`, prints nothing on standard output. Read the
+list with `jq '.local'` when part of it will do, and `.error.code` to know why it is
+part. Before cli#308 these commands printed the array, with `"complete": false` on each
+record.
 
 ## Exit codes
 

@@ -81,9 +81,9 @@ internal sealed class SignInService : ISignInService
         // Fails here when there is no folder to keep the session in, rather than after the browser.
         _ = ProtostarPaths.ConfigDir();
 
+        RegistryMeta? meta;
         using (var client = new RegistryClient(registry))
         {
-            RegistryMeta? meta;
             try
             {
                 meta = await client.GetMetaAsync(cancellationToken);
@@ -117,6 +117,22 @@ internal sealed class SignInService : ISignInService
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(options.Timeout < TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : options.Timeout);
+
+        // A registry that signs in for /mcp gets a second authorize request in the same visit, for protostar mcp's token (ADR 0007).
+        (OidcClient Client, AuthorizeState State)? mcp = null;
+        if (ApiCompatibility.Supports(meta, RegistryCapability.McpBrowserSignIn) == CapabilitySupport.Listed &&
+            await OidcClientFactory.CreateAsync(registry, browser, cancellationToken, loadProfile: false) is ({ } mcpClient, _))
+        {
+            var parameters = new Parameters { new KeyValuePair<string, string>("resource", OidcClientFactory.McpResource(mcpClient)) };
+            foreach (var extra in request.FrontChannelExtraParameters ?? [])
+                parameters.Add(extra);
+            var state = await mcpClient.PrepareLoginAsync(parameters, cancellationToken);
+            if (!state.IsError)
+            {
+                browser.ThenSignIn(state.StartUrl);
+                mcp = (mcpClient, state);
+            }
+        }
 
         LoginResult result;
         try
@@ -155,6 +171,7 @@ internal sealed class SignInService : ISignInService
             Subject = user?.FindFirst("sub")?.Value,
             Login = login,
             Name = user?.FindFirst("name")?.Value,
+            Mcp = mcp is { } follow ? await McpSignInAsync(follow.Client, follow.State, browser.FollowUpCallback, cancellationToken) : null,
         }, replaceCorrupt: true) && _defaultRegistry.Save(registry);
 
         return saved
@@ -162,6 +179,25 @@ internal sealed class SignInService : ISignInService
             : Fail(SignInFailure.SaveFailed, null);
 
         SignInResult Fail(SignInFailure failure, string? detail) => new(failure, detail, registry, null);
+    }
+
+    // The token for /mcp from the follow-up callback, or null when it did not come back or the registry refused it: the API sign-in
+    // stands without it, and protostar mcp says to sign in again.
+    private static async Task<McpSignIn?> McpSignInAsync(OidcClient client, AuthorizeState state, string? callback, CancellationToken cancellationToken)
+    {
+        if (callback is null)
+            return null;
+        try
+        {
+            var result = await client.ProcessResponseAsync(callback, state, cancellationToken: cancellationToken);
+            return result.IsError || string.IsNullOrEmpty(result.AccessToken)
+                ? null
+                : new McpSignIn { AccessToken = result.AccessToken, RefreshToken = result.RefreshToken, ExpiresAtUtc = result.AccessTokenExpiration };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     /// <inheritdoc />

@@ -11,16 +11,16 @@ public sealed class ResourceIdOptionTests
     [Fact]
     public void A_name_or_a_whole_id_alone_is_accepted()
     {
-        Assert.True(ResourceId.Validate(null, "notes", "skill", "protostar skills remote").Successful);
-        Assert.True(ResourceId.Validate(Id, "", "skill", "protostar skills remote").Successful);
+        Assert.True(ResourceId.Validate(null, "notes", "skill", "protostar skills list --json").Successful);
+        Assert.True(ResourceId.Validate(Id, "", "skill", "protostar skills list --json").Successful);
     }
 
     [Fact]
     public void Neither_both_nor_part_of_an_id_is_accepted()
     {
-        Assert.False(ResourceId.Validate(null, "", "skill", "protostar skills remote").Successful);
-        Assert.False(ResourceId.Validate(Id, "notes", "skill", "protostar skills remote").Successful);
-        Assert.False(ResourceId.Validate(Id[..8], "", "skill", "protostar skills remote").Successful);
+        Assert.False(ResourceId.Validate(null, "", "skill", "protostar skills list --json").Successful);
+        Assert.False(ResourceId.Validate(Id, "notes", "skill", "protostar skills list --json").Successful);
+        Assert.False(ResourceId.Validate(Id[..8], "", "skill", "protostar skills list --json").Successful);
     }
 
     [Fact]

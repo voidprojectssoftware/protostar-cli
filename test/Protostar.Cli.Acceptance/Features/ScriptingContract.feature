@@ -53,10 +53,34 @@ Feature: The scripting contract
     Then the output contains "Print one JSON array"
     And the output does not contain "JSON record per"
 
-  Scenario: update --check on a build that cannot check exits 3, not the 1 of a failure
+  # cli#308: --check only looks, so it never says "Not updated". What it says when there is a release to compare with is
+  # driven with real binaries and a fake GitHub by scripts/check-update.mjs.
+  Scenario: update --check on a build that cannot check exits 3, not the 1 of a failure, and says it could not check
     When I run protostar with "update --check"
     Then the exit code is 3
+    And the output contains "Cannot check for a newer version here."
     And the output contains "development build"
+    And the output does not contain "Not updated"
+
+  Scenario: update --check --json names the same channel as changelog does
+    When I run protostar with "update --check --json"
+    Then standard output is a JSON object whose "channel" is the channel changelog names for this build
+
+  Scenario Outline: update --version refuses what it cannot install before asking anything
+    When I run protostar with "<typed>"
+    Then the exit code is 2
+    And the output contains "<said>"
+
+    Examples:
+      | typed                                   | said                                       |
+      | update --version latest                 | --version needs a release's version        |
+      | update --version 0.12.0 --channel edge  | cannot go with --channel                   |
+      | update --version 0.12.0 --json          | --json cannot ask before installing        |
+
+  Scenario: update --version on a development build offers the install script for that version
+    When I run protostar with "update --version 0.12.0 --yes"
+    Then the exit code is 3
+    And the output offers this system's install script for version "0.12.0"
 
   Scenario: update --check --json says why it cannot check
     When I run protostar with "update --check --json"
@@ -89,13 +113,22 @@ Feature: The scripting contract
       | list                  |
       | rename widget gadget  |
 
-  Scenario: a list the registry could not complete marks each record incomplete
+  # cli#308: on failure standard output is never an array a script could take for the whole list.
+  Scenario: a list the registry could not complete prints the error object, with this machine's part inside it
     Given a global skill named "solo" in the harness
     When I run protostar with "skills list --json --registry https://unused.invalid --harness-home {harnessHome}"
     Then the exit code is 1
-    And standard output is a JSON array whose records have names "solo"
-    And standard output is a JSON array whose every record has "complete" false
+    And standard output is the JSON error "not_signed_in" with local names "solo"
     And standard error is a JSON error with code "not_signed_in"
+
+  Scenario: a bad access token makes skills list --json print the error object, never a list
+    Given a global skill named "solo" in the harness
+    And PROTOSTAR_TOKEN is "hunter2"
+    When I run protostar with "skills list --json --registry https://unused.invalid --harness-home {harnessHome}"
+    Then the exit code is 1
+    And standard output is the JSON error "invalid_token" with local names "solo"
+    And standard error is a JSON error with code "invalid_token"
+    And the output does not contain "hunter2"
 
   Scenario: a list from this machine alone, asked for with --local, is not marked
     Given a global skill named "solo" in the harness

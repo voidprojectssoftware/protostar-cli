@@ -64,15 +64,25 @@ internal sealed class LoopbackBrowser : IBrowser
             try { listener.Stop(); } catch { /* already stopped */ }
         });
 
+        string? first = null;
         while (true)
         {
             HttpListenerContext context;
             try
             {
-                context = await listener.GetContextAsync();
+                context = first is null
+                    ? await listener.GetContextAsync()
+                    : await listener.GetContextAsync().WaitAsync(FollowUpWait, cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                // The follow-up sign-in did not come back; the first one stands on its own.
+                return Success(first!);
             }
             catch (Exception) when (cancellationToken.IsCancellationRequested)
             {
+                if (first is not null)
+                    return Success(first);
                 return new BrowserResult
                 {
                     ResultType = BrowserResultType.Timeout,
@@ -86,17 +96,50 @@ internal sealed class LoopbackBrowser : IBrowser
                 continue;
             }
 
+            var callback = context.Request.Url!.AbsoluteUri;
             var failed = context.Request.Url!.Query.Contains("error=", StringComparison.Ordinal);
-            await RespondAsync(context, 200, failed
+            if (first is null && !failed && _then is { } then)
+            {
+                // The same visit goes on to sign in for /mcp: the registry's own sign-in cookie is set now, so it answers at once.
+                first = callback;
+                Redirect(context, then);
+                continue;
+            }
+
+            if (first is not null)
+                FollowUpCallback = callback;
+
+            await RespondAsync(context, 200, failed && first is null
                 ? "protostar sign-in failed. You can close this tab and return to the terminal."
                 : "protostar sign-in complete. You can close this tab and return to the terminal.");
 
-            return new BrowserResult
-            {
-                ResultType = BrowserResultType.Success,
-                Response = context.Request.Url!.AbsoluteUri,
-            };
+            return Success(first ?? callback);
         }
+    }
+
+    /// <summary>Sends the browser on to <paramref name="startUrl"/> after the first successful callback, in the same tab.</summary>
+    /// <remarks>
+    /// The browser sign-in for <c>/mcp</c> (registry ADR 0007): the API refuses a token issued for a resource, so the CLI needs two,
+    /// and the second authorize request needs no one to click anything. Its callback is <see cref="FollowUpCallback"/>; one that does
+    /// not come back within 30 seconds is given up on, and the first sign-in is returned on its own.
+    /// </remarks>
+    public void ThenSignIn(string startUrl) => _then = startUrl;
+
+    /// <summary>The callback URL of the sign-in started by <see cref="ThenSignIn"/>, once it came back; <c>null</c> otherwise.</summary>
+    public string? FollowUpCallback { get; private set; }
+
+    private static readonly TimeSpan FollowUpWait = TimeSpan.FromSeconds(30);
+
+    private string? _then;
+
+    private static BrowserResult Success(string callback) => new() { ResultType = BrowserResultType.Success, Response = callback };
+
+    private static void Redirect(HttpListenerContext context, string location)
+    {
+        context.Response.StatusCode = 302;
+        context.Response.RedirectLocation = location;
+        context.Response.ContentLength64 = 0;
+        context.Response.Close();
     }
 
     // True when no GUI session is available to open a browser. Only the xdg-open family (anything
