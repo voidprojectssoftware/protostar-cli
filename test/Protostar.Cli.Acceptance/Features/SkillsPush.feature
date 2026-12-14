@@ -15,12 +15,12 @@ Feature: Backing up skills to the registry
     Then the exit code is 0
     And the output contains "alpha"
 
-  Scenario: Pushing without a session asks the user to log in
+  Scenario: Pushing without a session asks the user to sign in
     Given a fake claude-code harness
     And a global skill named "alpha" in the harness
     When I run protostar with "skills push --harness claude-code --harness-home {harnessHome} --global-only --registry https://unused.invalid"
     Then the exit code is 1
-    And the output contains "Not logged in"
+    And the output contains "Not signed in"
     And the output contains "auth login"
 
   Scenario: Pushing a skill that is not on this machine names it

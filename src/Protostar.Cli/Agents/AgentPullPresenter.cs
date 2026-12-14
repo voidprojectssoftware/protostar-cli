@@ -175,6 +175,21 @@ internal static class AgentPullPresenter
         table.Write();
 
         int Of(AgentPullStatus status) => result.Entries.Count(e => e.Status == status && !e.Dismissed);
+        var came = Of(AgentPullStatus.Installed) + Of(AgentPullStatus.Updated) + Of(AgentPullStatus.FollowedRename);
+        var quiet = Of(AgentPullStatus.UpToDate) + Of(AgentPullStatus.OtherProject) + result.Entries.Count(e => e.Dismissed);
+        if (came > 0 && came + quiet == result.Entries.Count && result.Warning is null)
+        {
+            // Everything that moved, moved: the milestone replaces the counts line.
+            var already = Theme.Counts(
+                (Of(AgentPullStatus.UpToDate), "already here", null),
+                (Of(AgentPullStatus.OtherProject), "left for other projects' checkouts", null),
+                (result.Entries.Count(e => e.Dismissed), "dismissed", null));
+            Array.ForEach(Theme.Milestone(
+                $"{(came == 1 ? "1 agent" : $"{came} agents")} came down from [{Theme.Muted}]{Markup.Escape(authority)}[/]{(already is null ? "" : $"; {already}")}.",
+                $"New Claude Code sessions here pick {(came == 1 ? "it" : "them")} up."), Theme.Line);
+            return 0;
+        }
+
         AnsiConsole.MarkupLine($"From [{Theme.Muted}]{Markup.Escape(authority)}[/]: " + Theme.Counts(
             (Of(AgentPullStatus.Installed), "installed", null),
             (Of(AgentPullStatus.Updated), "updated", null),
@@ -280,7 +295,7 @@ internal static class AgentPullPresenter
             AgentPullRunFailure.UnknownHarness => $"Unknown harness '{detail}'. Known: {catalog.KnownIds}",
             AgentPullRunFailure.Unsupported => $"Harness '{detail}' has no custom agents.",
             AgentPullRunFailure.NoHarness => "No harness with custom agents was found on this machine.",
-            AgentPullRunFailure.NotLoggedIn => $"Not logged in to {authority}. Run `protostar auth login` first.",
+            AgentPullRunFailure.NotLoggedIn => $"Not signed in to {authority}. Run `protostar auth login` first.",
             AgentPullRunFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             AgentPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             AgentPullRunFailure.ListFailed => $"Could not list agents in {authority}: {detail}",

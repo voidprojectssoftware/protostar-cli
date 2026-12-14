@@ -9,7 +9,7 @@ namespace Protostar.Cli.Commands.Auth;
 /// <summary>
 /// <c>protostar auth status</c>: reports which registry is in use and why, whether there is a stored session for it and,
 /// if reachable, verifies it with the registry (refreshing an expired access token when possible).
-/// Works offline: with no stored session it reports "Not logged in" and exits 1.
+/// Works offline: with no stored session it reports "Not signed in" and exits 1.
 /// </summary>
 internal sealed class StatusCommand : AsyncCommand<StatusCommand.Settings>
 {

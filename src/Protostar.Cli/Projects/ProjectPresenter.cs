@@ -303,7 +303,7 @@ internal static class ProjectPresenter
         var authority = registry?.GetLeftPart(UriPartial.Authority) ?? "";
         return failure switch
         {
-            ProjectFailure.NotLoggedIn => $"not logged in to {authority}. Run `protostar auth login` first.",
+            ProjectFailure.NotLoggedIn => $"not signed in to {authority}. Run `protostar auth login` first.",
             ProjectFailure.SessionExpired => detail ?? $"your session for {authority} has expired. Run `protostar auth login` again.",
             ProjectFailure.InvalidRegistry => detail ?? "invalid registry URL.",
             ProjectFailure.ReadOnlyToken => Auth.AccessTokenPresenter.ReadOnlyChange,

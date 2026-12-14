@@ -183,7 +183,11 @@ app.Configure(config =>
         new("PROTOSTAR_HARNESS_ROOT", "Any harness's config folder, before CLAUDE_CONFIG_DIR."),
         new("PROTOSTAR_CLAUDE", "The claude command to run, when not the first on PATH."),
         new("NO_COLOR", "Set to any value for output without colour."),
-    ]));
+    ])
+    {
+        Tagline = CliInfo.Tagline,
+        StartHere = "protostar setup",
+    });
 
     // Every option belongs to a subcommand; one typed before it (`skills --global-only push`) is refused with the
     // command line that puts it after, and one the command does not declare (`skills pull --forse`) is refused with

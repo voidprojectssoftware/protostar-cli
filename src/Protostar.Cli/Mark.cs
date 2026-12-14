@@ -16,6 +16,9 @@ internal static class Mark
     // The mark with the longest line printed beside it. A narrower terminal would wrap that line through the mark.
     private const int MinWidth = 72;
 
+    /// <summary>The longest line of text that fits beside the mark: <see cref="MinWidth"/> less the mark and its margins.</summary>
+    internal const int TextWidth = MinWidth - Columns - 5;
+
     // A character cell is 2 by 4 dots, as in a braille character, which makes the dots square.
     private const double Centre = Columns - 0.5;
     private static readonly double GoldenAngle = Math.PI * (3 - Math.Sqrt(5));
@@ -30,6 +33,22 @@ internal static class Mark
             var text = i - top >= 0 && i - top < beside.Length ? beside[i - top] : "";
             Theme.Line(mark.Length == 0 ? text : $"  {mark[i]}   {text}");
         }
+    }
+
+    /// <summary>Plain <paramref name="text"/> in lines that fit beside the mark, broken between words.</summary>
+    internal static IEnumerable<string> Fit(string text)
+    {
+        var line = "";
+        foreach (var word in text.Split(' '))
+        {
+            if (line.Length > 0 && line.Length + 1 + word.Length > TextWidth)
+            {
+                yield return line;
+                line = "";
+            }
+            line = line.Length == 0 ? word : $"{line} {word}";
+        }
+        yield return line;
     }
 
     /// <summary>The mark for <paramref name="seed"/> as rows of markup, each the same width; plain ASCII without <paramref name="glyphs"/>.</summary>

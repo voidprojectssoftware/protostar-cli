@@ -173,6 +173,21 @@ internal static class SkillPullPresenter
         table.Write();
 
         int Of(SkillPullStatus status) => result.Entries.Count(e => e.Status == status && !e.Dismissed);
+        var came = Of(SkillPullStatus.Installed) + Of(SkillPullStatus.Updated) + Of(SkillPullStatus.FollowedRename);
+        var quiet = Of(SkillPullStatus.UpToDate) + Of(SkillPullStatus.OtherProject) + result.Entries.Count(e => e.Dismissed);
+        if (came > 0 && came + quiet == result.Entries.Count && result.Warning is null)
+        {
+            // Everything that moved, moved: the milestone replaces the counts line.
+            var already = Theme.Counts(
+                (Of(SkillPullStatus.UpToDate), "already here", null),
+                (Of(SkillPullStatus.OtherProject), "left for other projects' checkouts", null),
+                (result.Entries.Count(e => e.Dismissed), "dismissed", null));
+            Array.ForEach(Theme.Milestone(
+                $"{(came == 1 ? "1 skill" : $"{came} skills")} came down from [{Theme.Muted}]{Markup.Escape(authority)}[/]{(already is null ? "" : $"; {already}")}.",
+                $"New Claude Code sessions here pick {(came == 1 ? "it" : "them")} up."), Theme.Line);
+            return 0;
+        }
+
         AnsiConsole.MarkupLine($"From [{Theme.Muted}]{Markup.Escape(authority)}[/]: " + Theme.Counts(
             (Of(SkillPullStatus.Installed), "installed", null),
             (Of(SkillPullStatus.Updated), "updated", null),
@@ -294,7 +309,7 @@ internal static class SkillPullPresenter
             SkillPullRunFailure.UnknownHarness => $"Unknown harness '{detail}'. Known: {catalog.KnownIds}",
             SkillPullRunFailure.Unsupported => $"Harness '{detail}' does not support skills.",
             SkillPullRunFailure.NoHarness => "No harness that supports skills was found on this machine.",
-            SkillPullRunFailure.NotLoggedIn => $"Not logged in to {authority}. Run `protostar auth login` first.",
+            SkillPullRunFailure.NotLoggedIn => $"Not signed in to {authority}. Run `protostar auth login` first.",
             SkillPullRunFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             SkillPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             SkillPullRunFailure.Incompatible => detail,

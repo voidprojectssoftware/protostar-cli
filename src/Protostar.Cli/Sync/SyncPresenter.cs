@@ -92,6 +92,21 @@ internal static class SyncPresenter
                 : [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine is {level} {registry}.", .. clusterNews];
         }
 
+        // Something moved and nothing is left to the user: the milestone says what, in counts, and what happens next.
+        if (failed.Count + decisionCount + notBackedUp.Count + leftOut.Count == 0)
+        {
+            var moved = string.Join(", ", new[] { up is null ? null : $"{up} went up", down is null ? null : $"{down} came down" }.OfType<string>());
+            return Theme.Milestone(
+                $"This machine {(result.PullOnly ? has : $"is {level}")}: {moved}.",
+                [
+                    .. clusterNews,
+                    .. result.PullOnly ? new[] { $"Nothing was uploaded, {ReadOnlyToken}" } : [],
+                    up is not null
+                        ? $"Your other machines get {Them(up)} with [{Theme.Accent}]`protostar sync`[/]."
+                        : $"New Claude Code sessions here pick {Them(down!)} up.",
+                ]).ToList();
+        }
+
         var lines = new List<string> { $"[bold]Summary[/] {registry}{(cluster is null ? "" : $", cluster {ClusterPresenter.Name(cluster.Name)}")}" };
         if (result.PullOnly)
             lines.Add($"  Up: nothing was uploaded, {ReadOnlyToken}");
@@ -124,9 +139,7 @@ internal static class SyncPresenter
             failed.Count > 0 ? $"{Theme.Failed}[{Theme.Fail}]Not level yet.[/] Fix what failed and run [{Theme.Accent}]`protostar sync`[/] again; what already synced is not repeated."
             : notBackedUp.Count > 0 ? $"{Theme.Failed}[{Theme.Fail}]Not level yet.[/] Some items could not be backed up."
             : decisionCount > 0 ? $"{Theme.Decision}[{Theme.Warn}]Synced, but {(decisionCount == 1 ? "1 item needs" : $"{decisionCount} items need")} your decision.[/]"
-            : leftOut.Count > 0 ? $"{Theme.Warning}[{Theme.Warn}]Synced, except for what was left out.[/]"
-            : result.PullOnly ? $"{Theme.Done}[{Theme.Ok}]This machine {has}.[/]"
-            : $"{Theme.Done}[{Theme.Ok}]This machine is {level}.[/]");
+            : $"{Theme.Warning}[{Theme.Warn}]Synced, except for what was left out.[/]");
         return lines;
     }
 
@@ -160,6 +173,9 @@ internal static class SyncPresenter
 
         return lines;
     }
+
+    // "it" for one item, "them" for more: the counts read "1 skill" or "2 skills and 1 agent".
+    private static string Them(string items) => items.StartsWith("1 ", StringComparison.Ordinal) && !items.Contains(" and ", StringComparison.Ordinal) ? "it" : "them";
 
     // "1 skill, 2 agents and 3 memory files", or null when all are zero.
     private static string? Items(int skills, int agents, int memoryFiles)

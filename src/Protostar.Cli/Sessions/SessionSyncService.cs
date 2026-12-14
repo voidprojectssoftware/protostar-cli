@@ -25,7 +25,7 @@ internal interface ISessionSyncService
 
     /// <summary>Lists the sessions the registry holds, from every machine, plus this machine's sessions not fully backed up yet.</summary>
     /// <remarks>
-    /// <paramref name="query"/> filters both kinds of row. When the registry cannot be asked (not logged in, unreachable),
+    /// <paramref name="query"/> filters both kinds of row. When the registry cannot be asked (not signed in, unreachable),
     /// the result carries the failure and still lists this machine's pending sessions.
     /// </remarks>
     Task<SessionListResult> ListAsync(string? registry, string? harnessHome, TranscriptListQuery query, CancellationToken cancellationToken);

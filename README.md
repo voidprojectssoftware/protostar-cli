@@ -98,7 +98,7 @@ Opening your browser to sign in. Complete the sign-in there, then return here.
 Signed in to https://registry.example as alice.
 
 $ protostar auth status
-Logged in to https://registry.example as alice.
+Signed in to https://registry.example as alice.
 
 $ protostar auth logout
 Signed out of https://registry.example.

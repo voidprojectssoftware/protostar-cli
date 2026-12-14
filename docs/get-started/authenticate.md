@@ -174,7 +174,7 @@ Signing the server in with an access token needs no forwarded port: see [Remote 
 
 ```console
 $ protostar auth status
-Logged in to https://your-registry.example as alice.
+Signed in to https://your-registry.example as alice.
 
 $ protostar auth logout
 Signed out of https://your-registry.example.
@@ -186,7 +186,7 @@ registry to tell you that):
 
 ```console
 $ protostar auth status
-Not logged in to https://your-registry.example.
+Not signed in to https://your-registry.example.
 ```
 
 ## Where your session is stored
