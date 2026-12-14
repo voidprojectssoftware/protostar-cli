@@ -221,7 +221,8 @@ internal enum AgentPullStatus
 
     /// <summary>
     /// Not written: a project agent whose checkout is not on its repo's default branch, the only branch project agents sync
-    /// from (cli#78). Only what would have changed the working tree is reported this way; the message names both branches.
+    /// from (cli#78). Anything but an up-to-date copy is reported this way, so nothing here is written or left as a decision;
+    /// the message names both branches.
     /// </summary>
     OffDefaultBranch,
 }

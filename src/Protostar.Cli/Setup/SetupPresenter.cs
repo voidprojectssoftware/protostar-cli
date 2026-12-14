@@ -347,6 +347,7 @@ internal static class SetupPresenter
                 (Pulled(SkillPullStatus.Installed), "installed", null),
                 (Pulled(SkillPullStatus.Updated), "updated", null),
                 (Pulled(SkillPullStatus.FollowedRename), "renamed here to follow the registry", null),
+                (Pulled(SkillPullStatus.OffDefaultBranch), "not written on this branch", Theme.Warn),
                 (Pulled(SkillPullStatus.Failed), "failed", Theme.Fail));
 
         var showHarness = pull.Entries.Select(e => e.Harness.Id).Distinct().Count() > 1;
@@ -399,6 +400,7 @@ internal static class SetupPresenter
                 (Pulled(AgentPullStatus.Installed), "installed", null),
                 (Pulled(AgentPullStatus.Updated), "updated", null),
                 (Pulled(AgentPullStatus.FollowedRename), "renamed here to follow the registry", null),
+                (Pulled(AgentPullStatus.OffDefaultBranch), "not written on this branch", Theme.Warn),
                 (Pulled(AgentPullStatus.Failed), "failed", Theme.Fail));
 
         var pushLines = (push?.Entries ?? [])

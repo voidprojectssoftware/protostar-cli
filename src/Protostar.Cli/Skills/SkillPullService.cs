@@ -304,6 +304,11 @@ internal sealed class SkillPullService : ISkillPullService
         var harness = target.Harness;
         var project = comparison.Project;
 
+        // A checkout off its default branch gets nothing written for its project skills, and has nothing to decide about them
+        // either: what pull would write, or keep as a decision, waits for the default branch (cli#78).
+        if (comparison.State != SkillSyncState.UpToDate && target.Branch?.Holds("project skills") is { } held)
+            return new SkillPullEntry(harness, remote.Name, SkillPullStatus.OffDefaultBranch, remote.Version, comparison.LocalPath ?? Path.Combine(target.SkillsDirectory, remote.Name), held, project);
+
         if (comparison.State == SkillSyncState.Conflict)
         {
             return new SkillPullEntry(harness, remote.Name, SkillPullStatus.Conflict, remote.Version,
@@ -325,11 +330,6 @@ internal sealed class SkillPullService : ISkillPullService
 
         if (comparison.State == SkillSyncState.RemovedInRegistry && !force)
             return new SkillPullEntry(harness, remote.Name, SkillPullStatus.RemovedInRegistry, remote.Version, comparison.LocalPath!, comparison.Note, project);
-
-        // Everything above leaves the files as they are; from here on the pull writes, which a checkout off its default branch
-        // never gets for its project skills (cli#78).
-        if (target.Branch?.Holds("project skills") is { } held)
-            return new SkillPullEntry(harness, remote.Name, SkillPullStatus.OffDefaultBranch, remote.Version, comparison.LocalPath ?? Path.Combine(target.SkillsDirectory, remote.Name), held, project);
 
         string path;
         if (comparison.LocalPath is { } existing)
@@ -444,12 +444,12 @@ internal sealed class SkillPullService : ISkillPullService
         SkillPullEntry Kept(string note) =>
             new(target.Harness, local.Name, SkillPullStatus.RemovedInRegistry, version, local.Path, note, target.ProjectName, removed.Dismissed);
 
+        // A copy in a checkout off its default branch is neither renamed nor a decision until the default branch (cli#78).
+        if (!removed.Dismissed && target.Branch?.Holds("project skills") is { } held)
+            return (new SkillPullEntry(target.Harness, local.Name, SkillPullStatus.OffDefaultBranch, version, local.Path, held, target.ProjectName), null);
+
         if (removal.RenamedTo is not { } newName || edited || removed.Dismissed)
             return (Kept(RemovalNote(removed, pulling: true)), null);
-
-        // Following the rename would change the working tree of a checkout off its default branch (cli#78).
-        if (target.Branch?.Holds("project skills") is { } held)
-            return (new SkillPullEntry(target.Harness, local.Name, SkillPullStatus.OffDefaultBranch, version, local.Path, held, target.ProjectName), null);
 
         if (target.Local.Any(l => string.Equals(l.Name, newName, StringComparison.OrdinalIgnoreCase)) || OccupiedFolder(target.SkillsDirectory, newName) is not null)
         {

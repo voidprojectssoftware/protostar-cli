@@ -261,7 +261,8 @@ internal enum SkillPullStatus
 
     /// <summary>
     /// Not written: a project skill whose checkout is not on its repo's default branch, the only branch project skills sync
-    /// from (cli#78). Only what would have changed the working tree is reported this way; the message names both branches.
+    /// from (cli#78). Anything but an up-to-date copy is reported this way, so nothing here is written or left as a decision;
+    /// the message names both branches.
     /// </summary>
     OffDefaultBranch,
 }

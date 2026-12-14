@@ -1079,6 +1079,22 @@ public sealed class SkillPullServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_copy_edited_off_the_default_branch_is_not_a_decision_there()
+    {
+        var a = Repo("a");
+        PublishProject(a, "deploy", 1);
+        var worktree = Path.Combine(_repos, "a-wt");
+        Git(a, "worktree", "add", "-q", worktree, "-b", "feature/x");
+        Directory.CreateDirectory(ProjectSkill(worktree, "deploy"));
+        File.WriteAllText(Path.Combine(ProjectSkill(worktree, "deploy"), "SKILL.md"), Manifest("deploy", "edited on the branch"));
+
+        var pull = await Build().PullAsync(Pull() with { ProjectStart = worktree, Force = true }, CancellationToken.None);
+
+        Assert.Equal(SkillPullStatus.OffDefaultBranch, Assert.Single(pull.Entries).Status);
+        Assert.Equal(Manifest("deploy", "edited on the branch"), File.ReadAllText(Path.Combine(ProjectSkill(worktree, "deploy"), "SKILL.md")));
+    }
+
+    [Fact]
     public async Task A_detached_head_gets_nothing_written()
     {
         var a = Repo("a");

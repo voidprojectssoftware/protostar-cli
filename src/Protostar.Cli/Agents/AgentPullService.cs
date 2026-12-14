@@ -298,6 +298,11 @@ internal sealed class AgentPullService : IAgentPullService
         AgentPullEntry Entry(AgentPullStatus status, string path, string? message = null, int? version = null) =>
             new(harness, remote.Name, status, version ?? remote.Version, path, message, project);
 
+        // A checkout off its default branch gets nothing written for its project agents, and has nothing to decide about them
+        // either: what pull would write, or keep as a decision, waits for the default branch (cli#78).
+        if (comparison.State != AgentSyncState.UpToDate && target.Branch?.Holds("project agents") is { } held)
+            return Entry(AgentPullStatus.OffDefaultBranch, comparison.LocalPath ?? target.AgentsDirectory, held);
+
         switch (comparison.State)
         {
             case AgentSyncState.Conflict:
@@ -313,11 +318,6 @@ internal sealed class AgentPullService : IAgentPullService
             case AgentSyncState.RemovedInRegistry when !force:
                 return Entry(AgentPullStatus.RemovedInRegistry, comparison.LocalPath!, comparison.Note);
         }
-
-        // Everything above leaves the files as they are; from here on the pull writes, which a checkout off its default branch
-        // never gets for its project agents (cli#78).
-        if (target.Branch?.Holds("project agents") is { } held)
-            return Entry(AgentPullStatus.OffDefaultBranch, comparison.LocalPath ?? target.AgentsDirectory, held);
 
         var content = pinned;
         if (content is null)
@@ -488,12 +488,12 @@ internal sealed class AgentPullService : IAgentPullService
         AgentPullEntry Kept(string note) =>
             new(target.Harness, local.Name!, AgentPullStatus.RemovedInRegistry, recorded.Version, local.Path, note, target.ProjectName, removed.Dismissed);
 
+        // A copy in a checkout off its default branch is neither renamed nor a decision until the default branch (cli#78).
+        if (!removed.Dismissed && target.Branch?.Holds("project agents") is { } held)
+            return (new AgentPullEntry(target.Harness, local.Name!, AgentPullStatus.OffDefaultBranch, recorded.Version, local.Path, held, target.ProjectName), null);
+
         if (removal.RenamedTo is not { } newName || edited || removed.Dismissed)
             return (Kept(RemovalNote(removed, pulling: true)), null);
-
-        // Following the rename would change the working tree of a checkout off its default branch (cli#78).
-        if (target.Branch?.Holds("project agents") is { } held)
-            return (new AgentPullEntry(target.Harness, local.Name!, AgentPullStatus.OffDefaultBranch, recorded.Version, local.Path, held, target.ProjectName), null);
 
         if (target.Local.Any(l => string.Equals(l.Name, newName, StringComparison.Ordinal)))
         {
