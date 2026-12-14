@@ -103,10 +103,13 @@ public sealed class OtlpConnectionsTests
         session.Ended(0);
 
         // Exit after the deadline from start-up, before the probe is answered: half a deadline from here is still left.
+        var begun = started.Elapsed;
         await Task.Delay(TimeSpan.FromMilliseconds(1100) - started.Elapsed);
+        var exited = started.Elapsed;
         session.Dispose();
 
-        Assert.Contains(receiver.Requests, r => r.Path == "/v1/traces" && r.Bytes > 0);
+        Assert.True(receiver.Requests.Any(r => r.Path == "/v1/traces" && r.Bytes > 0),
+            $"No span. Begun at {begun.TotalMilliseconds:0} ms, exited at {exited.TotalMilliseconds:0} ms, disposed at {started.Elapsed.TotalMilliseconds:0} ms; {receiver.Connections} connections; requests: {string.Join(", ", receiver.Requests)}.");
     }
 
     // Counts how many times it is disposed, passing requests on to a real pool when it has one.
