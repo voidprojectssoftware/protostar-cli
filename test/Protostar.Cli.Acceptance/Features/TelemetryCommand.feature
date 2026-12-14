@@ -1,0 +1,156 @@
+Feature: protostar telemetry shows, saves and tests where telemetry goes
+  As a developer
+  I want to tell protostar once where to send telemetry
+  So that hooks and the backups they start send it too, though they run with the harness's environment, not my shell's
+
+  Background:
+    Given a config folder of this scenario's own
+
+  Rule: protostar telemetry says whether it is on, where to, and why
+
+    Scenario: With nothing configured, telemetry is off and nothing is sent
+      When I run protostar with "telemetry"
+      Then the exit code is 0
+      And the output contains "off (no endpoint is configured)"
+      And the output contains "protostar telemetry endpoint URL"
+
+    Scenario: The variable wins over the saved endpoint, and the report says so
+      Given its config file holds '{ "telemetry": { "endpoint": "http://saved.example:4318" } }'
+      And the telemetry variable OTEL_EXPORTER_OTLP_ENDPOINT is "http://variable.example:4318"
+      When I run protostar with "telemetry --json"
+      Then the exit code is 0
+      And standard output is a JSON object whose "source" is "environment"
+      And standard output is a JSON object whose "endpoint" is "http://variable.example:4318"
+      And standard output is a JSON object whose "saved" is "http://saved.example:4318"
+      And standard output is a JSON object whose "notes" is '[{"code":"settingOverridden","message":"telemetry.endpoint (http://saved.example:4318) is not used while OTEL_EXPORTER_OTLP_ENDPOINT is set: the variable wins. Hooks use the setting unless your harness sets the variable too."}]'
+
+    Scenario: OTEL_SDK_DISABLED is named as the reason it is off
+      Given its config file holds '{ "telemetry": { "endpoint": "http://saved.example:4318" } }'
+      And the telemetry variable OTEL_SDK_DISABLED is "true"
+      When I run protostar with "telemetry"
+      Then the exit code is 0
+      And the output contains "off (OTEL_SDK_DISABLED is true)"
+
+    Scenario: An invalid variable is explained without being repeated, and the setting is not used instead
+      Given its config file holds '{ "telemetry": { "endpoint": "http://saved.example:4318" } }'
+      And the telemetry variable OTEL_EXPORTER_OTLP_ENDPOINT is "collector-key-4318"
+      When I run protostar with "telemetry --json"
+      Then standard output is a JSON object whose "on" is "false"
+      And the output contains "invalidVariable"
+      And the output does not contain "collector-key-4318"
+
+    Scenario: Header values are never printed, only their names
+      Given its config file holds '{ "telemetry": { "endpoint": "http://saved.example:4318", "headers": { "x-api-key": "SETTING-CANARY" } } }'
+      When I run protostar with "telemetry --json"
+      Then standard output is a JSON object whose "headers" is '["x-api-key"]'
+      And neither standard output nor standard error holds "SETTING-CANARY"
+
+    Scenario: Header values from the variable are never printed either
+      Given the telemetry variable OTEL_EXPORTER_OTLP_ENDPOINT is "http://variable.example:4318"
+      And the telemetry variable OTEL_EXPORTER_OTLP_HEADERS is "authorization=Bearer%20VARIABLE-CANARY,x-tenant=acme"
+      When I run protostar with "telemetry"
+      Then the output contains "authorization, x-tenant"
+      And neither standard output nor standard error holds "VARIABLE-CANARY"
+
+  Rule: protostar telemetry endpoint saves a valid endpoint, owner-only, and refuses anything else with nothing saved
+
+    Scenario: An endpoint and its header are saved beside the default registry
+      Given its config file holds '{ "registry": "https://registry.test" }'
+      When I run protostar with "telemetry endpoint http://collector.example:4318 --header x-api-key=SAVED-CANARY"
+      Then the exit code is 0
+      And the output contains "Saved"
+      And neither standard output nor standard error holds "SAVED-CANARY"
+      And its config file holds '"registry": "https://registry.test"'
+      And its config file holds '"endpoint": "http://collector.example:4318"'
+      And its config file can be read only by its owner
+
+    Scenario Outline: An endpoint that is not an absolute http or https URL is refused, and nothing is saved
+      When I run protostar with "telemetry endpoint <endpoint> --json"
+      Then the exit code is 1
+      And standard error is a JSON error with code "invalid_endpoint"
+      And there is no config file
+
+      Examples:
+        | endpoint          |
+        | collector:4318    |
+        | ftp://collector   |
+        | /v1/traces        |
+        | localhost         |
+
+    Scenario: A config file that is not JSON is never written over
+      Given its config file holds "{ not json"
+      When I run protostar with "telemetry endpoint http://collector.example:4318 --json"
+      Then the exit code is 1
+      And standard error is a JSON error with code "config_unusable"
+      And its config file is still "{ not json"
+
+    Scenario: A header that is not NAME=VALUE is refused without repeating it
+      When I run protostar with "telemetry endpoint http://collector.example:4318 --header HEADER-CANARY --json"
+      Then the exit code is 1
+      And standard error is a JSON error with code "invalid_header"
+      And neither standard output nor standard error holds "HEADER-CANARY"
+      And there is no config file
+
+    Scenario: --clear removes the endpoint and its headers and keeps the rest
+      Given its config file holds '{ "registry": "https://registry.test", "telemetry": { "endpoint": "http://saved.example:4318", "headers": { "x-api-key": "k" } } }'
+      When I run protostar with "telemetry endpoint --clear --json"
+      Then the exit code is 0
+      And standard output is a JSON object whose "changed" is "true"
+      And standard output is a JSON object whose "on" is "false"
+      And its config file holds '"registry": "https://registry.test"'
+      And its config file does not hold "telemetry"
+
+    Scenario: --clear with nothing saved is already done
+      When I run protostar with "telemetry endpoint --clear"
+      Then the exit code is 0
+      And the output contains "Already done"
+
+  Rule: the saved endpoint is what hooks and commands send to
+
+    Scenario: A hook with no OTEL variables sends its span to the saved endpoint, with the saved headers only
+      Given an OTLP receiver that no variable names
+      And the telemetry variable OTEL_EXPORTER_OTLP_HEADERS is "x-from-variable=VARIABLE-CANARY"
+      And its config file holds '{ "telemetry": { "endpoint": "{otlp}", "headers": { "x-api-key": "SETTING-CANARY" } } }'
+      When I run protostar with "capture --hook UserPromptSubmit" and "{}" on standard input
+      Then the exit code is 0
+      And the receiver got the span "protostar capture"
+      And the receiver was sent the header "x-api-key" with "SETTING-CANARY"
+      And the receiver was never sent the header "x-from-variable"
+
+    Scenario: protostar status says where telemetry goes
+      Given an OTLP receiver that no variable names
+      And its config file holds '{ "telemetry": { "endpoint": "{otlp}" } }'
+      When I run protostar with "status --offline --harness-home {harnessHome} --json"
+      Then standard output is a JSON object whose "telemetry.on" is "true"
+      And standard output is a JSON object whose "telemetry.source" is "setting"
+
+  Rule: protostar telemetry test says whether the collector accepted a span, within a short deadline
+
+    Scenario: A collector that answers accepts the test span
+      Given an OTLP receiver that no variable names
+      And its config file holds '{ "telemetry": { "endpoint": "{otlp}", "headers": { "x-api-key": "SETTING-CANARY" } } }'
+      When I run protostar with "telemetry test --json"
+      Then the exit code is 0
+      And standard output is a JSON object whose "outcome" is "accepted"
+      And the receiver got the span "Telemetry.Test"
+      And the receiver was sent the header "x-api-key" with "SETTING-CANARY"
+      And neither standard output nor standard error holds "SETTING-CANARY"
+
+    Scenario: A port nothing listens on refuses it, well within the deadline
+      Given its config file holds '{ "telemetry": { "endpoint": "{closed}" } }'
+      When I time protostar with "telemetry test --json"
+      Then the exit code is 1
+      And standard output is a JSON object whose "outcome" is "refused"
+      And it finished within 5 seconds
+
+    Scenario: A collector that never answers is given up on at the deadline
+      Given an OTLP endpoint that never answers
+      When I time protostar with "telemetry test --json"
+      Then the exit code is 1
+      And standard output is a JSON object whose "outcome" is "timedOut"
+      And it finished within 9 seconds
+
+    Scenario: With telemetry off, nothing is sent and it says why
+      When I run protostar with "telemetry test --json"
+      Then the exit code is 1
+      And standard error is a JSON error with code "telemetry_off"

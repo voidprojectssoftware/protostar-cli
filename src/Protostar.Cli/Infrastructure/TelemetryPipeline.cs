@@ -119,7 +119,7 @@ internal static class TelemetryPipeline
     }
 
     /// <summary>The test span's name.</summary>
-    public const string TestSpanName = "protostar telemetry test";
+    public const string TestSpanName = "Telemetry.Test";
 
     // Its own source, so the command's provider, if any, does not send the test span a second time.
     private const string TestSourceName = "Protostar.Cli.TelemetryTest";
