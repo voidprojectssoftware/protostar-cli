@@ -161,7 +161,11 @@ internal static class TelemetryPipeline
 
             var started = Stopwatch.StartNew();
             var milliseconds = (int)_deadline.TotalMilliseconds;
-            var traces = Task.Run(() => _tracer.Shutdown(milliseconds));
+            var traces = Task.Run(() =>
+            {
+                _tracer.Shutdown(milliseconds);
+                _tracer.Dispose();
+            });
             var logs = Task.Run(_loggers.Dispose);
             try
             {

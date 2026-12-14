@@ -103,7 +103,19 @@ internal static class CliTelemetry
     {
         try
         {
-            var path = ProtostarPaths.ConfigFile();
+            return ConfiguredEndpoint(ProtostarPaths.ConfigFile());
+        }
+        catch (NoConfigDirException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>As <see cref="ConfiguredEndpoint()"/>, from the file at <paramref name="path"/>.</summary>
+    internal static string? ConfiguredEndpoint(string path)
+    {
+        try
+        {
             if (!File.Exists(path))
                 return null;
 
@@ -119,7 +131,7 @@ internal static class CliTelemetry
                 ? endpoint
                 : null;
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or NoConfigDirException)
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
             return null;
         }

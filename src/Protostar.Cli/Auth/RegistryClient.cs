@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Auth;
 
@@ -12,7 +13,8 @@ namespace Protostar.Cli.Auth;
 /// </summary>
 internal sealed class RegistryClient(Uri registry) : IDisposable
 {
-    private readonly HttpClient _http = new() { BaseAddress = registry, Timeout = TimeSpan.FromSeconds(30) };
+    // Part of sign-in, which, like the OIDC calls around it, is not traced: only RegistryApi's client propagates (ADR 0006).
+    private readonly HttpClient _http = new(UntracedHttp.Handler()) { BaseAddress = registry, Timeout = TimeSpan.FromSeconds(30) };
 
     public Uri Registry { get; } = registry;
 
