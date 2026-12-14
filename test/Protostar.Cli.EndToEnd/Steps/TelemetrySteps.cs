@@ -329,12 +329,13 @@ public sealed class TelemetrySteps
     private static bool IsRegistryError(CollectedLog log, CollectedSpan server) =>
         log.Service == Registry && log.SeverityNumber >= 17 && log.SpanId == server.SpanId;
 
-    /// <summary>Whether every Client span the CLI made in the trace has the registry's Server span as its child.</summary>
+    /// <summary>Whether the CLI made Client spans in the trace and every one has the registry's Server span as its child.</summary>
     private static bool Complete(CollectedTelemetry collected, string traceId)
     {
         var trace = collected.Trace(traceId);
-        return trace.Where(span => span.Service == Cli && span.Kind == "Client")
-            .All(client => trace.Any(server => server.Service == Registry && server.Kind == "Server" && server.ParentSpanId == client.SpanId));
+        var clients = trace.Where(span => span.Service == Cli && span.Kind == "Client").ToList();
+        return clients.Count > 0
+            && clients.All(client => trace.Any(server => server.Service == Registry && server.Kind == "Server" && server.ParentSpanId == client.SpanId));
     }
 
     private async Task FindRootAsync(string name)
