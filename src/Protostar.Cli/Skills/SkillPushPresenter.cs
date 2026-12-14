@@ -100,9 +100,9 @@ internal static class SkillPushPresenter
 
     // Markup for one skill's outcome. The registry's reason is escaped; the colour tags are not.
     internal static string Describe(SkillPushOutcome outcome) =>
-        outcome.Message is not { } message ? Outcome(outcome)
-        : outcome.Status is SkillPushStatus.Created or SkillPushStatus.Unchanged ? $"{Outcome(outcome)} {Markup.Escape(message)}"
-        : $"{Outcome(outcome)}: {Markup.Escape(message)}";
+        outcome.Status is not (SkillPushStatus.Created or SkillPushStatus.Unchanged) ? $"{Outcome(outcome)}: {Markup.Escape(outcome.Message ?? string.Empty)}"
+        : outcome.Message is { } note ? $"{Outcome(outcome)} {Markup.Escape(note)}"
+        : Outcome(outcome);
 
     // What a push did, as markup, without the message that explains it, which a table prints under itself.
     private static string Outcome(SkillPushOutcome outcome) => outcome.Status switch

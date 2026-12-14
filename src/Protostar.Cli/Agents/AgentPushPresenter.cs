@@ -91,9 +91,9 @@ internal static class AgentPushPresenter
     }
 
     internal static string Describe(AgentPushOutcome outcome) =>
-        outcome.Message is not { } message || outcome.Status == AgentPushStatus.Unchanged ? Outcome(outcome)
-        : outcome.Status == AgentPushStatus.Created ? $"{Outcome(outcome)} {Markup.Escape(message)}"
-        : $"{Outcome(outcome)}: {Markup.Escape(message)}";
+        outcome.Status is not (AgentPushStatus.Created or AgentPushStatus.Unchanged) ? $"{Outcome(outcome)}: {Markup.Escape(outcome.Message ?? string.Empty)}"
+        : outcome is { Status: AgentPushStatus.Created, Message: { } note } ? $"{Outcome(outcome)} {Markup.Escape(note)}"
+        : Outcome(outcome);
 
     // What a push did, as markup, without the message that explains it, which a table prints under itself.
     private static string Outcome(AgentPushOutcome outcome) => outcome.Status switch

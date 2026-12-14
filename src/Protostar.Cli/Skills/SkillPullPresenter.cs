@@ -244,10 +244,10 @@ internal static class SkillPullPresenter
     private static string Project(string? project) => project is null ? $"[{Theme.Muted}]global[/]" : Markup.Escape(project);
 
     internal static string Describe(SkillPullEntry entry) =>
-        entry.Message is not { } message ? Outcome(entry)
-        : entry.Status is SkillPullStatus.Conflict or SkillPullStatus.OtherProject or SkillPullStatus.FollowedRename
-            or SkillPullStatus.RemovedInRegistry or SkillPullStatus.OffDefaultBranch ? $"{Outcome(entry)}: {Markup.Escape(message)}"
-        : $"{Outcome(entry)} {Markup.Escape(message)}";
+        entry.Status is SkillPullStatus.Conflict or SkillPullStatus.OtherProject or SkillPullStatus.FollowedRename or SkillPullStatus.RemovedInRegistry or SkillPullStatus.OffDefaultBranch
+            ? $"{Outcome(entry)}: {Markup.Escape(entry.Message ?? string.Empty)}"
+        : entry.Message is { } message ? $"{Outcome(entry)} {Markup.Escape(message)}"
+        : Outcome(entry);
 
     // What a pull did, as markup, without the message that explains it, which a table prints under itself.
     private static string Outcome(SkillPullEntry entry) => entry.Status switch

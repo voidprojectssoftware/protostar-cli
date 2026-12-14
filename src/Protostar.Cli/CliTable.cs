@@ -48,8 +48,8 @@ internal sealed class CliTable
     /// <summary>The width for output that is not a terminal and has no <c>COLUMNS</c>.</summary>
     /// <remarks>
     /// Redirected output is read by a script, a log or an agent (Claude Code captures every command it runs), none of
-    /// which wrap. 160 holds the widest list, <c>sessions list</c>, with nothing left out, and is about what a wide
-    /// terminal, a CI log or an editor pane shows without scrolling.
+    /// which wrap. 160 holds the widest list, <c>sessions list</c>, with full titles and projects, leaving out at most the
+    /// harness, and is about what a wide terminal, a CI log or an editor pane shows without scrolling.
     /// </remarks>
     public const int RedirectedWidth = 160;
 

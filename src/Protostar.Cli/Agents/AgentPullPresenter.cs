@@ -245,10 +245,10 @@ internal static class AgentPullPresenter
 
     /// <summary>Markup for what a pull did with one agent, with its message. Also used by <c>setup</c>.</summary>
     internal static string Describe(AgentPullEntry entry) =>
-        entry.Message is not { } message ? Outcome(entry)
-        : entry.Status is AgentPullStatus.Conflict or AgentPullStatus.OtherProject or AgentPullStatus.FollowedRename
-            or AgentPullStatus.RemovedInRegistry or AgentPullStatus.OffDefaultBranch ? $"{Outcome(entry)}: {Markup.Escape(message)}"
-        : $"{Outcome(entry)} {Markup.Escape(message)}";
+        entry.Status is AgentPullStatus.Conflict or AgentPullStatus.OtherProject or AgentPullStatus.FollowedRename or AgentPullStatus.RemovedInRegistry or AgentPullStatus.OffDefaultBranch
+            ? $"{Outcome(entry)}: {Markup.Escape(entry.Message ?? string.Empty)}"
+        : entry.Message is { } message ? $"{Outcome(entry)} {Markup.Escape(message)}"
+        : Outcome(entry);
 
     // What a pull did, as markup, without the message that explains it, which a table prints under itself.
     private static string Outcome(AgentPullEntry entry) => entry.Status switch
