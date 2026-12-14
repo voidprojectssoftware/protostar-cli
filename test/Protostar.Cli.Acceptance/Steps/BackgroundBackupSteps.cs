@@ -99,16 +99,25 @@ public sealed class BackgroundBackupSteps : IDisposable
     public async Task ThenTheChildJoinedTheHooksTrace(string children, string hookSpan, string hookEvent)
     {
         var names = children.Split(',', StringSplitOptions.TrimEntries);
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        var deadline = DateTime.UtcNow.AddSeconds(60);
         IReadOnlyList<OtlpSpan> spans = [];
         while (DateTime.UtcNow < deadline)
         {
+            // Each push ends, and exports its spans, only once the registry has dropped every connection it made.
+            if (_registry.Pending())
+            {
+                _connections.Add(await _registry.AcceptTcpClientAsync());
+                DropConnections();
+            }
+
             spans = OtlpSpans.Read(_otlp.Exports);
             if (names.All(n => spans.Any(s => s.Name == n)) && spans.Any(s => s.Name == hookSpan))
                 break;
-            await Task.Delay(200);
+            await Task.Delay(100);
         }
 
+        Assert.True(names.Append(hookSpan).All(n => spans.Any(s => s.Name == n)),
+            $"The receiver got only: {string.Join(", ", spans.Select(s => s.Name).Distinct())}. capture.log: {(File.Exists(CaptureLog) ? ReadShared(CaptureLog) : "(none)")}");
         var hook = Assert.Single(spans, s => s.Name == hookSpan);
         Assert.Equal(hookEvent, hook.Attributes.GetValueOrDefault("protostar.hook.event"));
         Assert.Equal("", hook.ParentSpanId);

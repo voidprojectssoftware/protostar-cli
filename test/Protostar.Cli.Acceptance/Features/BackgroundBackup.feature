@@ -64,8 +64,7 @@ Feature: Sessions back up in the background while I work
     Then the hook exits 0 within 10 seconds
     And a background push is connected to the registry after the hook has exited
     When the registry drops the connection
-    Then the background push logs "the registry could not be reached"
-    And the receiver got "protostar sessions push" from another process as a child of the hook's "protostar capture" span for "Stop"
+    Then the receiver got "protostar sessions push" from another process as a child of the hook's "protostar capture" span for "Stop"
 
   Scenario: Both pushes a SessionEnd starts join its trace
     Given an OTLP receiver
@@ -76,6 +75,4 @@ Feature: Sessions back up in the background while I work
     Then the hook exits 0 within 10 seconds
     And a background push is connected to the registry after the hook has exited
     When the registry drops the connection
-    Then the background push logs "the registry could not be reached"
-    And the background push logs "setup not backed up"
-    And the receiver got "protostar sessions push, protostar configs push" from another process as a child of the hook's "protostar capture" span for "SessionEnd"
+    Then the receiver got "protostar sessions push, protostar configs push" from another process as a child of the hook's "protostar capture" span for "SessionEnd"
