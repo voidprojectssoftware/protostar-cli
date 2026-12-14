@@ -73,6 +73,31 @@ implementation or override carries a bare `<inheritdoc />`, which auto-resolves 
 (no `cref` needed). Reserve `<inheritdoc cref="..."/>` for links the compiler can't infer, such as a
 sync/async twin.
 
+### Telemetry
+
+Every action is one trace, from the CLI through the registry (ADR 0006; the shared conventions are registry ADR 0009).
+The rules:
+
+- **Off costs nothing.** Telemetry is on only when an OTLP endpoint is configured (`OTEL_EXPORTER_OTLP_ENDPOINT`, or
+  `telemetry.endpoint` in protostar's config) and `OTEL_SDK_DISABLED` is not `true`. Never touch an OpenTelemetry type
+  outside `CliTelemetry`'s on path, and never add work that runs for telemetry when it is off.
+- **One root span per process,** `protostar {command path}`, made in `Program`; commands do not make their own. `mcp`
+  has none: each MCP request is its own trace. Add a span of your own only for a unit of work a person would recognise
+  (one resource pushed), named `{Service}.{Operation}`, and record counts instead of a span per item in long loops.
+- **Attributes come from `CliAttributes` or a semantic convention.** Names, ids, versions, counts, sizes, durations,
+  outcomes. Never file contents, transcript, memory or search text, tokens, secrets, command-line arguments, payloads,
+  or absolute local paths (they carry the user's name).
+- **Registry calls go through `RegistryApi`'s one `HttpClient`,** which carries `traceparent`. Another `HttpClient` to
+  a third party sets the no-output propagator so trace ids stay home.
+- **A protostar child process is started only by `BackgroundPush`,** which hands it `TRACEPARENT` so it joins the
+  hook's trace.
+- **Logs go through `[LoggerMessage]` methods** with PascalCase named properties, the exception in its own parameter,
+  and never a console provider: standard output belongs to the command or the MCP protocol.
+- **Hooks stay fast.** One flush deadline per process (300 ms for `capture`); a failed export is dropped, never
+  retried and never printed. `scripts/check-hook-cost.mjs` holds the budget in ADR 0006.
+- **Checks** (they land with stories 11.6 to 11.12): `TelemetryArchitectureTests`, the hook cost check, and the
+  end-to-end canary scenario, which fails when any exported attribute or log holds content or a token.
+
 ## Process
 
 Work arrives as GitHub issues (board: voidprojectssoftware project #1, "Protostar"). Before working one,
