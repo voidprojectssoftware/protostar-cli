@@ -133,9 +133,13 @@ internal static class SetupPresenter
             (_, true) => Count(n, "project agent"),
             _ => Count(n, "agent"),
         };
+        // A memory folder's name is its checkout's whole path, encoded, so it is written as the harness's projects folder.
+        static string Where(PlannedWrite w) => w.Kind == PlannedKind.Memory && Path.GetDirectoryName(Path.GetDirectoryName(w.Directory)) is { } projects
+            ? $"{Cli.PlanView.Path(projects)}{Path.DirectorySeparatorChar}…{Path.DirectorySeparatorChar}memory"
+            : Cli.PlanView.Path(w.Directory);
         PlanItem Item(PlannedWrite w) => new(
             Kind(w.Kind, w.New + w.Updated, w.Project is not null) + (w.Updated > 0 ? $" [{Theme.Muted}]({w.Updated} to update)[/]" : ""),
-            Cli.PlanView.Path(w.Directory));
+            Where(w));
 
         view.Group("From the registry", plan.Writes.Where(w => w.Project is null).Select(Item));
         foreach (var project in plan.Writes.Where(w => w.Project is not null).GroupBy(w => w.Project!))
@@ -143,7 +147,7 @@ internal static class SetupPresenter
         view.Group("New since this machine last synced", plan.New.Select(i => new PlanItem(
             $"{(i.Kind == ClusterItemKind.Agent ? "agent" : "skill")} [{Theme.Accent}]{Markup.Escape(i.Project is { } p ? $"{i.Name} ({p})" : i.Name)}[/]",
             $"from {Markup.Escape(i.Machine ?? "another machine")}")));
-        view.Group("Capture hooks", plan.Hooks.Select(h => new PlanItem("added to", Cli.PlanView.Path(h))));
+        view.Group("Claude Code", plan.Hooks.Select(h => new PlanItem("capture hooks", Cli.PlanView.Path(h))));
 
         if (plan.Settings is { } settings)
         {
@@ -155,8 +159,8 @@ internal static class SetupPresenter
                 else
                 {
                     view.Group($"Settings from {name} ({Markup.Escape(pull.Source.Describe)}, version {pull.Version})",
-                        new PlanItem(Markup.Escape(string.Join(", ", ConfigurationPresenter.PlanCounts(pull)))));
-                    ConfigurationPresenter.AddPlan(view, pull, force: false, prefix: $"Settings from {name}: ");
+                        new PlanItem(Markup.Escape(string.Join(", ", ConfigurationPresenter.PlanCounts(pull))), Cli.PlanView.Path(pull.Location.SettingsPath)));
+                    ConfigurationPresenter.AddPlan(view, pull, force: false, depth: 1);
                     if (!yes && !Infrastructure.Terminal.CanAsk)
                         view.Note($"Settings are not written without --yes when there is no terminal to ask on.");
                 }

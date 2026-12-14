@@ -19,7 +19,7 @@ internal sealed class PlanView
     private const int AlignUpTo = 28;
 
     private readonly string _headline;
-    private readonly List<(string? Heading, List<PlanItem> Items)> _groups = [];
+    private readonly List<(string? Heading, List<PlanItem> Items, int Depth)> _groups = [];
     private readonly List<string> _notes = [];
 
     /// <param name="headline">Markup: one short sentence saying what is about to happen.</param>
@@ -29,11 +29,14 @@ internal sealed class PlanView
     public bool IsEmpty => _groups.All(g => g.Items.Count == 0);
 
     /// <summary>Adds a group of lines under <paramref name="heading"/>, markup; <c>null</c> for lines without one. A group with no lines is left out.</summary>
-    public PlanView Group(string? heading, IEnumerable<PlanItem> items)
+    /// <param name="heading">The group's heading.</param>
+    /// <param name="items">Its lines.</param>
+    /// <param name="depth">1 sets it under the group before, as the entries of settings sit under the settings they come from.</param>
+    public PlanView Group(string? heading, IEnumerable<PlanItem> items, int depth = 0)
     {
         var list = items.ToList();
         if (list.Count > 0)
-            _groups.Add((heading, list));
+            _groups.Add((heading, list, depth));
         return this;
     }
 
@@ -88,20 +91,21 @@ internal sealed class PlanView
         var rail = decorated ? $"[{Theme.Muted}]{(glyphs ? "│" : "|")}[/] " : "  ";
         var star = decorated ? $"[{Theme.Accent}]{(glyphs ? "✦" : "*")}[/] " : "";
 
-        var asides = _groups.SelectMany(g => g.Items).Where(i => i.Aside is not null).Select(i => Width(i.What)).ToList();
+        var asides = _groups.SelectMany(g => g.Items.Select(i => (Item: i, g.Depth))).Where(x => x.Item.Aside is not null).Select(x => Width(x.Item.What) + 2 * x.Depth).ToList();
         var column = asides.Where(w => w <= AlignUpTo).DefaultIfEmpty(0).Max();
 
         var lines = new List<string> { $"{star}{Style("bold", _headline)}" };
-        foreach (var (heading, items) in _groups)
+        foreach (var (heading, items, depth) in _groups)
         {
+            var nested = new string(' ', 2 * depth);
             if (heading is not null)
-                lines.Add($"{rail}{Style("bold", heading)}");
-            var indent = heading is null ? "" : "  ";
+                lines.Add($"{rail}{nested}{Style("bold", heading)}");
+            var indent = nested + (heading is null ? "" : "  ");
             foreach (var item in items)
             {
                 var what = decorated ? item.What : Style("", item.What);
                 lines.Add(item.Aside is { } aside
-                    ? $"{rail}{indent}{what}{new string(' ', Math.Max(2, column - Width(item.What) + 2))}{Style(Theme.Muted, aside)}"
+                    ? $"{rail}{indent}{what}{new string(' ', Math.Max(2, column - Width(item.What) - nested.Length + 2))}{Style(Theme.Muted, aside)}"
                     : $"{rail}{indent}{what}");
                 lines.AddRange(item.Details.Select(d => $"{rail}{indent}  {(decorated ? d : Style("", d))}"));
             }

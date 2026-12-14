@@ -38,8 +38,8 @@ internal static partial class ConfigurationPresenter
     /// <param name="view">The plan to add to.</param>
     /// <param name="plan">The pull.</param>
     /// <param name="force"><c>--force</c>: conflicts are written as the source has them.</param>
-    /// <param name="prefix">Markup before each heading, such as "Settings from old-laptop: "; <c>null</c> for none.</param>
-    internal static void AddPlan(PlanView view, PullPlan plan, bool force, string? prefix = null)
+    /// <param name="depth">How far under the group before its groups sit: 1 in setup's plan, under the settings they come from.</param>
+    internal static void AddPlan(PlanView view, PullPlan plan, bool force, int depth = 0)
     {
         var source = plan.Source.Name;
         var sections = new (ApplyStep Step, string Heading)[]
@@ -54,12 +54,12 @@ internal static partial class ConfigurationPresenter
             (ApplyStep.NotWritten, "Not written"),
         };
         foreach (var (step, heading) in sections)
-            view.Group(prefix + Markup.Escape(heading), plan.Items.Where(i => i.Step == step).Select(i => PlanItem(i, source)));
+            view.Group(Markup.Escape(heading), plan.Items.Where(i => i.Step == step).Select(i => PlanItem(i, source)), depth);
 
         if (plan.MissingSecrets.Count > 0)
         {
-            view.Group(prefix + Markup.Escape($"Secret values {source} has and this machine does not (the registry never holds them)"),
-                plan.MissingSecrets.Select(key => new PlanItem(Markup.Escape(key))));
+            view.Group(Markup.Escape($"Secret values {source} has and this machine does not (the registry never holds them)"),
+                plan.MissingSecrets.Select(key => new PlanItem(Markup.Escape(key))), depth);
             view.Note($"Set them here with {Command("protostar configs secrets")}.");
         }
     }

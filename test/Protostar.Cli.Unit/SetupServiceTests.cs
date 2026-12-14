@@ -1533,7 +1533,7 @@ public sealed class SetupServiceTests
         Assert.Contains("Here is what setup will change on this machine.", text);
         Assert.Matches(@"\n  From the registry\n    5 skills +/harness/skills\n", text);
         Assert.Matches(@"\n  Into your checkout of acme-web\n    1 project skill +/repos/acme-web/.claude/skills\n", text);
-        Assert.Matches(@"\n  Capture hooks\n    added to +/harness/settings.json\n", text);
+        Assert.Matches(@"\n  Claude Code\n    capture hooks +/harness/settings.json\n", text);
         Assert.Contains("--settings-from NAME", text);
     }
 
@@ -1551,7 +1551,7 @@ public sealed class SetupServiceTests
         Assert.Equal("old-laptop", result.Plan!.Settings!.Machine);
         var plan = string.Join('\n', SetupPresenter.PlanView(result.Plan, yes: true).Lines(decorated: false, glyphs: false));
         Assert.Contains("Settings from old-laptop (configuration, version 3)", plan);
-        Assert.Contains("Settings from old-laptop: To add", plan);
+        Assert.Matches(@"\n  Settings from old-laptop \(configuration, version 3\)\n    2 to add, 2 already the same +/home/x/.claude/settings.json\n    To add\n      settings/model\b", plan);
         Assert.Contains("settings/model", plan);
         Assert.Contains("tied to old-laptop", plan);
         var (keys, flagged, force) = Assert.Single(_configuration.Plans.Applied);
