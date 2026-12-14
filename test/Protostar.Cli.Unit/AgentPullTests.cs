@@ -40,9 +40,9 @@ public sealed class AgentPullTests : IDisposable
 
     private HarnessCatalog Catalog => new([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())]);
 
-    private AgentPullService Sut() => new(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _ledger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches());
+    private AgentPullService Sut(ISyncStateAnswers? answers = null) => new(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _ledger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), answers ?? NoSyncState.Instance);
 
-    private AgentPushService Push() => new(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _ledger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration());
+    private AgentPushService Push(ISyncStateAnswers? answers = null) => new(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _ledger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), answers ?? NoSyncState.Instance);
 
     private Task<AgentPullRunResult> Pull(bool force = false, string? project = null, int? version = null, params string[] names) =>
         Sut().PullAsync(new AgentPullRequest(names, null, Home, RegistryUrl, force, project, version), CancellationToken.None);
@@ -55,6 +55,95 @@ public sealed class AgentPullTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
         return path;
+    }
+
+    [Fact]
+    public async Task With_a_registry_that_decides_sync_state_its_answer_is_the_copys_state_and_a_push_then_pull_asks_once()
+    {
+        Write(Path.Combine(Agents, "reviewer.md"), FakeAgentApi.File("reviewer", "v1"));
+        Write(Path.Combine(Agents, "critic.md"), FakeAgentApi.File("critic", "v1"));
+        await Push().PushAsync(new AgentPushRequest([], null, Home, null, RegistryUrl), CancellationToken.None);
+        File.AppendAllText(Path.Combine(Agents, "critic.md"), "Edited here.\n");
+        var registry = new FakeSyncStateApi
+        {
+            Answer = q => q.Name == "reviewer" ? new SyncStateAnswer(RegistrySyncState.Stale, true) : new SyncStateAnswer(RegistrySyncState.Edited, true),
+        };
+        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+
+        var push = await Push(answers).PushAsync(new AgentPushRequest([], null, Home, null, RegistryUrl), CancellationToken.None);
+        var pull = await Sut(answers).PullAsync(new AgentPullRequest([], null, Home, RegistryUrl), CancellationToken.None);
+        var remote = await Sut(answers).CompareAsync(new AgentRemoteRequest(null, Home, RegistryUrl), CancellationToken.None);
+
+        // critic: pushed as v2 here, so the pull and the list after it know it is up to date without asking again.
+        // reviewer: unchanged since v1, which the CLI would call up to date; the registry says stale, and that wins.
+        Assert.Equal(AgentPushStatus.Created, push.Entries.Single(e => e.Agent.Name == "critic").Outcome.Status);
+        Assert.Equal(AgentPullStatus.UpToDate, pull.Entries.Single(e => e.Name == "critic").Status);
+        Assert.Equal(AgentPullStatus.ChangedBoth, pull.Entries.Single(e => e.Name == "reviewer").Status);
+        Assert.Equal(
+            [("critic", AgentSyncState.UpToDate), ("reviewer", AgentSyncState.ChangedBoth)],
+            remote.Agents.Select(a => (a.Name, a.State)).Order().ToArray());
+        Assert.Equal(["critic", "reviewer"], Assert.Single(registry.Requests).Select(q => q.Name).Order().ToArray());
+    }
+
+    [Fact]
+    public async Task With_a_registry_that_decides_sync_state_a_copy_a_push_recognised_as_a_removed_version_is_not_asked_about_again()
+    {
+        _meta.Meta = new RegistryMeta
+        {
+            ApiMajors = [1],
+            Capabilities = [.. MetaOnlyRegistry.Current.Capabilities!, RegistryCapability.AgentTombstoneHashes, RegistryCapability.SyncState],
+        };
+        var path = Write(Path.Combine(Agents, "orphan.md"), FakeAgentApi.File("orphan", "v1"));
+        var registry = new FakeSyncStateApi
+        {
+            Answer = q => q.BaseVersion == 0
+                ? new SyncStateAnswer(RegistrySyncState.CopyOfRemoved, null, LastVersion: 1, CopyOfVersion: 1)
+                : new SyncStateAnswer(RegistrySyncState.NotInRegistry, null),
+        };
+        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+
+        var push = await Push(answers).PushAsync(new AgentPushRequest([], null, Home, null, RegistryUrl), CancellationToken.None);
+        var remote = await Sut(answers).CompareAsync(new AgentRemoteRequest(null, Home, RegistryUrl), CancellationToken.None);
+
+        // The push records the copy as synced at v1; what the registry says of that record is known, so the list does not ask.
+        Assert.Equal(AgentPushStatus.Removed, Assert.Single(push.Entries).Outcome.Status);
+        Assert.Equal(1, _ledger.Get(Registry, path)!.Version);
+        Assert.Equal(AgentSyncState.RemovedInRegistry, Assert.Single(remote.Agents, a => a.Name == "orphan").State);
+        Assert.Single(registry.Requests);
+        Assert.Empty(_api.Pushed);
+    }
+
+    [Fact]
+    public async Task With_a_registry_that_decides_sync_state_a_copy_whose_name_line_now_says_another_agent_is_asked_about_once()
+    {
+        var path = Write(Path.Combine(Agents, "helper.md"), FakeAgentApi.File("helper", "v1"));
+        await Push().PushAsync(new AgentPushRequest([], null, Home, null, RegistryUrl), CancellationToken.None);
+        _api.Publish(null, "critic.md", "critic", "v1");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("name: helper", "name: critic"));
+        var registry = new FakeSyncStateApi();
+        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+
+        await Sut(answers).CompareAsync(new AgentRemoteRequest(null, Home, RegistryUrl), CancellationToken.None);
+        await Sut(answers).PullAsync(new AgentPullRequest([], null, Home, RegistryUrl), CancellationToken.None);
+
+        // Asked as it synced (helper v1), and as the agent its name line now names (critic, the same version): the pull
+        // compares it with the registry's critic under that name, and finds the answer already there.
+        var asked = Assert.Single(registry.Requests);
+        Assert.Contains(asked, q => (q.Name, q.BaseVersion) == ("helper", 1));
+        Assert.Contains(asked, q => (q.Name, q.BaseVersion) == ("critic", 1));
+    }
+
+    [Fact]
+    public async Task A_registry_without_sync_state_is_not_asked_about_agents()
+    {
+        Write(Path.Combine(Agents, "reviewer.md"), FakeAgentApi.File("reviewer", "v1"));
+        await Push().PushAsync(new AgentPushRequest([], null, Home, null, RegistryUrl), CancellationToken.None);
+        var registry = new FakeSyncStateApi { Answer = _ => new SyncStateAnswer(RegistrySyncState.Stale, true) };
+
+        var remote = await Sut(new SyncStateAnswers(registry, new RegistryCapabilities(_meta))).CompareAsync(new AgentRemoteRequest(null, Home, RegistryUrl), CancellationToken.None);
+
+        Assert.Equal(AgentSyncState.UpToDate, Assert.Single(remote.Agents).State);
+        Assert.Empty(registry.Requests);
     }
 
     [Fact]
