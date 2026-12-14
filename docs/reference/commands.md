@@ -970,10 +970,14 @@ What a snapshot holds, from Claude Code's files:
 | `settings/env/NAME` | the `env` block of the settings | The name only. The value is never read into the snapshot, whatever it is. |
 | `hooks/EVENT/MATCHER` | the `hooks` block of the settings | One entry per event and matcher (empty for a hook with no matcher). Protostar's own capture hooks are left out: `setup` manages them on each machine. |
 | `mcp/NAME` | the `mcpServers` object of `~/.claude.json` | Every `env` and `headers` value is held back, by name. The server that runs `protostar mcp` is left out. Nothing else in that file is read, and it is never written. |
+| `mcp/PROJECT/NAME` | `projects.FOLDER.mcpServers` in `~/.claude.json`: servers added with `--scope local`, for one folder | Keyed by the folder's registry project id (the one `protostar project` shows), never by its path, so the same checkout on another machine gets the same key. The folder path is not sent. A folder the registry has no project for yet, or that is gone from disk, is skipped and listed; backing up a session from it gives it a project. When two folders of one project (worktrees) set a server differently, the main worktree's is kept and a note says so. Held back as for `mcp/NAME`. |
 | `file/PATH` | under `~/.claude/` | `CLAUDE.md`, `keybindings.json`, `commands/**/*.md`, `output-styles/**/*.md`, and any file under `~/.claude/` that a hook or the status line names. A command naming a file outside `~/.claude/` is kept as a command; that file is not taken. A file over 1 MiB is left out, with a note. |
 
 Never taken: `settings.local.json`, `.credentials.json`, `skills/` and `agents/` (they have their own commands),
-`projects/`, `plugins/`, history, sessions and caches.
+`projects/`, `plugins/`, history, sessions and caches. Of `~/.claude.json`, only `mcpServers` and each
+`projects.FOLDER.mcpServers` are read. A project's own `.mcp.json` stays in its repo, where git already has it.
+`~/.claude/mcp.json` is not read either: Claude Code does not read that file (it reads `~/.claude.json`, a project's
+`.mcp.json` and the managed `managed-mcp.json`), so a server there is not one Claude Code runs.
 
 Before anything is sent:
 
@@ -991,12 +995,15 @@ The registry checks every value again and refuses, by entry and pattern type, an
 
 ### `protostar config push`
 
-Back up this machine's setup as its snapshot. When the registry already holds the same entries, nothing is sent:
+Back up this machine's setup as its snapshot. When the registry already holds the same entries, nothing is sent. To
+key local-scope MCP servers by project, the registry is asked which project each of their folders is in; if it cannot
+answer, nothing is sent:
 
 ```console
 $ protostar config push
 ✓ Backed up this machine's Claude Code setup as version 3, 17 entries.
   Kept on this machine, sent by name only: file/hooks/deploy.sh (github-token), mcp/github/env/GITHUB_TOKEN (env), settings/env/EDITOR (env).
+! Not backed up: the MCP servers of /home/me/scratch (notes), because the registry has no project for it yet; backing up a session from it makes one.
 $ protostar config push
 ✓ Already backed up: this machine's Claude Code setup is version 3, 17 entries.
 ```
