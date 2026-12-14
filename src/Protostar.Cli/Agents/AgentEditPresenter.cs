@@ -201,7 +201,7 @@ internal static class AgentEditPresenter
         return record;
     }
 
-    private static string? FindFailure(AgentTargetResult find, IHarnessCatalog catalog) => find.Failure switch
+    internal static string? FindFailure(AgentTargetResult find, IHarnessCatalog catalog) => find.Failure switch
     {
         AgentPullRunFailure.None => null,
         AgentPullRunFailure.AgentNotFound or AgentPullRunFailure.Ambiguous => find.Detail ?? "No such agent.",

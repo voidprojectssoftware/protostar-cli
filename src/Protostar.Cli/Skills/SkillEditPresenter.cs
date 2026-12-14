@@ -215,7 +215,7 @@ internal static class SkillEditPresenter
         }
     }
 
-    private static string? FindFailure(SkillTargetResult find, IHarnessCatalog catalog) => find.Failure switch
+    internal static string? FindFailure(SkillTargetResult find, IHarnessCatalog catalog) => find.Failure switch
     {
         SkillPullRunFailure.None => null,
         SkillPullRunFailure.SkillNotFound => find.Detail ?? "No such skill.",
