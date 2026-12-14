@@ -9,7 +9,7 @@ internal static class SkillChangePresenter
     /// <summary>Prints why the skill could not be found and returns the exit code, or returns <c>null</c> when it was found.</summary>
     public static int? RenderFindFailure(SkillTargetResult result, IHarnessCatalog catalog)
     {
-        if (result.Failure != SkillPullRunFailure.SkillNotFound)
+        if (result.Failure is not (SkillPullRunFailure.SkillNotFound or SkillPullRunFailure.Ambiguous))
             return SkillPullPresenter.Failure(result.Failure, result.Detail, result.Registry, catalog);
 
         AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(result.Detail ?? "No such skill.")}[/]");

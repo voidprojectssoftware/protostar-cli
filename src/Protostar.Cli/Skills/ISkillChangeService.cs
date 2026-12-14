@@ -9,7 +9,9 @@ namespace Protostar.Cli.Skills;
 /// Finding the skill is a separate step from changing it, so the command can show what it found (and ask before a
 /// delete) before anything happens. A skill is found the way a pull scopes it: the project skill of the folder's
 /// project when there is one with that exact name, otherwise the global skill of that name; with no folder
-/// (<c>--global-only</c>) only the global skill.
+/// (<c>--global-only</c>) only the global skill. A registry that lists <c>name-lookup</c> (registry#181) decides instead, by the
+/// one rule its MCP tools use: a name that is both the global skill and the folder's project skill is refused with both as
+/// candidates, never picked.
 /// </para>
 /// <para>
 /// This machine's copies of the skill are the folders the ledger records as synced with it, in any harness or
@@ -46,7 +48,9 @@ internal interface ISkillChangeService
     /// The registry rename changes only the name, so the current version's SKILL.md still says the old one, and every
     /// later pull would install a folder whose skill calls itself by the old name. So when that SKILL.md declares a
     /// name, the current version is downloaded, its <c>name</c> line set to the new name, and pushed as the next
-    /// version. History is untouched: the earlier versions keep the name they were pushed with.
+    /// version. History is untouched: the earlier versions keep the name they were pushed with. A registry that lists
+    /// <c>rename-rewrites-name</c> does that itself in the rename's transaction, so nothing is downloaded or pushed; a push
+    /// landing during it refuses the rename with nothing changed.
     /// </para>
     /// <para>
     /// An unedited copy that matched the registry then matches the new version (the same one-line edit) and is

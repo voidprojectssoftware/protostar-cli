@@ -1721,7 +1721,7 @@ public sealed class SkillPushServiceTests : IDisposable
 
     internal sealed class FakeRegistryApi : IRegistryApi
     {
-        public RegistryMeta? Meta { get; init; } = new() { ApiMajors = [1] };
+        public RegistryMeta? Meta { get; set; } = new() { ApiMajors = [1] };
         public Dictionary<string, SkillPushOutcome> Outcomes { get; } = [];
         public List<(string Name, string Token, IReadOnlyList<SkillUploadFile> Files, SkillProject? Project)> Pushed { get; } = [];
         public int MetaCalls { get; private set; }
@@ -1834,6 +1834,69 @@ public sealed class SkillPushServiceTests : IDisposable
             if (Contents.Remove(Key(name, projectId), out var content))
                 Contents[Key(newName, projectId)] = content with { Name = newName };
             return Task.FromResult(ApiResult<string>.Success(newName));
+        }
+
+        /// <summary>Each name lookup asked for (name-lookup): (name, global, project).</summary>
+        public List<(string Name, bool Global, Guid? Project)> Lookups { get; } = [];
+
+        /// <summary>Each rename that asked the registry to set the name line (rename-rewrites-name), by key.</summary>
+        public List<string> RenamedSettingName { get; } = [];
+
+        /// <summary>When set, a rename that sets the name line answers that a push landed during it.</summary>
+        public bool RenameRaces { get; set; }
+
+        /// <summary>Each create template asked for, by name.</summary>
+        public List<string> Templates { get; } = [];
+
+        // The registry's lookup rule (registry#181): exact name, only the scopes asked, never picking.
+        public Task<NameLookupResult<RegistrySkill>> LookupSkillAsync(
+            Uri registry, string accessToken, string name, bool global, Guid? projectId, CancellationToken cancellationToken)
+        {
+            Lookups.Add((name, global, projectId));
+            var named = Skills.Where(s => s.Name == name).ToList();
+            var asked = named.Where(s => s.ProjectId is null ? global : s.ProjectId == projectId).ToList();
+            static NameCandidate Candidate(RegistrySkill s) => new(s.Id ?? Guid.Empty, s.Name, s.ProjectId, s.ProjectName, s.Version);
+            return Task.FromResult(asked.Count switch
+            {
+                1 => new NameLookupResult<RegistrySkill>(NameLookupOutcome.Found, asked[0], [], null),
+                0 => new NameLookupResult<RegistrySkill>(NameLookupOutcome.NotFound, null, [.. named.Select(Candidate)], "not found"),
+                _ => new NameLookupResult<RegistrySkill>(NameLookupOutcome.Ambiguous, null, [.. asked.Select(Candidate)], "ambiguous"),
+            });
+        }
+
+        // Like the registry with rewriteName: the rename, then the current version with its SKILL.md name line set, as the next version.
+        public async Task<RegistryRename> RenameSkillSettingNameAsync(
+            Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken)
+        {
+            RenamedSettingName.Add(Key(name, projectId));
+            if (RenameRaces)
+                return new RegistryRename(null, null, false, "stale", Stale: true);
+            (name, projectId) = ById(name, projectId);
+            var renamed = await RenameSkillAsync(registry, accessToken, name, projectId, newName, cancellationToken);
+            Renamed.RemoveAt(Renamed.Count - 1);
+            if (!renamed.Ok)
+                return new RegistryRename(null, null, false, renamed.Error);
+            var index = Skills.FindIndex(s => s.Name == newName && s.ProjectId == projectId);
+            if (index < 0 || !Contents.TryGetValue(Key(newName, projectId), out var content))
+                return new RegistryRename(newName, null, false, null);
+
+            var (files, changed) = SkillChangeService.RenameInManifest(content.Files.Select(f => new SkillUploadFile(f.RelativePath, f.Content)), newName);
+            if (!changed)
+                return new RegistryRename(newName, content.Version, false, null);
+            var version = content.Version + 1;
+            var hash = SkillFileReader.RegistryHash(files);
+            Contents[Key(newName, projectId)] = new RegistrySkillContent(newName, version, hash,
+                [.. files.Select(f => new RegistrySkillFile(f.RelativePath, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f.Content)), f.Content))]);
+            Skills[index] = Skills[index] with { Version = version, ContentHash = hash };
+            return new RegistryRename(newName, version, true, null);
+        }
+
+        public Task<ApiResult<string>> GetSkillTemplateAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken)
+        {
+            Templates.Add(name);
+            return Task.FromResult(name.Contains("refused", StringComparison.Ordinal)
+                ? ApiResult<string>.RefusedRequest($"The registry refuses '{name}'.")
+                : ApiResult<string>.Success($"---\nname: {(name.Contains('#') ? $"\"{name}\"" : name)}\ndescription: \n---\n\n"));
         }
 
         // Like the registry's id routes: a route value that is one of the skills' ids names that skill, wherever it is.

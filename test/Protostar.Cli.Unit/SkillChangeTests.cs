@@ -306,6 +306,171 @@ public sealed class SkillChangeServiceTests : IDisposable
         Assert.Equal(1, _ledger.Get(RegistryUri, moved)!.Version);
     }
 
+    // ----- The registry's name rules (registry#181), each only when /v1/meta lists it -----
+
+    // A registry that lists what skills need, plus `extra`.
+    private void Lists(params string[] extra) => _api.Meta = new RegistryMeta
+    {
+        ApiMajors = [1],
+        Capabilities = [RegistryCapability.Skills, RegistryCapability.ProjectSkills, RegistryCapability.Projects, RegistryCapability.SkillRename,
+            RegistryCapability.SkillDelete, RegistryCapability.SkillIds, .. extra],
+    };
+
+    [Fact]
+    public async Task With_name_lookup_a_name_both_global_and_this_projects_is_refused_with_both_candidates()
+    {
+        Lists(RegistryCapability.NameLookup);
+        var project = Guid.NewGuid();
+        _projects.ProjectId = project;
+        var global = Guid.NewGuid();
+        var mine = Guid.NewGuid();
+        Publish("notes", 1, Manifest("notes"), id: global);
+        Publish("notes", 2, Manifest("notes"), project, "repo", mine);
+
+        var found = await Build().FindAsync(new SkillTargetRequest("notes", Registry, _root, RegistryCapability.SkillDelete), CancellationToken.None);
+
+        Assert.Equal(SkillPullRunFailure.Ambiguous, found.Failure);
+        Assert.Equal([("notes", true, (Guid?)project)], _api.Lookups);
+        Assert.Equal(0, _api.ListCalls);
+        Assert.Contains($"personal skill: id {global}, v1", found.Detail);
+        Assert.Contains($"skill of project repo: id {mine}, v2", found.Detail);
+        Assert.Contains("--id <id>", found.Detail);
+        Assert.Contains("--personal-only", found.Detail);
+    }
+
+    [Fact]
+    public async Task Without_name_lookup_the_project_skill_is_still_taken_over_the_global_one()
+    {
+        Lists();
+        var project = Guid.NewGuid();
+        _projects.ProjectId = project;
+        Publish("notes", 1, Manifest("notes"));
+        Publish("notes", 2, Manifest("notes"), project, "repo");
+
+        var target = await FindAsync("notes", _root);
+
+        Assert.Equal(project, target.Skill.ProjectId);
+        Assert.Empty(_api.Lookups);
+        Assert.Equal(1, _api.ListCalls);
+    }
+
+    [Fact]
+    public async Task With_name_lookup_outside_a_project_only_the_global_skill_is_asked_for()
+    {
+        Lists(RegistryCapability.NameLookup);
+        Publish("notes", 1, Manifest("notes"));
+        var path = SyncedCopy("notes", "notes", 1, Manifest("notes"));
+
+        var target = await FindAsync("notes");
+
+        Assert.Null(target.Skill.ProjectId);
+        Assert.Equal([("notes", true, (Guid?)null)], _api.Lookups);
+        Assert.Equal(path, Assert.Single(target.Copies).Path);
+        Assert.Equal(0, _api.ListCalls);
+    }
+
+    [Fact]
+    public async Task With_name_lookup_a_name_only_another_project_has_says_whose_it_is_from_the_candidates()
+    {
+        Lists(RegistryCapability.NameLookup);
+        _projects.ProjectId = Guid.NewGuid();
+        Publish("notes", 1, Manifest("notes"), Guid.NewGuid(), "elsewhere");
+
+        var found = await Build().FindAsync(new SkillTargetRequest("notes", Registry, _root, RegistryCapability.SkillDelete), CancellationToken.None);
+
+        Assert.Equal(SkillPullRunFailure.SkillNotFound, found.Failure);
+        Assert.Contains("It is a project skill of elsewhere: run this from a checkout of that project, or pass --project <DIR>.", found.Detail);
+        Assert.Equal(0, _api.ListCalls);
+    }
+
+    [Fact]
+    public async Task With_name_lookup_a_copy_recorded_under_the_project_a_link_moved_the_skill_out_of_is_still_found()
+    {
+        Lists(RegistryCapability.NameLookup);
+        var old = Guid.NewGuid();
+        var repo = Guid.NewGuid();
+        _projects.ProjectId = repo;
+        Publish("notes", 1, Manifest("notes"), repo, "repo");
+        var path = SyncedCopy("notes", "notes", 1, Manifest("notes"), old);
+
+        var target = await FindAsync("notes", projectStart: _root);
+
+        Assert.Equal(path, Assert.Single(target.Copies).Path);
+        Assert.Equal(1, _api.ListCalls);
+    }
+
+    [Fact]
+    public async Task With_rename_rewrites_name_the_registry_sets_the_name_line_and_nothing_is_downloaded_or_pushed()
+    {
+        Lists(RegistryCapability.RenameRewritesName);
+        Publish("notes", 2, Manifest("notes"));
+        var path = SyncedCopy("notes", "notes", 2, Manifest("notes"));
+        var target = await FindAsync("notes");
+
+        var result = await Build().RenameAsync(target, "journal", CancellationToken.None);
+
+        Assert.Null(result.Error);
+        Assert.Equal(["notes"], _api.RenamedSettingName);
+        Assert.Empty(_api.Renamed);
+        Assert.Empty(_api.Pushed);
+        Assert.Empty(_api.Downloaded);
+        Assert.Equal((SkillPushStatus.Created, (int?)3), (result.Push!.Status, result.Push.Version));
+
+        // The copy now holds what the registry stored as v3, and is recorded so: up to date.
+        var moved = Path.Combine(SkillsDir, "journal");
+        Assert.False(Directory.Exists(path));
+        Assert.Equal(Manifest("journal"), File.ReadAllText(Path.Combine(moved, "SKILL.md")));
+        var recorded = _ledger.Get(RegistryUri, moved)!;
+        Assert.Equal(("journal", (int?)3), (recorded.Name, recorded.Version));
+        Assert.Equal(SkillFileReader.Hash(SkillFileReader.Read(moved)), recorded.ContentHash);
+        var stored = _api.Contents[FakeRegistryApi.Key("journal", null)];
+        Assert.Equal(Manifest("journal"), Encoding.UTF8.GetString(Assert.Single(stored.Files).Content));
+    }
+
+    [Fact]
+    public async Task With_rename_rewrites_name_a_copy_behind_the_current_version_stays_at_its_own()
+    {
+        Lists(RegistryCapability.RenameRewritesName);
+        Publish("notes", 2, Manifest("notes", "newer"));
+        var path = SyncedCopy("notes", "notes", 1, Manifest("notes"));
+        var target = await FindAsync("notes");
+
+        await Build().RenameAsync(target, "journal", CancellationToken.None);
+
+        Assert.Equal(1, _ledger.Get(RegistryUri, Path.Combine(SkillsDir, "journal"))!.Version);
+    }
+
+    [Fact]
+    public async Task With_rename_rewrites_name_a_push_landing_during_it_changes_nothing_here()
+    {
+        Lists(RegistryCapability.RenameRewritesName);
+        _api.RenameRaces = true;
+        Publish("notes", 1, Manifest("notes"));
+        var path = SyncedCopy("notes", "notes", 1, Manifest("notes"));
+        var target = await FindAsync("notes");
+
+        var result = await Build().RenameAsync(target, "journal", CancellationToken.None);
+
+        Assert.Contains("while it was being renamed, so nothing changed", result.Error);
+        Assert.Empty(result.Copies);
+        Assert.Equal(Manifest("notes"), File.ReadAllText(Path.Combine(path, "SKILL.md")));
+        Assert.Equal("notes", _ledger.Get(RegistryUri, path)!.Name);
+    }
+
+    [Fact]
+    public async Task Without_rename_rewrites_name_the_renamed_SKILL_md_is_downloaded_and_pushed_as_before()
+    {
+        Lists();
+        Publish("notes", 1, Manifest("notes"));
+        var target = await FindAsync("notes");
+
+        await Build().RenameAsync(target, "journal", CancellationToken.None);
+
+        Assert.Empty(_api.RenamedSettingName);
+        Assert.Equal([("notes", "journal")], _api.Renamed);
+        Assert.Equal("journal", Assert.Single(_api.Pushed).Name);
+    }
+
     private sealed class Tokens : IAccessTokenProvider
     {
         public Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken) =>

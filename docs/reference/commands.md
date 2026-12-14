@@ -909,7 +909,9 @@ or a version is not found. `--json` prints `from`, `to` and `files`, each with
 
 Rename a skill in the registry. Its version history comes with it, and this
 machine's copies follow: the local folder is renamed, its `SKILL.md` gets the new
-name, and that change is pushed as a new version. You must be
+name, and that change is stored as a new version (by the registry itself, when it
+lists `rename-rewrites-name`; an older one is sent the renamed `SKILL.md` as a
+push). You must be
 [signed in](../get-started/authenticate.md) first.
 
 ```console
@@ -923,16 +925,18 @@ next `protostar skills pull` (or setup) renames an unedited copy to match; a cop
 edited there is kept and reported.
 ```
 
-`<OLD>` must be the registry skill's exact current name. When the current folder
-is in a project with a project skill of that name, that skill is meant;
-otherwise the personal skill is. A name the registry does not have is an error
+`<OLD>` must be the registry skill's exact current name. The current folder's project
+skill of that name or the personal skill of that name is meant, whichever exists.
+When both exist, a registry that lists `name-lookup` refuses and names both with
+their ids, so pick one with `--id` or `--personal-only`; an older registry takes
+the project skill. A name the registry does not have is an error
 (exit `1`). With `--id`, give only the new name: `protostar skills rename --id <ID>
 <NEW>`. The skill keeps its id through the rename, and the rename is asked of the
 registry by that id.
 
 | Option | Description |
 |---|---|
-| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. |
+| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. When both exist, a current registry refuses and names them (pick one with --id or --personal-only); an older one takes the project skill. |
 | `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--id <ID>` | The skill's id instead of `<OLD>`, as for `skills show`. A project's skill is renamed by id only from a checkout of its project, since its `SKILL.md` is pushed again under the new name. |
@@ -976,7 +980,7 @@ The same goes for `agents delete`, `rename` and `edit`.
 
 | Option | Description |
 |---|---|
-| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. |
+| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. When both exist, a current registry refuses and names them (pick one with --id or --personal-only); an older one takes the project skill. |
 | `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
@@ -1164,9 +1168,11 @@ machine's copies get the new name in their `name:` line, and a file named after
 the old name (`reviewer.md`) is moved to the new one (`code-reviewer.md`) beside
 it. The file stays where it is, and the command says why, when something is
 already at the new path or git tracks the file (rename it with `git mv`, so its
-history follows). A file you named otherwise keeps its name. No new version is
-pushed: the registry's stored file still says the old name and keeps the path it
-was pushed from, and a pull on another machine follows the rename in place, in
+history follows). A file you named otherwise keeps its name. A registry that lists
+`rename-rewrites-name` also sets the stored file's `name:` line, as a new version
+that keeps its path, and an unedited copy here is recorded at that version. An
+older registry stores no new version: its file still says the old name and keeps
+the path it was pushed from. Either way, a pull on another machine follows the rename in place, in
 its own file. You must be [signed in](../get-started/authenticate.md) first.
 
 ```console

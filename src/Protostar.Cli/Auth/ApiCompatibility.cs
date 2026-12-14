@@ -99,6 +99,15 @@ internal static class RegistryCapability
     public const string AgentVersions = "agent-versions";
     public const string ClusterConfigurations = "cluster-configurations";
 
+    /// <summary>A rename can set the item's own <c>name:</c> line in the same step (registry#181).</summary>
+    public const string RenameRewritesName = "rename-rewrites-name";
+
+    /// <summary>The registry says which skill or agent a name means, refusing one that means more than one (registry#181).</summary>
+    public const string NameLookup = "name-lookup";
+
+    /// <summary>The registry serves the file a new skill or agent starts from (registry#181).</summary>
+    public const string CreateTemplates = "create-templates";
+
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
     {
@@ -143,6 +152,9 @@ internal static class RegistryCapability
         SkillVersions => "listing a skill's versions",
         AgentVersions => "listing an agent's versions",
         ClusterConfigurations => "configurations in clusters",
+        RenameRewritesName => "renaming with the name line set",
+        NameLookup => "looking names up",
+        CreateTemplates => "create templates",
         _ => capability,
     };
 }

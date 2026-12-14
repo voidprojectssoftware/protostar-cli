@@ -371,6 +371,130 @@ public sealed class AgentChangeTests : IDisposable
         Assert.Equal(0, _api.ListCalls);
     }
 
+    // ----- The registry's name rules (registry#181), each only when /v1/meta lists it -----
+
+    private void Lists(params string[] extra) =>
+        _meta.Meta = MetaOnlyRegistry.Current with { Capabilities = [.. MetaOnlyRegistry.Current.Capabilities!, .. extra] };
+
+    [Fact]
+    public async Task With_name_lookup_a_name_that_is_personal_and_this_projects_is_refused_with_the_registrys_candidates()
+    {
+        Lists(RegistryCapability.NameLookup);
+        Directory.CreateDirectory(Repo);
+        _api.Publish(null, "linter.md", "linter", "personal");
+        _api.Publish(RepoProject, "linter.md", "linter", "project");
+
+        var ambiguous = await Changes(_a).FindAsync(new AgentTargetRequest("linter", RegistryUrl, Repo), CancellationToken.None);
+        var personal = await Find(_a, "linter");
+        var project = await Find(_a, "linter", Repo, projectOnly: true);
+
+        Assert.Equal(AgentPullRunFailure.Ambiguous, ambiguous.Failure);
+        Assert.Contains("personal agent: id ", ambiguous.Detail);
+        Assert.Contains("agent of project app: id ", ambiguous.Detail);
+        Assert.Contains("--id <id>", ambiguous.Detail);
+        Assert.Null(personal.Agent.ProjectId);
+        Assert.Equal(RepoProject, project.Agent.ProjectId);
+        Assert.Equal([("linter", true, (Guid?)RepoProject), ("linter", true, null), ("linter", false, (Guid?)RepoProject)], _api.Lookups);
+        Assert.Equal(0, _api.ListCalls);
+    }
+
+    [Fact]
+    public async Task With_name_lookup_a_missing_project_agent_says_from_the_candidates_that_there_is_a_personal_one()
+    {
+        Lists(RegistryCapability.NameLookup);
+        Directory.CreateDirectory(Repo);
+        _api.Publish(null, "reviewer.md", "reviewer", "personal");
+
+        var found = await Changes(_a).FindAsync(new AgentTargetRequest("reviewer", RegistryUrl, Repo, ProjectOnly: true), CancellationToken.None);
+
+        Assert.Equal(AgentPullRunFailure.AgentNotFound, found.Failure);
+        Assert.Contains("There is a personal agent of that name: pass --personal-only", found.Detail);
+        Assert.Single(_api.Lookups);
+    }
+
+    [Fact]
+    public async Task Without_name_lookup_the_agents_list_decides_as_before()
+    {
+        Directory.CreateDirectory(Repo);
+        _api.Publish(null, "linter.md", "linter", "personal");
+        _api.Publish(RepoProject, "linter.md", "linter", "project");
+
+        var ambiguous = await Changes(_a).FindAsync(new AgentTargetRequest("linter", RegistryUrl, Repo), CancellationToken.None);
+
+        Assert.Contains("both a personal agent and an agent of project app", ambiguous.Detail);
+        Assert.Empty(_api.Lookups);
+        Assert.Equal(1, _api.ListCalls);
+    }
+
+    [Fact]
+    public async Task With_rename_rewrites_name_the_stored_file_says_the_new_name_and_the_copy_here_is_up_to_date_with_it()
+    {
+        Lists(RegistryCapability.RenameRewritesName);
+        var (onA, onB) = await OnBothMachines("reviewer");
+        var movedTo = Path.Combine(_a.Agents, "code-reviewer.md");
+
+        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
+
+        Assert.Equal("code-reviewer", result.NewName);
+        Assert.Equal([("reviewer", (Guid?)null, "code-reviewer")], _api.RenamedSettingName);
+        Assert.Empty(_api.Changes);
+        var stored = Assert.Single(await Listed());
+        Assert.Equal(("code-reviewer", 2), (stored.Name, stored.Version));
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(movedTo));
+        Assert.Equal(("code-reviewer", 2), (_a.Ledger.Get(Registry, movedTo)!.Name, _a.Ledger.Get(Registry, movedTo)!.Version));
+        Assert.Equal(AgentPushStatus.Unchanged, Assert.Single((await Push(_a)).Entries).Outcome.Status);
+        Assert.Equal(AgentPullStatus.UpToDate, Assert.Single((await Pull(_a)).Entries).Status);
+
+        // B follows the rename and ends with the stored file, with nothing to push.
+        await Pull(_b);
+        await Pull(_b);
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(onB));
+        Assert.Equal(AgentPushStatus.Unchanged, Assert.Single((await Push(_b)).Entries).Outcome.Status);
+        Assert.Single(_api.Pushed);
+    }
+
+    [Fact]
+    public async Task With_rename_rewrites_name_a_name_line_edit_with_other_edits_pushes_on_the_version_the_rename_stored()
+    {
+        Lists(RegistryCapability.RenameRewritesName);
+        var (onA, _) = await OnBothMachines("reviewer");
+        Write(onA, FakeAgentApi.File("senior-reviewer", "v1 and more"));
+
+        await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "senior-reviewer", CancellationToken.None);
+        _api.Bases.Clear();
+        var pushed = Assert.Single((await Push(_a)).Entries).Outcome;
+
+        Assert.Equal((AgentPushStatus.Created, 3), (pushed.Status, pushed.Version));
+        Assert.Equal([2], _api.Bases);
+    }
+
+    [Fact]
+    public async Task With_rename_rewrites_name_a_push_landing_during_it_changes_nothing_here()
+    {
+        Lists(RegistryCapability.RenameRewritesName);
+        var (onA, _) = await OnBothMachines("reviewer");
+        _api.RenameRaces = true;
+
+        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
+
+        Assert.Null(result.NewName);
+        Assert.Contains("while it was being renamed, so nothing changed", result.Error);
+        Assert.Equal(FakeAgentApi.File("reviewer", "v1"), File.ReadAllText(onA));
+        Assert.Equal("reviewer", _a.Ledger.Get(Registry, onA)!.Name);
+    }
+
+    [Fact]
+    public async Task Without_rename_rewrites_name_the_rename_leaves_the_stored_file_as_it_was()
+    {
+        await OnBothMachines("reviewer");
+
+        await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
+
+        Assert.Empty(_api.RenamedSettingName);
+        Assert.Equal([("reviewer", (Guid?)null, (string?)"code-reviewer")], _api.Changes);
+        Assert.Equal(1, Assert.Single(await Listed()).Version);
+    }
+
     private sealed record Machine(string Home)
     {
         public AgentPushTests.FakeAgentLedger Ledger { get; } = new();

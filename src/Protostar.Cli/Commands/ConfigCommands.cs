@@ -40,12 +40,21 @@ internal class ConfigTargetSettings : ConfigSettings
     /// <summary>The configuration or snapshot named.</summary>
     public ConfigSide Side => Name is { } name ? ConfigSide.Named(name) : ConfigSide.OfMachine(Snapshot!);
 
+    /// <summary>The refusal when none of a configuration, <c>--machine</c> or <c>--id</c> was given.</summary>
+    internal const string NoneGiven = "Name a configuration, or a machine with --machine NAME (or its snapshot with --id ID). `protostar configs list` shows them.";
+
+    /// <summary>The refusal when more than one of a configuration, <c>--machine</c> or <c>--id</c> was given.</summary>
+    internal const string MoreThanOneGiven = "Name a configuration, or a machine with --machine NAME (or its snapshot with --id ID), not both.";
+
     public override ValidationResult Validate() =>
-        new[] { Name, Machine, Id }.Count(v => !string.IsNullOrWhiteSpace(v)) != 1
-            ? ValidationResult.Error("Name a configuration, or a machine with --machine NAME (or its snapshot with --id ID), not both.")
-            : Id is not null && !Guid.TryParse(Id, out _)
+        new[] { Name, Machine, Id }.Count(v => !string.IsNullOrWhiteSpace(v)) switch
+        {
+            0 => ValidationResult.Error(NoneGiven),
+            > 1 => ValidationResult.Error(MoreThanOneGiven),
+            _ => Id is not null && !Guid.TryParse(Id, out _)
                 ? ValidationResult.Error($"--id needs a snapshot's full id, such as {Guid.Empty}; `protostar configs list --json` gives them.")
-                : ValidationResult.Success();
+                : ValidationResult.Success(),
+        };
 }
 
 /// <summary><c>protostar configs push</c>: backs up this machine's Claude Code setup as its snapshot.</summary>
