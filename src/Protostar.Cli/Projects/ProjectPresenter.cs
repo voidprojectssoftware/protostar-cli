@@ -66,12 +66,12 @@ internal static class ProjectPresenter
             return 0;
         }
 
-        var table = new Table().Border(TableBorder.None).HideHeaders();
-        table.AddColumn(new TableColumn("Name").NoWrap().PadRight(2));
-        table.AddColumn(new TableColumn("Origin"));
+        var table = new CliTable()
+            .Column("Name")
+            .Column("Origin", CellFit.Path, min: 20);
         foreach (var project in projects)
-            table.AddRow($"[bold]{Markup.Escape(project.Name)}[/]", $"[{Theme.Muted}]{Markup.Escape(project.Origin)}[/]");
-        AnsiConsole.Write(table);
+            table.AddRow(Markup.Escape(project.Name), Markup.Escape(project.Origin));
+        table.Write();
         AnsiConsole.MarkupLine($"[{Theme.Muted}]Name a project by its name or id: `protostar projects link NAME`, `protostar projects rename NAME NEW-NAME`.[/]");
         return 0;
     }

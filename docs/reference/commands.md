@@ -2288,9 +2288,13 @@ was seen from):
 
 ```console
 $ protostar projects list
-demo-app   github.com/example/demo-app
-demo-fork  github.com/someone/demo-app
-notes      notes
+╭───────────┬─────────────────────────────╮
+│ Name      │ Origin                      │
+├───────────┼─────────────────────────────┤
+│ demo-app  │ github.com/example/demo-app │
+│ demo-fork │ github.com/someone/demo-app │
+│ notes     │ notes                       │
+╰───────────┴─────────────────────────────╯
 Name a project by its name or id: `protostar projects link NAME`, `protostar projects rename NAME NEW-NAME`.
 ```
 
