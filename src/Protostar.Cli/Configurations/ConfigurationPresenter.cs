@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
@@ -147,10 +148,13 @@ internal static partial class ConfigurationPresenter
     /// <param name="yes"><c>--yes</c>: go ahead without asking.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
     /// <param name="catalog">The harnesses, for failure messages.</param>
-    public static int? ConfirmDelete(ConfigRun<RemoteSnapshot> found, bool yes, bool inputRedirected, IHarnessCatalog catalog)
+    /// <param name="json"><c>--json</c>, which comes with <c>--yes</c>: a failure is the error object, and nothing else is printed.</param>
+    public static int? ConfirmDelete(ConfigRun<RemoteSnapshot> found, bool yes, bool inputRedirected, IHarnessCatalog catalog, bool json = false)
     {
-        if (Failed(found, catalog) is { } failed)
+        if (Failed(found, catalog, json) is { } failed)
             return failed;
+        if (json)
+            return null;
 
         var snapshot = found.Value!;
         var view = new PlanView($"This deletes the snapshot of [{Theme.Accent}]{Markup.Escape(snapshot.MachineName)}[/].")
@@ -170,7 +174,7 @@ internal static partial class ConfigurationPresenter
         if (inputRedirected)
         {
             view.Print();
-            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not deleted: confirmation is needed and {Terminal.WhyNotAsked}. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
@@ -180,10 +184,13 @@ internal static partial class ConfigurationPresenter
         return 0;
     }
 
-    public static int RenderDeleted(RemoteSnapshot snapshot, ConfigRun<bool> run, IHarnessCatalog catalog)
+    /// <summary>Says the snapshot is deleted, or with <paramref name="json"/> prints its record with <c>"type":"snapshot"</c>, and returns the exit code.</summary>
+    public static int RenderDeleted(RemoteSnapshot snapshot, ConfigRun<bool> run, IHarnessCatalog catalog, bool json = false)
     {
-        if (Failed(run, catalog) is { } failed)
+        if (Failed(run, catalog, json) is { } failed)
             return failed;
+        if (json)
+            return Deleted("snapshot", Record(snapshot, thisMachine: false));
         AnsiConsole.MarkupLine($"{Theme.Done}Deleted the snapshot of [{Theme.Accent}]{Markup.Escape(snapshot.MachineName)}[/].");
         return 0;
     }
@@ -325,6 +332,14 @@ internal static partial class ConfigurationPresenter
         if (RegistryProvenance.Json(s.Provenance) is { } provenance)
             record["provenance"] = provenance;
         return record;
+    }
+
+    // The --json record of a delete: what was deleted, as the list prints it, with its type first.
+    private static int Deleted(string type, JsonObject record)
+    {
+        record.Insert(0, "type", type);
+        SessionsJson.WriteObject(record);
+        return 0;
     }
 
     // An entry's value in a few words: held back, a file's size, or the value's JSON cut short.

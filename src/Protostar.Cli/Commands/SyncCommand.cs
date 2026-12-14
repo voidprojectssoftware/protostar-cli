@@ -60,7 +60,7 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
         {
             result = await _sync.RunAsync(scope, SyncPresenter.StepFinished(_catalog, CaptureRecords.Append, settings.Json), ctrlC.Token,
                 step => waiting.Say(SetupPresenter.Doing(step, registry)),
-                ConfigurationPresenter.AskForCluster(settings.Yes, Console.IsInputRedirected || !AnsiConsole.Profile.Capabilities.Interactive, settings.Json),
+                ConfigurationPresenter.AskForCluster(settings.Yes, !Terminal.CanAsk, settings.Json),
                 settings.Yes || settings.Json || !Terminal.CanAsk ? null : SyncPresenter.AskNew);
         }
         return settings.Json ? SyncJson.Render(result, _catalog) : SyncPresenter.Render(result, scope.Pick);

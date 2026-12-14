@@ -114,7 +114,7 @@ internal static class SetupPresenter
             return go;
         }
 
-        view.Print(yes ? "Going ahead: --yes was given." : "Going ahead: there is no terminal to ask on.");
+        view.Print(yes ? "Going ahead: --yes was given." : $"Going ahead: {Markup.Escape(Terminal.WhyNotAsked)}.");
         AnsiConsole.WriteLine();
         return true;
     };
@@ -162,7 +162,9 @@ internal static class SetupPresenter
                         new PlanItem(Markup.Escape(string.Join(", ", ConfigurationPresenter.PlanCounts(pull))), Cli.PlanView.Path(pull.Location.SettingsPath)));
                     ConfigurationPresenter.AddPlan(view, pull, force: false, depth: 1);
                     if (!yes && !Infrastructure.Terminal.CanAsk)
-                        view.Note($"Settings are not written without --yes when there is no terminal to ask on.");
+                        view.Note(Infrastructure.Terminal.NoInput is null
+                            ? "Settings are not written without --yes when there is no terminal to ask on."
+                            : $"Settings are not written without --yes, as {Markup.Escape(Infrastructure.Terminal.WhyNotAsked)}.");
                 }
             }
             else if (settings.Planned is { } failed)
@@ -325,7 +327,7 @@ internal static class SetupPresenter
         SetupSkip.NoHarness => "no supported harness here",
         SetupSkip.RegistryTooOld => "the registry is too old for it",
         SetupSkip.Declined => "you chose not to",
-        SetupSkip.NoTerminal => "no terminal to ask on, and no --yes",
+        SetupSkip.NoTerminal => Terminal.NoInput is null ? "no terminal to ask on, and no --yes" : $"{Terminal.WhyNotAsked}, and no --yes",
         SetupSkip.NoClaudeCommand => "the `claude` command was not found",
         SetupSkip.NoCluster => "the cluster could not be used",
         _ => null,
@@ -533,7 +535,7 @@ internal static class SetupPresenter
         if (planned.Value is not { } plan)
             return [$"[{(offer.Asked ? Theme.Fail : Theme.Warn)}]Could not compare {name}'s settings with this machine:[/] {Markup.Escape(planned.Refusal?.Title ?? SessionsPresenter.FailureMessage(planned.Failure, planned.Detail, planned.Registry, catalog) ?? "")}"];
         if (offer is { Answer: PullAnswer.NoTerminal })
-            return [$"[{Theme.Warn}]{name}'s settings were not applied:[/] there is no terminal to ask on, and --yes was not given. Add --yes to apply them."];
+            return [$"[{Theme.Warn}]{name}'s settings were not applied:[/] {Markup.Escape(Terminal.WhyNotAsked)}, and --yes was not given. Add --yes to apply them."];
         if (offer.Pulled is not { } pulled)
             return offer.Answer is null ? [$"This machine already has {name}'s settings, version {plan.Version}, where it can."] : [];
 
@@ -714,7 +716,7 @@ internal static class SetupPresenter
         {
             lines.Add(applied.Answer switch
             {
-                PullAnswer.NoTerminal => $"Nothing was written: {of} would change {Entries(applied.Unasked)} here, and there was no terminal to ask on.",
+                PullAnswer.NoTerminal => $"Nothing was written: {of} would change {Entries(applied.Unasked)} here, and {Terminal.WhyNotAsked}.",
                 PullAnswer.Declined => $"Nothing of {of} was written, as you chose.",
                 _ => $"This machine already has {of}, version {plan.Version}{(applied.Conflicts > 0 ? ", except where it differs here" : "")}.",
             });
@@ -739,7 +741,7 @@ internal static class SetupPresenter
         var pull = ShellWord.Line($"protostar configs pull {applied.Configuration}") ?? ShellWord.Words($"protostar configs pull {applied.Configuration}");
         if (applied.Unasked > 0)
         {
-            yield return $"Configuration {name}: {Count(applied.Unasked, "change")} to this machine not written, as there was no terminal to ask on.";
+            yield return $"Configuration {name}: {Count(applied.Unasked, "change")} to this machine not written, as {Terminal.WhyNotAsked}.";
             yield return $"  apply it after a preview:  [{Theme.Accent}]{Markup.Escape(pull)}[/]";
             yield return $"  apply it without asking:   [{Theme.Accent}]{Markup.Escape(pull)} --yes[/]";
         }
@@ -980,6 +982,7 @@ internal static class SetupPresenter
             SetupSkip.RegistryUnreachable => RegistryUnreachable,
             SetupSkip.ReadOnlyToken => AccessTokenPresenter.ReadOnly,
             SetupSkip.Declined => "You chose not to back them up now.",
+            _ when Terminal.NoInput is not null => $"Not backed up now, the default, as {Terminal.WhyNotAsked}.",
             _ => "No terminal to ask on, and --yes was not given.",
         };
         return [$"{reason} {pending}"];
@@ -989,7 +992,7 @@ internal static class SetupPresenter
     {
         using var paused = Waiting.Pause();
         AnsiConsole.MarkupLine($"{Pending(backlog)}.");
-        return AnsiConsole.Confirm("Back up now?", defaultValue: false);
+        return Terminal.Confirm("Back up now?", safeDefault: false);
     }
 
     private static Func<SessionBacklog, Func<IProgress<SessionSyncProgress>?, Task<SessionSyncResult>>, Task<SessionSyncResult>> RunBackupAsync(

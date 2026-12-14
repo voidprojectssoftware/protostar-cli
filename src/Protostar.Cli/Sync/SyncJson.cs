@@ -13,8 +13,7 @@ namespace Protostar.Cli.Sync;
 /// <summary>What <c>sync --json</c> prints, under the contract of <see cref="SessionsJson"/>.</summary>
 /// <remarks>
 /// One object on standard output for a sync that ran its steps, with the push and pull records of each step in the shapes
-/// <c>skills push --json</c> and the others print. A sync that stopped before its steps prints the error object instead, on
-/// standard output and standard error. The exit code is the one without <c>--json</c>.
+/// <c>skills push --json</c> and the others print. A sync that stopped before its steps prints the error object instead. The exit code is the one without <c>--json</c>.
 /// </remarks>
 internal static class SyncJson
 {

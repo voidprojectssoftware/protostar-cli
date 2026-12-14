@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -115,14 +116,21 @@ internal sealed class ClusterDeleteCommand : AsyncCommand<ClusterDeleteCommand.S
         [CommandOption("-y|--yes")]
         [Description("Delete without asking. Needed when input is not a terminal.")]
         public bool Yes { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print the cluster deleted as JSON, the record `clusters show --json` prints, for agents and scripts. Needs --yes, as nothing is asked.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() =>
+            Json && !Yes ? ValidationResult.Error("--json needs --yes: nothing is asked, and a delete cannot be undone.") : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var found = await Waiting.ForAsync($"Looking for the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.ShowAsync(settings.Registry, settings.Name, cancellation));
-        if (ClusterPresenter.ConfirmDelete(found, settings.Yes, Console.IsInputRedirected, _catalog) is { } stopped)
+        if (ClusterPresenter.ConfirmDelete(found, settings.Yes, !Terminal.CanAsk, _catalog, settings.Json) is { } stopped)
             return stopped;
-        return ClusterPresenter.RenderDeleted(settings.Name, await Waiting.ForAsync($"Deleting the cluster from {Waiting.Registry(settings.Registry)}", () => _clusters.DeleteAsync(settings.Registry, settings.Name, cancellation)), _catalog);
+        return ClusterPresenter.RenderDeleted(found.Value!, await Waiting.ForAsync($"Deleting the cluster from {Waiting.Registry(settings.Registry)}", () => _clusters.DeleteAsync(settings.Registry, settings.Name, cancellation)), _catalog, settings.Json);
     }
 }
 

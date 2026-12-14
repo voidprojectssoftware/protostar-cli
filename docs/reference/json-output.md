@@ -5,7 +5,7 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar skills list`, `show` and `push`, `protostar agents list`, `show` and `push`, `protostar memories list`, `show` and `push`, `protostar clusters list` and `show`, `protostar machines`,
+The `protostar sessions` commands, `protostar skills list`, `show`, `push` and `delete`, `protostar agents list`, `show`, `push` and `delete`, `protostar memories list`, `show`, `push` and `delete`, `protostar clusters list`, `show` and `delete`, `protostar configs delete`, `protostar machines`,
 `protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
@@ -19,6 +19,7 @@ codes. The output without `--json` is unchanged.
 | `protostar sessions status` | One JSON array of [transcript records](#sessions-status). |
 | `protostar sessions push` | One JSON array of [backup records](#sessions-push). |
 | `protostar sessions show` | [JSON Lines](#sessions-show): a session record, then one record per message, one per line, as the session downloads. |
+| `protostar sessions delete` | One JSON object, the [session deleted](#deletes). |
 | `protostar skills list` | One JSON array of [skill records](#skills-list-and-agents-list). |
 | `protostar agents list` | One JSON array of [agent records](#skills-list-and-agents-list). |
 | `protostar skills show` | One JSON object, the [skill](#skills-show-and-agents-show). |
@@ -42,6 +43,7 @@ codes. The output without `--json` is unchanged.
 | `protostar changelog` | One JSON object, the [release notes](#changelog). |
 | `protostar telemetry`, `telemetry endpoint` | One JSON object; see [`protostar telemetry`](commands.md#protostar-telemetry). |
 | `protostar telemetry test` | One JSON object; see [`protostar telemetry test`](commands.md#protostar-telemetry-test). |
+| `protostar skills delete`, `agents delete`, `clusters delete`, `configs delete`, `memories delete` | One JSON object, what was [deleted](#deletes). |
 
 ## The rules
 
@@ -58,10 +60,15 @@ codes. The output without `--json` is unchanged.
 - **Standard output holds data and nothing else.** There are no colour codes,
   table borders, progress lines or messages on it, so it can be piped straight
   into `jq` or a JSON parser. Each command prints its result on one line.
-- **Standard error holds at most one error object**, on one line, when the
-  command could not do all it was asked (see [Errors](#errors)): the same object
-  standard output has for a failure. Anything else a command has to say is left
-  out under `--json`.
+- **Standard error is empty.** The error object is on standard output only, so a
+  script that reads both, or merges them, meets it once. Anything else a command has
+  to say is left out under `--json`. Until cli#337 standard error held the error
+  object too, on one line, and a command whose own object records a failure (`setup`,
+  `sync`, `update`, the pushes) added it there.
+- **Nothing is asked.** `--json` never waits for an answer; a command that would ask
+  takes `--yes` instead, as the [deletes](#deletes) and `update --version` do. To stop
+  every other command from asking too, pass `--no-input` or set `CI=true` or
+  `PROTOSTAR_NO_INPUT=1` (see [Configuration](configuration.md)).
 - **Names are camelCase. Absent values are left out**, never written as `null`.
   Enum values are camelCase strings (`neverBackedUp`, `upToDate`). Sizes are
   bytes, as integers. Times are ISO 8601 with an offset
@@ -206,7 +213,7 @@ summaries, titles, the model's thinking, and types protostar does not know) are
 skipped.
 
 If the download fails part way, the records already printed stand and a
-`registry_unreachable` error object follows on standard error, with exit code `1`.
+`registry_unreachable` error object follows as the last line, with exit code `1`.
 
 ### The session record
 
@@ -327,8 +334,8 @@ order of the table. There is no progress display.
 When the push could not start (not signed in, a read-only access token
 (`read_only_token`), no such skill), standard output is the error object, which
 says why. When it ran but anything other than `created`, `unchanged`, `skipped` or
-`offDefaultBranch` happened, the array is printed and the error object is
-`incomplete`. The exit code is `1` in both cases.
+`offDefaultBranch` happened, the array is printed and its records say which. The exit
+code is `1` in both cases.
 
 ## `memories push`
 
@@ -348,7 +355,7 @@ as in [`memories list`](#memories-list), per folder it could not place.
 | `placed` | boolean | `true` when this push moved a folder backed up under a stand-in to `project`. |
 | `error` | string | Why the folder was not (fully) backed up. |
 
-The error object is as for [`skills push`](#skills-push-and-agents-push), with `incomplete`
+Failures are as for [`skills push`](#skills-push-and-agents-push): the exit code is `1`
 when a folder has an `error`.
 
 ## `sync`
@@ -389,9 +396,9 @@ agent has `type`, `name`, `harness`, `project`, `result` (`installed`, `updated`
 `directory`, `written`, `updated`, `upToDate`, `notes` (`path`, `kind`, `machines`,
 `detail`) and `error`.
 
-The exit code is `0` when `ok`, otherwise `1`. When a step failed or something was not
-backed up, the error object `incomplete` follows on standard error. Decisions alone
-write no error object, as pending work in `protostar status` does not.
+The exit code is `0` when `ok`, otherwise `1`. A step that failed or something not
+backed up is in the steps; there is no separate error object. Until cli#337 the error
+object `incomplete` followed on standard error.
 
 ## `setup`
 
@@ -425,8 +432,8 @@ when it was skipped (`notSignedIn`, `registryUnreachable`, `noHarness`, `registr
 | `mcp` | `command`, the command to run yourself, when `claude` was not found or failed. |
 | `sessions` | `pending`: `sessions`, `transcripts` and `bytes` not backed up before the step. |
 
-The exit code is the one without `--json`: `1` when a step failed (the error object `incomplete` follows on standard
-error) or there is no harness (`unknown_harness`), otherwise `0`.
+The exit code is the one without `--json`: `1` when a step failed or there is no harness (`ok` is `false`, and the
+steps say which), otherwise `0`.
 
 ## `auth status` {#auth-status}
 
@@ -436,8 +443,8 @@ values of [`protostar status --json`](commands.md#protostar-status): `signIn.sta
 registry does not accept), `unreachable` or `unreadable`, with `login`, `problem` for
 `unreadable`, and `accessToken` (`name`, `readOnly`, `expiresAt`, `problem`, `source`)
 when an access token is in use. The exit code is `0` only for `signedIn`, otherwise `1`,
-with no error object: the state is the answer. An unusable registry URL is
-`invalid_registry` on standard error.
+with no error object: the state is the answer. An unusable registry URL is the
+error object `invalid_registry`.
 
 ## `update`
 
@@ -453,8 +460,8 @@ One object about what `protostar update`, or `update --check`, did.
 | `problem` | string | Why it was refused or failed. |
 | `installer` | string | The install one-liner to use instead, when that is the way on; with `--version`, for that version. |
 
-`refused` adds the error object `cannot_update`, `failed` adds `update_failed`, and
-`stopped` adds `interrupted`. `--version` with `--json` needs `--yes` (or `--check`), since nothing can be
+`refused`, `failed` and `stopped` are the object above, with the exit code of
+`cannot_update`, `update_failed` and `interrupted` (see [Exit codes](#exit-codes)). `--version` with `--json` needs `--yes` (or `--check`), since nothing can be
 asked; without it the command line is refused (`invalid_usage`). See [Exit codes](#exit-codes) for `update`'s own.
 
 ## `skills show` and `agents show` {#skills-show-and-agents-show}
@@ -655,8 +662,8 @@ decides from `missing` whether a person has to run `protostar configs secrets` i
 | `source` | string | The machine whose pull held it back. |
 
 `cannotFill`: values a secret pattern found (a script held back whole, a token in a setting), whose entry this machine
-lacks: `key`, `secretType` (when the pattern is known) and `source`. Without Claude Code on this machine, standard error
-holds `unknown_harness`.
+lacks: `key`, `secretType` (when the pattern is known) and `source`. Without Claude Code on this machine, the error
+object is `unknown_harness`.
 
 ## `search`
 
@@ -723,9 +730,32 @@ a name that breaks the rule, or a project the registry does not know is the erro
 has it). With a read-only access token nothing is sent: the error is
 `read_only_token`.
 
+## Deletes {#deletes}
+
+`skills delete`, `agents delete`, `clusters delete`, `configs delete`, `sessions delete`
+and `memories delete` take `--json` with `--yes`: nothing is asked, and a delete
+cannot be undone, so `--json` without `--yes` is refused before anything runs
+(`invalid_usage`, exit `2`). Each prints one object for what it deleted, starting with its `type`:
+
+| Command | The object |
+|---|---|
+| `skills delete`, `agents delete` | `type` (`skill` or `agent`), `name`, `id`, `projectId` and `project` for a project item, and `copies`: this machine's copies, each with `path`, `removed` (`true` only with `--local`), `unpushedChanges` (`true` for one with changes never pushed, which is always kept) and `error` when it could not be removed. |
+| `clusters delete` | `type` `cluster`, then the cluster as `clusters show --json` printed it before the delete. |
+| `configs delete NAME` | `type` `configuration`, then the configuration's record from `configs list --json`. |
+| `configs delete --machine M` | `type` `snapshot`, then the snapshot's record from `configs list --json`. |
+| `sessions delete` | `type` `session`, then the session's record from `sessions list --json`, and `subagents`, how many subagent transcripts went with it. |
+| `memories delete` | `type` `memory`, `path`, `project`, `outcome` (`deleted`, `erased`, `alreadyDeleted` or `alreadyErased`), `versions` (kept, or erased) and `copiesHere`, this machine's copies, which a delete never touches. |
+
+The exit code is `0`, or `1` when a copy `--local` should have removed could not be
+(its `error` says why). A delete that could not run is the error object: `not_found`,
+`ambiguous` (a skill or agent name that means more than one; give `--id`), `refused`
+(the registry refused it, or a subagent, which goes only with its session),
+`invalid_argument` (`sessions delete --yes` with a short id), and the sign-in and
+registry errors every command has.
+
 ## Errors
 
-When a command fails, standard output holds one object, and standard error holds the same:
+When a command fails, standard output holds one object, and standard error is empty:
 
 ```json
 {"error":{"code":"not_signed_in","message":"Not signed in to https://registry.example. Run `protostar setup` to sign in and set this machine up."}}
@@ -749,24 +779,24 @@ codes add fields of their own, listed below.
 | `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memories list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memories show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
 | `read_only_token` | The access token in use is read-only, so there is no push. The message names the fix: create one with write access where you are signed in through the browser, `protostar auth token create --name NAME`. | `sessions push`, `skills push`, `agents push`, `memories push`, `projects rename` |
 | `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. | `auth token list` |
-| `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show`; `projects rename` |
+| `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show`; `projects rename`; the [deletes](#deletes) |
+| `ambiguous` | A skill or agent name means more than one; the message names them. Give `--id`. | `skills`, `agents` commands that take a name |
 | `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
 | `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id` (when the registry gives it), `key`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
 | `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` (its short name), `origin` and `files`. Give its whole name or id. | `memories show`; MCP `get_memory` |
 | `ambiguous_agent` | More than one of your agents has that name (a personal and a project agent, or several projects). The error adds `agents`: objects with `name`, `projectId`, `project` and `version`. Give `project`. | MCP `get_agent` |
-| `incomplete` | The push ran, but some transcripts failed or were left part way; their records say which. | `sessions push` |
-| `interrupted` | Stopped with Ctrl+C. Nothing is lost; push again to carry on. | `sessions push`, `update` |
-| `incomplete` | The push or sync ran, but something was not backed up or a step failed; the records say which. | `sessions push`, `skills push`, `agents push`, `memories push`, `sync` |
+| `incomplete`, `interrupted` | No longer printed. A push or sync that ran prints its records, which say what failed or was left part way, with exit code `1` (`130` for Ctrl+C). Until cli#337 these followed on standard error. | |
 | `cannot_update` | This protostar cannot update itself where it is: a development build, no release binary for the platform, or a folder you cannot write to. | `update` |
 | `update_failed` | The update went wrong on the way; the old version is in place. | `update` |
 | `invalid_usage` | The command line was refused before anything ran: an unknown command or option, a misplaced option, a missing argument, or an invalid value such as `search --kind other`. Exit code `2`. | every command, when `--json` is anywhere on the command line |
 | `failed` | Something no command expected went wrong; the message says what. | every command |
 
 A refused command line exits `2`. With `--json` anywhere on the command line, wherever
-it was meant to go, it is the error object `invalid_usage`, on standard output and on
-standard error, as for any failure. Without `--json` the text for people goes to standard
-error and standard output is empty. Until cli#326 standard output was empty with `--json` too.
+it was meant to go, it is the error object `invalid_usage`, on standard output, as for
+any failure. Without `--json` the text for people goes to standard error and standard
+output is empty. Until cli#326 standard output was empty with `--json` too, and until
+cli#337 standard error held the error object as well.
 
 ## A list that failed {#a-list-that-failed}
 
@@ -780,14 +810,15 @@ It is the error object, with this machine's records beside `error` as `local`:
 {"error":{"code":"registry_unreachable","message":"Could not reach https://registry.example ..."},"local":[{"type":"skill","name":"commit-message","scope":"global","path":"/home/me/.claude/skills/commit-message"}]}
 ```
 
-The error object alone is on standard error too, as for every command, and the exit
-code is `1`. `local` is empty when this machine has none. A failure before anything was
+The exit code is `1`. `local` is empty when this machine has none. A failure before anything was
 read, such as an unusable `--registry`, prints the error object alone, as any failure does. Read the
 list with `jq '.local'` when part of it will do, and `.error.code` to know why it is
 part. Before cli#308 these commands printed the array, with `"complete": false` on each
 record.
 
 ## Exit codes
+
+`protostar --help` lists them too, in short.
 
 | Code | Meaning |
 |---|---|

@@ -16,6 +16,7 @@ behavior.
 | `PROTOSTAR_TOKEN` | An [access token](#access-tokens) to use instead of any stored sign-in, for a machine without a browser | none |
 | `PROTOSTAR_CONFIG_DIR` | Where your session/credentials are stored. A full path: [a relative one is refused](#the-protostar-folder) | `~/.protostar` |
 | `PROTOSTAR_NO_UPDATE_CHECK` | Set to any value, such as `1`, to stop protostar telling you about versions unasked: the daily notice that a newer protostar exists, and the [what's new](./commands.md#whats-new) block on the first run after an update. One variable covers both, since both are the same kind of interruption. `protostar update` and `protostar changelog` still work and still print release notes | off |
+| `PROTOSTAR_NO_INPUT` | `1` (or `true`) means no command asks anything, as [`--no-input`](./commands.md#global) does. `CI=true`, which CI services set, does the same | off |
 | `PROTOSTAR_HARNESS_ROOT` | The harness config root `install-hooks` writes to | the harness default (e.g. `~/.claude`) |
 | `CLAUDE_CONFIG_DIR` | Claude Code's own config root, honored when set | `~/.claude` |
 | `PROTOSTAR_CLAUDE` | The `claude` command: `setup` runs it to register the MCP server, `configs pull` to write MCP servers, and finding it is [one sign that Claude Code is installed](#when-a-harness-counts-as-installed). A path that does not exist means "no `claude`": setup prints the command instead | the first `claude` on `PATH` |

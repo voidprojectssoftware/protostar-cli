@@ -63,7 +63,7 @@ internal static class UpdatePresenter
         _ => 1,
     };
 
-    /// <summary>Prints <c>update --json</c>: one object on standard output and, when it did not update or check, the error object on standard error.</summary>
+    /// <summary>Prints <c>update --json</c>: one object on standard output, whether or not it updated or checked.</summary>
     public static int RenderJson(UpdateResult result)
     {
         SessionsJson.WriteObject(JsonSerializer.SerializeToNode(new
@@ -169,11 +169,11 @@ internal static class UpdatePresenter
         var older = found.To!.CompareTo(ReleaseVersion.Parse(found.From)) < 0;
         if (inputRedirected)
         {
-            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not installed: confirmation is needed and there is no terminal to ask on.[/] Pass --yes to install {found.To} without asking.");
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not installed: confirmation is needed and {Terminal.WhyNotAsked}.[/] Pass --yes to install {found.To} without asking.");
             return 1;
         }
 
-        if (AnsiConsole.Confirm($"Install protostar {found.To} in place of {found.From}{(older ? ", an older version" : "")}?", defaultValue: false))
+        if (Terminal.Confirm($"Install protostar {found.To} in place of {found.From}{(older ? ", an older version" : "")}?", safeDefault: false))
             return null;
         AnsiConsole.MarkupLine($"Not installed. protostar {found.From} is still installed.");
         return 0;

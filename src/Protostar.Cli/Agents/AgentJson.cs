@@ -20,6 +20,7 @@ internal static class AgentJson
         AgentPullRunFailure.SessionExpired => SessionsJson.SessionExpired,
         AgentPullRunFailure.Incompatible or AgentPullRunFailure.RegistryTooOld => SessionsJson.RegistryIncompatible,
         AgentPullRunFailure.AgentNotFound or AgentPullRunFailure.VersionNotFound => SessionsJson.NotFound,
+        AgentPullRunFailure.Ambiguous => "ambiguous",
         AgentPullRunFailure.InvalidVersion => "invalid_version",
         AgentPullRunFailure.ReadOnlyToken => SessionsJson.ReadOnlyToken,
         _ => SessionsJson.RegistryUnreachable,

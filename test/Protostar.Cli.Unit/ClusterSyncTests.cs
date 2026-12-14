@@ -476,7 +476,7 @@ public sealed class ClusterSyncTests : IDisposable
         Assert.Empty(_configurations.Applied);
         Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[^2].Outcome);
         var summary = Summary(result);
-        Assert.Contains("Configuration global: 1 change to this machine not written, as there was no terminal to ask on.", summary);
+        Assert.Contains("Configuration global: 1 change to this machine not written, as there is no terminal to ask on.", summary);
         Assert.Contains("protostar configs pull global --yes", summary);
     }
 

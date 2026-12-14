@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sessions;
@@ -48,7 +49,7 @@ internal static class MemoryDeletePresenter
         if (inputRedirected)
         {
             view.Print();
-            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and {Terminal.WhyNotAsked}. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
@@ -59,8 +60,12 @@ internal static class MemoryDeletePresenter
     }
 
     /// <summary>Renders how the delete ended and returns the exit code: 0 when the file is deleted (now or already), 1 otherwise.</summary>
-    public static int Render(MemoryDeleteResult result, IHarnessCatalog catalog)
+    /// <param name="json"><c>--json</c>: one object, or the error object.</param>
+    public static int Render(MemoryDeleteResult result, IHarnessCatalog catalog, bool json = false)
     {
+        if (json)
+            return RenderJson(result, catalog);
+
         var path = Markup.Escape(result.Path);
         var project = $"[{Theme.Accent}]{Markup.Escape(result.ProjectName ?? "the project")}[/]";
         switch (result.Outcome)
@@ -95,6 +100,37 @@ internal static class MemoryDeletePresenter
                 Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not deleted: {Markup.Escape(message)}[/]");
                 return 1;
         }
+    }
+
+    // The --json face of Render: what happened to the file, with this machine's copies, which a delete never touches.
+    private static int RenderJson(MemoryDeleteResult result, IHarnessCatalog catalog)
+    {
+        var outcome = result.Outcome switch
+        {
+            MemoryDeleteOutcome.Deleted => "deleted",
+            MemoryDeleteOutcome.Erased => "erased",
+            MemoryDeleteOutcome.AlreadyDone => result.Erased ? "alreadyErased" : "alreadyDeleted",
+            _ => null,
+        };
+        if (outcome is null)
+        {
+            var projects = result.Candidates.Count > 0 ? MemoryJson.Projects(result.Candidates) : null;
+            return result.Outcome switch
+            {
+                MemoryDeleteOutcome.Ambiguous => SessionsJson.Error(MemoryJson.AmbiguousProject, "That name matches more than one project with memory. Give its id with --project.", extra: projects),
+                MemoryDeleteOutcome.NotFound => SessionsJson.Error(SessionsJson.NotFound, result.Detail ?? $"No memory file {result.Path}.", extra: projects),
+                _ => SessionsJson.Error(
+                    SessionsJson.Code(result.Failure) ?? "refused",
+                    $"Not deleted: {SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) ?? result.Detail ?? "the registry gave no reason."}"),
+            };
+        }
+
+        var record = new JsonObject { ["type"] = "memory", ["path"] = result.Path, ["outcome"] = outcome, ["versions"] = result.Versions };
+        if (result.ProjectName is { } project)
+            record["project"] = project;
+        record["copiesHere"] = new JsonArray([.. result.CopiesHere.Select(c => (JsonNode)c)]);
+        SessionsJson.WriteObject(record);
+        return 0;
     }
 
     private static void Untouched(MemoryDeleteResult result)

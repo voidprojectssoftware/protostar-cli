@@ -56,7 +56,8 @@ Feature: Authenticate to the registry
     Given PROTOSTAR_TOKEN is "hunter2"
     When I run protostar with "search notes --json --registry https://unused.invalid"
     Then the exit code is 1
-    And standard error is a JSON error with code "invalid_token"
+    And standard output is the JSON error "invalid_token"
+    And standard error is empty
 
   # Access tokens, for a machine without a browser (protostar-cli#158). What one does against a real registry is in the
   # registry's AccessTokens.feature and the unit tests; these need none.

@@ -30,6 +30,10 @@ using Protostar.Cli.Update;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
+// --no-input, CI=true or PROTOSTAR_NO_INPUT=1: no command asks anything (cli#337). The option is global, so it is taken off
+// the command line before anything else reads it.
+args = Terminal.Configure(args);
+
 // Business-logic services are registered in the DI container and constructor-injected into commands.
 // This keeps commands thin and lets unit tests substitute fakes for the file- and network-touching
 // services instead of reaching for real disk or registries.
@@ -200,9 +204,18 @@ app.Configure(config =>
         new(CliTelemetry.EndpointVariable, "Where to send telemetry (OTLP), before the endpoint `protostar telemetry endpoint` saved. Nothing is sent without one."),
         new(CliTelemetry.DisabledVariable, "Set to true to send no telemetry, whatever endpoint is configured."),
         new("NO_COLOR", "Set to any value for output without colour."),
+        new(Terminal.NoInputVariable, $"Set to 1 to never ask, like {Terminal.NoInputOption} on any command or CI=true. Each question takes its safe default and says which."),
     ])
     {
         Tagline = CliInfo.Tagline,
+        ExitCodes =
+        [
+            new("0", "Success."),
+            new("1", "Failed, or something is pending or needs a decision. With --json, see .error.code."),
+            new("2", "The command line was refused."),
+            new("3", "update cannot update this protostar where it is."),
+            new("100", "update --check: a newer version is out."),
+        ],
         StartHere = "protostar setup",
         Sections = new Dictionary<string, HelpSection> { ["update"] = UpdatePresenter.PinHelp },
     });
@@ -212,7 +225,7 @@ app.Configure(config =>
     // the closest real one, instead of either being silently dropped. See OptionGuard.
     config.SetInterceptor(new OptionGuard());
 
-    // A refused command line goes to standard error, as JSON with --json, and exits 2. See UsageErrors. With telemetry on,
+    // A refused command line goes to standard error, or with --json to standard output as the error object, and exits 2. See UsageErrors. With telemetry on,
     // the exception is first recorded on the root span and logged; what is printed is the same either way.
     config.SetExceptionHandler((exception, _) =>
     {

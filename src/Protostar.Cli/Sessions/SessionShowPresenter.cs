@@ -127,7 +127,7 @@ internal static class SessionShowPresenter
         catch (SessionReadException ex)
         {
             if (json)
-                return SessionsJson.Error(SessionsJson.RegistryUnreachable, ex.Message);
+                return SessionsJson.ErrorLine(SessionsJson.RegistryUnreachable, ex.Message);
             writer!.Flush();
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(ex.Message)}[/] [{Theme.Muted}]What came before it is shown above.[/]");
             return 1;

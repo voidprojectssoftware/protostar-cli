@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 
@@ -71,7 +72,7 @@ internal static partial class ConfigurationPresenter
 
         if (inputRedirected)
         {
-            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Nothing was asked: a value is typed at a hidden prompt, and there is no terminal here.[/]");
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Nothing was asked: a value is typed at a hidden prompt, and {(Terminal.NoInput is null ? "there is no terminal here" : Terminal.WhyNotAsked)}.[/]");
             Theme.Line($"Run {Command("protostar configs secrets")} in a terminal.");
             return 1;
         }
@@ -91,7 +92,7 @@ internal static partial class ConfigurationPresenter
             var prompt = new TextPrompt<string>($"[{Theme.Accent}]{Markup.Escape(missing.Name)}[/] for {Markup.Escape(Where(missing))}:")
                 .Secret(null)
                 .AllowEmpty();
-            answers[missing.Key] = AnsiConsole.Prompt(prompt);
+            answers[missing.Key] = Terminal.Prompt(prompt);
         }
 
         return answers;

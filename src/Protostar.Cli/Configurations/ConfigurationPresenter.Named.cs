@@ -140,8 +140,11 @@ internal static partial class ConfigurationPresenter
     /// <param name="yes"><c>--yes</c>: go ahead without asking.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
     /// <param name="catalog">The harnesses, for failure messages.</param>
-    public static int? ConfirmDeleteConfiguration(ConfigRun<RemoteConfiguration> found, bool yes, bool inputRedirected, IHarnessCatalog catalog)
+    /// <param name="json"><c>--json</c>, which comes with <c>--yes</c>: a failure is the error object, and nothing else is printed.</param>
+    public static int? ConfirmDeleteConfiguration(ConfigRun<RemoteConfiguration> found, bool yes, bool inputRedirected, IHarnessCatalog catalog, bool json = false)
     {
+        if (json)
+            return Failed(found, catalog, json);
         if (Failed(ReadOnly(found), catalog) is { } failed)
             return failed;
 
@@ -153,11 +156,14 @@ internal static partial class ConfigurationPresenter
         return AskToDelete(view, yes, inputRedirected, $"Delete the configuration [{Theme.Accent}]{Markup.Escape(configuration.Name)}[/]?");
     }
 
-    public static int RenderDeletedConfiguration(string name, ConfigRun<bool> run, IHarnessCatalog catalog)
+    /// <summary>Says the configuration is deleted, or with <paramref name="json"/> prints its record with <c>"type":"configuration"</c>, and returns the exit code.</summary>
+    public static int RenderDeletedConfiguration(RemoteConfiguration configuration, ConfigRun<bool> run, IHarnessCatalog catalog, bool json = false)
     {
+        if (json)
+            return Failed(run, catalog, json) ?? Deleted("configuration", Record(configuration));
         if (Failed(ReadOnly(run), catalog) is { } failed)
             return failed;
-        AnsiConsole.MarkupLine($"{Theme.Done}Deleted the configuration [{Theme.Accent}]{Markup.Escape(name)}[/].");
+        AnsiConsole.MarkupLine($"{Theme.Done}Deleted the configuration [{Theme.Accent}]{Markup.Escape(configuration.Name)}[/].");
         return 0;
     }
 

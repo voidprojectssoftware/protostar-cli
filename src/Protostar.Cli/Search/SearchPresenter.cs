@@ -27,7 +27,7 @@ internal static partial class SearchPresenter
     /// Each hit is its kind beside four lines: its title (or memory path); its project, machine, date and, for a
     /// session, the short id <c>sessions show</c> takes; the snippet with the matches highlighted, cut to about two
     /// lines of the terminal; and the command that opens it. With <paramref name="json"/>, the hits are one array
-    /// of <see cref="Record"/>s, and a failure is the error object on standard error.
+    /// of <see cref="Record"/>s, and a failure is the error object.
     /// </remarks>
     public static int Render(SearchResult result, SearchRequest request, IHarnessCatalog catalog, bool json)
     {

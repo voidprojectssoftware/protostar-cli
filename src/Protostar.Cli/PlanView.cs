@@ -66,11 +66,15 @@ internal sealed class PlanView
     /// <summary>Prints the plan and asks <paramref name="question"/> (markup) under it; only on a terminal, never with <c>--yes</c> or <c>--json</c>.</summary>
     /// <param name="question">One question, such as "Go ahead?".</param>
     /// <param name="yesByDefault">The answer Enter gives: yes for a plan the person started, no for a delete or another machine's settings.</param>
+    /// <remarks>
+    /// It asks through <see cref="Terminal.Confirm(ConfirmationPrompt, string)"/>, so with <c>--no-input</c>, <c>CI=true</c>
+    /// or no terminal it never waits: it takes <paramref name="yesByDefault"/> and says so under the plan, on one line.
+    /// </remarks>
     public bool Ask(string question, bool yesByDefault)
     {
         using var paused = Waiting.Pause();
         Print();
-        return AnsiConsole.Prompt(Question(question, yesByDefault));
+        return Terminal.Confirm(Question(question, yesByDefault), question);
     }
 
     /// <summary>The question as Spectre asks it: the decision mark, the words, and the answers in the palette.</summary>

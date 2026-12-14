@@ -54,7 +54,7 @@ Feature: Backing up this machine's Claude Code setup
     When I run protostar with "configs <verb> --json"
     Then the exit code is 2
     And standard output is the JSON error "invalid_usage"
-    And standard error is a JSON error with code "invalid_usage"
+    And standard error is empty
 
     Examples:
       | verb   |

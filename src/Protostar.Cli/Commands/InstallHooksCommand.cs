@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
+using Protostar.Cli.Infrastructure;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -68,7 +69,7 @@ internal sealed class InstallHooksCommand : Command<InstallHooksCommand.Settings
         var interactive = !settings.Yes
             && !settings.All
             && settings.Harness is not { Length: > 0 }
-            && AnsiConsole.Profile.Capabilities.Interactive;
+            && Terminal.CanAsk;
         HarnessSelector? selector = interactive ? HookInstallPresenter.Prompt : null;
 
         var result = settings.Remove ? _hooks.Uninstall(options, selector) : _hooks.Install(options, selector);

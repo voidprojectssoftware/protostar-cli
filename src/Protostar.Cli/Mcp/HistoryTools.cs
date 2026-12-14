@@ -17,7 +17,7 @@ namespace Protostar.Cli.Mcp;
 /// <para>
 /// This is the presenter of the MCP face: each tool maps its arguments to a service call and shapes the answer, with
 /// the field names of <c>--json</c> (docs/reference/json-output.md). A failure is a tool error (<c>isError</c>) whose
-/// text is the same error object <c>--json</c> writes to standard error, with the same codes; nothing here throws for
+/// text is the same error object <c>--json</c> prints, with the same codes; nothing here throws for
 /// a refused or unreachable registry, so the server keeps serving.
 /// </para>
 /// <para>

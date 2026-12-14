@@ -255,8 +255,8 @@ internal static class SessionsPresenter
     /// <remarks>
     /// When the registry could not be asked, this machine's pending sessions are still listed, followed by why the
     /// rest are missing, and the exit code is 1. In JSON each row is a <see cref="SessionsJson.ListRecord"/> (a row
-    /// made from the file has no title and zero counts, and its <c>pending</c> says <c>fromFile</c>), and the failure
-    /// goes to standard error as the error object.
+    /// made from the file has no title and zero counts, and its <c>pending</c> says <c>fromFile</c>), inside the error
+    /// object for the failure (<see cref="SessionsJson.FailedList"/>).
     /// </remarks>
     public static int RenderList(SessionListResult result, IHarnessCatalog catalog, TranscriptListQuery query, bool json)
     {

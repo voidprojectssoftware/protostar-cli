@@ -63,6 +63,17 @@ public sealed class GroupedHelpTests
         Assert.Contains("An access token.", text[environment..]);
     }
 
+    [Fact]
+    public void Root_help_ends_with_the_exit_codes_after_the_environment()
+    {
+        var text = Help([]);
+
+        var codes = text.IndexOf("EXIT CODES:", StringComparison.Ordinal);
+        Assert.True(codes > text.IndexOf("ENVIRONMENT:", StringComparison.Ordinal));
+        Assert.Matches(@"(?m)^\s+100\s+A newer version\.", text[codes..]);
+        Assert.DoesNotContain("EXIT CODES:", Help(["skills", "--help"]));
+    }
+
     private static string Help(string[] args)
     {
         var output = new StringWriter();
@@ -81,6 +92,7 @@ public sealed class GroupedHelpTests
             {
                 Tagline = "Backs up things.",
                 StartHere = "protostar setup",
+                ExitCodes = [new("0", "Success."), new("100", "A newer version.")],
             });
             config.AddCommand<Nothing>("setup").WithDescription("Set up.");
             config.AddCommand<Nothing>("stray").WithDescription("In no group.");
