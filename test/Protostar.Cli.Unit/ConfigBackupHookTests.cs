@@ -165,6 +165,22 @@ public sealed class ConfigBackupHookTests : IDisposable
     }
 
     [Fact]
+    public void A_secret_refusal_names_the_entries_and_is_recorded_as_refused()
+    {
+        var logged = new List<string>();
+        var records = new List<CaptureRecord>();
+        var refusal = new ConfigRefusal(ConfigRefusal.Secret, "Refused.", [new RefusedSecret("settings/apiKeyHelper", "github-token")]);
+
+        CapturePresenter.RenderBackgroundConfigPush(new ConfigRun<ConfigPush>(default, false, SessionSyncFailure.None, null, new Uri(Registry), refusal), Catalog(),
+            TextWriter.Null, logged.Add, records.Add);
+
+        Assert.EndsWith(
+            "setup not backed up: the registry found values it never stores, in settings/apiKeyHelper (github-token). " +
+            "Move each into an environment variable the setting or script reads, or run `protostar update`.", Assert.Single(logged));
+        Assert.Equal(CaptureFailure.Refused, Assert.Single(records).Reason);
+    }
+
+    [Fact]
     public void A_backup_is_recorded_and_not_logged()
     {
         var logged = new List<string>();

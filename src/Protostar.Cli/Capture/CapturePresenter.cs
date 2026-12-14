@@ -294,7 +294,7 @@ internal static class CapturePresenter
         if (!run.Ok)
         {
             var why = run.Refusal is { Secrets: { Count: > 0 } secrets }
-                ? $"the registry found values it never stores, in {string.Join(", ", secrets.Select(x => $"{x.Key} ({x.Type})"))}. Move each into an environment variable the setting or script reads, or run Already the newest stable version: 0.11.0.."
+                ? $"the registry found values it never stores, in {string.Join(", ", secrets.Select(x => $"{x.Key} ({x.Type})"))}. Move each into an environment variable the setting or script reads, or run `protostar update`."
                 : run.Refusal?.Title ?? SessionsPresenter.FailureMessage(run.Failure, run.Detail, run.Registry, catalog);
             return $"setup not backed up: {why}";
         }
