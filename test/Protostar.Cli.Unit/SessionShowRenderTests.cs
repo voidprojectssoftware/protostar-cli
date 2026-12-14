@@ -88,6 +88,28 @@ public sealed class SessionShowRenderTests
     }
 
     [Fact]
+    public async Task The_header_names_the_machine_and_system_the_session_came_from()
+    {
+        var output = new StringWriter();
+        var writer = new ConversationWriter(Terminal(new StringWriter(), 120), output, plain: true);
+        var opened = Session();
+        var from = opened with
+        {
+            Detail = opened.Detail with
+            {
+                Transcript = opened.Detail.Transcript with
+                {
+                    Provenance = new RegistryProvenance(Guid.NewGuid(), "alice-laptop", "linux", "ubuntu 24.04", "x64", "0.31.0", "claude-code", null, null),
+                },
+            },
+        };
+
+        await SessionShowPresenter.RenderAsync(from, Array.Empty<ShownEntry>().ToAsyncEnumerable(), full: false, json: false, writer);
+
+        Assert.Contains("protostar · alice-laptop (ubuntu 24.04) · claude-code" + Environment.NewLine, output.ToString());
+    }
+
+    [Fact]
     public async Task A_session_written_plain_reads_as_the_conversation()
     {
         var output = new StringWriter();

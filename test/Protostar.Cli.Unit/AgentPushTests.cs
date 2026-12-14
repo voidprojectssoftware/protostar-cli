@@ -48,7 +48,7 @@ public sealed class AgentPushTests : IDisposable
 
     private AgentPushService Sut() => new(
         new HarnessCatalog([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())]),
-        new FakeTokens(() => _session), _api, new RegistryCapabilities(_meta), _ledger, new SkillPushServiceTests.FakeFacts(), new SkillPushServiceTests.FakeMachine(), _projects, new Protostar.Cli.Projects.CheckoutBranches());
+        new FakeTokens(() => _session), _api, new RegistryCapabilities(_meta), _ledger, new SkillPushServiceTests.FakeFacts(), new SkillPushServiceTests.FakeMachine(), _projects, new Protostar.Cli.Projects.CheckoutBranches(), new FakeMachineRegistration());
 
     private AgentPushRequest Request(bool fromHook = false, bool force = false, params string[] names) =>
         new(names, null, Home, Repo, RegistryUrl, force, fromHook);

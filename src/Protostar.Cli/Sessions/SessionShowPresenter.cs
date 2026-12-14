@@ -222,7 +222,7 @@ internal static class SessionShowPresenter
             _out.Line(new Span(t.Title ?? "(untitled)", "bold"));
             var facts = new[]
             {
-                t.Project, t.MachineName, t.Harness,
+                t.Project, Machine(t), t.Harness,
                 t.StartedAt is { } started ? $"{When(started)} to {When(t.LastActivityAt)}" : null,
                 t.Kind == "subagent" ? $"subagent of {t.ParentKey}" : null,
             };
@@ -230,6 +230,11 @@ internal static class SessionShowPresenter
             // The key alone, as before ids, from a registry that does not give one.
             _out.Line(new Span(t.Id is { } id ? $"id {id} · key {t.Key}" : t.Key, Theme.Muted));
         }
+
+        // The machine as it was when the session was registered, with its system (registry ADR 0012); its name now from a registry
+        // from before that.
+        private static string? Machine(RemoteTranscript t) =>
+            t.Provenance is { MachineName: not null } or { System: not null } ? RegistryProvenance.Compact(t.Provenance) : t.MachineName;
 
         // The skills the session used, aligned in columns, with what each mark means.
         public void Skills(IReadOnlyList<UsedSkill> used)

@@ -130,13 +130,15 @@ internal sealed class AgentEditService : IAgentEditService
     private readonly IProjectFactsResolver _facts;
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
+    private readonly IMachineRegistration _registration;
     private readonly IClusterStore _clusters;
 
     public AgentEditService(
         IAgentChangeService changes, IAgentApi api, IAgentPushService push, IAgentPullService pull, IAgentService agents, IHarnessCatalog catalog,
         IAccessTokenProvider tokens, IRegistryCapabilities capabilities, IProjectFactsResolver facts, IProjectApi projects, IMachineIdentity machine,
-        IClusterStore clusters)
+        IClusterStore clusters, IMachineRegistration registration)
     {
+        _registration = registration;
         _changes = changes;
         _api = api;
         _push = push;
@@ -239,6 +241,7 @@ internal sealed class AgentEditService : IAgentEditService
             return new AgentEditResult(draft, EditOutcome.NameChanged, NewName: name);
 
         var project = target.ProjectFacts is { } facts ? new SkillProject(_machine.Get().Id, facts) : null;
+        await _registration.EnsureAsync(target.Registry, target.AccessToken, cancellationToken);
         var pushed = await _api.PushAgentAsync(target.Registry, target.AccessToken, draft.RemotePath, edited, project, draft.Version, _machine.Get().Id, cancellationToken);
         if (!pushed.Succeeded)
             return new AgentEditResult(draft, EditOutcome.Refused, pushed);

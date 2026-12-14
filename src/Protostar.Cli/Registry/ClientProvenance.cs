@@ -146,21 +146,57 @@ internal static class PushSource
 
     /// <summary><paramref name="path"/> with the home folder written as <c>~</c>, also where a harness folder name encodes it.</summary>
     /// <remarks>
+    /// <para>
     /// Claude Code names a project's folder after its path with separators and dots as dashes, so a memory folder under
     /// <c>~/.claude/projects/</c> carries the home folder, and with it the user's name, a second time.
+    /// </para>
+    /// <para>
+    /// Any other home folder at the start of the path is written as <c>~</c> too, as the registry does (registry ADR 0012):
+    /// <c>/home/&lt;name&gt;</c>, <c>/Users/&lt;name&gt;</c>, <c>/root</c>, <c>&lt;drive&gt;:\Users\&lt;name&gt;</c> on any drive, and
+    /// WSL's <c>/mnt/&lt;drive&gt;/Users/&lt;name&gt;</c>. Under WSL a project kept on the Windows side has a Claude Code folder
+    /// named <c>-mnt-c-Users-&lt;name&gt;-...</c>, so a Windows home folder is also replaced where it is encoded, for the names
+    /// known: this user's, and the one the path itself starts with.
+    /// </para>
     /// </remarks>
     internal static string HomeRelative(string path, string? home)
     {
-        if (string.IsNullOrEmpty(home))
-            return path;
-        var trimmed = home.TrimEnd('/', '\\');
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var relative = path.Equals(trimmed, comparison) ? "~"
-            : path.StartsWith(trimmed + Path.DirectorySeparatorChar, comparison) || path.StartsWith(trimmed + '/', comparison) ? "~" + path[trimmed.Length..]
-            : path;
-        var encoded = Encoded(trimmed);
-        return encoded.Length > 1 ? relative.Replace(encoded, "~", comparison) : relative;
+        var relative = path;
+        var names = new List<string>();
+        if (!string.IsNullOrEmpty(home))
+        {
+            var trimmed = home.TrimEnd('/', '\\');
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            relative = path.Equals(trimmed, comparison) ? "~"
+                : path.StartsWith(trimmed + Path.DirectorySeparatorChar, comparison) || path.StartsWith(trimmed + '/', comparison) ? "~" + path[trimmed.Length..]
+                : path;
+            var encoded = Encoded(trimmed);
+            if (encoded.Length > 1)
+                relative = relative.Replace(encoded, "~", comparison);
+            names.Add(Path.GetFileName(trimmed.Replace('\\', '/')));
+        }
+
+        if (AnyHome.Match(relative) is { Success: true } other)
+        {
+            if (other.Groups["name"].Success)
+                names.Add(other.Groups["name"].Value);
+            relative = "~" + relative[other.Length..];
+        }
+
+        foreach (var name in names.Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+            relative = EncodedWindowsHome(name).Replace(relative, "~");
+        return relative;
     }
+
+    // A home folder at the start of a path: the registry's rule (registry ADR 0012). Windows folder names match in any case.
+    private static readonly Regex AnyHome = new(
+        @"^(?:/home/(?<name>[^/]+)|/Users/(?<name>[^/]+)|/root|(?i:[a-z]:[\\/]users[\\/](?<name>[^\\/]+)|/mnt/[a-z]/users/(?<name>[^/]+)))(?=$|[\\/])",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+
+    // <name>'s Windows home folder as Claude Code encodes it in a folder name, from Windows (C--Users-<name>) or WSL
+    // (-mnt-c-Users-<name>), at the start of a path segment and ending where the segment's next word starts.
+    private static Regex EncodedWindowsHome(string name) => new(
+        $@"(?<=^|[\\/])(?:-mnt-[a-z]|[a-z]-)-users-{Regex.Escape(Encoded(name))}(?=$|-|[\\/])",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
 
     // As Claude Code encodes a folder: every character that is not a letter or digit becomes a dash.
     private static string Encoded(string folder)

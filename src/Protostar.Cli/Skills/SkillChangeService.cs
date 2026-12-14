@@ -17,11 +17,13 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     private readonly IProjectFactsResolver _facts;
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
+    private readonly IMachineRegistration _registration;
 
     public SkillChangeService(
         IAccessTokenProvider tokens, IRegistryApi registry, IRegistryCapabilities capabilities, ISkillLedger ledger, IProjectFactsResolver facts,
-        IProjectApi projects, IMachineIdentity machine)
+        IProjectApi projects, IMachineIdentity machine, IMachineRegistration registration)
     {
+        _registration = registration;
         _tokens = tokens;
         _registry = registry;
         _capabilities = capabilities;
@@ -179,6 +181,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
 
         // Based on the version just downloaded, so a push from another machine in between is refused, not overwritten.
         var project = target.ProjectFacts is { } facts ? new SkillProject(_machine.Get().Id, facts) : null;
+        await _registration.EnsureAsync(target.Registry, target.AccessToken, cancellationToken);
         var pushed = await _registry.PushSkillAsync(target.Registry, target.AccessToken, newName, files, project, content.Version, _machine.Get().Id, cancellationToken);
         if (pushed.Succeeded && pushed.ProjectId != skill.ProjectId)
             pushed = new SkillPushOutcome(SkillPushStatus.Failed, null, "The registry filed the renamed SKILL.md under another project.");

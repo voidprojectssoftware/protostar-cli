@@ -43,13 +43,15 @@ public sealed class SkillPushServiceTests : IDisposable
     private readonly FakeFacts _facts = new();
     private FakeBranches _branches = new(new CheckoutBranch(BranchState.NotGit, null, null));
     private readonly FakeProjects _projects = new();
+    private readonly FakeMachineRegistration _registration = new();
 
     private (ISkillPushService Sut, FakeRegistryApi Api) Build(
         IEnumerable<DiscoveredSkill> skills, StoredToken? session = null, FakeRegistryApi? api = null, SessionLookup? lookup = null)
     {
         api ??= new FakeRegistryApi();
         api.Skills.AddRange(_inRegistry.Where(r => !api.Skills.Contains(r)));
-        var sut = new SkillPushService(new FakeSkillService(skills.ToList()), new FakeTokens(lookup ?? SessionLookups.Of(session)), api, new RegistryCapabilities(api), _ledger, _facts, new FakeMachine(), _projects, _branches);
+        var sut = new SkillPushService(new FakeSkillService(skills.ToList()), new FakeTokens(lookup ?? SessionLookups.Of(session)), api, new RegistryCapabilities(api), _ledger, _facts, new FakeMachine(), _projects, _branches, _registration);
+        _registration.Before = () => api.Pushed.Count;
         return (sut, api);
     }
 
@@ -304,6 +306,27 @@ public sealed class SkillPushServiceTests : IDisposable
         Assert.Equal([0], api.Bases);
         Assert.Empty(api.Removed);
         Assert.False(_ledger.Get(RegistryUri, skill.Path)!.RefusedAsRemoved);
+    }
+
+    [Fact]
+    public async Task A_push_registers_this_machine_before_the_first_skill_goes_up()
+    {
+        var (sut, api) = Build([Skill("alpha")], Session());
+
+        await sut.PushAsync(Request(), CancellationToken.None);
+
+        Assert.Single(api.Pushed);
+        Assert.Equal((RegistryUri, 0), Assert.Single(_registration.Calls));
+    }
+
+    [Fact]
+    public async Task A_read_only_token_registers_nothing()
+    {
+        var (sut, _) = Build([Skill("alpha")], lookup: SessionLookups.ReadOnlyToken(Registry));
+
+        await sut.PushAsync(Request(), CancellationToken.None);
+
+        Assert.Empty(_registration.Calls);
     }
 
     [Fact]
