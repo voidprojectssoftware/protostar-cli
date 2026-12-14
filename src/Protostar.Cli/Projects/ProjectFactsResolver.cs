@@ -136,6 +136,15 @@ internal sealed class ProjectFactsResolver : IProjectFactsResolver
 
     private string[]? Git(string directory, params string[] arguments) => Run(_git, directory, arguments);
 
+    /// <summary>True when git tracks <paramref name="path"/>, a file, or any file in it, a folder.</summary>
+    /// <remarks>
+    /// A rename moves a local copy only when git does not track it: moving a tracked file would leave the checkout with a
+    /// deleted file and a new one to commit, a decision for the user (<c>git mv</c>). Not a repo, or no git, is not tracked.
+    /// </remarks>
+    internal static bool Tracked(string path) =>
+        Path.GetDirectoryName(path) is { } parent &&
+        Run("git", parent, "ls-files", "--", Path.GetFileName(path)) is { } lines && lines.Any(l => l.Length > 0);
+
     /// <summary>Runs <paramref name="git"/> in <paramref name="directory"/> and returns its stdout lines, or <c>null</c> when it failed, timed out, or is not installed.</summary>
     /// <remarks>Shared with <see cref="CheckoutBranches"/>, so every git process the CLI starts has the same environment and timeout.</remarks>
     internal static string[]? Run(string git, string directory, params string[] arguments)

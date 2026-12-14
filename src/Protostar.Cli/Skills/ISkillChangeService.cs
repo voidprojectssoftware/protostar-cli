@@ -29,6 +29,11 @@ internal interface ISkillChangeService
     /// </remarks>
     Task<SkillDeleteResult> DeleteAsync(SkillTarget target, CancellationToken cancellationToken);
 
+    /// <summary>Removes this machine's copies <paramref name="copies"/> of a skill just deleted from the registry, and forgets their ledger records.</summary>
+    /// <remarks>Asked for after a delete (default no); the delete itself never touches a local file.</remarks>
+    /// <returns>Each copy's folder, with why it could not be removed (<c>null</c> when it was).</returns>
+    IReadOnlyList<(string Path, string? Error)> RemoveCopies(Uri registry, IReadOnlyList<LocalSkillCopy> copies);
+
     /// <summary>Renames <paramref name="target"/>'s registry skill to <paramref name="newName"/>, then brings this machine's copies along.</summary>
     /// <remarks>
     /// <para>

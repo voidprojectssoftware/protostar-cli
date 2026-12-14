@@ -112,6 +112,27 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<(string Path, string? Error)> RemoveCopies(Uri registry, IReadOnlyList<LocalSkillCopy> copies)
+    {
+        var removed = new List<(string, string?)>();
+        foreach (var copy in copies)
+        {
+            try
+            {
+                Directory.Delete(copy.Path, recursive: true);
+                _ledger.Forget(registry, copy.Path);
+                removed.Add((copy.Path, null));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                removed.Add((copy.Path, ex.Message));
+            }
+        }
+
+        return removed;
+    }
+
+    /// <inheritdoc />
     public async Task<SkillRenameResult> RenameAsync(SkillTarget target, string newName, CancellationToken cancellationToken)
     {
         var skill = target.Skill;
@@ -272,6 +293,8 @@ internal sealed partial class SkillChangeService : ISkillChangeService
         {
             if (Directory.EnumerateFileSystemEntries(parent).Any(e => string.Equals(Path.GetFileName(e), newName, StringComparison.OrdinalIgnoreCase)))
                 return (path, manifestRenamed, Join(note, $"a folder named '{newName}' is already beside it, so the folder kept its name"));
+            if (ProjectFactsResolver.Tracked(path))
+                return (path, manifestRenamed, Join(note, $"git tracks its folder, so it kept its name; `git mv` renames it with its history"));
             Directory.Move(path, destination);
             return (destination, manifestRenamed, note);
         }

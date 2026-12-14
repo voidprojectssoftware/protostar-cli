@@ -2,6 +2,7 @@ using Protostar.Cli.Auth;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
+using Protostar.Cli.Skills;
 
 namespace Protostar.Cli.Agents;
 
@@ -124,6 +125,27 @@ internal sealed class AgentChangeService : IAgentChangeService
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<(string Path, string? Error)> RemoveCopies(Uri registry, IReadOnlyList<LocalAgentCopy> copies)
+    {
+        var removed = new List<(string, string?)>();
+        foreach (var copy in copies)
+        {
+            try
+            {
+                File.Delete(copy.Path);
+                _ledger.Forget(registry, copy.Path);
+                removed.Add((copy.Path, null));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                removed.Add((copy.Path, ex.Message));
+            }
+        }
+
+        return removed;
+    }
+
+    /// <inheritdoc />
     public async Task<AgentRenameResult> RenameAsync(AgentTarget target, string newName, CancellationToken cancellationToken)
     {
         var agent = target.Agent;
@@ -173,9 +195,10 @@ internal sealed class AgentChangeService : IAgentChangeService
         }
 
         var unedited = AgentPushService.OnlyNameChanged(bytes, copy.Recorded);
-        _ledger.Record(registry, copy.Path, new AgentLedgerEntry(
+        var (path, stayed) = MoveFile(registry, copy.Path, copy.Recorded.Name, newName);
+        _ledger.Record(registry, path, new AgentLedgerEntry(
             unedited ? AgentPushService.Hash(bytes) : copy.Recorded.ContentHash, copy.Recorded.Version, newName, copy.Recorded.ProjectId));
-        return new LocalAgentRename(copy.Path, true, null, AlreadyNamed: true, Edited: !unedited);
+        return new LocalAgentRename(copy.Path, true, null, AlreadyNamed: true, Edited: !unedited, Moved(copy.Path, path), stayed);
     }
 
     // Sets an unedited copy's name line and records it under the new name, still at the version it synced. A copy that
@@ -196,8 +219,41 @@ internal sealed class AgentChangeService : IAgentChangeService
             return new LocalAgentRename(copy.Path, false, $"its `name:` line could not be updated ({ex.Message}); `protostar agents pull` renames it to match");
         }
 
-        _ledger.Record(registry, copy.Path, copy.Recorded with { Name = newName, ContentHash = AgentPushService.Hash(bytes) });
-        return new LocalAgentRename(copy.Path, true, null);
+        var (path, stayed) = MoveFile(registry, copy.Path, copy.Recorded.Name, newName);
+        _ledger.Record(registry, path, copy.Recorded with { Name = newName, ContentHash = AgentPushService.Hash(bytes) });
+        return new LocalAgentRename(copy.Path, true, null, MovedTo: Moved(copy.Path, path), StayedBecause: stayed);
+    }
+
+    private static string? Moved(string from, string to) => from == to ? null : to;
+
+    // A file named after the old name (`reviewer.md`) moves to the new one beside it, so its name and file agree (cli#258).
+    // It stays, saying why, when something is already at the new path or git tracks it (moving would leave a delete and an
+    // add to commit, which is the user's call: `git mv`). A file named otherwise was named by the user and stays silently.
+    // The old path's ledger record is forgotten here; the caller records the new one.
+    internal (string Path, string? StayedBecause) MoveFile(Uri registry, string path, string oldName, string newName)
+    {
+        if (!string.Equals(Path.GetFileName(path), $"{oldName}.md", StringComparison.Ordinal))
+            return (path, null);
+        if (!SkillInstaller.IsSafeDirectoryName(newName))
+            return (path, $"'{newName}.md' cannot be a file name here");
+
+        var destination = Path.Combine(Path.GetDirectoryName(path)!, $"{newName}.md");
+        try
+        {
+            if (Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(path)!)
+                .Any(e => string.Equals(Path.GetFileName(e), $"{newName}.md", StringComparison.OrdinalIgnoreCase)))
+                return (path, $"{newName}.md is already beside it");
+            if (ProjectFactsResolver.Tracked(path))
+                return (path, $"git tracks it; `git mv` renames it with its history");
+            File.Move(path, destination);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (path, $"it could not be moved ({ex.Message})");
+        }
+
+        _ledger.Forget(registry, path);
+        return (destination, null);
     }
 
     // The files the ledger records as synced with exactly this registry agent (name and project) that still exist,

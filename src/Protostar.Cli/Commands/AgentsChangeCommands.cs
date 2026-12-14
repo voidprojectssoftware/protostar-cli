@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Skills;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -70,7 +71,10 @@ internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Set
             return failed;
         if (AgentChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
             return declined;
-        return AgentChangePresenter.RenderDelete(await Waiting.ForAsync($"Deleting the agent from {Waiting.Registry(settings.Registry)}", () => _changes.DeleteAsync(found.Target!, cancellation)));
+        var deleted = await Waiting.ForAsync($"Deleting the agent from {Waiting.Registry(settings.Registry)}", () => _changes.DeleteAsync(found.Target!, cancellation));
+        var code = AgentChangePresenter.RenderDelete(deleted, brief: settings.Yes);
+        var remove = AgentChangePresenter.AskToRemoveCopies(deleted, settings.Yes, Console.IsInputRedirected);
+        return remove.Count == 0 ? code : SkillChangePresenter.RenderRemovedCopies(_changes.RemoveCopies(deleted.Target.Registry, remove));
     }
 }
 
@@ -93,7 +97,7 @@ internal sealed class AgentsRenameCommand : AsyncCommand<AgentsRenameCommand.Set
         public string OldName { get; init; } = "";
 
         [CommandArgument(1, "[NEW]")]
-        [Description("The name it takes. Its files keep their paths; only the `name:` line changes. Not given with --id.")]
+        [Description("The name it takes. This machine's file is renamed to match when it was named after the agent, nothing is at the new path and git does not track it. Otherwise only its `name:` line changes. Not given with --id.")]
         public string NewName { get; init; } = "";
 
         /// <summary>The name it takes: the second argument, or with <c>--id</c> the only one.</summary>

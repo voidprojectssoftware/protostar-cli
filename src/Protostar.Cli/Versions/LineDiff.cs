@@ -89,7 +89,8 @@ internal static class LineDiff
         return text.EndsWith('\n') ? lines[..^1] : lines;
     }
 
-    // The edit script from a longest common subsequence table, built from the end so the walk goes forwards.
+    // The edit script from a longest common subsequence table, built from the end so the walk goes forwards; a removal
+    // comes before the addition that replaces it, as diff -u prints them.
     private static List<Edit> Edits(string[] a, string[] b)
     {
         var lcs = new int[a.Length + 1, b.Length + 1];
@@ -105,10 +106,10 @@ internal static class LineDiff
         {
             if (x < a.Length && y < b.Length && a[x] == b[y])
                 ops.Add(new Edit(' ', a[x], x++, y++));
-            else if (y < b.Length && (x == a.Length || lcs[x, y + 1] >= lcs[x + 1, y]))
-                ops.Add(new Edit('+', b[y], x, y++));
-            else
+            else if (x < a.Length && (y == b.Length || lcs[x + 1, y] >= lcs[x, y + 1]))
                 ops.Add(new Edit('-', a[x], x++, y));
+            else
+                ops.Add(new Edit('+', b[y], x, y++));
         }
 
         return ops;

@@ -24,9 +24,14 @@ internal static class AgentChangePresenter
     /// <param name="target">The agent to delete.</param>
     /// <param name="yes"><c>--yes</c>: go ahead without asking.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
-    /// <remarks>Without <c>--yes</c> and with no terminal to ask on, it refuses rather than waiting for an answer that never comes.</remarks>
+    /// <remarks>
+    /// With <c>--yes</c> it shows nothing: the choice is made. Without it and with no terminal to ask on, it refuses rather than
+    /// waiting for an answer that never comes.
+    /// </remarks>
     public static int? ConfirmDelete(AgentTarget target, bool yes, bool inputRedirected)
     {
+        if (yes)
+            return null;
         AnsiConsole.MarkupLine($"This deletes the {Describe(target)} from [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/], {Versions(target.Agent.Version - target.Agent.FirstVersion + 1)}. It cannot be undone.");
         foreach (var copy in target.Copies)
         {
@@ -37,8 +42,6 @@ internal static class AgentChangePresenter
         if (target.Copies.Count > 0)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]Local files are not deleted: only the registry's copy goes.[/]");
 
-        if (yes)
-            return null;
         if (inputRedirected)
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
@@ -52,7 +55,9 @@ internal static class AgentChangePresenter
     }
 
     /// <summary>Renders a delete and returns the exit code: 0 when the agent is gone, 1 when the registry refused.</summary>
-    public static int RenderDelete(AgentDeleteResult result)
+    /// <param name="result">The delete.</param>
+    /// <param name="brief"><c>--yes</c>: one line, as the user already knows what a delete does.</param>
+    public static int RenderDelete(AgentDeleteResult result, bool brief = false)
     {
         if (result.Error is { } error)
         {
@@ -61,7 +66,15 @@ internal static class AgentChangePresenter
         }
 
         var target = result.Target;
-        AnsiConsole.MarkupLine($"Deleted the {Describe(target)} and its versions from [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/].");
+        var kept = target.Copies.Count switch
+        {
+            0 => "",
+            1 => " This machine's file is kept.",
+            var n => $" This machine's {n} files are kept.",
+        };
+        AnsiConsole.MarkupLine($"Deleted the {Describe(target)} and its versions from [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/].{(brief ? kept : "")}");
+        if (brief)
+            return 0;
         AnsiConsole.MarkupLine(target.Copies.Count == 0
             ? $"[{Theme.Muted}]No local file was touched.[/]"
             : $"Local {(target.Copies.Count == 1 ? "file is" : "files are")} untouched: {Markup.Escape(string.Join(", ", target.Copies.Select(c => c.Path)))}. " +
@@ -69,6 +82,22 @@ internal static class AgentChangePresenter
         AnsiConsole.MarkupLine($"[{Theme.Muted}]The registry remembers the delete, so a push or the capture hook here or on another machine does not upload it again, " +
             "and no other machine's file is deleted: `protostar agents list` there lists its copy as gone from the registry.[/]");
         return 0;
+    }
+
+    /// <summary>After a delete, asks whether to remove this machine's files too (default no); returns the copies to remove.</summary>
+    /// <param name="result">The delete.</param>
+    /// <param name="yes"><c>--yes</c>: nothing is asked and nothing more removed, as a script did not ask for it.</param>
+    /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
+    /// <remarks>A copy with changes never pushed is not offered: its changes exist nowhere else.</remarks>
+    public static IReadOnlyList<LocalAgentCopy> AskToRemoveCopies(AgentDeleteResult result, bool yes, bool inputRedirected)
+    {
+        var offered = result.Target.Copies.Where(c => !c.HasLocalChanges).ToList();
+        if (result.Error is not null || yes || inputRedirected || offered.Count == 0)
+            return [];
+        var question = offered.Count == 1
+            ? $"Also remove this machine's file {Markup.Escape(offered[0].Path)}?"
+            : $"Also remove this machine's {offered.Count} files ({Markup.Escape(string.Join(", ", offered.Select(c => c.Path)))})?";
+        return AnsiConsole.Confirm(question, defaultValue: false) ? offered : [];
     }
 
     /// <summary>Renders a rename and returns the exit code: 0 when renamed (or already so named), 1 when refused.</summary>
@@ -104,10 +133,13 @@ internal static class AgentChangePresenter
                 { AlreadyNamed: true, Edited: true } =>
                     $"Local copy already named so, recorded under the new name: {Markup.Escape(copy.Path)}. [{Theme.Warn}]It has other changes not backed up yet:[/] " +
                     $"{Paste($"protostar agents push {result.NewName!}")} backs them up (the capture hook does too, at the end of a session).",
-                { AlreadyNamed: true } => $"Local copy already named so, recorded under the new name: {Markup.Escape(copy.Path)}",
-                { Renamed: true } => $"Local copy renamed here (its `name:` line; the file stays where it is): {Markup.Escape(copy.Path)}",
+                { AlreadyNamed: true } => $"Local copy already named so, recorded under the new name: {Markup.Escape(copy.MovedTo ?? copy.Path)}",
+                { MovedTo: { } moved } => $"Local copy renamed and moved: {Markup.Escape(copy.Path)} is now {Markup.Escape(moved)}",
+                { Renamed: true } => $"Local copy renamed here (its `name:` line): {Markup.Escape(copy.Path)}",
                 _ => $"[{Theme.Warn}]Local copy not renamed: {Markup.Escape(copy.Path)} ({Markup.Escape(copy.Note ?? "no reason given")})[/]",
             });
+            if (copy.StayedBecause is { } why)
+                AnsiConsole.MarkupLine($"  [{Theme.Warn}]The file keeps its old name: {Markup.Escape(why)}.[/]");
         }
         if (result.Copies.Count == 0)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]This machine has no copy of it.[/]");
