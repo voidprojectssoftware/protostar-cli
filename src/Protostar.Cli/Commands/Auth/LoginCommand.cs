@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Harness;
+using Protostar.Cli.Machines;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -14,11 +16,15 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
     private readonly ISignInService _signIn;
 
     private readonly IEnvironmentToken _environment;
+    private readonly IMachineService _machines;
+    private readonly IHarnessCatalog _catalog;
 
-    public LoginCommand(ISignInService signIn, IEnvironmentToken environment)
+    public LoginCommand(ISignInService signIn, IEnvironmentToken environment, IMachineService machines, IHarnessCatalog catalog)
     {
         _signIn = signIn;
         _environment = environment;
+        _machines = machines;
+        _catalog = catalog;
     }
 
     public sealed class Settings : AuthSettings
@@ -44,7 +50,13 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         [Description("Like --token, with the access token read from standard input, such as a pipe or a file.")]
         public bool TokenStdin { get; init; }
 
+        [CommandOption("--machine-name <NAME>")]
+        [Description("Name this machine in the registry once signed in, as history, sessions, search and every table show it. " +
+            "Defaults to the host name, or with an access token, the token's name. `protostar machines rename` changes it later.")]
+        public string? MachineName { get; init; }
+
         public override ValidationResult Validate() =>
+            MachineName is not null && Machines.MachineName.Check(MachineName, "--machine-name") is { } badName ? ValidationResult.Error(badName) :
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
             : TokenStdin && !Console.IsInputRedirected ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar auth login --token-stdin < token.txt`.")
@@ -75,11 +87,19 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         {
             // Console.In reads synchronously and ignores cancellation, so the read runs on the thread pool.
             var value = settings.Token ?? await Task.Run(Console.In.ReadToEnd, CancellationToken.None).WaitAsync(cancellation);
-            return SignInPresenter.RenderTokenSignIn(await Waiting.ForAsync(
-                $"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInWithTokenAsync(registry, value.Trim(), cancellation)));
+            var signedIn = await Waiting.ForAsync($"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInWithTokenAsync(registry, value.Trim(), cancellation));
+            var named = signedIn.Succeeded ? await NameAsync(settings, cancellation) : null;
+            var exit = SignInPresenter.RenderTokenSignIn(signedIn, named is { Renamed: true } ? named.Name : null);
+            return exit != 0 || named is null or { Renamed: true } ? exit : MachinesPresenter.RenderRename(named, _catalog);
         }
 
         var options = new SignInOptions(settings.Provider, settings.NoBrowser, TimeSpan.FromSeconds(settings.TimeoutSeconds));
-        return SignInPresenter.RenderSignIn(await Waiting.ForAsync($"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInAsync(registry, options, cancellation)));
+        var signIn = SignInPresenter.RenderSignIn(await Waiting.ForAsync($"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInAsync(registry, options, cancellation)));
+        return signIn == 0 && await NameAsync(settings, cancellation) is { } renamed ? MachinesPresenter.RenderRename(renamed, _catalog) : signIn;
     }
+
+    // Names this machine as --machine-name asks, once signed in; null without it.
+    private async Task<MachineRenameResult?> NameAsync(Settings settings, CancellationToken cancellation) => settings.MachineName is { } name
+        ? await Waiting.ForAsync($"Naming this machine on {Waiting.Registry(settings.Registry)}", () => _machines.RenameAsync(settings.Registry, name.Trim(), null, cancellation))
+        : null;
 }

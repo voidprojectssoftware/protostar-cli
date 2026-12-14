@@ -297,6 +297,7 @@ internal static class SessionsPresenter
                 .Column("Size", drop: 3, right: true)
                 .Column("Backup")
                 .Column("Key");
+            var machine = Machines.MachineLabels.For(result.Sessions.Select(r => (r.Session.MachineId, r.Session.MachineName)));
             foreach (var row in result.Sessions)
             {
                 var s = row.Session;
@@ -307,7 +308,7 @@ internal static class SessionsPresenter
                     fromFile ? CliCell.Path($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(row.Pending!.Path))}[/]")
                         : Markup.Escape(s.Title ?? "(untitled)"),
                     Markup.Escape(s.Project ?? "-") + (s.ProjectSubpath is { } sub ? $" [{Theme.Muted}]{Markup.Escape(sub)}[/]" : ""),
-                    Markup.Escape(s.MachineName ?? "-"),
+                    Markup.Escape(machine(s.MachineId, s.MachineName)),
                     Markup.Escape(s.Harness),
                     fromFile ? "-" : s.UserMessages.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Bytes(s.Length),

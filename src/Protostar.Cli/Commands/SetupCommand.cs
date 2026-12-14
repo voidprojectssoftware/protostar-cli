@@ -57,6 +57,11 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             "Setup always looks in the folder it runs in the same way. Give it more than once for several folders.")]
         public string[] Projects { get; init; } = [];
 
+        [CommandOption("--machine-name <NAME>")]
+        [Description("Name this machine in the registry, as history, sessions, search and every table show it. " +
+            "Defaults to the host name, or with an access token, the token's name. `protostar machines rename` changes it later.")]
+        public string? MachineName { get; init; }
+
         [CommandOption("--harness-home <DIR>")]
         [Description("Override the harness config root (testing or a non-default location).")]
         public string? HarnessHome { get; init; }
@@ -70,6 +75,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
             : TokenStdin && !Console.IsInputRedirected ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar setup --token-stdin < token.txt`.")
+            : MachineName is not null && Machines.MachineName.Check(MachineName, "--machine-name") is { } badName ? ValidationResult.Error(badName)
             : Projects.FirstOrDefault(p => !Directory.Exists(p)) is { } missing ? ValidationResult.Error($"--projects names a folder that does not exist: {missing}")
             : ValidationResult.Success();
     }
@@ -90,6 +96,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         {
             Token = token?.Trim(),
             Projects = [.. settings.Projects.Select(Path.GetFullPath)],
+            MachineName = settings.MachineName?.Trim(),
         };
         var registry = Waiting.Registry(settings.Registry);
         var pushCommand = SetupPresenter.PushCommand(settings.Registry, settings.HarnessHome);

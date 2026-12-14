@@ -28,7 +28,7 @@ internal static class AgentChangePresenter
     /// With <c>--yes</c> it shows nothing: the choice is made. Without it and with no terminal to ask on, it refuses rather than
     /// waiting for an answer that never comes.
     /// </remarks>
-    public static int? ConfirmDelete(AgentTarget target, bool yes, bool inputRedirected)
+    public static int? ConfirmDelete(AgentTarget target, bool yes, bool inputRedirected, bool? local = null)
     {
         if (yes)
             return null;
@@ -40,7 +40,7 @@ internal static class AgentChangePresenter
                 : $"[{Theme.Muted}]This machine has a copy at {Markup.Escape(copy.Path)}.[/]");
         }
         if (target.Copies.Count > 0)
-            AnsiConsole.MarkupLine($"[{Theme.Muted}]Local files are not deleted: only the registry's copy goes.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]{(local == true ? "This machine's files go too, apart from any with changes never pushed." : "Local files are not deleted: only the registry's copy goes.")}[/]");
 
         if (inputRedirected)
         {
@@ -58,9 +58,10 @@ internal static class AgentChangePresenter
     /// <param name="result">The delete.</param>
     /// <param name="yes"><c>--yes</c>: one line, as the user already knows what a delete does.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so <see cref="AskToRemoveCopies"/> will not ask.</param>
-    public static int RenderDelete(AgentDeleteResult result, bool yes = false, bool inputRedirected = true)
+    public static int RenderDelete(AgentDeleteResult result, bool yes = false, bool inputRedirected = true, bool? local = null)
     {
-        var brief = yes;
+        // With --local the removed copies are named next, so only the delete is said here.
+        var brief = yes || local == true;
         if (result.Error is { } error)
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: {Markup.Escape(error)}[/]");
@@ -71,13 +72,13 @@ internal static class AgentChangePresenter
         var kept = target.Copies.Count switch
         {
             0 => "",
-            1 => " This machine's file is kept.",
-            var n => $" This machine's {n} files are kept.",
+            1 => " This machine's file is kept. Pass --local to remove it with the delete.",
+            var n => $" This machine's {n} files are kept. Pass --local to remove them with the delete.",
         };
-        AnsiConsole.MarkupLine($"Deleted the {Describe(target)} and its versions from [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/].{(brief ? kept : "")}");
+        AnsiConsole.MarkupLine($"Deleted the {Describe(target)} and its versions from [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/].{(brief && local != true ? kept : "")}");
         if (brief)
             return 0;
-        if (Offered(result, yes, inputRedirected).Count == 0)
+        if (Offered(result, yes, inputRedirected, local).Count == 0)
         {
             AnsiConsole.MarkupLine(target.Copies.Count == 0
                 ? $"[{Theme.Muted}]No local file was touched.[/]"
@@ -95,9 +96,16 @@ internal static class AgentChangePresenter
     /// <param name="yes"><c>--yes</c>: nothing is asked and nothing more removed, as a script did not ask for it.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
     /// <remarks>A copy with changes never pushed is not offered: its changes exist nowhere else.</remarks>
-    public static IReadOnlyList<LocalAgentCopy> AskToRemoveCopies(AgentDeleteResult result, bool yes, bool inputRedirected)
+    /// <param name="local"><c>--local</c> (true) removes them without asking, <c>--keep-local</c> (false) keeps them; <c>null</c> asks.</param>
+    public static IReadOnlyList<LocalAgentCopy> AskToRemoveCopies(AgentDeleteResult result, bool yes, bool inputRedirected, bool? local = null)
     {
-        var offered = Offered(result, yes, inputRedirected);
+        if (local == true && result.Error is null)
+        {
+            foreach (var edited in result.Target.Copies.Where(c => c.HasLocalChanges))
+                AnsiConsole.MarkupLine($"[{Theme.Warn}]Kept[/] {Markup.Escape(edited.Path)}: it has changes that were never pushed.");
+            return [.. result.Target.Copies.Where(c => !c.HasLocalChanges)];
+        }
+        var offered = Offered(result, yes, inputRedirected, local);
         if (offered.Count == 0)
             return [];
         var question = offered.Count == 1
@@ -107,8 +115,8 @@ internal static class AgentChangePresenter
     }
 
     // The files a delete offers to remove: those with nothing unpushed, when there is a terminal to ask on and no --yes.
-    private static List<LocalAgentCopy> Offered(AgentDeleteResult result, bool yes, bool inputRedirected) =>
-        result.Error is not null || yes || inputRedirected ? [] : result.Target.Copies.Where(c => !c.HasLocalChanges).ToList();
+    private static List<LocalAgentCopy> Offered(AgentDeleteResult result, bool yes, bool inputRedirected, bool? local) =>
+        result.Error is not null || yes || inputRedirected || local is not null ? [] : result.Target.Copies.Where(c => !c.HasLocalChanges).ToList();
 
     /// <summary>Renders a rename and returns the exit code: 0 when renamed (or already so named), 1 when refused.</summary>
     public static int RenderRename(AgentRenameResult result)

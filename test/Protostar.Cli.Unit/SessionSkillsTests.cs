@@ -156,7 +156,7 @@ public sealed class SessionSkillsTests
     }
 
     [Fact]
-    public async Task The_skills_are_listed_above_the_conversation_with_their_marks_and_a_legend()
+    public async Task The_skills_are_listed_above_the_conversation_with_their_marks_a_legend_and_the_pull_for_those_missing_here()
     {
         var output = new StringWriter();
         var writer = new ConversationWriter(AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(new StringWriter()) }), output, plain: true);
@@ -179,12 +179,13 @@ public sealed class SessionSkillsTests
             claude-code
             {Key}
             Skills used
-              code-review                   3 uses  v3?
+              code-review                   3 uses  v3?  installed here
               user-stories                   1 use  v1?  not installed here
               old                          12 uses       deleted from the registry, not installed here
-              never-pushed                   1 use       not in the registry
+              never-pushed                   1 use       not in the registry, installed here
               b-fac:orchestrated-delivery    1 use       plugin
               ? the version in use then, inferred from when the skill's versions were pushed
+              protostar skills pull user-stories installs it here.
 
             You
               Hi
@@ -283,6 +284,8 @@ public sealed class SessionSkillsTests
         public MachineInfo Get() => new(Guid.Parse("11111111-2222-3333-4444-555555555555"), "test", "linux");
 
         public bool IsRegisteredWith(Uri registry) => true;
+
+        public void Rename(string name) => throw new NotSupportedException();
 
         public void MarkRegistered(Uri registry)
         {

@@ -1,6 +1,7 @@
 using System.Text;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Skills;
 using Protostar.Cli.Versions;
@@ -95,9 +96,9 @@ public sealed class VersionHistoryTests
 
     private static RegistryMeta Meta(params string[] capabilities) => new() { ApiMajors = [1], Capabilities = ["skills", .. capabilities] };
 
-    private static VersionHistoryService Service(FakeRegistryApi api, FakeVersions versions) =>
+    private static VersionHistoryService Service(FakeRegistryApi api, FakeVersions versions, LocalSkill? local = null) =>
         new(new SkillChangeService(new Tokens(), api, new RegistryCapabilities(api), new FakeLedger(), new FakeFacts(), null!, new FakeMachine(), new FakeMachineRegistration()),
-            null!, new RegistryCapabilities(api), new Tokens(), api, null!, null!, versions);
+            null!, new RegistryCapabilities(api), new Tokens(), api, null!, null!, versions, local ?? new LocalSkill(null), null!);
 
     [Fact]
     public async Task A_registry_without_version_lists_is_named_too_old_before_anything_is_looked_up()
@@ -127,6 +128,58 @@ public sealed class VersionHistoryTests
         Assert.Null(renamed.Find.Target);
         Assert.Equal(SkillPullRunFailure.SkillNotFound, renamed.Find.SkillFind!.Failure);
         Assert.Equal(["notes"], versions.Asked);
+    }
+
+    // ----- DiffLocalAsync -----
+
+    [Fact]
+    public async Task Diff_local_compares_this_machines_copy_with_the_current_version_and_sends_nothing()
+    {
+        var api = new FakeRegistryApi { Meta = Meta(RegistryCapability.SkillRedactedRead) };
+        api.Skills.Add(new RegistrySkill("notes", null, 3, "H", DateTimeOffset.UtcNow));
+        api.Contents["notes"] = new RegistrySkillContent("notes", 3, "H", [File("SKILL.md", "a\n")]);
+        var local = new LocalSkill(new SkillLocalShow(
+            new DiscoveredSkill { Name = "notes", Scope = SkillScope.Global, Path = "/home/a/.claude/skills/notes" },
+            [new SkillUploadFile("SKILL.md", Encoding.UTF8.GetBytes("a\nb\n")), new SkillUploadFile("extra.md", [1])], null));
+
+        var result = await Service(api, new FakeVersions(), local).DiffLocalAsync(new HistoryRequest(HistoryKind.Skill, "notes", Registry, null), "/harness", CancellationToken.None);
+
+        Assert.Null(result.Error);
+        Assert.Equal((3, "/home/a/.claude/skills/notes"), (result.From, result.LocalPath));
+        Assert.Equal([("SKILL.md", "changed"), ("extra.md", "added")], result.Files.Select(f => (f.Path, f.Change)));
+        Assert.Equal(["@@ -1 +1,2 @@", " a", "+b"], result.Files[0].Lines);
+        Assert.Equal(("notes", "/harness"), local.Asked);
+        Assert.Empty(api.Pushed);
+    }
+
+    [Fact]
+    public async Task Diff_local_without_a_copy_here_says_why()
+    {
+        var api = new FakeRegistryApi { Meta = Meta(RegistryCapability.SkillRedactedRead) };
+        api.Skills.Add(new RegistrySkill("notes", null, 1, "H", DateTimeOffset.UtcNow));
+
+        var result = await Service(api, new FakeVersions(), new LocalSkill(new SkillLocalShow(null, null, "There is no skill named 'notes' on this machine.")))
+            .DiffLocalAsync(new HistoryRequest(HistoryKind.Skill, "notes", Registry, null), null, CancellationToken.None);
+
+        Assert.Equal("There is no skill named 'notes' on this machine.", result.Error);
+        Assert.Empty(api.Downloaded);
+    }
+
+    private sealed class LocalSkill(SkillLocalShow? copy) : ISkillEditService
+    {
+        public (string Name, string? HarnessHome)? Asked { get; private set; }
+
+        public SkillLocalShow ShowLocal(string name, string? harnessHome, string? projectStart)
+        {
+            Asked = (name, harnessHome);
+            return copy!;
+        }
+
+        public Task<SkillShowResult> ShowAsync(SkillTargetRequest request, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<SkillEditStart> StartEditAsync(SkillTargetRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<SkillEditResult> FinishEditAsync(SkillDraft draft, string? harnessHome, string? projectStart, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<SkillCreateCheck> CheckCreateAsync(SkillCreateRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<SkillCreateResult> CreateAsync(SkillCreateCheck check, byte[] manifest, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     // ----- the closing line of a filtered list -----

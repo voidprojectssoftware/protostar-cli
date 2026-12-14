@@ -269,11 +269,11 @@ app.Configure(config =>
         skills.AddCommand<SkillsHistoryCommand>("history")
             .WithDescription("List a skill's versions, newest first: when, from which machine, and whether it was created, edited, renamed or deleted.");
         skills.AddCommand<SkillsDiffCommand>("diff")
-            .WithDescription("Compare two versions of a skill: a unified diff of SKILL.md and the other files that changed. Defaults to the previous version against the current one.");
+            .WithDescription("Compare two versions of a skill: a unified diff of SKILL.md and the other files that changed. Defaults to the previous version against the current one. --local compares this machine's copy with the current one.");
         skills.AddCommand<SkillsRenameCommand>("rename")
             .WithDescription("Rename a skill in the registry, keeping its history; this machine's copies follow.");
         skills.AddCommand<SkillsDeleteCommand>("delete")
-            .WithDescription("Delete a skill and all its versions from the registry. Local copies are never deleted.");
+            .WithDescription("Delete a skill and all its versions from the registry. A terminal is asked whether this machine's copies go too; --local or --keep-local says so in a script.");
         skills.AddCommand<SkillsDismissCommand>("dismiss")
             .WithDescription("Keep a local copy of a skill deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
     }).WithAlias(Alias("skill", "skills"));
@@ -299,11 +299,11 @@ app.Configure(config =>
         agents.AddCommand<AgentsHistoryCommand>("history")
             .WithDescription("List an agent's versions, newest first: when, from which machine, and whether it was created, edited, renamed or deleted.");
         agents.AddCommand<AgentsDiffCommand>("diff")
-            .WithDescription("Compare two versions of an agent: a unified diff of its file. Defaults to the previous version against the current one.");
+            .WithDescription("Compare two versions of an agent: a unified diff of its file. Defaults to the previous version against the current one. --local compares this machine's copy with the current one.");
         agents.AddCommand<AgentsRenameCommand>("rename")
             .WithDescription("Rename an agent in the registry, keeping its history. This machine's copies get the new `name:` line, and a file named after the agent is renamed to match.");
         agents.AddCommand<AgentsDeleteCommand>("delete")
-            .WithDescription("Delete an agent and all its versions from the registry. Local files are never deleted.");
+            .WithDescription("Delete an agent and all its versions from the registry. A terminal is asked whether this machine's files go too; --local or --keep-local says so in a script.");
         agents.AddCommand<AgentsDismissCommand>("dismiss")
             .WithDescription("Keep a local copy of an agent deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
     }).WithAlias(Alias("agent", "agents"));
@@ -311,8 +311,9 @@ app.Configure(config =>
     config.AddBranch(Named("clusters"), cluster =>
     {
         cluster.SetDescription("Group some of your skills, agents and projects under a name, so a machine syncs only those: `protostar sync NAME` makes this machine keep to the cluster from then on, and `protostar sync --all` goes back to everything.");
+        cluster.SetDefaultCommand<ClusterListCommand>();
         cluster.AddCommand<ClusterListCommand>("list")
-            .WithDescription("List your clusters and how much each holds.");
+            .WithDescription("List your clusters and how much each holds. The same as `protostar clusters`.");
         cluster.AddCommand<ClusterShowCommand>("show")
             .WithDescription("Show what is in a cluster.");
         cluster.AddCommand<ClusterCreateCommand>("create")
@@ -334,6 +335,9 @@ app.Configure(config =>
         machines.SetDefaultCommand<MachinesListCommand>();
         machines.AddCommand<MachinesListCommand>("list")
             .WithDescription("List your machines and what the registry holds from each. The same as `protostar machines`.");
+        machines.AddCommand<MachinesRenameCommand>("rename")
+            .WithDescription("Rename this machine in the registry, or another with --machine. History, sessions, search and every table show the new name.")
+            .WithExample("machines", "rename", "work-laptop");
     }).WithAlias(Named("machine"));
 
     config.AddBranch(Named("configs"), configuration =>

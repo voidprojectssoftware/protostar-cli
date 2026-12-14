@@ -210,6 +210,10 @@ public sealed class RegistryForwardingTests
         public void MarkRegistered(Uri registry)
         {
         }
+
+        public void Rename(string name)
+        {
+        }
     }
 
     private sealed class NoStore : ITokenStore
