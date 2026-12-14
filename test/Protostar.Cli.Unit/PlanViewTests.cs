@@ -77,10 +77,11 @@ public sealed class PlanViewTests
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-        Assert.Equal("~/.claude/skills", PlanView.Path(Path.Combine(home, ".claude", "skills")));
-        var cut = Markup.Remove(PlanView.Path("/srv/" + string.Join('/', Enumerable.Repeat("deep-folder", 8)) + "/.claude/skills"));
+        // The separator is the system's, as in every table (CliTable.FromHome): ~\.claude\skills on Windows.
+        Assert.Equal(Path.Combine("~", ".claude", "skills"), PlanView.Path(Path.Combine(home, ".claude", "skills")));
+        var cut = Markup.Remove(PlanView.Path(Path.Combine(["/srv", .. Enumerable.Repeat("deep-folder", 8), ".claude", "skills"])));
         Assert.StartsWith("…", cut);
-        Assert.EndsWith("/.claude/skills", cut);
+        Assert.EndsWith(Path.Combine(".claude", "skills"), cut);
         Assert.True(cut.Length <= 56, cut);
     }
 
