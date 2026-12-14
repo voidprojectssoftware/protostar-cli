@@ -1,14 +1,16 @@
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Mcp;
+using Protostar.Cli.Projects;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Sync;
 
 namespace Protostar.Cli.Setup;
 
-/// <summary>Production <see cref="ISetupService"/>: composes the sign-in, hook, sync step, MCP registration and session services.</summary>
+/// <summary>Production <see cref="ISetupService"/>: composes the sign-in, hook, checkout, sync step, configuration, MCP registration and session services.</summary>
 /// <remarks>
 /// Each step only classifies the result of the services it calls: <see cref="SetupOutcome.Done"/> when that result
 /// shows a change, <see cref="SetupOutcome.AlreadyDone"/> when it shows none. Hooks are installed into every detected
@@ -25,10 +27,14 @@ internal sealed class SetupService : ISetupService
     private readonly IDefaultRegistryStore _defaultRegistry;
     private readonly IMcpRegistrar _mcp;
     private readonly IClusterChoice _clusters;
+    private readonly ICheckoutFinder _checkouts;
+    private readonly IConfigurationService _configuration;
 
     public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
-        IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters)
+        IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration)
     {
+        _checkouts = checkouts;
+        _configuration = configuration;
         _signIn = signIn;
         _hooks = hooks;
         _sync = sync;
@@ -58,7 +64,7 @@ internal sealed class SetupService : ISetupService
             interaction.StepFinished(step);
         }
 
-        var signIn = await SignInAsync(registry, request.SignIn, cancellationToken);
+        var signIn = await SignInAsync(registry, request.SignIn, request.Token, cancellationToken);
         Finish(signIn);
         // None when signed in; otherwise why the steps that need the registry are skipped.
         var whyNotSignedIn = signIn.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone ? SetupSkip.None
@@ -70,7 +76,7 @@ internal sealed class SetupService : ISetupService
         var hooks = InstallHooks(request.HarnessHome);
         Finish(hooks);
 
-        var pullOnly = signIn.SessionCheck?.Token is { ReadOnly: true };
+        var pullOnly = (signIn.SignIn?.Token ?? signIn.SessionCheck?.Token) is { ReadOnly: true };
         var scope = new SyncScope(request.Registry, request.HarnessHome, request.ProjectStart, pullOnly);
 
         var cluster = new ClusterOpening();
@@ -85,6 +91,22 @@ internal sealed class SetupService : ISetupService
                 whyNoSync = SetupSkip.NoCluster;
                 Finish(new SetupStepResult(SetupStep.Cluster, SetupOutcome.Failed) { ClusterProblem = cluster.Problem });
             }
+        }
+
+        if (whyNoSync == SetupSkip.None)
+        {
+            interaction.StepStarted(SetupStep.Checkouts);
+            string[] roots = [.. new[] { request.ProjectStart }.OfType<string>(), .. request.Projects];
+            var search = await _checkouts.FindAsync(registry, roots, request.ProjectStart, cancellationToken);
+            scope = scope with { Checkouts = search.Found };
+            // Said when there is something to say: checkouts found, folders the user named, or a registry that did not answer.
+            if (search.Found.Count > 0 || request.Projects.Count > 0 || search.Error is not null)
+                Finish(new SetupStepResult(SetupStep.Checkouts, search switch
+                {
+                    { Error: not null } => SetupOutcome.Failed,
+                    { Found.Count: 0 } => SetupOutcome.Skipped,
+                    _ => SetupOutcome.AlreadyDone,
+                }, search is { Error: null, Found.Count: 0 } ? SetupSkip.NoCheckouts : SetupSkip.None) { Checkouts = search });
         }
 
         interaction.StepStarted(SetupStep.Skills);
@@ -105,7 +127,8 @@ internal sealed class SetupService : ISetupService
         if (_clusters.Finish(cluster, steps) is { } report)
             Finish(new SetupStepResult(SetupStep.Cluster, SetupOutcome.AlreadyDone) { Cluster = report });
 
-        Finish(new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, SetupSkip.NotAvailableYet));
+        interaction.StepStarted(SetupStep.Configuration);
+        Finish(await ConfigurationAsync(request, whyNotSignedIn, pullOnly, cancellationToken));
 
         interaction.StepStarted(SetupStep.Mcp);
         Finish(RegisterMcp(request.HarnessHome));
@@ -119,9 +142,18 @@ internal sealed class SetupService : ISetupService
         return new SetupResult(registry, null, steps);
     }
 
-    private async Task<SetupStepResult> SignInAsync(Uri registry, SignInOptions options, CancellationToken cancellationToken)
+    private async Task<SetupStepResult> SignInAsync(Uri registry, SignInOptions options, string? token, CancellationToken cancellationToken)
     {
         var check = await _signIn.CheckAsync(registry, cancellationToken);
+        if (token is not null)
+        {
+            // The environment's token would still be used after this one was stored, as `auth login` says.
+            if (check.FromEnvironment)
+                return new SetupStepResult(SetupStep.SignIn, SetupOutcome.Failed) { SessionCheck = check, TokenOverridden = true };
+            var signedIn = await _signIn.SignInWithTokenAsync(registry, token, cancellationToken);
+            return new SetupStepResult(SetupStep.SignIn, signedIn.Succeeded ? SetupOutcome.Done : SetupOutcome.Failed) { SessionCheck = check, SignIn = signedIn };
+        }
+
         switch (check.Verification)
         {
             case SessionVerification.Verified:
@@ -169,6 +201,36 @@ internal sealed class SetupService : ISetupService
         };
     }
 
+
+    // Backs up this machine's setup (not with a read-only access token, which backs nothing up), then names the other machines'
+    // setups. Applying one is left to `configs pull`: it needs the user to pick the machine and to see what would change.
+    private async Task<SetupStepResult> ConfigurationAsync(SetupRequest request, SetupSkip whyNot, bool pullOnly, CancellationToken cancellationToken)
+    {
+        if (whyNot != SetupSkip.None)
+            return new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, whyNot);
+
+        SetupStepResult? NotRun<T>(ConfigRun<T> run) => run switch
+        {
+            { Ok: true } => null,
+            { Refusal.Type: ConfigurationService.NoHarness } => new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, SetupSkip.NoHarness),
+            { Failure: SessionSyncFailure.Incompatible } => new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, SetupSkip.RegistryTooOld),
+            _ => new SetupStepResult(SetupStep.Configuration, SetupOutcome.Failed),
+        };
+
+        var push = pullOnly ? null : await _configuration.PushAsync(request.Registry, request.HarnessHome, cancellationToken);
+        if (push is not null && NotRun(push) is { } pushStopped)
+            return pushStopped with { ConfigPush = push };
+
+        var others = await _configuration.OtherMachinesAsync(request.Registry, cancellationToken);
+        if (NotRun(others) is { } listStopped)
+            return listStopped with { ConfigPush = push, OtherSetups = others };
+
+        return new SetupStepResult(SetupStep.Configuration, push?.Value is { Created: true } ? SetupOutcome.Done : SetupOutcome.AlreadyDone)
+        {
+            ConfigPush = push,
+            OtherSetups = others,
+        };
+    }
 
     // Needs no registry, so it runs signed in or not. A missing `claude` is a skip, not a failure: the step prints the
     // command, and running setup again on this machine would not change it.

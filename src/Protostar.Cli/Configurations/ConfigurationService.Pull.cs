@@ -57,7 +57,7 @@ internal sealed partial class ConfigurationService
     public async Task<ConfigRun<PullPlan>> PlanPullAsync(string? registryOption, string? harnessHome, ConfigSide side, CancellationToken cancellationToken)
     {
         if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
-            return Refused<PullPlan>(null, "Claude Code was not found on this machine, so there is no setup to apply to.");
+            return Refused<PullPlan>(null, "Claude Code was not found on this machine, so there is no setup to apply to.", NoHarness);
         var read = configuration.ReadConfiguration(location);
 
         // Asked first, so a registry too old to diff is refused by name before machines are looked up on it.

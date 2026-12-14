@@ -32,6 +32,9 @@ internal interface IConfigurationService
     /// <summary>Every machine's snapshot.</summary>
     Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken);
 
+    /// <summary>The Claude Code snapshots of every machine but this one: the setups <c>configs pull</c> could bring here.</summary>
+    Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> OtherMachinesAsync(string? registry, CancellationToken cancellationToken);
+
     /// <summary>One machine's snapshot, redacted.</summary>
     /// <param name="registry">The <c>--registry</c> option.</param>
     /// <param name="machine">A machine's name or id, as <c>--machine</c> gives it.</param>
@@ -158,6 +161,9 @@ internal sealed partial class ConfigurationService : IConfigurationService
     /// <inheritdoc cref="MachineNotFound"/>
     public const string MachineAmbiguous = "machine-ambiguous";
 
+    /// <summary>The refusal when Claude Code is not on this machine, so there is no setup to read or write; local, not the registry's.</summary>
+    public const string NoHarness = "no-harness";
+
     private const string Harness = "claude-code";
 
     private readonly IAccessTokenProvider _tokens;
@@ -189,7 +195,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
     public async Task<ConfigRun<ConfigPush>> PushAsync(string? registryOption, string? harnessHome, CancellationToken cancellationToken)
     {
         if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
-            return Refused<ConfigPush>(null, $"Claude Code was not found on this machine, so there is no setup to back up.");
+            return Refused<ConfigPush>(null, $"Claude Code was not found on this machine, so there is no setup to back up.", NoHarness);
 
         var read = configuration.ReadConfiguration(location);
 
@@ -247,6 +253,16 @@ internal sealed partial class ConfigurationService : IConfigurationService
         RunAsync(registry, write: false, (url, token) => _api.ListSnapshotsAsync(url, token, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
+    public async Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> OtherMachinesAsync(string? registry, CancellationToken cancellationToken)
+    {
+        var listed = await ListAsync(registry, cancellationToken);
+        if (!listed.Ok)
+            return listed;
+        var self = _machine.Get().Id;
+        return listed with { Value = [.. listed.Value!.Where(s => s.Harness == Harness && s.MachineId != self)] };
+    }
+
+    /// <inheritdoc />
     public async Task<ConfigRun<SnapshotContent>> ShowAsync(string? registry, string machine, int? version, CancellationToken cancellationToken)
     {
         var found = await FindAsync(registry, machine, cancellationToken);
@@ -262,7 +278,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
         if (sides.Count == 1)
         {
             if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
-                return Refused<ConfigDiff>(null, "Claude Code was not found on this machine, so there is no setup to compare.");
+                return Refused<ConfigDiff>(null, "Claude Code was not found on this machine, so there is no setup to compare.", NoHarness);
             read = configuration.ReadConfiguration(location);
         }
 
@@ -411,6 +427,6 @@ internal sealed partial class ConfigurationService : IConfigurationService
         return new ConfigRun<T>(reply.Value, reply.Ok, failure, null, registry, reply.Refusal);
     }
 
-    private static ConfigRun<T> Refused<T>(Uri? registry, string title) =>
-        new(default, false, SessionSyncFailure.None, null, registry, new ConfigRefusal(null, title));
+    private static ConfigRun<T> Refused<T>(Uri? registry, string title, string? type = null) =>
+        new(default, false, SessionSyncFailure.None, null, registry, new ConfigRefusal(type, title));
 }

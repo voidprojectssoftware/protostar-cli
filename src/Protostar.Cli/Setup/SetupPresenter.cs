@@ -3,11 +3,13 @@ using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
+using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Skills;
@@ -53,9 +55,11 @@ internal static class SetupPresenter
         SetupStep.SignIn => $"Checking your sign-in with {registry}",
         SetupStep.Hooks => "Installing the capture hooks",
         SetupStep.Cluster => $"Looking for this machine's cluster on {registry}",
+        SetupStep.Checkouts => $"Looking for checkouts of your projects and asking {registry} which they are",
         SetupStep.Skills => $"Syncing skills with {registry} (1 of 3)",
         SetupStep.Agents => $"Syncing agents with {registry} (2 of 3)",
         SetupStep.Memory => $"Syncing memory with {registry} (3 of 3)",
+        SetupStep.Configuration => $"Backing up this machine's setup to {registry}",
         SetupStep.Mcp => "Registering the MCP server with Claude Code",
         _ => "Looking for sessions to back up",
     };
@@ -88,7 +92,8 @@ internal static class SetupPresenter
         return result.Succeeded ? 0 : 1;
     }
 
-    // Whether nothing failed, was skipped or needs a decision, and the closing line; a clean run's are short, to fit beside the mark.
+    // Whether nothing failed, was skipped or needs a decision, and the closing lines; a clean run's are short, to fit beside the
+    // mark. The last line always says what is on this machine now and what was left, and why.
     internal static (bool Clean, string[] Lines) Closing(SetupResult result)
     {
         var failed = result.Steps.Count(s => s.Outcome == SetupOutcome.Failed);
@@ -96,16 +101,15 @@ internal static class SetupPresenter
         var decisions = result.SkillDecisions + result.AgentDecisions + result.MemoryDecisions;
         var (needDecision, where, says) = Decisions(result.SkillDecisions, result.AgentDecisions, result.MemoryDecisions);
         var alsoDecisions = decisions > 0 ? $" [{Theme.Warn}]{needDecision}[/]; the {where} {says} how to settle {(decisions == 1 ? "it" : "each")}." : "";
+        string[] after = [.. Untracked(result), NowAndLeft(result)];
         if (failed + skipped + decisions == 0)
         {
-            string[] beside =
+            return (true,
             [
                 $"{Theme.Done}[{Theme.Ok}]This machine is {(result.NothingChanged ? "already " : "")}set up.[/]",
                 result.NothingChanged ? "Nothing changed." : "Running `protostar setup` again changes nothing.",
-            ];
-            return (true, result.Steps.Any(s => s.SessionCheck?.Token is { ReadOnly: true })
-                ? [.. beside, "Its token is read-only, so nothing is backed up."]
-                : beside);
+                .. after,
+            ]);
         }
 
         if (failed == 0 && result.NoHarness)
@@ -116,7 +120,72 @@ internal static class SetupPresenter
             failed > 0 ? $"{Theme.Failed}[{Theme.Fail}]Setup finished with {failed} failed step{(failed == 1 ? "" : "s")}.[/] Fix it and run `protostar setup` again; finished steps are not repeated.{alsoDecisions}"
             : skipped > 0 ? $"{Theme.Warning}[{Theme.Warn}]Setup finished; {skipped} step{(skipped == 1 ? " was" : "s were")} skipped.[/] See above for how to finish {(skipped == 1 ? "it" : "them")}.{alsoDecisions}"
             : $"{Theme.Decision}[{Theme.Warn}]Set up, but {needDecision}.[/] The {where} above {says} how to settle {(decisions == 1 ? "it" : "each one")}.",
+            .. after,
         ]);
+    }
+
+    // Project skills and agents this run wrote into a checkout are new files there, which git lists as untracked. Said once.
+    private static IEnumerable<string> Untracked(SetupResult result)
+    {
+        var wrote = result.Steps.Any(s =>
+            (s.Skills?.Entries ?? []).Any(e => e.Project is not null && e.Status is SkillPullStatus.Installed or SkillPullStatus.FollowedRename) ||
+            (s.AgentPull?.Entries ?? []).Any(e => e.Project is not null && e.Status is AgentPullStatus.Installed or AgentPullStatus.FollowedRename));
+        return wrote
+            ? [$"[{Theme.Muted}]Project skills and agents written into a checkout show up in `git status` as untracked files. You need not commit them: protostar keeps them in step on each checkout's default branch.[/]"]
+            : [];
+    }
+
+    /// <summary>The last line of a setup: what this machine has from the registry now, then what was left and why.</summary>
+    internal static string NowAndLeft(SetupResult result)
+    {
+        int Tally<T>(Func<SetupStepResult, IEnumerable<T>?> entries, Func<T, bool> here) => result.Steps.Sum(s => entries(s)?.Count(here) ?? 0);
+        var skills = Tally(s => s.Skills?.Entries, e => e.Status is SkillPullStatus.Installed or SkillPullStatus.Updated or SkillPullStatus.UpToDate or SkillPullStatus.FollowedRename);
+        var agents = Tally(s => s.AgentPull?.Entries, e => e.Status is AgentPullStatus.Installed or AgentPullStatus.Updated or AgentPullStatus.UpToDate or AgentPullStatus.FollowedRename);
+        var memory = result.Steps.SelectMany(s => s.MemoryPull?.Folders ?? []).Where(f => f.Error is null).Select(f => f.ProjectName).Distinct(StringComparer.Ordinal).ToList();
+        var have = new List<string>();
+        if (skills > 0)
+            have.Add(Count(skills, "skill"));
+        if (agents > 0)
+            have.Add(Count(agents, "agent"));
+        if (memory.Count > 0)
+            have.Add($"the memory of {JoinAnd(memory.Select(m => $"[{Theme.Accent}]{Markup.Escape(m)}[/]"))}");
+        var now = have.Count == 0 ? "Nothing from the registry is on this machine yet." : $"On this machine now: {JoinAnd(have)} from the registry.";
+
+        var left = new List<string>();
+        foreach (var step in result.Steps)
+        {
+            if (step.Outcome == SetupOutcome.Failed)
+                left.Add($"{Label(step.Step).ToLowerInvariant()} (failed, see above)");
+            else if (step.Outcome == SetupOutcome.Skipped && !Expected(step.Skip) && Why(step.Skip) is { } why)
+                left.Add($"{Label(step.Step).ToLowerInvariant()} ({why})");
+        }
+        if (result.Steps.Any(s => (s.SignIn?.Token ?? s.SessionCheck?.Token) is { ReadOnly: true }))
+            left.Add("nothing was backed up from here (the access token is read-only)");
+        if (result.Steps.SelectMany(s => s.MemoryPull?.NotHere ?? []).Count() is var absent and > 0)
+            left.Add($"the memory of {Count(absent, "project")} with no checkout here");
+        if (result.Steps.FirstOrDefault(s => s.OtherSetups?.Value is { Count: > 0 })?.OtherSetups!.Value is { } setups)
+            left.Add($"{(setups.Count == 1 ? "another machine's setup" : "other machines' setups")}, which setup never applies for you");
+        return left.Count == 0 ? $"{now} Nothing was left." : $"{now} Left: {string.Join("; ", left)}.";
+    }
+
+    // Why a step was skipped, in a few words for the closing line; null for a skip the step's own line explains well enough.
+    private static string? Why(SetupSkip skip) => skip switch
+    {
+        SetupSkip.NotSignedIn => "needs sign-in",
+        SetupSkip.RegistryUnreachable => "the registry could not be reached",
+        SetupSkip.NoHarness => "no supported harness here",
+        SetupSkip.RegistryTooOld => "the registry is too old for it",
+        SetupSkip.Declined => "you chose not to",
+        SetupSkip.NoTerminal => "no terminal to ask on, and no --yes",
+        SetupSkip.NoClaudeCommand => "the `claude` command was not found",
+        SetupSkip.NoCluster => "the cluster could not be used",
+        _ => null,
+    };
+
+    private static string JoinAnd(IEnumerable<string> items)
+    {
+        var list = items.ToList();
+        return list.Count <= 1 ? list.FirstOrDefault() ?? "" : string.Join(", ", list.Take(list.Count - 1)) + " and " + list[^1];
     }
 
     /// <summary>How <c>setup</c> and <c>sync</c> end when there is no harness: one closing line, then the command to run again on a line of its own.</summary>
@@ -126,9 +195,9 @@ internal static class SetupPresenter
         $"  [{Theme.Accent}]{command}[/]",
     ];
 
-    // A skip that is how things are meant to be, so it neither warns nor makes a run "partly set up": configuration on every
-    // run until it exists, and the backup with a read-only access token.
-    private static bool Expected(SetupSkip skip) => skip is SetupSkip.NotAvailableYet or SetupSkip.ReadOnlyToken;
+    // A skip that is how things are meant to be, so it neither warns nor makes a run "partly set up": the backup with a
+    // read-only access token, and no checkouts found in the folders looked in.
+    private static bool Expected(SetupSkip skip) => skip is SetupSkip.ReadOnlyToken or SetupSkip.NoCheckouts;
 
     // "1 skill needs a decision" / "2 agents need a decision" / "1 skill and 1 memory file need a decision", and which steps say how.
     internal static (string Need, string Where, string Says) Decisions(int skills, int agents, int memory)
@@ -171,18 +240,7 @@ internal static class SetupPresenter
     // The step's line and its continuation lines, as markup.
     internal static List<string> StepLines(SetupStepResult step, IHarnessCatalog catalog, FormattableString pushCommand, bool summaryFollows)
     {
-        var label = step.Step switch
-        {
-            SetupStep.SignIn => "Sign-in",
-            SetupStep.Hooks => "Hooks",
-            SetupStep.Cluster => "Cluster",
-            SetupStep.Skills => "Skills",
-            SetupStep.Agents => "Agents",
-            SetupStep.Memory => "Memory",
-            SetupStep.Configuration => "Configuration",
-            SetupStep.Mcp => "MCP server",
-            _ => "Sessions",
-        };
+        var label = Label(step.Step);
         var (symbol, outcome) = step.Outcome switch
         {
             SetupOutcome.Done => (Theme.Done, $"[{Theme.Ok}]done[/]"),
@@ -201,12 +259,81 @@ internal static class SetupPresenter
             SetupStep.Skills => Skills(step, catalog, summaryFollows),
             SetupStep.Agents => Agents(step, catalog, summaryFollows),
             SetupStep.Memory => Memory(step, catalog, summaryFollows),
-            SetupStep.Configuration => ["Not available yet."],
+            SetupStep.Checkouts => Checkouts(step),
+            SetupStep.Configuration => Configuration(step, catalog),
             SetupStep.Mcp => Mcp(step),
             _ => Sessions(step, catalog, pushCommand),
         };
 
-        return [$"{symbol}[bold]{label}[/]: {outcome}. {lines[0]}", .. lines.Skip(1).Select(l => $"  {l}")];
+        // Finding checkouts changes nothing, so its line says what was found rather than "done".
+        var head = step.Step == SetupStep.Checkouts && step.Outcome != SetupOutcome.Failed ? "" : $"{outcome}. ";
+        return [$"{symbol}[bold]{label}[/]: {head}{lines[0]}", .. lines.Skip(1).Select(l => $"  {l}")];
+    }
+
+    private static string Label(SetupStep step) => step switch
+    {
+        SetupStep.SignIn => "Sign-in",
+        SetupStep.Hooks => "Hooks",
+        SetupStep.Cluster => "Cluster",
+        SetupStep.Checkouts => "Checkouts",
+        SetupStep.Skills => "Skills",
+        SetupStep.Agents => "Agents",
+        SetupStep.Memory => "Memory",
+        SetupStep.Configuration => "Configuration",
+        SetupStep.Mcp => "MCP server",
+        _ => "Sessions",
+    };
+
+    private static List<string> Checkouts(SetupStepResult step)
+    {
+        var search = step.Checkouts!;
+        var where = JoinAnd(search.Roots.Select(r => $"[{Theme.Muted}]{Markup.Escape(r)}[/]"));
+        if (search.Error is { } error)
+            return [$"[{Theme.Fail}]Could not ask the registry which project each checkout is in:[/] {Markup.Escape(error)}"];
+        if (search.Found.Count == 0)
+            return [$"None of your registry's projects is checked out in {where}, or two levels below. `--projects DIR` names another folder to look in."];
+        return
+        [
+            $"Found {Count(search.Found.Count, "checkout")} of your projects in {where}; each gets its project's skills, agents and memory.",
+            .. search.Found.Select(c => $"[{Theme.Accent}]{Markup.Escape(c.ProjectName)}[/] [{Theme.Muted}]{Markup.Escape(c.Directory)}[/]"),
+        ];
+    }
+
+    // The backup of this machine's setup, then the other machines' setups and the command that previews applying one.
+    private static List<string> Configuration(SetupStepResult step, IHarnessCatalog catalog)
+    {
+        if (NotRun(step) is { } reason)
+            return [reason];
+        if (step.Skip == SetupSkip.NoHarness)
+            return ["Claude Code was not found on this machine, so there is no setup to back up or apply."];
+
+        var push = step.ConfigPush;
+        var others = step.OtherSetups;
+        string Problem<T>(ConfigRun<T> run) => $"[{(step.Skip == SetupSkip.RegistryTooOld ? Theme.Warn : Theme.Fail)}]" +
+            Markup.Escape(run.Refusal?.Title ?? SessionsPresenter.FailureMessage(run.Failure, run.Detail, run.Registry, catalog) ?? "") + "[/]";
+        if (push is { Ok: false })
+            return [push.Refusal?.Secrets is { Count: > 0 } ? $"[{Theme.Fail}]Not backed up: the registry found values it never stores.[/] `protostar configs push` lists them." : Problem(push)];
+        if (others is { Ok: false })
+            return [Problem(others)];
+
+        var backedUp = push?.Value switch
+        {
+            null => "Not backed up: the access token is read-only.",
+            { Created: true } p => $"Backed up this machine's Claude Code setup as version {p.Version}.",
+            var p => $"This machine's Claude Code setup is backed up (version {p.Version}).",
+        };
+        var setups = others!.Value!;
+        if (setups.Count == 0)
+            return [$"{backedUp} No other machine has backed up its setup yet."];
+
+        var first = setups.OrderByDescending(s => s.PushedAt).First().MachineName;
+        return
+        [
+            $"{backedUp} {(setups.Count == 1 ? "Another machine's setup is" : $"{setups.Count} other machines' setups are")} in the registry: " +
+                $"{JoinAnd(setups.Select(s => $"[{Theme.Accent}]{Markup.Escape(s.MachineName)}[/]"))}.",
+            $"Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:",
+            $"  [{Theme.Accent}]{Markup.Escape(ShellWord.Line($"protostar configs pull --machine {first}") ?? "protostar configs pull --machine NAME")}[/]",
+        ];
     }
 
     /// <summary>Every item in <paramref name="step"/> only the user can settle, each named with its kind, then the commands that settle it.</summary>
@@ -261,10 +388,14 @@ internal static class SetupPresenter
     {
         var check = step.SessionCheck!;
         var authority = Markup.Escape(check.Registry.GetLeftPart(UriPartial.Authority));
+        if (step.TokenOverridden)
+            return [$"[{Theme.Fail}]{AuthConstants.TokenEnvVar} is set[/], and its access token is used instead of any sign-in, so the one given was not stored. Unset it, or leave out --token."];
         if (step.SignIn is { } signIn)
         {
             if (!signIn.Succeeded)
                 return [.. SignInPresenter.Problem(signIn)];
+            if (signIn.Token is { } given)
+                return [$"Signed in to [{Theme.Muted}]{authority}[/]{As(signIn.Login)} with the {Markup.Escape(AccessTokenPresenter.Describe(given))}."];
             return [$"Signed in to [{Theme.Muted}]{authority}[/]{As(signIn.Login)}."];
         }
 
@@ -471,7 +602,7 @@ internal static class SetupPresenter
     internal static IEnumerable<string> NotHere(IReadOnlyList<MemoryPullAbsent> projects) => projects.Count == 0 ? [] :
     [
         $"Memory with no checkout on this machine: {MemoryPresenter.Names(projects)}.",
-        $"  Clone one, then run [{Theme.Accent}]`protostar sync`[/] in it.{MemoryPresenter.AllNames(projects)}",
+        $"  Clone one, then run [{Theme.Accent}]`protostar sync`[/] in it. If one is cloned already, name the folder it is in with [{Theme.Accent}]`protostar setup --projects DIR`[/].{MemoryPresenter.AllNames(projects)}",
     ];
 
     private static List<string> Mcp(SetupStepResult step)
