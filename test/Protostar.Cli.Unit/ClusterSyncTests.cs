@@ -377,8 +377,10 @@ public sealed class ClusterSyncTests : IDisposable
 
         Assert.True(result.Succeeded);
         Assert.Equal(["global"], asked);
-        Assert.Equal(SetupStep.ClusterConfiguration, result.Steps[^1].Step);
-        Assert.Equal(SetupOutcome.Done, result.Steps[^1].Outcome);
+        // Then the backup of this machine's setup, so the snapshot records what was applied.
+        Assert.Equal([SetupStep.ClusterConfiguration, SetupStep.Configuration], result.Steps.TakeLast(2).Select(s => s.Step));
+        Assert.Equal(SetupOutcome.Done, result.Steps[^2].Outcome);
+        Assert.Equal(1, _configurations.BackedUp);
         Assert.Equal(["settings/model"], Assert.Single(_configurations.Applied).Keys);
         Assert.False(_configurations.Applied[0].Force);
         Assert.Contains("1 skill and 1 configuration entry came down.", Summary(result));
@@ -394,7 +396,7 @@ public sealed class ClusterSyncTests : IDisposable
 
         Assert.False(result.Succeeded);
         Assert.Empty(_configurations.Applied);
-        Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[^1].Outcome);
+        Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[^2].Outcome);
         var summary = Summary(result);
         Assert.Contains("Configuration global: 1 change to this machine not written, as there was no terminal to ask on.", summary);
         Assert.Contains("protostar configs pull global --yes", summary);
@@ -435,7 +437,7 @@ public sealed class ClusterSyncTests : IDisposable
 
         Assert.Equal(0, asked);
         Assert.Empty(_configurations.Applied);
-        Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[^1].Outcome);
+        Assert.Equal(SetupOutcome.NeedsDecision, result.Steps[^2].Outcome);
         Assert.Contains("protostar configs pull global --force", Summary(result));
     }
 
@@ -447,7 +449,7 @@ public sealed class ClusterSyncTests : IDisposable
         var result = await Sync("containers", ask: _ => throw new InvalidOperationException("asked"));
 
         Assert.True(result.Succeeded);
-        Assert.Equal(SetupOutcome.AlreadyDone, result.Steps[^1].Outcome);
+        Assert.Equal(SetupOutcome.AlreadyDone, result.Steps[^2].Outcome);
     }
 
     [Fact]

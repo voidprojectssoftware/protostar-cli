@@ -60,6 +60,19 @@ internal sealed class FakeConfigurations : IConfigurationService
 
     public Task<ConfigRun<ConfigPush>> PushAsync(string? registry, string? harnessHome, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+    /// <summary>How many times sync backed up this machine's setup, and with which cluster filter it was never given.</summary>
+    public int BackedUp { get; private set; }
+
+    /// <summary>What the next backup answers; unchanged since version 2 by default, so nothing was sent.</summary>
+    public ConfigRun<ConfigPush>? Backup { get; set; }
+
+    public Task<ConfigRun<ConfigPush>> BackUpAsync(string? registry, string? harnessHome, CancellationToken cancellationToken)
+    {
+        BackedUp++;
+        return Task.FromResult(Backup ?? new ConfigRun<ConfigPush>(
+            new ConfigPush(false, false, 2, 5, [], [], new MachineInfo(Guid.Empty, "this", "linux"), []) { Unchanged = true }, true, SessionSyncFailure.None, null, Registry, null));
+    }
+
     public Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken) => throw new NotSupportedException();
 
     public Task<ConfigRun<SnapshotContent>> ShowAsync(string? registry, string machine, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();

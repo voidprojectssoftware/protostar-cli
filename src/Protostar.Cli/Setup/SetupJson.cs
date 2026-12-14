@@ -74,7 +74,7 @@ internal static class SetupJson
                 break;
             case SetupStep.Configuration:
                 if (step.ConfigPush?.Value is { } pushed)
-                    json["backedUp"] = new JsonObject { ["version"] = pushed.Version, ["created"] = pushed.Created };
+                    json["backedUp"] = new JsonObject { ["version"] = pushed.Version, ["created"] = pushed.Created, ["unchanged"] = pushed.Unchanged };
                 if (step.OtherSetups?.Value is { } listing)
                 {
                     json["otherMachines"] = new JsonArray([.. listing.Snapshots.Select(m => (JsonNode)JsonValue.Create(m.MachineName))]);

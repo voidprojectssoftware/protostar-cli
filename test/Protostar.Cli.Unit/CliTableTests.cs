@@ -201,25 +201,20 @@ public sealed class CliTableTests
     private static string Render(int width, Action<CliTable> build)
     {
         var output = new StringWriter();
-        var previous = AnsiConsole.Console;
-        AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+        var console = AnsiConsole.Create(new AnsiConsoleSettings
         {
             Ansi = AnsiSupport.No,
             ColorSystem = ColorSystemSupport.NoColors,
             Out = new AnsiConsoleOutput(output),
             Interactive = InteractionSupport.No,
         });
-        AnsiConsole.Console.Profile.Width = width;
-        try
+        console.Profile.Width = width;
+        using (FlowConsole.Capture(console))
         {
             var table = new CliTable();
             build(table);
             table.Write();
-            return output.ToString().Replace("\r", "");
         }
-        finally
-        {
-            AnsiConsole.Console = previous;
-        }
+        return output.ToString().Replace("\r", "");
     }
 }

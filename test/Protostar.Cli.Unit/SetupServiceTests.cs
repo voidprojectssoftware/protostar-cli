@@ -728,8 +728,12 @@ public sealed class SetupServiceTests
 
         Assert.True(json["ok"]!.GetValue<bool>());
         Assert.True(json["pullOnly"]!.GetValue<bool>());
-        Assert.Equal(["skills", "agents", "memory"], json["steps"]!.AsArray().Select(s => s!["step"]!.GetValue<string>()));
+        Assert.Equal(["skills", "agents", "memory", "configuration"], json["steps"]!.AsArray().Select(s => s!["step"]!.GetValue<string>()));
         Assert.All(json["steps"]!.AsArray(), s => Assert.Null(s!["pushed"]));
+        // A read-only access token backs nothing up, the setup included, and is not left out: pullOnly says it.
+        Assert.Equal("readOnlyToken", json["steps"]![3]!["skip"]!.GetValue<string>());
+        Assert.Null(json["steps"]![3]!["snapshot"]);
+        Assert.Equal(0, _configurations.BackedUp);
         Assert.Equal("localChanges", Assert.Single(json["kept"]!.AsArray())!["result"]!.GetValue<string>());
         Assert.Empty(json["decisions"]!.AsArray());
     }
@@ -860,7 +864,8 @@ public sealed class SetupServiceTests
         var result = await Sync(projectStart: "/src/demo-app");
 
         Assert.Equal(["check", "push", "pull", "agents push", "agents pull", "memories push", "memories pull"], _calls);
-        Assert.Equal([SetupStep.Skills, SetupStep.Agents, SetupStep.Memory], result.Steps.Select(s => s.Step));
+        Assert.Equal([SetupStep.Skills, SetupStep.Agents, SetupStep.Memory, SetupStep.Configuration], result.Steps.Select(s => s.Step));
+        Assert.Equal(1, _configurations.BackedUp);
         Assert.Equal(result.Steps, _reported);
         Assert.Equal("/src/demo-app", Assert.Single(_push.Requests).ProjectStart);
         Assert.Empty(_defaultRegistry.Saved);

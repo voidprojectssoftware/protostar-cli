@@ -5,6 +5,7 @@ using Protostar.Cli.Configurations;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
 using Protostar.Cli.Setup;
 using Protostar.Cli.Skills;
 
@@ -75,6 +76,14 @@ internal interface ISyncSteps
     /// <remarks>Never with <c>--force</c>: an entry changed here and in the configuration is left for the person.</remarks>
     Task<SetupStepResult> ConfigurationAsync(
         SyncScope scope, string cluster, RemoteClusterMember configuration, Func<PullPlan, PullAnswer> ask, CancellationToken cancellationToken);
+
+    /// <summary>Backs up this machine's setup as its snapshot, as <c>configs push</c> does, unless it is unchanged since its last backup.</summary>
+    /// <remarks>
+    /// Never filtered by <see cref="SyncScope.Cluster"/>: a snapshot is this machine's own record (registry ADR 0004). Skipped,
+    /// as expected, with a read-only access token. A fake that does not back up says the setup is unchanged.
+    /// </remarks>
+    Task<SetupStepResult> SetupBackupAsync(SyncScope scope, CancellationToken cancellationToken) =>
+        Task.FromResult(new SetupStepResult(SetupStep.Configuration, SetupOutcome.AlreadyDone));
 }
 
 /// <summary>Production <see cref="ISyncSteps"/>.</summary>
@@ -282,6 +291,27 @@ internal sealed class SyncSteps : ISyncSteps
         return Step(result.Pulled.Outcomes.Any(o => !o.Done) ? SetupOutcome.Failed
             : result.Pulled.Outcomes.Count > 0 ? SetupOutcome.Done
             : SetupOutcome.AlreadyDone);
+    }
+
+    /// <inheritdoc />
+    public async Task<SetupStepResult> SetupBackupAsync(SyncScope scope, CancellationToken cancellationToken) =>
+        scope.PullOnly
+            ? new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, SetupSkip.ReadOnlyToken)
+            : BackupStep(await _configurations.BackUpAsync(scope.Registry, scope.HarnessHome, cancellationToken));
+
+    /// <summary>The Configuration step for a backup of this machine's setup, for <c>sync</c> and <c>setup</c> alike.</summary>
+    /// <remarks>A registry too old for snapshots, or no Claude Code here, is a skip: running again would not change it.</remarks>
+    internal static SetupStepResult BackupStep(ConfigRun<ConfigPush> push)
+    {
+        var (outcome, skip) = push switch
+        {
+            { Value: { Created: true } } => (SetupOutcome.Done, SetupSkip.None),
+            { Ok: true } => (SetupOutcome.AlreadyDone, SetupSkip.None),
+            { Refusal.Type: ConfigurationService.NoHarness } => (SetupOutcome.Skipped, SetupSkip.NoHarness),
+            { Failure: SessionSyncFailure.Incompatible } => (SetupOutcome.Skipped, SetupSkip.RegistryTooOld),
+            _ => (SetupOutcome.Failed, SetupSkip.None),
+        };
+        return new SetupStepResult(SetupStep.Configuration, outcome, skip) { ConfigPush = push };
     }
 
     // A choice still open never reads as finished; a failure stays a failure.
