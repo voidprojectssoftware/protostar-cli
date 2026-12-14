@@ -753,14 +753,15 @@ deleted skill, the delete. Needs a registry that lists versions (capability
 $ protostar skills history rounding
 rounding
 skill · global · https://localhost:7774
-╭─────────┬──────────────────┬───────────┬─────────────────────────────────────╮
-│ Version │ When             │ Machine   │ Change                              │
-├─────────┼──────────────────┼───────────┼─────────────────────────────────────┤
-│ v3      │ 2026-12-14 03:38 │ vm-dev-01 │ edited                              │
-│ v2      │ 2026-12-14 03:38 │ -         │ renamed from money-math to rounding │
-│ v2      │ 2026-12-14 03:37 │ vm-dev-01 │ edited                              │
-│ v1      │ 2026-12-14 03:37 │ vm-dev-01 │ created                             │
-╰─────────┴──────────────────┴───────────┴─────────────────────────────────────╯
+╭─────────┬──────────────────┬───────────┬───────────╮
+│ Version │ When             │ Machine   │ Change    │
+├─────────┼──────────────────┼───────────┼───────────┤
+│ v3      │ 2026-12-14 03:38 │ vm-dev-01 │ edited    │
+│ v2      │ 2026-12-14 03:38 │ -         │ renamed ¹ │
+│ v2      │ 2026-12-14 03:37 │ vm-dev-01 │ edited    │
+│ v1      │ 2026-12-14 03:37 │ vm-dev-01 │ created   │
+╰─────────┴──────────────────┴───────────┴───────────╯
+¹ from money-math to rounding
 3 versions. `protostar skills show rounding --version 1` reads one; `protostar skills diff rounding 2 3` compares two.
 ```
 

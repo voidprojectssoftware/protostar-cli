@@ -39,11 +39,8 @@ internal static class VersionHistoryPresenter
         AnsiConsole.MarkupLine($"[bold]{Markup.Escape(history.Name)}[/]");
         Theme.Line($"[{Theme.Muted}]{kind} · {Markup.Escape(scope)} · {Markup.Escape(Authority(target.Registry))}[/]");
 
-        var table = new Table().Border(TableBorder.Rounded);
-        table.AddColumn("Version");
-        table.AddColumn("When");
-        table.AddColumn("Machine");
-        table.AddColumn("Change");
+        // One word for each change, as the version list reads; a rename's names go in a note under the table.
+        var table = new CliTable().Column("Version").Column("When").Column("Machine", CellFit.Text, drop: 1, max: 40).Column("Change");
         foreach (var entry in history.Versions)
         {
             table.AddRow(
@@ -51,10 +48,10 @@ internal static class VersionHistoryPresenter
                 entry.IsVersion ? $"v{entry.Version}" : $"[{Theme.Muted}]v{entry.Version}[/]",
                 entry.At is { } at ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : $"[{Theme.Muted}]not kept[/]",
                 Machine(entry),
-                Change(entry));
+                Change(entry, table));
         }
 
-        AnsiConsole.Write(table);
+        table.Write();
 
         var versions = history.Versions.Where(v => v.IsVersion).ToList();
         var command = kind == "skill" ? "skills" : "agents";
@@ -138,9 +135,9 @@ internal static class VersionHistoryPresenter
         { Id: var id } => $"[{Theme.Muted}]{id.ToString()[..8]}[/]",
     };
 
-    private static string Change(RegistryHistoryEntry entry) => entry.Change switch
+    private static string Change(RegistryHistoryEntry entry, CliTable table) => entry.Change switch
     {
-        "renamed" => $"renamed [{Theme.Muted}]from[/] {Markup.Escape(entry.From ?? "?")} [{Theme.Muted}]to[/] {Markup.Escape(entry.To ?? "?")}",
+        "renamed" => "renamed" + table.Note($"from {Markup.Escape(entry.From ?? "?")} to {Markup.Escape(entry.To ?? "?")}"),
         "deleted" => $"[{Theme.Fail}]deleted[/]",
         var change => Markup.Escape(change),
     };
