@@ -131,6 +131,7 @@ services.AddSingleton<IMcpTokenProvider, McpTokenProvider>();
 services.AddSingleton<IRegistryProbe, RegistryProbe>();
 services.AddSingleton<IRegistryForwarding, RegistryForwarding>();
 services.AddSingleton<ICheckoutFinder, CheckoutFinder>();
+services.AddSingleton<ISessionPaths, SessionPathFinder>();
 services.AddSingleton<ISetupService, SetupService>();
 services.AddSingleton<ISyncService, SyncService>();
 services.AddSingleton<ISyncStatusService, SyncStatusService>();

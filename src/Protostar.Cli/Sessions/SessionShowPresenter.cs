@@ -58,15 +58,16 @@ internal static class SessionShowPresenter
     /// <summary>Writes the session's entries as they are read and returns the exit code: 0, or 1 when the download failed part way.</summary>
     /// <param name="skills">The skills the session used, from <see cref="ISessionSkills"/>, started alongside the download; shown when it gives a list.</param>
     /// <param name="agents">The custom agents the session used, from <see cref="ISessionAgents"/>, started the same way; shown when it gives a list.</param>
+    /// <param name="paths">Where the session's project is on the machine it ran on and on this one, from <see cref="ISessionPaths"/>; its paths are then shown relative to the project.</param>
     public static Task<int> RenderAsync(
         OpenedSession session, IAsyncEnumerable<ShownEntry> entries, bool full, bool json, Task<IReadOnlyList<UsedSkill>?>? skills,
-        Task<IReadOnlyList<SessionAgent>?>? agents) =>
-        RenderAsync(session, entries, full, json, json ? null : ConversationWriter.ForConsole(), skills, agents);
+        Task<IReadOnlyList<SessionAgent>?>? agents, Task<SessionPaths?>? paths = null) =>
+        RenderAsync(session, entries, full, json, json ? null : ConversationWriter.ForConsole(), skills, agents, paths);
 
     /// <summary>Writes the session's entries through <paramref name="writer"/>, or as JSON Lines when it is <c>null</c>.</summary>
     internal static async Task<int> RenderAsync(
         OpenedSession session, IAsyncEnumerable<ShownEntry> entries, bool full, bool json, ConversationWriter? writer, Task<IReadOnlyList<UsedSkill>?>? skills = null,
-        Task<IReadOnlyList<SessionAgent>?>? agents = null)
+        Task<IReadOnlyList<SessionAgent>?>? agents = null, Task<SessionPaths?>? paths = null)
     {
         var harness = session.Detail.Transcript.Harness;
         var view = writer is null ? null : new ConversationView(writer);
@@ -85,6 +86,7 @@ internal static class SessionShowPresenter
                 bool more;
                 IReadOnlyList<UsedSkill>? used = null;
                 IReadOnlyList<SessionAgent>? delegated = null;
+                SessionPaths? mapped = null;
                 using (next.IsCompleted && headed ? null : Waiting.Start($"Reading the session from {RegistryEndpoint.CredentialKey(session.Registry)}"))
                 {
                     more = await next;
@@ -94,6 +96,7 @@ internal static class SessionShowPresenter
                     {
                         used = skills is null ? null : await skills;
                         delegated = agents is null ? null : await agents;
+                        mapped = paths is null || view is null ? null : await paths;
                     }
                 }
 
@@ -104,6 +107,8 @@ internal static class SessionShowPresenter
                         SessionsJson.WriteObject(SessionsJson.SessionRecord(session.Detail.Transcript, used, delegated));
                     else
                     {
+                        if (mapped is not null)
+                            view.Paths(mapped);
                         if (used is not null)
                             view.Skills(used);
                         if (delegated is not null)
@@ -149,6 +154,7 @@ internal static class SessionShowPresenter
         private readonly ConversationWriter _out;
         private string? _speaker;
         private int _calls;
+        private SessionPaths? _paths;
 
         public ConversationView(ConversationWriter writer) => _out = writer;
 
@@ -187,7 +193,7 @@ internal static class SessionShowPresenter
             else
                 return false;
 
-            Line(nested, new Span("      "), new Span(path, Theme.Muted));
+            Line(nested, new Span("      "), new Span(Relative(path), Theme.Muted));
             for (var i = 0; i < edits.Count; i++)
             {
                 var (removed, put, every) = edits[i];
@@ -208,7 +214,7 @@ internal static class SessionShowPresenter
             if (text.Length == 0)
                 return;
             foreach (var line in text.TrimEnd('\n').Split('\n'))
-                Line(nested, new Span("      "), new Span(mark + line.TrimEnd('\r'), style));
+                Hang(nested, "      ", new Span(mark + line.TrimEnd('\r'), style));
         }
 
         private static string? Text(JsonElement element, string name) =>
@@ -231,6 +237,19 @@ internal static class SessionShowPresenter
             // The key alone, as before ids, from a registry that does not give one.
             _out.Line(new Span(t.Id is { } id ? $"id {id} · key {t.Key}" : t.Key, Theme.Muted));
         }
+
+        // Says where the project the session ran in is, so its paths, shown from here on relative to the project, can be
+        // found on this machine. Display only: the paths stored, searched and given by --json are the session's own.
+        public void Paths(SessionPaths paths)
+        {
+            _paths = paths;
+            _out.Line(new Span($"Paths are relative to {paths.Project}, which this session ran in at {paths.Root}.", Theme.Muted));
+            _out.Line(paths.Here is { } here
+                ? new Span($"On this machine {paths.Project} is at {CliTable.FromHome(here)}.", Theme.Muted)
+                : new Span($"No checkout of {paths.Project} was found in this folder or under it.", Theme.Muted));
+        }
+
+        private string Relative(string path) => _paths?.Relative(path) ?? path;
 
         // The machine by its name now, so a rename shows here too (cli#309), with the system it ran when the session was
         // registered (registry ADR 0012).
@@ -350,7 +369,7 @@ internal static class SessionShowPresenter
                         ? $"subagent{(subagent.AgentType is { } type ? " " + type : "")}: {subagent.Description ?? call.Summary}"
                         : call.Summary;
                     var room = SummaryWidth - call.Name.Length;
-                    var summary = call.Subagent is null && IsPath(call) ? ShortenPath(what, room) : Truncate(what, room);
+                    var summary = call.Subagent is null && IsPath(call) ? ShortenPath(Relative(what), room) : Truncate(what, room);
                     Line(nested, new Span("  "), new Span("▸", Theme.Muted), Space, new Span(call.Name, "bold"), new Span(" " + summary));
                     _calls++;
                     if (full && call.Input.ValueKind != JsonValueKind.Undefined && !Edits(nested, call))
@@ -410,13 +429,16 @@ internal static class SessionShowPresenter
         private void Lines(bool nested, string indent, string text, string? style)
         {
             foreach (var line in text.TrimEnd().Split('\n'))
-            {
-                var content = line.TrimEnd('\r');
-                if (style is null)
-                    Line(nested, new Span(indent + content));
-                else
-                    Line(nested, new Span(indent), new Span(content, style));
-            }
+                Hang(nested, indent, new Span(line.TrimEnd('\r'), style));
+        }
+
+        // A line of text under its heading or call: a line that wraps keeps the indent (and the subagent bar).
+        private void Hang(bool nested, string indent, Span content)
+        {
+            if (nested)
+                _out.Indented([Bar, Space, new Span(indent)], [content]);
+            else
+                _out.Indented([new Span(indent)], [content]);
         }
     }
 

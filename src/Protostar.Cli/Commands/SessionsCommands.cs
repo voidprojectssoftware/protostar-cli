@@ -254,13 +254,15 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
     private readonly ISessionReader _reader;
     private readonly ISessionSkills _skills;
     private readonly ISessionAgents _agents;
+    private readonly ISessionPaths _paths;
     private readonly IHarnessCatalog _catalog;
 
-    public SessionsShowCommand(ISessionReader reader, ISessionSkills skills, ISessionAgents agents, IHarnessCatalog catalog)
+    public SessionsShowCommand(ISessionReader reader, ISessionSkills skills, ISessionAgents agents, ISessionPaths paths, IHarnessCatalog catalog)
     {
         _reader = reader;
         _skills = skills;
         _agents = agents;
+        _paths = paths;
         _catalog = catalog;
     }
 
@@ -304,6 +306,8 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
         // Started now and awaited by the presenter once the content download has started too, so the two overlap.
         var skills = _skills.GetAsync(session, settings.HarnessHome, Directory.GetCurrentDirectory(), cancellation);
         var agents = _agents.GetAsync(session, cancellation);
-        return await SessionShowPresenter.RenderAsync(session, _reader.ReadAsync(session, settings.Full, cancellation), settings.Full, settings.Json, skills, agents);
+        // Only the conversation shows paths relative to the project; --json keeps the session's own.
+        var paths = settings.Json ? null : _paths.GetAsync(session, Directory.GetCurrentDirectory(), cancellation);
+        return await SessionShowPresenter.RenderAsync(session, _reader.ReadAsync(session, settings.Full, cancellation), settings.Full, settings.Json, skills, agents, paths);
     }
 }
