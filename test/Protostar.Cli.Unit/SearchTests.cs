@@ -194,6 +194,18 @@ public sealed class SearchTests
             json.Replace("\\u00AB", "«", StringComparison.Ordinal).Replace("\\u00BB", "»", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Each_hit_names_the_command_that_opens_it()
+    {
+        var id = Guid.Parse("92ce5737-9b3f-4180-9bbb-09e6c3759562");
+
+        Assert.Equal("protostar sessions show 27df036a", SearchPresenter.Opens(new SearchHit { Kind = "session", Id = id, Key = "27df036a-1111-2222-3333-444455556666", Snippet = "" }));
+        Assert.Equal("protostar sessions show 27df036a.agent-a1", SearchPresenter.Opens(new SearchHit { Kind = "session", Id = id, Key = "27df036a.agent-a1", ParentKey = "27df036a", Snippet = "" }));
+        Assert.Equal($"protostar memories show --id {id}", SearchPresenter.Opens(new SearchHit { Kind = "memory", Id = id, Path = "notes.md", Snippet = "" }));
+        Assert.Equal("protostar memories show notes.md --project acme-web", SearchPresenter.Opens(new SearchHit { Kind = "memory", Path = "notes.md", ProjectName = "acme-web", Snippet = "" }));
+        Assert.Equal($"protostar agents show --id {id}", SearchPresenter.Opens(new SearchHit { Kind = "agent", Id = id, Name = "reviewer", Snippet = "" }));
+    }
+
     private sealed class FakeSearchApi : ISearchApi
     {
         public string? Error { get; set; }

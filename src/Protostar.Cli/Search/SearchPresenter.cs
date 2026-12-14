@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
@@ -23,9 +24,9 @@ internal static partial class SearchPresenter
 
     /// <summary>Renders the hits and returns the exit code: 0 for hits or none, 1 when the search could not run.</summary>
     /// <remarks>
-    /// Each hit is its kind beside three lines: its title (or memory path); its project, machine, date and, for a
-    /// session, the short id <c>sessions show</c> takes; then the snippet with the matches highlighted, cut to about two
-    /// lines of the terminal. With <paramref name="json"/>, the hits are one array
+    /// Each hit is its kind beside four lines: its title (or memory path); its project, machine, date and, for a
+    /// session, the short id <c>sessions show</c> takes; the snippet with the matches highlighted, cut to about two
+    /// lines of the terminal; and the command that opens it. With <paramref name="json"/>, the hits are one array
     /// of <see cref="Record"/>s, and a failure is the error object on standard error.
     /// </remarks>
     public static int Render(SearchResult result, SearchRequest request, IHarnessCatalog catalog, bool json)
@@ -65,7 +66,8 @@ internal static partial class SearchPresenter
                 new Rows(
                     new Markup(Markup.Escape(SessionsPresenter.Truncate(Title(hit), room))),
                     new Markup($"[{Theme.Muted}]{Markup.Escape(SessionsPresenter.Truncate(Meta(hit), room))}[/]"),
-                    new Markup(Highlight(Segments(hit.Snippet, 2 * room)))));
+                    new Markup(Highlight(Segments(hit.Snippet, 2 * room))),
+                    new Markup($"[{Theme.Accent}]{Markup.Escape(Opens(hit))}[/]")));
         }
         AnsiConsole.Write(grid);
         return 0;
@@ -147,6 +149,22 @@ internal static partial class SearchPresenter
         SearchService.AgentKind => $"{hit.Name} v{hit.Version}" + (hit.Description is { Length: > 0 } d ? $": {d}" : ""),
         _ => hit.Title ?? "(untitled)",
     };
+
+    /// <summary>The command that opens a hit: <c>protostar sessions show 27df036a</c>, or the memory file or agent by its id.</summary>
+    /// <remarks>By name and project where a registry older than ids (registry ADR 0009) gives none.</remarks>
+    internal static string Opens(SearchHit hit) => hit.Kind switch
+    {
+        "memory" => hit.Id is { } id
+            ? Command($"protostar memories show --id {id}")
+            : Command($"protostar memories show {hit.Path ?? "PATH"} --project {hit.ProjectName ?? hit.ProjectId?.ToString() ?? "PROJECT"}"),
+        SearchService.AgentKind => hit.Id is { } id
+            ? Command($"protostar agents show --id {id}")
+            : Command($"protostar agents show {hit.Name ?? "NAME"}"),
+        // By the short key the line above prints, which keeps a subagent's own part.
+        _ => Command($"protostar sessions show {(hit.Key is { } key ? SessionsPresenter.Short(key) : hit.Id?.ToString() ?? "ID")}"),
+    };
+
+    private static string Command(FormattableString command) => ShellWord.Line(command) ?? ShellWord.Words(command);
 
     // "project · machine · 2026-11-20 10:00 · 7d3c9a52": the session's short id last, as sessions show takes it.
     private static string Meta(SearchHit hit)
