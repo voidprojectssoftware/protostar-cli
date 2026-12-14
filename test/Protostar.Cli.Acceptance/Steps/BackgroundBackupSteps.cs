@@ -6,6 +6,11 @@ using System.Text.Json;
 using CliWrap;
 using CliWrap.Buffered;
 using Protostar.Cli.Acceptance.Support;
+using Protostar.Cli.Auth;
+using Protostar.Cli.Configurations;
+using Protostar.Cli.Harness;
+using Protostar.Cli.Harness.ClaudeCode;
+using Protostar.Cli.Mcp;
 using Reqnroll;
 using Xunit;
 
@@ -72,25 +77,72 @@ public sealed class BackgroundBackupSteps : IDisposable
     }
 
     [When("the Stop hook fires for the transcript")]
-    public async Task WhenTheStopHookFires()
+    public Task WhenTheStopHookFires() =>
+        FireAsync("Stop", JsonSerializer.Serialize(new { session_id = "s", hook_event_name = "Stop", transcript_path = _transcript }));
+
+    // A SessionEnd with no transcript, so only what changed in the harness's own setup and agents is handed off.
+    [When("the SessionEnd hook fires")]
+    public Task WhenTheSessionEndHookFires() =>
+        FireAsync("SessionEnd", JsonSerializer.Serialize(new { session_id = "s", hook_event_name = "SessionEnd", reason = "exit" }));
+
+    private async Task FireAsync(string hookEvent, string payload)
     {
-        var payload = JsonSerializer.Serialize(new { session_id = "s", hook_event_name = "Stop", transcript_path = _transcript });
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var clock = Stopwatch.StartNew();
 
         // ExecuteBufferedAsync returns only once the hook's stdout and stderr close, so a child that inherited
         // them would hold this call until the push ended, which cannot happen before the registry drops it.
         _hook = await CliWrap.Cli.Wrap(CliRunner.BinaryPath)
-            .WithArguments(["capture", "--hook", "Stop"])
+            .WithArguments(["capture", "--hook", hookEvent])
             .WithStandardInputPipe(PipeSource.FromString(payload, Encoding.UTF8))
             .WithEnvironmentVariables(env => env
                 .Set("PROTOSTAR_CONFIG_DIR", ConfigDir)
                 // null removes a value the test runner itself may have inherited.
                 .Set("PROTOSTAR_REGISTRY_URL", _registryInEnvironment ? RegistryUrl : null)
+                // The scenario's own harness, never the real ~/.claude; HOME also places ~/.claude.json where Unix looks for it.
+                .Set("CLAUDE_CONFIG_DIR", ClaudeDir)
+                .Set("HOME", OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("HOME") : _root)
                 .Build())
             .WithValidation(CommandResultValidation.None)
             .ExecuteBufferedAsync(limit.Token);
         _hookTime = clock.Elapsed;
+    }
+
+    private string ClaudeDir => Path.Combine(_root, ".claude");
+
+    [Given("a Claude Code setup on disk")]
+    public void GivenAClaudeCodeSetup()
+    {
+        Directory.CreateDirectory(ClaudeDir);
+        File.WriteAllText(Path.Combine(ClaudeDir, "settings.json"), """{"model":"opus"}""");
+    }
+
+    // What a push that reached the registry leaves in the ledger: the fingerprint of the setup as it is now.
+    [Given("the setup was last backed up as it is")]
+    public void GivenTheSetupWasBackedUp()
+    {
+        // On Windows the hook finds ~/.claude.json through the user profile, which HOME does not move, so read it from there too.
+        var home = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : _root;
+        var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new ClaudeCommand(), home);
+        var read = harness.ReadConfiguration(new HarnessLocation(ClaudeDir, Path.Combine(ClaudeDir, "settings.json"), false));
+        var key = $"{RegistryEndpoint.CredentialKey(new Uri(RegistryUrl))}|{Path.TrimEndingDirectorySeparator(Path.GetFullPath(ClaudeDir))}|push";
+        var record = new ConfigLedgerSource("this machine", 1, DateTimeOffset.UtcNow, new Dictionary<string, ConfigLedgerEntry>(), ConfigurationService.Fingerprint(read));
+        File.WriteAllText(Path.Combine(ConfigDir, "config-ledger.json"), JsonSerializer.Serialize(new Dictionary<string, ConfigLedgerSource> { [key] = record }));
+    }
+
+    [Then("the hook says {string}")]
+    public void ThenTheHookSays(string text)
+    {
+        Assert.NotNull(_hook);
+        Assert.Contains(text, _hook.StandardOutput, StringComparison.Ordinal);
+    }
+
+    // Nothing was started that could ask: the hook's line says so, and the registry waits a moment longer to be sure.
+    [Then("no connection reaches the registry")]
+    public async Task ThenNoConnectionReachesTheRegistry()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Assert.False(_registry.Pending(), "A process connected to the registry.");
     }
 
     [Then("the hook exits {int} within {int} seconds")]
@@ -98,7 +150,6 @@ public sealed class BackgroundBackupSteps : IDisposable
     {
         Assert.NotNull(_hook);
         Assert.Equal(exitCode, _hook.ExitCode);
-        Assert.Contains("backing up the session in the background", _hook.StandardOutput);
         Assert.True(_hookTime < TimeSpan.FromSeconds(seconds), $"The hook took {_hookTime.TotalSeconds:0.0} s.");
     }
 
