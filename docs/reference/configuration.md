@@ -100,9 +100,10 @@ says which of these applies and why, and `protostar status` has a line for it.
 - **What it costs:** with no endpoint, nothing: no OpenTelemetry code is loaded. With one, each command waits at most
   2 seconds at exit to send what is left (a hook, 300 ms; a background push and the MCP server, 5 seconds), and what does not make it in time is dropped, never retried
   and never printed. `OTEL_EXPORTER_OTLP_TIMEOUT` is ignored for that reason. With `http/protobuf`, protostar also
-  sends the collector an empty trace export as it starts, to learn whether it is there: a collector that has not
-  answered it is waited for only until that deadline, counted from start-up, and one that cannot be reached is not waited for
-  at all, so a collector that is down costs a hook little.
+  sends the collector an empty trace export as it starts, to learn whether it is there. A collector that has not
+  answered by the time the command ends is waited for only until that deadline counted from start-up, or half of it
+  from the end, whichever is later, and one that cannot be reached is not waited for at all: a collector that is down
+  costs a hook far less than the whole deadline.
 - **The protocol** is `http/protobuf`, which collectors receive on port 4318, unless `OTEL_EXPORTER_OTLP_PROTOCOL` is
   `grpc` (port 4317). With `http/protobuf` the signal's path is added to the endpoint (`/v1/traces`, `/v1/logs`).
 - **Shared variables.** Other tools, Claude Code among them, read the same `OTEL_*` variables. If your shell sets

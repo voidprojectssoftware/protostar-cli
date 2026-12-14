@@ -330,8 +330,8 @@ internal static class TelemetryPipeline
         /// Both providers shut down at once, each given the whole deadline, and the process waits for both no longer
         /// than that: two shutdowns one after the other each waited out its own timeout against a black-holed
         /// collector (798 ms in ADR 0006's probe). A collector that has not answered <see cref="Probe"/> is waited for
-        /// only until the deadline counted from start-up, and one that could not be reached not at all, so a dead
-        /// collector costs a hook little more than building the providers. The batch threads are background threads,
+        /// only until the deadline counted from start-up or half the deadline from exit, whichever is later, and one
+        /// that could not be reached not at all, so a dead collector costs a hook far less than a whole deadline. The batch threads are background threads,
         /// so what has not been sent by then is dropped when the process exits: no retry, no queue on disk.
         /// </remarks>
         public void Dispose()
@@ -349,12 +349,16 @@ internal static class TelemetryPipeline
             var sent = Task.WhenAll(traces, logs);
             try
             {
-                // A collector that has not answered the probe gets no longer than the deadline counted from when it was
-                // asked, at start-up, and one that could not be reached at all gets no wait. Waiting the whole deadline
-                // from here as well is what cost a hook its build time plus 300 ms against a dead collector (cli#268).
+                // A collector that has not answered the probe yet is waited for until the deadline counted from when it
+                // was asked, at start-up, or half the deadline from here if that is later (a cold first request on a
+                // slow machine can take most of the deadline by itself), and one that could not be reached is not
+                // waited for. Waiting the whole deadline from here as well is what cost a hook its build time plus
+                // 300 ms against a dead collector (cli#268). Once it answers, the flush gets the rest of the deadline.
                 if (_probe is not null && !Answered(_probe))
                 {
-                    var unanswered = Least(_deadline - Stopwatch.GetElapsedTime(_asked), _deadline - started.Elapsed);
+                    var fromStartUp = _deadline - Stopwatch.GetElapsedTime(_asked);
+                    var halfFromHere = (_deadline / 2) - started.Elapsed;
+                    var unanswered = Least(fromStartUp > halfFromHere ? fromStartUp : halfFromHere, _deadline - started.Elapsed);
                     Task.WaitAny([sent, _probe], unanswered);
                     if (!Answered(_probe))
                         return;

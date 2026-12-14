@@ -178,8 +178,9 @@ to a CLI.
   whole deadline at exit put a hook 430 to 480 ms over off at the median against a never-answering collector (cli#263),
   over the budget below. So with `http/protobuf` the process sends the collector an empty trace export as it starts
   (a valid OTLP request that records nothing; any HTTP answer counts, over `UntracedHttp`). At exit, a collector that
-  has not answered it is waited for only until the deadline counted from start-up, and one that could not be reached
-  not at all. A collector that answered gets the whole deadline from exit, as before. With `grpc` nothing is asked and
+  has not answered it yet is waited for until the deadline counted from start-up or half the deadline from exit,
+  whichever is later (a first request on a slow Windows runner took 150 to 230 ms by itself), and one that could not be
+  reached not at all. A collector that answered gets the whole deadline from exit, as before. With `grpc` nothing is asked and
   the whole deadline applies.
 
 ### The hook cost budget
