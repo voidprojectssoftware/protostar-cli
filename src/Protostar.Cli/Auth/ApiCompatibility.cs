@@ -116,6 +116,7 @@ internal static class RegistryCapability
         MemoryPulledCopies => "listing the machines that pulled memory",
         SessionDelete => "deleting sessions",
         MemoryDelete => "deleting memory",
+        ConfigSnapshots => "backing up harness setups",
         _ => capability,
     };
 }

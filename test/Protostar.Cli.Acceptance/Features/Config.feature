@@ -15,7 +15,7 @@ Feature: Backing up this machine's Claude Code setup
     Given I am signed in to a registry whose capabilities are "skills,sessions"
     When I run protostar with "config push --registry {registry}"
     Then the exit code is 1
-    And the output contains "too old"
+    And the output contains "too old for backing up harness setups"
     And the registry was asked only for its capabilities
 
   Scenario: Listing needs a sign-in
