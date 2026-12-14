@@ -90,35 +90,20 @@ public sealed class OtlpConnectionsTests
     }
 
     [Fact]
-    public async Task A_collector_slow_to_answer_the_probe_still_gets_the_span_when_it_answers_within_half_a_deadline_of_exit()
+    public async Task A_probe_waits_for_a_collector_that_answers_after_the_deadline()
     {
         // cli#302: on a loaded Windows runner the probe's connection was made 300 to 650 ms after it was asked. A probe
-        // that gave up at the deadline counted the collector as gone, and the hook dropped its span at exit.
-        var deadline = TimeSpan.FromSeconds(2);
+        // that gave up at the deadline counted the collector as gone, and the hook dropped its span at exit; one still
+        // pending gets half a deadline from exit (CliTelemetryTests), which on that runner was enough.
+        var deadline = TimeSpan.FromMilliseconds(300);
         await using var receiver = await Receiver.Start(holdTheProbe: true);
-        var started = Stopwatch.StartNew();
-        var session = TelemetryPipeline.Start(new TelemetryEndpoint(receiver.Url, false), deadline, hasRoot: true, isHook: true,
-            OtlpExportProtocol.HttpProtobuf, new OtlpConnections(deadline));
-        session.Begin();
-        session.Ended(0);
+        var asking = TelemetryPipeline.Probe(new OtlpConnections(deadline), new TelemetryEndpoint(receiver.Url, false));
 
-        // Exit once the deadline from start-up has passed, the probe still unanswered: half a deadline from exit is left,
-        // and the collector answers the probe 200 ms into it.
-        var wait = deadline + TimeSpan.FromMilliseconds(200) - started.Elapsed;
-        if (wait > TimeSpan.Zero)
-            await Task.Delay(wait);
-        // What the collector had when the process would be gone: the batch thread dies with it.
-        var exiting = Task.Run(() =>
-        {
-            session.Dispose();
-            return receiver.Requests;
-        });
-        await Task.Delay(200);
+        await Task.Delay(deadline * 3);
+        Assert.False(asking.IsCompleted, "The probe gave up while the collector was still there.");
         receiver.AnswerTheProbe();
-        var atExit = await exiting;
 
-        Assert.True(atExit.Any(r => r.Path == "/v1/traces" && r.Bytes > 0),
-            $"No span by exit; exited {started.Elapsed.TotalMilliseconds:0} ms after start-up; {receiver.Connections} connections; requests: {string.Join(", ", atExit)}.");
+        Assert.True(await asking.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
     // Counts how many times it is disposed, passing requests on to a real pool when it has one.
