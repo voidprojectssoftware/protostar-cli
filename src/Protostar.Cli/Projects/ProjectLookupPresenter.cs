@@ -20,7 +20,7 @@ internal static class ProjectLookupPresenter
     {
         var (code, message) = outcome == NameLookupOutcome.Ambiguous
             ? (MemoryJson.AmbiguousProject, $"'{project}' matches more than one project. Give its name or id.")
-            : (SessionsJson.NotFound, $"No project matches '{project}'. Run `protostar project list` to see your projects.");
+            : (SessionsJson.NotFound, $"No project matches '{project}'. Run `protostar projects list` to see your projects.");
         if (json)
         {
             var listed = new JsonArray([.. candidates.Select(c => (JsonNode)new JsonObject { ["id"] = c.Id, ["name"] = c.Name, ["origin"] = c.Origin })]);

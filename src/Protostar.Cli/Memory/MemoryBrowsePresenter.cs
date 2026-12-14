@@ -20,7 +20,7 @@ internal static class MemoryBrowsePresenter
         {
             return refused == NameLookupOutcome.Ambiguous
                 ? ShowError(MemoryJson.AmbiguousProject, $"'{request.Project}' matches more than one project. Give its name or id.", result.Candidates, json)
-                : ShowError(SessionsJson.NotFound, $"No project matches '{request.Project}'. Run `protostar project list` to see your projects.", result.Candidates, json);
+                : ShowError(SessionsJson.NotFound, $"No project matches '{request.Project}'. Run `protostar projects list` to see your projects.", result.Candidates, json);
         }
 
         var failure = SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog);
