@@ -1030,6 +1030,11 @@ version. Secret values never leave the machine: only their names do, and `config
 commands that use the registry need one that lists the `config-snapshots` capability, refuse one that lists none, and take `--registry <URL>`. With a read-only
 access token, only `list`, `show`, `diff` and `pull` work, and `secrets`, which asks no registry.
 
+A **named configuration**, such as `global`, belongs to no machine. It starts as a copy of a machine's snapshot or as a
+document a person or an agent wrote, is versioned like a snapshot, and is applied to any machine with `configs pull NAME`.
+A bare name is always a configuration and a machine is always `--machine`, so a configuration may share a machine's
+name. The commands about them need a registry that lists the `configurations` capability and name it when it does not.
+
 What a snapshot holds, from Claude Code's files:
 
 | Entry | From | Rule |
@@ -1083,17 +1088,67 @@ $ protostar configs push
 ### `protostar configs list`
 
 List every machine's snapshot: the machine, its operating system, the version and how many entries it has. This machine
-is marked. `--json` prints [one record per snapshot](json-output.md#config-list-and-config-show).
+is marked. Then the named configurations, with their version and entries; a registry without them lists snapshots only.
+`--json` prints [one record per snapshot and per configuration](json-output.md#config-list-and-config-show).
 
-### `protostar configs show --machine <MACHINE>`
+### `protostar configs show <NAME> | --machine <MACHINE>`
 
-Show a machine's snapshot, entry by entry, with held-back values as `held back` and secrets redacted. `MACHINE` is a
-name or an id, as `list` shows them; a name more than one machine has is refused, with their ids. `--version N` shows an
-earlier version. `--json` prints the [document](json-output.md#config-list-and-config-show).
+Show a named configuration, or a machine's snapshot, entry by entry, with held-back values as `held back` and secrets
+redacted. A configuration copied from a machine says which, and which version. `MACHINE` is a name or an id, as `list`
+shows them; a name more than one machine has is refused, with their ids. `--version N` shows an earlier version.
+`--json` prints the [document](json-output.md#config-list-and-config-show).
 
-### `protostar configs diff --machine <MACHINE> [--machine <MACHINE>]`
+### `protostar configs create <NAME> --from-machine <MACHINE> | --from <FILE>` {#config-create}
 
-Compare two machines' snapshots, or, with one `--machine`, that machine's snapshot with this machine's setup as it is now.
+Make a named configuration. With `--from-machine`, the registry copies that machine's current snapshot as it stores it;
+later pushes from that machine do not change the copy. With `--from FILE`, or `--from=-` to read standard input, the
+document is JSON as `configs show --json` prints a document's `document` (format 1, a file's bytes as base64
+`content`). That is how an agent publishes one (registry ADR 0004).
+
+A written document is checked here and sent only as `push` would send it: this machine's home folder becomes `~`, and a
+string or file that looks like a secret is held back. A value where values are never sent, an `env` entry or an MCP
+server's `env` or `headers`, is refused before anything is sent, naming the entry and never repeating the value:
+write each as `{"heldBack": true}` and set it on each machine with `configs secrets`. A name the registry already has
+is refused; change that one with `edit`.
+
+```console
+$ protostar configs create global --from-machine laptop
+✓ Created the configuration global as version 1, 17 entries, copied from laptop's snapshot.
+  Apply it to a machine with `protostar configs pull global`.
+$ cat team.json | protostar configs create team --from=-
+✓ Created the configuration team as version 1, 4 entries.
+  Held back, sent by name only: mcp/github/env/GITHUB_TOKEN (env).
+  Apply it to a machine with `protostar configs pull team`.
+```
+
+### `protostar configs edit <NAME>` {#config-edit}
+
+Download the configuration's current version into a file, open it in your editor (`$VISUAL`, then `$EDITOR`), and
+store what you save as the next version. Held-back values stay as `{"heldBack": true}` markers. A file left unchanged
+sends nothing. `--from FILE` or `--from=-` takes the new document from there instead of an editor, for scripts and
+agents; it is checked as `create` checks one.
+
+The new version is based on the version downloaded. When someone saved a newer one meanwhile, nothing is stored, your
+edit is kept in its file, and the message names the version the registry is at:
+
+```console
+$ protostar configs edit global
+Editing global version 2. Values held back stay as markers; set them on each machine with protostar configs secrets.
+✗ Not saved: the registry moved on to version 3 while you were editing version 2, and an edit never overwrites it.
+Your edit is kept at /tmp/protostar-edit-…/global.json
+Run `protostar configs edit global` again, and copy your changes across from the kept file.
+```
+
+### `protostar configs rename <OLD> <NEW>`
+
+Rename a named configuration. Its versions stay. The old name is remembered, so a later edit or delete of the old name is
+refused with the new one.
+
+### `protostar configs diff <A> [<B>]`
+
+Each side is a named configuration, or a machine's snapshot with `--machine <MACHINE>`, compared in the order given:
+`configs diff --machine desktop global` puts desktop on the left. Compare two sides, or, with one, that side with this
+machine's setup as it is now.
 This machine's side is read from disk and built as `push` builds it, values held back, and sent only to be compared: the
 registry stores nothing, so the snapshot's version does not change. The registry decides what differs, the same way for
 every client (it needs the `config-diff` capability). A read-only access token may diff.
@@ -1136,9 +1191,11 @@ Different:
 | `--harness-home <DIR>` | Read this machine's setup from this folder instead of `~/.claude`, when it is a side. |
 | `--json` | Print the [registry's comparison](json-output.md#config-diff). |
 
-### `protostar configs pull --machine <MACHINE>` {#config-pull}
+### `protostar configs pull <NAME> | --machine <MACHINE>` {#config-pull}
 
-Apply another machine's setup to this one. It first shows every entry it would add, change or remove, the conflicts, and
+Apply a named configuration, or another machine's setup, to this one. Both work the same way; below, "the other
+machine" is the configuration when one is named, and its pulls are recorded by the configuration's id, so a rename
+keeps the record. It first shows every entry it would add, change or remove, the conflicts, and
 what it cannot write, then asks. Nothing is written before you answer. It overlays: an entry only this machine has is kept.
 The registry decides what differs, as for `configs diff` (it needs the `config-diff` capability); this machine decides what
 to do about it, from its own files and its record of earlier pulls. A read-only access token may pull, since nothing is
@@ -1267,10 +1324,12 @@ written. Otherwise it exits `0`, values skipped included.
 | `--harness-home <DIR>` | Fill in the setup in this folder instead of `~/.claude`. `.claude.json` is then read, and `claude` run, with this folder as `CLAUDE_CONFIG_DIR`. |
 | `--json` | Print the [missing values' names](json-output.md#config-secrets) and ask nothing. Never prints a value. |
 
-### `protostar configs delete --machine <MACHINE>`
+### `protostar configs delete <NAME> | --machine <MACHINE>`
 
-Delete a machine's snapshot and every version of it, after asking (`--yes` to skip the question). The machine stays
-registered, its own files are not touched, and its next push starts again at version 1.
+Delete a named configuration and every version of it, or a machine's snapshot and every version of it, after asking
+(`--yes` to skip the question). No machine's files are touched. A deleted configuration's name is remembered, so an edit
+of it is refused; creating that name again starts after its last version. A machine stays registered, and its next push
+starts again at version 1.
 
 ## `protostar clusters`
 

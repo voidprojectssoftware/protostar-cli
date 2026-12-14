@@ -66,7 +66,9 @@ internal sealed class ConfigurationDocument
     /// <param name="harness">The harness's id.</param>
     /// <param name="configuration">The setup as read from disk.</param>
     /// <param name="ignoreCase">Match the home folder ignoring case, as on Windows.</param>
-    public static ConfigurationDocument Build(string harness, HarnessConfiguration configuration, bool ignoreCase)
+    /// <param name="heldBackFiles">File entries already held back where they were written, by key, with the pattern type when one was named.</param>
+    public static ConfigurationDocument Build(
+        string harness, HarnessConfiguration configuration, bool ignoreCase, IReadOnlyDictionary<string, string?>? heldBackFiles = null)
     {
         var home = HomePattern(configuration.Home, ignoreCase);
         var entries = new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
@@ -81,6 +83,13 @@ internal sealed class ConfigurationDocument
                 case "env":
                     built["heldBack"] = true;
                     heldBack.Add(new HeldBackValue(entry.Key, "env"));
+                    break;
+
+                case "file" when heldBackFiles?.TryGetValue(entry.Key, out var heldType) == true:
+                    built["heldBack"] = true;
+                    if (heldType is not null)
+                        built["secretType"] = heldType;
+                    heldBack.Add(new HeldBackValue(entry.Key, heldType ?? "file"));
                     break;
 
                 case "file":
@@ -115,6 +124,99 @@ internal sealed class ConfigurationDocument
             ["harness"] = harness,
         };
         return new ConfigurationDocument(harness, canonical, files, heldBack);
+    }
+
+    /// <summary>Builds the document to send from one a person or an agent wrote, normalised as a push is.</summary>
+    /// <param name="sent">The document as written: <c>format</c> 1, <c>harness</c>, and <c>entries</c> as <c>configs show --json</c> prints them.</param>
+    /// <param name="home">This machine's home folder, stored as <c>~</c>.</param>
+    /// <param name="ignoreCase">Match the home folder ignoring case, as on Windows.</param>
+    /// <returns>The document, or why it cannot be sent; nothing in the problem repeats a value.</returns>
+    /// <remarks>
+    /// <para>
+    /// The same rules as <see cref="Build"/>: the home folder becomes <c>~</c>, and a string or file the secret patterns flag is
+    /// held back. One rule is stricter. A value given where a value is never sent (an <c>env</c> entry, an MCP server's
+    /// <c>env</c> or <c>headers</c>) is refused, not quietly dropped: the writer meant to publish it, and the place to put it
+    /// is each machine's own setup, through <c>configs secrets</c>. Write each as <c>{"heldBack": true}</c>.
+    /// </para>
+    /// <para>A file entry carries its bytes as base64 <c>content</c>, or <c>heldBack: true</c> for one kept on each machine.</para>
+    /// </remarks>
+    public static (ConfigurationDocument? Document, string? Problem) FromSent(JsonNode? sent, string home, bool ignoreCase)
+    {
+        if (sent is not JsonObject root)
+            return (null, "The document is not a JSON object.");
+        if (root["format"] is not JsonValue format || !format.TryGetValue<int>(out var number) || number != Format)
+            return (null, $"The document's format must be {Format}.");
+        if (root["harness"]?.GetValueKind() != JsonValueKind.String || root["harness"]!.GetValue<string>() is not { Length: > 0 } harness)
+            return (null, "The document names no harness.");
+        if (root["entries"] is not JsonArray list)
+            return (null, "The document has no entries list.");
+
+        var entries = new List<HarnessConfigurationEntry>();
+        var heldBackFiles = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var item in list)
+        {
+            if (item is not JsonObject entry || entry["key"]?.GetValueKind() != JsonValueKind.String || entry["kind"]?.GetValueKind() != JsonValueKind.String)
+                return (null, "Every entry needs a key and a kind.");
+            var key = entry["key"]!.GetValue<string>();
+            var kind = entry["kind"]!.GetValue<string>();
+            var held = IsHeldBack(entry);
+            switch (kind)
+            {
+                case "env":
+                    if (!held || entry["value"] is not null)
+                        return (null, $"{key} gives a value. An env value is never sent: write it as {{\"heldBack\": true}} and set it on each machine with protostar configs secrets.");
+                    entries.Add(new HarnessConfigurationEntry(key, kind, null));
+                    break;
+
+                case "file" when held:
+                    heldBackFiles[key] = entry["secretType"]?.GetValueKind() == JsonValueKind.String ? entry["secretType"]!.GetValue<string>() : null;
+                    entries.Add(new HarnessConfigurationEntry(key, kind, null));
+                    break;
+
+                case "file":
+                    if (entry["content"]?.GetValueKind() != JsonValueKind.String)
+                        return (null, $"{key} has no content: a file entry carries its bytes as base64 content, or heldBack: true.");
+                    byte[] bytes;
+                    try
+                    {
+                        bytes = Convert.FromBase64String(entry["content"]!.GetValue<string>());
+                    }
+                    catch (FormatException)
+                    {
+                        return (null, $"{key}'s content is not base64.");
+                    }
+
+                    var executable = entry["executable"] is JsonValue x && x.TryGetValue<bool>(out var isExecutable) && isExecutable;
+                    entries.Add(new HarnessConfigurationEntry(key, kind, null, bytes, executable));
+                    break;
+
+                case "mcp-server" when GivenValues(entry["value"]) is { Count: > 0 } given:
+                    return (null, $"{key} gives a value for {string.Join(", ", given)}. An MCP server's env and headers values are never sent: write each as {{\"heldBack\": true}} and set it on each machine with protostar configs secrets.");
+
+                default:
+                    entries.Add(new HarnessConfigurationEntry(key, kind, entry["value"]?.DeepClone()));
+                    break;
+            }
+        }
+
+        if (entries.Select(e => e.Key).Distinct(StringComparer.Ordinal).Count() != entries.Count)
+            return (null, "Two entries have the same key.");
+        return (Build(harness, new HarnessConfiguration(home, entries, []), ignoreCase, heldBackFiles), null);
+    }
+
+    private static bool IsHeldBack(JsonObject node) => node["heldBack"] is JsonValue held && held.TryGetValue<bool>(out var isHeld) && isHeld;
+
+    // The env and headers names of an MCP server's value that carry a value rather than a held-back marker.
+    private static List<string> GivenValues(JsonNode? value)
+    {
+        var given = new List<string>();
+        foreach (var name in new[] { "env", "headers" })
+        {
+            if (value is JsonObject server && server[name] is JsonObject named)
+                given.AddRange(named.Where(p => p.Value is not JsonObject marker || !IsHeldBack(marker)).Select(p => $"{name}/{p.Key}"));
+        }
+
+        return given;
     }
 
     /// <summary>The document to send: <see cref="Json"/> with each file entry's bytes as base64 <c>content</c>.</summary>

@@ -6,14 +6,14 @@ using Protostar.Cli.Registry;
 namespace Protostar.Cli.Configurations;
 
 /// <summary>A planned <c>configs pull</c>: what each entry would become, and what applying it needs.</summary>
-/// <param name="Source">The source machine's snapshot.</param>
+/// <param name="Source">The source: a machine's snapshot or a named configuration.</param>
 /// <param name="Version">The source's version the plan is of.</param>
 /// <param name="ThisMachine">This machine, as the registry's diff named it (its name and operating system).</param>
 /// <param name="Items">Every entry that would change, or that cannot, sorted by key.</param>
 /// <param name="MissingSecrets">Values held back on the source that this machine has none for, for <c>configs secrets</c>.</param>
 /// <param name="Equal">How many entries are already the same here.</param>
 internal sealed record PullPlan(
-    RemoteSnapshot Source, int Version, ConfigDiffSide ThisMachine, IReadOnlyList<ApplyItem> Items, IReadOnlyList<string> MissingSecrets, int Equal)
+    PullSource Source, int Version, ConfigDiffSide ThisMachine, IReadOnlyList<ApplyItem> Items, IReadOnlyList<string> MissingSecrets, int Equal)
 {
     internal required Uri Registry { get; init; }
 
@@ -36,6 +36,13 @@ internal sealed record PullPlan(
         .ToList();
 }
 
+/// <summary>What a pull applies: a machine's snapshot or a named configuration, as the preview names it and the ledger keys it.</summary>
+/// <param name="Name">The machine's or the configuration's name.</param>
+/// <param name="Describe">What it is, after its name in the preview: the machine's system, or "configuration".</param>
+/// <param name="LedgerKey">The ledger's key for it, by id, so a renamed machine or configuration keeps its record.</param>
+/// <param name="Command">The <c>configs pull</c> command that names it, to repeat with <c>--force</c>.</param>
+internal sealed record PullSource(string Name, string Describe, string LedgerKey, string Command);
+
 /// <summary>What <c>configs pull</c> did.</summary>
 /// <param name="Plan">The plan applied.</param>
 /// <param name="Outcomes">One per entry it tried to write or remove.</param>
@@ -47,21 +54,22 @@ internal sealed record ConfigPulled(PullPlan Plan, IReadOnlyList<ConfigurationWr
 internal sealed partial class ConfigurationService
 {
     /// <inheritdoc />
-    public async Task<ConfigRun<PullPlan>> PlanPullAsync(string? registryOption, string? harnessHome, string machine, CancellationToken cancellationToken)
+    public async Task<ConfigRun<PullPlan>> PlanPullAsync(string? registryOption, string? harnessHome, ConfigSide side, CancellationToken cancellationToken)
     {
         if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
             return Refused<PullPlan>(null, "Claude Code was not found on this machine, so there is no setup to apply to.");
         var read = configuration.ReadConfiguration(location);
 
         // Asked first, so a registry too old to diff is refused by name before machines are looked up on it.
-        var ready = await RunAsync(registryOption, write: false, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken, RegistryCapability.ConfigDiff);
+        var capabilities = Capabilities([side]);
+        var ready = await RunAsync(registryOption, write: false, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken, capabilities);
         if (!ready.Ok)
             return new ConfigRun<PullPlan>(default, false, ready.Failure, ready.Detail, ready.Registry, ready.Refusal);
 
-        var found = await FindAsync(registryOption, machine, cancellationToken);
-        if (!found.Ok)
-            return new ConfigRun<PullPlan>(default, false, found.Failure, found.Detail, found.Registry, found.Refusal) { Candidates = found.Candidates };
-        var snapshot = found.Value!;
+        var resolved = await ResolveAsync(registryOption, side, cancellationToken);
+        if (!resolved.Ok)
+            return new ConfigRun<PullPlan>(default, false, resolved.Failure, resolved.Detail, resolved.Registry, resolved.Refusal) { Candidates = resolved.Candidates };
+        var (request, source) = resolved.Value!;
 
         return await RunAsync(registryOption, write: false, async (registry, token) =>
         {
@@ -73,37 +81,49 @@ internal sealed partial class ConfigurationService
 
             // The registry says what differs: this machine as it is now on the left, the source on the right.
             var now = new JsonObject { ["machineId"] = self.Id, ["operatingSystem"] = self.OperatingSystem, ["document"] = document.ToPush() };
-            var diff = await _api.DiffAsync(registry, token, now, new JsonObject { ["machineId"] = snapshot.MachineId }, cancellationToken);
+            var diff = await _api.DiffAsync(registry, token, now, request.DeepClone().AsObject(), cancellationToken);
             if (!diff.Ok)
                 return new ConfigReply<PullPlan>(default, diff.Refusal, false);
 
             // The values to write, of the very version the diff compared. Redacted, so nothing a newer pattern flags is written.
-            var content = await _api.GetSnapshotAsync(registry, token, snapshot.MachineId, diff.Value!.Right.Version, cancellationToken);
+            var version = diff.Value!.Right.Version;
+            ConfigReply<JsonObject> content;
+            if (side.Machine is not null)
+            {
+                var snapshot = await _api.GetSnapshotAsync(registry, token, request["machineId"]!.GetValue<Guid>(), version, cancellationToken);
+                content = new ConfigReply<JsonObject>(snapshot.Value?.Document, snapshot.Refusal, snapshot.Ok);
+            }
+            else
+            {
+                var named = await _api.GetConfigurationAsync(registry, token, side.Name!, version, redacted: true, cancellationToken);
+                content = new ConfigReply<JsonObject>(named.Value?.Document, named.Refusal, named.Ok);
+            }
+
             if (!content.Ok)
                 return new ConfigReply<PullPlan>(default, content.Refusal, false);
 
-            var source = ConfigApply.Entries(content.Value!.Document);
+            var entries = ConfigApply.Entries(content.Value!);
             var here = ConfigApply.Entries(JsonNode.Parse(document.Json)!.AsObject());
             var raw = read.Entries.Concat(local.Entries).GroupBy(e => e.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            var ledger = _ledger.Get(registry, location.ConfigDir, LedgerSource(snapshot));
-            var planned = ConfigApply.Plan(diff.Value, source, here, raw, ledger, read.Home, snapshot.MachineName);
+            var ledger = _ledger.Get(registry, location.ConfigDir, source.LedgerKey);
+            var planned = ConfigApply.Plan(diff.Value, entries, here, raw, ledger, read.Home, source.Name);
 
             var placed = await PlaceLocalServersAsync(registry, token, self.Id, read, planned.Items, cancellationToken);
             if (placed.Refusal is not null)
                 return new ConfigReply<PullPlan>(default, placed.Refusal, false);
 
-            var plan = new PullPlan(snapshot, content.Value.Version, diff.Value.Left, placed.Value!, planned.MissingSecrets, diff.Value.Equal)
+            var plan = new PullPlan(source, version!.Value, diff.Value.Left, placed.Value!, planned.MissingSecrets, diff.Value.Equal)
             {
                 Registry = registry,
                 Location = location,
                 Home = read.Home,
                 Harness = configuration,
-                SourceEntries = source,
+                SourceEntries = entries,
                 HereEntries = here,
                 Ledger = ledger,
             };
             return new ConfigReply<PullPlan>(plan, null, true);
-        }, cancellationToken, RegistryCapability.ConfigDiff);
+        }, cancellationToken, capabilities);
     }
 
     /// <inheritdoc />
@@ -114,16 +134,14 @@ internal sealed partial class ConfigurationService
 
         var done = outcomes.Where(o => o.Done).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
         var written = ConfigApply.WrittenHashes(Harness, plan.Home, chosen.Where(i => done.Contains(i.Key)).Select(i => i.Write!), OperatingSystem.IsWindows());
-        var record = ConfigApply.Ledger(plan.Source.MachineName, plan.Version, DateTimeOffset.UtcNow, plan.SourceEntries, plan.HereEntries, written, plan.Ledger) with
+        var record = ConfigApply.Ledger(plan.Source.Name, plan.Version, DateTimeOffset.UtcNow, plan.SourceEntries, plan.HereEntries, written, plan.Ledger) with
         {
             HeldBack = ConfigSecrets.HeldBackIn(plan.SourceEntries, key =>
                 plan.Items.FirstOrDefault(i => i.Key == key)?.Write?.Folder ?? plan.Ledger?.HeldBack.FirstOrDefault(h => h.Key == key && h.Folder is not null)?.Folder),
         };
-        var recorded = _ledger.Record(plan.Registry, plan.Location.ConfigDir, LedgerSource(plan.Source), record);
+        var recorded = _ledger.Record(plan.Registry, plan.Location.ConfigDir, plan.Source.LedgerKey, record);
         return new ConfigPulled(plan, outcomes, recorded, force, flagged);
     }
-
-    private static string LedgerSource(RemoteSnapshot snapshot) => $"machine:{snapshot.MachineId:D}";
 
     // A local-scope server (mcp/PROJECT/NAME) is written by `claude mcp ... --scope local` run in a checkout of its project.
     // The checkouts are the folders Claude Code has been used in; the registry says which project each is in. One with no

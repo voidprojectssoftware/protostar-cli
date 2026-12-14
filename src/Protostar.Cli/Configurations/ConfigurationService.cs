@@ -29,27 +29,27 @@ internal interface IConfigurationService
     /// <summary>Finds the snapshot <paramref name="machine"/> names, so a delete can say what it is about to delete.</summary>
     Task<ConfigRun<RemoteSnapshot>> FindAsync(string? registry, string machine, CancellationToken cancellationToken);
 
-    /// <summary>The registry's comparison of two machines' snapshots, or of one machine's snapshot with this machine as it is now.</summary>
+    /// <summary>The registry's comparison of two sides, each a machine's snapshot or a named configuration, or of one side with this machine as it is now.</summary>
     /// <param name="registry">The <c>--registry</c> option.</param>
     /// <param name="harnessHome">The <c>--harness-home</c> option, read when this machine is a side.</param>
-    /// <param name="machines">One or two machines, by name or id, as <c>--machine</c> gives them; with one, this machine's files as they are now are the other side.</param>
+    /// <param name="sides">One or two sides in the order given; with one, this machine's files as they are now are the other side.</param>
     /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <remarks>
     /// This machine's side is built as <see cref="PushAsync"/> builds it, values held back, and sent only to be compared: the
     /// registry stores nothing. The registry decides what differs (ADR 0007); this only gathers the sides.
     /// </remarks>
-    Task<ConfigRun<ConfigDiff>> DiffAsync(string? registry, string? harnessHome, IReadOnlyList<string> machines, CancellationToken cancellationToken);
+    Task<ConfigRun<ConfigDiff>> DiffAsync(string? registry, string? harnessHome, IReadOnlyList<ConfigSide> sides, CancellationToken cancellationToken);
 
-    /// <summary>What pulling <paramref name="machine"/>'s snapshot onto this machine would do, entry by entry; writes nothing.</summary>
+    /// <summary>What pulling <paramref name="source"/> onto this machine would do, entry by entry; writes nothing.</summary>
     /// <param name="registry">The <c>--registry</c> option.</param>
     /// <param name="harnessHome">The <c>--harness-home</c> option: the setup to apply to.</param>
-    /// <param name="machine">The source machine, by name or id, as <c>--machine</c> gives it.</param>
+    /// <param name="source">A machine's snapshot, or a named configuration.</param>
     /// <param name="cancellationToken">Cancels the planning.</param>
     /// <remarks>
     /// The registry's diff of this machine as it is now with the source decides what differs (ADR 0007); the plan adds this
     /// machine's ledger and its own files (<see cref="ConfigApply"/>). Every registry call happens here, so applying needs none.
     /// </remarks>
-    Task<ConfigRun<PullPlan>> PlanPullAsync(string? registry, string? harnessHome, string machine, CancellationToken cancellationToken);
+    Task<ConfigRun<PullPlan>> PlanPullAsync(string? registry, string? harnessHome, ConfigSide source, CancellationToken cancellationToken);
 
     /// <summary>Writes what <paramref name="plan"/> chose and records it in the ledger.</summary>
     /// <param name="plan">The plan, as shown.</param>
@@ -73,6 +73,41 @@ internal interface IConfigurationService
 
     /// <summary>Deletes the snapshot of <paramref name="machineId"/> with its history; the machine stays.</summary>
     Task<ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken);
+
+    /// <summary>Every machine's snapshot, and the named configurations when the registry has them.</summary>
+    Task<ConfigRun<ConfigListing>> ListAllAsync(string? registry, CancellationToken cancellationToken);
+
+    /// <summary>One named configuration, redacted.</summary>
+    Task<ConfigRun<ConfigurationContent>> ShowConfigurationAsync(string? registry, string name, int? version, CancellationToken cancellationToken);
+
+    /// <summary>Finds the named configuration <paramref name="name"/>, so a delete can say what it is about to delete.</summary>
+    /// <param name="registry">The <c>--registry</c> option.</param>
+    /// <param name="name">The configuration's name.</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    /// <param name="write">Refuse a read-only token first, for a lookup before a change, so nothing is asked that cannot follow.</param>
+    Task<ConfigRun<RemoteConfiguration>> FindConfigurationAsync(string? registry, string name, CancellationToken cancellationToken, bool write = false);
+
+    /// <summary>Creates the named configuration <paramref name="name"/> as a copy of a machine's snapshot, or from a document.</summary>
+    /// <param name="registry">The <c>--registry</c> option.</param>
+    /// <param name="name">The new configuration's name; refused when the registry has one by that name.</param>
+    /// <param name="fromMachine">A machine, by name or id, whose current snapshot the registry copies; <c>null</c> with <paramref name="document"/>.</param>
+    /// <param name="document">A document's bytes, as <c>--from</c> read them; normalised here as a push is (<see cref="ConfigurationDocument.FromSent"/>).</param>
+    /// <param name="cancellationToken">Cancels the create.</param>
+    Task<ConfigRun<ConfigSaved>> CreateAsync(string? registry, string name, string? fromMachine, byte[]? document, CancellationToken cancellationToken);
+
+    /// <summary>Downloads the stored document of <paramref name="name"/> into a draft, ready for the editor.</summary>
+    /// <remarks>The stored document, never the redacted one, which would save markers over real values (ADR 0002).</remarks>
+    Task<ConfigRun<ConfigurationDraft>> StartEditAsync(string? registry, string name, CancellationToken cancellationToken);
+
+    /// <summary>Sends the edited draft as the next version, based on the version downloaded, unless it is unchanged.</summary>
+    /// <remarks>A refusal (stale, renamed, deleted, a secret) keeps the draft for the presenter to name.</remarks>
+    Task<ConfigRun<ConfigSaved>> FinishEditAsync(string? registry, ConfigurationDraft draft, CancellationToken cancellationToken);
+
+    /// <summary>Renames a named configuration; its versions stay, and the old name is remembered.</summary>
+    Task<ConfigRun<bool>> RenameAsync(string? registry, string name, string newName, CancellationToken cancellationToken);
+
+    /// <summary>Deletes a named configuration with every version; no machine's files change.</summary>
+    Task<ConfigRun<bool>> DeleteConfigurationAsync(string? registry, string name, CancellationToken cancellationToken);
 }
 
 /// <summary>The outcome of a <c>configs</c> command.</summary>
@@ -189,10 +224,10 @@ internal sealed partial class ConfigurationService : IConfigurationService
     }
 
     /// <inheritdoc />
-    public async Task<ConfigRun<ConfigDiff>> DiffAsync(string? registryOption, string? harnessHome, IReadOnlyList<string> machines, CancellationToken cancellationToken)
+    public async Task<ConfigRun<ConfigDiff>> DiffAsync(string? registryOption, string? harnessHome, IReadOnlyList<ConfigSide> sides, CancellationToken cancellationToken)
     {
         HarnessConfiguration? read = null;
-        if (machines.Count == 1)
+        if (sides.Count == 1)
         {
             if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
                 return Refused<ConfigDiff>(null, "Claude Code was not found on this machine, so there is no setup to compare.");
@@ -200,24 +235,25 @@ internal sealed partial class ConfigurationService : IConfigurationService
         }
 
         // Asked first, so a registry too old to diff is refused by name before machines are looked up on it.
-        var ready = await RunAsync(registryOption, write: false, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken, RegistryCapability.ConfigDiff);
+        var capabilities = Capabilities(sides);
+        var ready = await RunAsync(registryOption, write: false, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken, capabilities);
         if (!ready.Ok)
             return new ConfigRun<ConfigDiff>(default, false, ready.Failure, ready.Detail, ready.Registry, ready.Refusal);
 
-        var sides = new List<RemoteSnapshot>();
-        foreach (var machine in machines)
+        var requests = new List<JsonObject>();
+        foreach (var side in sides)
         {
-            var found = await FindAsync(registryOption, machine, cancellationToken);
-            if (!found.Ok)
-                return new ConfigRun<ConfigDiff>(default, false, found.Failure, found.Detail, found.Registry, found.Refusal) { Candidates = found.Candidates };
-            sides.Add(found.Value!);
+            var resolved = await ResolveAsync(registryOption, side, cancellationToken);
+            if (!resolved.Ok)
+                return new ConfigRun<ConfigDiff>(default, false, resolved.Failure, resolved.Detail, resolved.Registry, resolved.Refusal) { Candidates = resolved.Candidates };
+            requests.Add(resolved.Value!.Request);
         }
 
         return await RunAsync(registryOption, write: false, async (registry, token) =>
         {
-            var left = new JsonObject { ["machineId"] = sides[0].MachineId };
+            var left = requests[0].DeepClone().AsObject();
             if (read is null)
-                return await _api.DiffAsync(registry, token, left, new JsonObject { ["machineId"] = sides[1].MachineId }, cancellationToken);
+                return await _api.DiffAsync(registry, token, left, requests[1].DeepClone().AsObject(), cancellationToken);
 
             var machine = _machine.Get();
             var built = await BuildAsync(registry, token, machine.Id, read, cancellationToken);
@@ -228,7 +264,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
             // and a diff registers nothing.
             var now = new JsonObject { ["machineId"] = machine.Id, ["operatingSystem"] = machine.OperatingSystem, ["document"] = built.Value!.Document.ToPush() };
             return await _api.DiffAsync(registry, token, left, now, cancellationToken);
-        }, cancellationToken, RegistryCapability.ConfigDiff);
+        }, cancellationToken, capabilities);
     }
 
     // This machine's document as a push sends it: local-scope MCP servers placed by project, values held back, home as ~.
@@ -315,7 +351,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
 
     // write: a read-only access token is refused here, before anything is read from or sent to the registry.
     private async Task<ConfigRun<T>> RunAsync<T>(
-        string? registryOption, bool write, Func<Uri, string, Task<ConfigReply<T>>> call, CancellationToken cancellationToken, string capability = RegistryCapability.ConfigSnapshots)
+        string? registryOption, bool write, Func<Uri, string, Task<ConfigReply<T>>> call, CancellationToken cancellationToken, params string[] capabilities)
     {
         Uri registry;
         try
@@ -334,7 +370,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
             return new ConfigRun<T>(default, false, SessionSyncFailure.ReadOnlyToken, null, registry, null);
 
         // Strict: a registry that lists no capabilities is older than snapshots, and its answer to a push could not be trusted.
-        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, capability);
+        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, capabilities.Length > 0 ? capabilities : [RegistryCapability.ConfigSnapshots]);
         if (!check.Ok)
             return new ConfigRun<T>(default, false, SessionSyncService.CheckFailure(check), check.Detail, registry, null);
 

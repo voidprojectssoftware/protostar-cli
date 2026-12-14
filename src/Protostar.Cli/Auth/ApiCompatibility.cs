@@ -88,6 +88,7 @@ internal static class RegistryCapability
     public const string MemoryStandIn = "memory-stand-in";
     public const string ConfigDiff = "config-diff";
     public const string MemoryFileIds = "memory-file-ids";
+    public const string Configurations = "configurations";
 
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
@@ -123,6 +124,7 @@ internal static class RegistryCapability
         MemoryStandIn => "backing up memory nobody can place",
         ConfigDiff => "comparing harness setups",
         MemoryFileIds => "naming memory files by id",
+        Configurations => "named configurations",
         _ => capability,
     };
 }

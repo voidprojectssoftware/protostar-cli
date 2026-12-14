@@ -53,6 +53,51 @@ internal sealed partial class RegistryApi : IConfigurationApi
         return await SendConfigAsync(request, (_, _) => Task.FromResult(true), cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<ConfigReply<ConfigurationList>> ListConfigurationsAsync(Uri registry, string accessToken, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Get, registry, $"/v1/configurations?harness={ClaudeCode}", accessToken);
+        return await SendConfigAsync(request, ReadConfigAsync<ConfigurationList>, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ConfigReply<ConfigurationContent>> GetConfigurationAsync(
+        Uri registry, string accessToken, string name, int? version, bool redacted, CancellationToken cancellationToken)
+    {
+        var query = $"?harness={ClaudeCode}&redacted={(redacted ? "true" : "false")}" + (version is { } v ? $"&version={v}" : "");
+        using var request = Request(HttpMethod.Get, registry, $"/v1/configurations/{Uri.EscapeDataString(name)}/content{query}", accessToken);
+        return await SendConfigAsync(request, ReadConfigAsync<ConfigurationContent>, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ConfigReply<ConfigurationPushed>> PushConfigurationAsync(
+        Uri registry, string accessToken, string name, int baseVersion, JsonObject? document, Guid? fromMachine, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Post, registry, "/v1/configurations", accessToken);
+        var body = new JsonObject { ["name"] = name, ["harness"] = ClaudeCode, ["baseVersion"] = baseVersion };
+        if (document is not null)
+            body["document"] = document;
+        if (fromMachine is { } machine)
+            body["fromMachine"] = new JsonObject { ["machineId"] = machine };
+        request.Content = JsonContent.Create(body);
+        return await SendConfigAsync(request, ReadConfigAsync<ConfigurationPushed>, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ConfigReply<bool>> RenameConfigurationAsync(Uri registry, string accessToken, string name, string newName, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Post, registry, $"/v1/configurations/{Uri.EscapeDataString(name)}/rename?harness={ClaudeCode}", accessToken);
+        request.Content = JsonContent.Create(new JsonObject { ["newName"] = newName });
+        return await SendConfigAsync(request, (_, _) => Task.FromResult(true), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ConfigReply<bool>> DeleteConfigurationAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Delete, registry, $"/v1/configurations/{Uri.EscapeDataString(name)}?harness={ClaudeCode}", accessToken);
+        return await SendConfigAsync(request, (_, _) => Task.FromResult(true), cancellationToken);
+    }
+
     private static async Task<T> ReadConfigAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken) =>
         await response.Content.ReadFromJsonAsync<T>(TranscriptJson.Options, cancellationToken) ?? throw new JsonException("Empty response.");
 
@@ -69,7 +114,12 @@ internal sealed partial class RegistryApi : IConfigurationApi
             var problem = response.Content.Headers.ContentType?.MediaType == "application/problem+json"
                 ? await response.Content.ReadFromJsonAsync<ConfigProblem>(TranscriptJson.Options, cancellationToken)
                 : null;
-            return new ConfigReply<T>(default, new ConfigRefusal(problem?.Type, problem?.Title ?? Describe(response.StatusCode), problem?.Secrets), false);
+            var refusal = new ConfigRefusal(problem?.Type, problem?.Title ?? Describe(response.StatusCode), problem?.Secrets)
+            {
+                CurrentVersion = problem?.CurrentVersion,
+                RenamedTo = problem?.RenamedTo,
+            };
+            return new ConfigReply<T>(default, refusal, false);
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -80,5 +130,5 @@ internal sealed partial class RegistryApi : IConfigurationApi
 
     private sealed record SnapshotList(IReadOnlyList<RemoteSnapshot> Snapshots);
 
-    private sealed record ConfigProblem(string? Type, string? Title, IReadOnlyList<RefusedSecret>? Secrets);
+    private sealed record ConfigProblem(string? Type, string? Title, IReadOnlyList<RefusedSecret>? Secrets, int? CurrentVersion, string? RenamedTo);
 }

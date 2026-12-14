@@ -38,7 +38,7 @@ Four rules hold everywhere:
 2. **`delete` never deletes a local file.** The registry remembers the delete, so no push brings the item back by
    accident.
 3. **A name means what it means to `push` today:** a skill's or agent's name, a memory file's path in its project, a
-   session's id or a unique start of it, a machine for configuration, a cluster's name.
+   session's id or a unique start of it, a configuration's name (or `--machine M` for a machine's snapshot), a cluster's name.
 4. **Only `delete` and `config pull` ask first.** Scripts answer with `--yes`.
 
 ### The verb table
@@ -47,14 +47,14 @@ Four rules hold everywhere:
 
 | Verb | `skills` | `agents` | `memory` | `sessions` | `config` (planned, E4) | `cluster` (planned, E9) |
 |---|---|---|---|---|---|---|
-| `list` | `skills list`: both. Replaces `remote` | `agents list`: both. Replaces `remote` | `memory list`: both. New | `sessions list`: both. Exists | `config list`: registry, one snapshot per machine | `cluster list`: registry |
-| `show` | `skills show NAME`: registry. New | `agents show NAME`: registry. New | `memory show PATH`: registry. New | `sessions show ID`: registry. Exists | `config show MACHINE`: registry | `cluster show NAME`: registry |
-| `create` | `skills create NAME`: both. New | `agents create NAME`: both. New | `memory create PATH`: both. New | Absent (a) | Absent (b) | `cluster create NAME`: registry |
-| `edit` | `skills edit NAME`: both. New | `agents edit NAME`: both. New | `memory edit PATH`: both. New | Absent (a) | Absent (b) | Absent (c) |
-| `rename` | `skills rename OLD NEW`: both. Exists | `agents rename OLD NEW`: both. Exists | Absent (d) | Absent (a) | Absent (b) | `cluster rename OLD NEW`: registry |
-| `delete` | `skills delete NAME`: registry. Exists | `agents delete NAME`: registry. Exists | `memory delete PATH`: registry. New, see question 2 | `sessions delete ID`: registry. New, decided (question 1) | `config delete MACHINE`: registry | `cluster delete NAME`: registry, never its members |
+| `list` | `skills list`: both. Replaces `remote` | `agents list`: both. Replaces `remote` | `memory list`: both. New | `sessions list`: both. Exists | `config list`: registry, one snapshot per machine and the named configurations | `cluster list`: registry |
+| `show` | `skills show NAME`: registry. New | `agents show NAME`: registry. New | `memory show PATH`: registry. New | `sessions show ID`: registry. Exists | `config show NAME` or `--machine M`: registry | `cluster show NAME`: registry |
+| `create` | `skills create NAME`: both. New | `agents create NAME`: both. New | `memory create PATH`: both. New | Absent (a) | `config create NAME`: registry, from `--from-machine M` or `--from FILE` (story 4.8); absent for a snapshot (b) | `cluster create NAME`: registry |
+| `edit` | `skills edit NAME`: both. New | `agents edit NAME`: both. New | `memory edit PATH`: both. New | Absent (a) | `config edit NAME`: registry (story 4.8); absent for a snapshot (b) | Absent (c) |
+| `rename` | `skills rename OLD NEW`: both. Exists | `agents rename OLD NEW`: both. Exists | Absent (d) | Absent (a) | `config rename OLD NEW`: registry (story 4.8); absent for a snapshot (b) | `cluster rename OLD NEW`: registry |
+| `delete` | `skills delete NAME`: registry. Exists | `agents delete NAME`: registry. Exists | `memory delete PATH`: registry. New, see question 2 | `sessions delete ID`: registry. New, decided (question 1) | `config delete NAME` or `--machine M`: registry | `cluster delete NAME`: registry, never its members |
 | `push` | `skills push`: local to registry. Exists | `agents push`: local to registry. Exists | `memory push`: local to registry. Exists | `sessions push`: local to registry. Exists | `config push`: local to registry (story 4.1) | Absent (e) |
-| `pull` | `skills pull`: registry to local. Exists | `agents pull`: registry to local. Exists | `memory pull`: registry to local. Exists | Absent (f) | `config pull MACHINE`: registry to local (story 4.3) | Absent (e) |
+| `pull` | `skills pull`: registry to local. Exists | `agents pull`: registry to local. Exists | `memory pull`: registry to local. Exists | Absent (f) | `config pull NAME` or `--machine M`: registry to local (stories 4.3, 4.8) | Absent (e) |
 | `dismiss` | `skills dismiss NAME`: local. Exists | `agents dismiss NAME`: local. Exists | Absent (g) | Absent (g) | Absent (g) | Absent (g) |
 | `status` | Absent (h) | Absent (h) | `memory status`: local. Exists | `sessions status`: local, and the registry with `--verify`. Exists | Absent (h) | Absent (h) |
 
@@ -63,6 +63,9 @@ Why each one is absent:
 - **(a) A session is a record of what happened.** The harness writes it, and a hand-made or changed one would no
   longer be evidence. Its title comes from the transcript.
 - **(b) A snapshot is a copy of one machine's real files.** Change the files and push. It is named by its machine.
+  A named configuration (story 4.8, registry ADR 0004) belongs to no machine, so it has `create`, `edit` and
+  `rename`: a bare name is always a configuration and a machine is always `--machine`, so neither reserves names
+  from the other.
 - **(c) A cluster has no file to open.** `cluster add` and `cluster remove` change its members.
 - **(d) A memory file's path belongs to the harness,** and other notes and `MEMORY.md` point at it. Create the new
   file and delete the old one.
