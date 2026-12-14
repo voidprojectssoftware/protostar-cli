@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Spectre.Console;
 
@@ -259,6 +260,8 @@ internal static class SessionShowPresenter
                     notes.Add(new Span("not in the registry", Theme.Muted));
                 if (u.InstalledHere == false)
                     notes.Add(new Span("not installed here", Theme.Warn));
+                else if (u.InstalledHere == true)
+                    notes.Add(new Span("installed here", Theme.Ok));
 
                 Span[] line =
                 [
@@ -273,6 +276,15 @@ internal static class SessionShowPresenter
 
             if (used.Any(u => u.Skill.VersionInferred))
                 _out.Line(new Span("  ? the version in use then, inferred from when the skill's versions were pushed", Theme.Muted));
+
+            // The registry's skills this machine lacks, with the one command that brings them here.
+            var missing = used.Where(u => u is { InstalledHere: false, FromPlugin: false, Skill: { SkillId: not null, Deleted: false } })
+                .Select(u => u.Skill.LookupName).Distinct().ToList();
+            if (missing.Count > 0)
+            {
+                var pull = ShellWord.Line($"protostar skills pull {missing}") ?? "protostar skills pull NAME";
+                _out.Line(new Span("  "), new Span(pull, Theme.Accent), new Span(missing.Count == 1 ? " installs it here." : $" installs the {missing.Count} here.", Theme.Muted));
+            }
         }
 
         // The user's custom agents the session delegated to, aligned as the skills are. Built-in and plugin agent types
