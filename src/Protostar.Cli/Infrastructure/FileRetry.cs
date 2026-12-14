@@ -14,6 +14,27 @@ internal static class FileRetry
     private const int Attempts = 20;
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(100);
 
+    // Told of each refused attempt, on the caller's flow only; null outside a test.
+    private static readonly AsyncLocal<Action?> Refused = new();
+
+    /// <summary>For tests: calls <paramref name="onRefused"/> each time an attempt is refused, before the pause that follows it.</summary>
+    /// <remarks>
+    /// Lets a test release the handle it holds at the moment the refusal it set up has happened, rather than after a
+    /// delay that a loaded machine may stretch past the retries. Applies only to retries on the calling flow, so tests
+    /// running in parallel never see each other's callbacks. Dispose the result to stop.
+    /// </remarks>
+    internal static IDisposable OnRefused(Action onRefused)
+    {
+        var previous = Refused.Value;
+        Refused.Value = onRefused;
+        return new Restore(() => Refused.Value = previous);
+    }
+
+    private sealed class Restore(Action restore) : IDisposable
+    {
+        public void Dispose() => restore();
+    }
+
     /// <summary>Moves <paramref name="source"/> over <paramref name="target"/>, replacing the target if it exists.</summary>
     /// <remarks>The way every temp-file-then-move save puts its file in place, so a reader never sees half a file.</remarks>
     /// <exception cref="IOException">The move still fails after the retries.</exception>
@@ -37,6 +58,7 @@ internal static class FileRetry
             }
             catch (Exception ex) when (left > 1 && ex is IOException or UnauthorizedAccessException && File.Exists(path))
             {
+                Refused.Value?.Invoke();
                 Thread.Sleep(Pause);
             }
         }
