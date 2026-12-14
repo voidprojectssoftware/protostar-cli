@@ -1,5 +1,6 @@
 using Duende.IdentityModel.Client;
 using Duende.IdentityModel.OidcClient;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Auth;
 
@@ -27,6 +28,9 @@ internal static class OidcClientFactory
         {
             Authority = registry.GetLeftPart(UriPartial.Authority),
             ClientId = AuthConstants.ClientId,
+
+            // Sign-in is not part of a command's trace: only RegistryApi's client propagates (ADR 0006).
+            BackchannelHandler = UntracedHttp.Handler(),
             Scope = AuthConstants.Scopes,
             Browser = browser,
             RedirectUri = browser?.RedirectUri ?? string.Empty,
@@ -40,7 +44,7 @@ internal static class OidcClientFactory
             RefreshDiscoveryDocumentForLogin = false,
         };
 
-        using var http = new HttpClient { Timeout = options.BackchannelTimeout };
+        using var http = new HttpClient(UntracedHttp.Handler()) { Timeout = options.BackchannelTimeout };
         DiscoveryDocumentResponse discovery;
         try
         {

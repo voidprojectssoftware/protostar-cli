@@ -3,12 +3,12 @@
 - **Status:** Accepted 2026-12-14. The direction is the owner's (#252); the owner answered the three questions on
   2026-12-14, recorded on #252 and in "Owner decisions" below. Two new questions are under "Open questions".
 - **Date:** 2026-12-14
-- **Issue:** #252 (epic E11). The registry half, and the conventions both programs follow, are registry ADR 0009.
+- **Issue:** #252 (epic E11). The registry half, and the conventions both programs follow, are registry ADR 0011.
   Stories: see "Decomposition".
 
 ## Context
 
-The owner, 2026-12-14 (the full quote is in #252 and registry ADR 0009): "Any action that is taken on a given resource
+The owner, 2026-12-14 (the full quote is in #252 and registry ADR 0011): "Any action that is taken on a given resource
 should be traceable through the world so we know where latency is at, if there is an error, we can see what trace it
 happened in, and logs are organized and structure passed through telemetry as well. Please e2e test the telemetry
 system as well ... The patterns set here should be codified."
@@ -34,7 +34,7 @@ What exists, checked on `main` (CLI 5e81076, registry f1a4adb):
   2.3.1, whose SDK emits spans from `Experimental.ModelContextProtocol` and reads `traceparent` from `params._meta`.
   Standard output is the protocol.
 - **The registry already exports** when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, but has no spans of its own (registry
-  ADR 0009).
+  ADR 0011).
 
 ### What a hook costs today
 
@@ -78,7 +78,7 @@ Skill hook's 230 ms beyond an ignored hook, with no network, is worth a look onc
 ## Decision
 
 The conventions (span names and kinds, `protostar.*` attributes, what may never be recorded, status and error rules,
-log shape) are registry ADR 0009's "Conventions" section, adopted here unchanged. This record adds what is particular
+log shape) are registry ADR 0011's "Conventions" section, adopted here unchanged. This record adds what is particular
 to a CLI.
 
 ### When it is on
@@ -108,7 +108,7 @@ to a CLI.
   depending on how Spectre's pipeline flows the execution context, and lets an exception Spectre's handler sees
   (`config.SetExceptionHandler`) be recorded on it with `RecordFailure` before the exit code is set.
 - **Status:** Error only when the command exits non-zero. A command that reports a refusal and exits 1 is Error at the
-  root, while the registry's spans for that refusal stay Unset (ADR 0009); the root's `protostar.outcome=refused` says
+  root, while the registry's spans for that refusal stay Unset (ADR 0011); the root's `protostar.outcome=refused` says
   which.
 - **`TRACEPARENT` at start-up.** If the process starts with a valid `TRACEPARENT` (and optionally `TRACESTATE`) in its
   environment, the root span's parent is that context. This is how a detached push joins its hook's trace, and how a
@@ -238,7 +238,7 @@ run on Windows.
 
 ## Decomposition
 
-Stories filed with this record, as sub-issues of #252, are listed in registry ADR 0009's "Decomposition", the one
+Stories filed with this record, as sub-issues of #252, are listed in registry ADR 0011's "Decomposition", the one
 table for the epic. The CLI's are 11.6 to 11.9, 11.11 and 11.12:
 
 | Story | Issue | What | Depends on |
@@ -298,4 +298,4 @@ table for the epic. The CLI's are 11.6 to 11.9, 11.11 and 11.12:
 - [otel-net-trace] OpenTelemetry .NET, "Tracing: best practices" (dispose the provider or lose spans): https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/docs/trace/README.md
 - [otel-net-logs] OpenTelemetry .NET, "Logging: best practices": https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/docs/logs/README.md
 - [dotnet-env] `ProcessStartInfo.Environment` (throws when `UseShellExecute` is true): https://learn.microsoft.com/dotnet/api/system.diagnostics.processstartinfo.environment
-- Registry ADR 0009 for the conventions and the remaining references.
+- Registry ADR 0011 for the conventions and the remaining references.

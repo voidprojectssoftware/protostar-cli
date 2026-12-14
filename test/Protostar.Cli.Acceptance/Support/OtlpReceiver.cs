@@ -1,0 +1,137 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+
+namespace Protostar.Cli.Acceptance.Support;
+
+/// <summary>
+/// A loopback OTLP/HTTP endpoint that keeps every export it is sent, or, when black-holed, accepts connections and never
+/// answers, as a collector behind a dropped route does. One per scenario.
+/// </summary>
+/// <remarks>
+/// It does not decode protobuf: a span's name, a log's text and the 16 bytes of a trace id appear in an export as they
+/// are, so a scenario looks for those. What the exports mean in full is the end-to-end test's job (story 11.9).
+/// </remarks>
+public sealed class OtlpReceiver : IDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly List<(string Path, byte[] Body)> _exports = [];
+    private readonly List<TcpClient> _held = [];
+    private bool _blackHoled;
+    private bool _started;
+
+    /// <summary>The endpoint to give <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>.</summary>
+    public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+
+    /// <summary>Each export received: its path (<c>/v1/traces</c>, <c>/v1/logs</c>) and body.</summary>
+    public IReadOnlyList<(string Path, byte[] Body)> Exports
+    {
+        get
+        {
+            lock (_exports)
+                return [.. _exports];
+        }
+    }
+
+    /// <summary>Starts receiving; <paramref name="blackHoled"/> to accept connections and never read or answer them.</summary>
+    public void Start(bool blackHoled = false)
+    {
+        _blackHoled = blackHoled;
+        if (_started)
+            return;
+        _listener.Start();
+        _started = true;
+        _ = Task.Run(AcceptAsync);
+    }
+
+    /// <summary>Whether any export to <paramref name="path"/> holds <paramref name="bytes"/>.</summary>
+    public bool Holds(string path, byte[] bytes) =>
+        Exports.Any(e => e.Path == path && e.Body.AsSpan().IndexOf(bytes) >= 0);
+
+    /// <summary>Whether any export to <paramref name="path"/> holds <paramref name="text"/> in UTF-8.</summary>
+    public bool Holds(string path, string text) => Holds(path, Encoding.UTF8.GetBytes(text));
+
+    private async Task AcceptAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await _listener.AcceptTcpClientAsync(_stop.Token);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+            {
+                return;
+            }
+
+            if (_blackHoled)
+            {
+                lock (_held)
+                    _held.Add(client);
+                continue;
+            }
+
+            _ = Task.Run(() => ReceiveAsync(client));
+        }
+    }
+
+    private async Task ReceiveAsync(TcpClient client)
+    {
+        using (client)
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                var stream = client.GetStream();
+                while (await ReadRequestAsync(stream, timeout.Token) is { } request)
+                {
+                    lock (_exports)
+                        _exports.Add(request);
+                    var head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n";
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes(head), timeout.Token);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException)
+            {
+                // The exporter went away.
+            }
+        }
+    }
+
+    // One HTTP/1.1 request with a Content-Length body; null when the connection closes first. The exporter keeps the
+    // connection open between exports, so this is called until it does.
+    private static async Task<(string, byte[])?> ReadRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
+    {
+        var head = new List<byte>();
+        var one = new byte[1];
+        while (!(head.Count >= 4 && head[^4] == '\r' && head[^3] == '\n' && head[^2] == '\r' && head[^1] == '\n'))
+        {
+            if (await stream.ReadAsync(one, cancellationToken) == 0)
+                return null;
+            head.Add(one[0]);
+        }
+
+        var lines = Encoding.ASCII.GetString([.. head]).Split("\r\n");
+        var path = lines[0].Split(' ') is [_, var target, ..] ? target : "";
+        var length = lines.Select(l => l.Split(':', 2))
+            .Where(p => p.Length == 2 && p[0].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+            .Select(p => int.Parse(p[1].Trim(), System.Globalization.CultureInfo.InvariantCulture))
+            .FirstOrDefault();
+        var body = new byte[length];
+        await stream.ReadExactlyAsync(body, cancellationToken);
+        return (path, body);
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _listener.Stop();
+        lock (_held)
+            foreach (var client in _held)
+                client.Dispose();
+        _stop.Dispose();
+    }
+}

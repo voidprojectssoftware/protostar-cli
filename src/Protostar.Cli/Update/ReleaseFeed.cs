@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Update;
 
@@ -50,7 +51,8 @@ internal sealed partial class ReleaseFeed : IReleaseFeed, IDisposable
     // For one read, not the whole download: a slow connection is fine, a dead one is not.
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly HttpClient _http = new() { Timeout = Timeout.InfiniteTimeSpan };
+    // GitHub is a third party: requests to it carry no trace context and make no spans (ADR 0006).
+    private readonly HttpClient _http = new(UntracedHttp.Handler()) { Timeout = Timeout.InfiniteTimeSpan };
     private readonly RunningBuild _build;
     private readonly Uri _api;
     private readonly Uri _downloads;
