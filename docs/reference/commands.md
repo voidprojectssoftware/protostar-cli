@@ -56,7 +56,8 @@ written into a checkout are untracked files to git. You need not commit them: pr
 
 **Configuration.** Setup names the named configurations and the other machines whose setups are in the registry, then
 backs up this machine's Claude Code setup as its snapshot, unless the access token is read-only (the step then reads
-*skipped*, never *already done*). On a terminal, without `--yes`, when the account has exactly one other machine's
+*skipped*, never *already done*). As `protostar sync` does, it sends nothing when the setup is unchanged since its last
+backup. On a terminal, without `--yes`, when the account has exactly one other machine's
 setup, or one pushed at least 30 days after every other, setup shows what applying it would change here, as
 `configs pull --machine M` does, and asks "Apply old-laptop's settings here?", no by default. A yes writes it before
 the backup, so the backup holds it. With no terminal, with `--yes`, with `--json` or with several setups to choose from,
@@ -106,6 +107,12 @@ The git checkout you run it in always gets its project's memory, from the root o
 any folder inside it, even when you have just cloned it and never opened it in
 your harness. Other checkouts are found from the sessions your harness recorded.
 
+Last, it backs up this machine's Claude Code setup as its [snapshot](#protostar-configs-push), on a **Configuration**
+line. It compares the setup with a fingerprint of its last backup, kept on this machine (the same one the `SessionEnd`
+hook uses), and sends nothing, not even a request, when they match. A cluster never limits it: the snapshot is this
+machine's own record. A new version counts under "Up" as this machine's setup. A registry too old for snapshots is
+listed under "Left out", and with a read-only access token nothing is backed up.
+
 What a run could not cover is listed under "Left out" with the reason, and the
 closing line then does not say the machine is level: a memory folder whose project
 is unknown, a memory file over the size limit, or memory, skills and agents of
@@ -138,9 +145,10 @@ $ protostar sync
   greet: installed v1
 ✓ Agents: already done. Nothing to push or pull.
 ✓ Memory: done. Pushed: 1 backed up.
+✓ Configuration: done. Backed up this machine's Claude Code setup as version 3.
 
 Summary (https://registry.example)
-  Up: 1 memory file.
+  Up: 1 memory file and this machine's setup.
   Down: 2 skills.
 ✓ This machine is level with the registry.
 ```

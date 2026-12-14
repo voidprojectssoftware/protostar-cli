@@ -2,6 +2,7 @@ using Protostar.Cli.Agents;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Setup;
@@ -81,6 +82,11 @@ internal static class SyncPresenter
             steps.Sum(s => s.SkillPush?.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Created) ?? 0),
             steps.Sum(s => s.AgentPush?.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Created) ?? 0),
             steps.Sum(s => s.MemoryPush?.Folders.Sum(f => f.Uploaded + f.Deleted) ?? 0));
+        // This machine's own setup, by name: it is one snapshot, not a count of entries.
+        var setup = steps.Select(s => s.ConfigPush?.Value).FirstOrDefault(p => p is { Created: true });
+        var items = up;
+        if (setup is not null)
+            up = up is null ? "this machine's setup" : $"{up} and this machine's setup";
         var down = Items(
             steps.Sum(s => s.Skills?.Entries.Count(e => e.Status is SkillPullStatus.Installed or SkillPullStatus.Updated or SkillPullStatus.FollowedRename) ?? 0),
             steps.Sum(s => s.AgentPull?.Entries.Count(e => e.Status is AgentPullStatus.Installed or AgentPullStatus.Updated or AgentPullStatus.FollowedRename) ?? 0),
@@ -111,15 +117,17 @@ internal static class SyncPresenter
         // Something moved and nothing is left to the user: the milestone says what, in counts, and what happens next.
         if ((up is not null || down is not null) && failed.Count + decisionCount + notBackedUp.Count + leftOut.Count + kept.Count == 0)
         {
-            var moved = string.Join("; ", new[] { up is null ? null : $"{up} went up", down is null ? null : $"{down} came down" }.OfType<string>());
+            var moved = string.Join("; ", new[] { up is null ? null : $"{up.Replace("this machine's setup", "its setup", StringComparison.Ordinal)} went up", down is null ? null : $"{down} came down" }.OfType<string>());
             return Theme.Milestone(
                 $"This machine {(result.PullOnly ? has : $"is {level}")}: {moved}.",
                 [
                     .. clusterNews,
                     .. result.PullOnly ? new[] { $"Nothing was uploaded, {ReadOnlyToken}" } : [],
-                    up is not null
-                        ? $"Your other machines get {Them(up)} with [{Theme.Accent}]`protostar sync`[/]."
-                        : $"New Claude Code sessions here pick {Them(down!)} up.",
+                    items is not null
+                        ? $"Your other machines get {Them(items)} with [{Theme.Accent}]`protostar sync`[/]."
+                        : setup is not null
+                            ? $"Another machine applies it after a preview with [{Theme.Accent}]`{Markup.Escape(ShellWord.Line($"protostar configs pull --machine {setup.Machine.Name}") ?? "protostar configs pull --machine NAME")}`[/]."
+                            : $"New Claude Code sessions here pick {Them(down!)} up.",
                 ]).ToList();
         }
 
@@ -165,8 +173,16 @@ internal static class SyncPresenter
     private static List<string> LeftOut(IReadOnlyList<SetupStepResult> steps)
     {
         var lines = new List<string>();
-        foreach (var step in steps.Where(s => s.Outcome == SetupOutcome.Skipped))
+        foreach (var step in steps.Where(s => s.Outcome == SetupOutcome.Skipped && s.Skip != SetupSkip.ReadOnlyToken))
         {
+            if (step.Step == SetupStep.Configuration)
+            {
+                lines.Add(step.Skip == SetupSkip.RegistryTooOld
+                    ? "Setup backup: the registry is too old to back up this machine's setup. Update the registry to back it up."
+                    : "Setup backup: Claude Code was not found on this machine, so there is no setup to back up.");
+                continue;
+            }
+
             lines.Add($"{(step.Step == SetupStep.ClusterConfiguration ? "Configuration" : step.Step)}: " + step.Skip switch
             {
                 SetupSkip.RegistryTooOld => "the registry does not support them yet.",

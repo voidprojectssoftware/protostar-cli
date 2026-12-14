@@ -393,14 +393,12 @@ internal static class SetupPresenter
         if (others is { Ok: false })
             return [Problem(others)];
 
-        var backedUp = push?.Value switch
-        {
-            null => "Not backed up: the access token is read-only.",
-            { Created: true } p => $"Backed up this machine's Claude Code setup as version {p.Version}.",
-            var p => $"This machine's Claude Code setup is backed up (version {p.Version}).",
-        };
+        var backedUp = BackedUp(push?.Value);
+        // Sync backs up and lists nothing: applying another setup is setup's and configs pull's to offer.
+        if (others is null)
+            return [backedUp];
         var offered = OfferLines(step.Offer, catalog);
-        var listing = others!.Value!;
+        var listing = others.Value!;
         var named = Named(listing, step.CarriedConfiguration);
         var machines = step.Offer is { Applied: true } offer ? [.. listing.Snapshots.Where(m => m.MachineName != offer.Machine)] : listing.Snapshots;
         if (named.Count + machines.Count == 0)
@@ -460,6 +458,16 @@ internal static class SetupPresenter
             lines.Add($"{Count(plan.MissingSecrets.Count, "secret value")} {name} has {(plan.MissingSecrets.Count == 1 ? "is" : "are")} not set here. Set {(plan.MissingSecrets.Count == 1 ? "it" : "them")} with [{Theme.Accent}]`protostar configs secrets`[/].");
         return lines;
     }
+
+    /// <summary>What a backup of this machine's setup did, in one sentence, for <c>setup</c> and <c>sync</c>.</summary>
+    /// <param name="push">The backup; <c>null</c> when none was tried, with a read-only access token.</param>
+    internal static string BackedUp(ConfigPush? push) => push switch
+    {
+        null => "Not backed up: the access token is read-only.",
+        { Created: true } => $"Backed up this machine's Claude Code setup as version {push.Version}.",
+        { Unchanged: true } => $"This machine's Claude Code setup is unchanged since version {push.Version}, so nothing was sent.",
+        _ => $"This machine's Claude Code setup is backed up (version {push.Version}).",
+    };
 
     /// <summary>Every item in <paramref name="step"/> only the user can settle, each named with its kind, then the commands that settle it.</summary>
     /// <remarks>The closing summary of <c>protostar sync</c>; the Skills and Agents steps list the same items under their own heading.</remarks>

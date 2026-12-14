@@ -81,6 +81,8 @@ internal static class SyncJson
             json["skip"] = Node(step.Skip);
         if (step.ClusterConfiguration is { } applied)
             return ClusterConfiguration(json, applied);
+        if (step.Step == SetupStep.Configuration)
+            return SetupBackup(json, step, catalog);
 
         var (pushed, pulled, problems) = step.Step switch
         {
@@ -128,6 +130,32 @@ internal static class SyncJson
         json["written"] = new JsonArray([.. (applied.Pulled?.Outcomes ?? []).Where(o => o.Done).Select(o => (JsonNode)JsonValue.Create(o.Key))]);
         if (applied.Planned is { Value: null } failed)
             json["problems"] = new JsonArray(JsonValue.Create(failed.Refusal?.Title ?? failed.Detail ?? "The configuration could not be planned."));
+        return json;
+    }
+
+    // This machine's own setup: the snapshot's version, whether this sync made it, and whether anything was sent at all.
+    // Absent with a read-only access token, which skip says.
+    private static JsonObject SetupBackup(JsonObject json, SetupStepResult step, IHarnessCatalog catalog)
+    {
+        if (step.ConfigPush is not { } run)
+            return json;
+        if (run.Value is { } push)
+        {
+            json["snapshot"] = new JsonObject
+            {
+                ["machine"] = push.Machine.Name,
+                ["version"] = push.Version,
+                ["created"] = push.Created,
+                ["sent"] = push.Sent,
+                ["unchanged"] = push.Unchanged,
+                ["entries"] = push.Entries,
+                ["heldBack"] = push.HeldBack.Count,
+            };
+        }
+        else
+        {
+            json["problems"] = new JsonArray(JsonValue.Create(run.Refusal?.Title ?? SessionsPresenter.FailureMessage(run.Failure, run.Detail, run.Registry, catalog) ?? "The setup was not backed up."));
+        }
         return json;
     }
 

@@ -11,7 +11,7 @@ namespace Protostar.Cli.Sync;
 /// <remarks>
 /// Backs <c>protostar sync</c>. It runs the same <see cref="ISyncSteps"/> as <c>protostar setup</c>, and nothing else: it
 /// does not sign in, install hooks, register the MCP server or back up sessions. When the cluster it keeps to carries a
-/// configuration, applying it is one more step after memory.
+/// configuration, applying it is one more step after memory. Last, it backs up this machine's setup as its snapshot.
 /// </remarks>
 internal interface ISyncService
 {
@@ -167,6 +167,13 @@ internal sealed class SyncService : ISyncService
             steps.Add(applied);
             stepFinished(applied);
         }
+
+        // After the cluster's configuration, so the snapshot records what was applied; never filtered by the cluster, as it
+        // is this machine's own record (registry ADR 0004), and nothing is sent when it is unchanged since its last backup.
+        stepStarted?.Invoke(SetupStep.Configuration);
+        var backup = await _steps.SetupBackupAsync(scope, cancellationToken);
+        steps.Add(backup);
+        stepFinished(backup);
         return new SyncResult(registry, SyncStop.None, null, steps)
         {
             PullOnly = pullOnly,

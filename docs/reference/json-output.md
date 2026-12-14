@@ -352,13 +352,18 @@ nothing on standard output and the error object on standard error.
 | `pullOnly` | boolean | `true` when the access token in use is read-only, so nothing was pushed. |
 | `cluster` | string | The cluster the sync kept to; absent when it synced everything. |
 | `forgotCluster` | string | The cluster `--all` made this machine forget. |
-| `steps` | array | `skills`, `agents` and `memory`, in that order, then `clusterConfiguration` when the cluster carries one; see below. |
+| `steps` | array | `skills`, `agents` and `memory`, in that order, then `clusterConfiguration` when the cluster carries one, then `configuration`, the backup of this machine's setup; see below. |
 | `decisions` | array | What only you can settle: a pull record of each skill and agent (`changedBoth`, `localChanges`, `removedInRegistry`, `conflict`), and for memory `{"type":"memoryConflict","directory":...,"copy":...}`, the copy to merge and delete. For the cluster's configuration, `{"type":"configurationNotApplied","configuration":...,"changes":N}` when it would change this machine and `--yes` was not given, and `{"type":"configurationConflict","configuration":...,"entries":N}` for entries changed both here and in it (`protostar configs pull NAME --force` settles them). |
 | `kept` | array | With a read-only access token: a pull record of each skill and agent with local changes, kept as they are. Not a decision. |
 | `notBackedUp` | array | Skills and agents the push refused, one sentence each. |
 | `new` | array | The skills and agents another machine added since this machine last synced (empty on its first sync): `type` (`skill`, `agent`), `name`, `project` (`null` for a personal one), `machine` (the one that pushed it; `null` when the registry does not say) and `declined` (always `false` here: with `--json` nothing is asked, so they are installed; their `pulled` records say how that went). |
 
 The `clusterConfiguration` step has `step`, `outcome`, `skip` (`declined` never appears with `--json`, which asks nothing), `configuration` (its name), `version` (the one planned), `written` (the keys applied here) and `problems` when it could not be planned. With `--json` nothing is previewed or asked: `--yes` applies, and without it nothing is written.
+
+The `configuration` step has `step`, `outcome` (`done` for a new version, `alreadyDone`, `skipped`, `failed`), `skip`
+when skipped (`registryTooOld`, `noHarness`, `readOnlyToken`), `snapshot` when it ran (`machine`, `version`, `created`
+for a new version, `sent`, `unchanged` when the setup matched its last backup and nothing was asked of the registry,
+`entries`, `heldBack`, a count of values kept on this machine) and `problems` when it could not be backed up.
 
 Each step has `step`, `outcome` (`done`, `alreadyDone`, `needsDecision`, `skipped`,
 `failed`), `skip` when skipped (`noHarness`, `registryTooOld`), `pushed` (the
@@ -402,7 +407,7 @@ when it was skipped (`notSignedIn`, `registryUnreachable`, `noHarness`, `registr
 | `hooks` | `harnesses`: `harness`, `change` (`added`, `updated`, `unchanged`), `settings` (the file) and `error`. |
 | `cluster` | `cluster`, its name. |
 | `checkouts` | `found`: `project` and `directory` of each checkout found. |
-| `configuration` | `backedUp` (`version`, `created`) when this machine's setup was backed up, `otherMachines` and `configurations` (names). |
+| `configuration` | `backedUp` (`version`, `created`, and `unchanged` when it matched its last backup so nothing was sent) when this machine's setup was backed up, `otherMachines` and `configurations` (names). |
 | `mcp` | `command`, the command to run yourself, when `claude` was not found or failed. |
 | `sessions` | `pending`: `sessions`, `transcripts` and `bytes` not backed up before the step. |
 

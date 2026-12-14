@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -15,6 +16,18 @@ internal interface IConfigurationService
     /// <param name="harnessHome">The <c>--harness-home</c> option.</param>
     /// <param name="cancellationToken">Cancels the push.</param>
     Task<ConfigRun<ConfigPush>> PushAsync(string? registry, string? harnessHome, CancellationToken cancellationToken);
+
+    /// <summary>Backs up this machine's snapshot for <c>sync</c> and <c>setup</c>: nothing is asked or sent when the setup is unchanged since its last backup.</summary>
+    /// <param name="registry">The <c>--registry</c> option.</param>
+    /// <param name="harnessHome">The <c>--harness-home</c> option.</param>
+    /// <param name="cancellationToken">Cancels the push.</param>
+    /// <remarks>
+    /// The same test as the <c>SessionEnd</c> hook's (<see cref="Changed"/>: the fingerprint in the ledger), then the same push
+    /// (<see cref="PushAsync"/>). Unchanged, it answers <see cref="ConfigPush.Unchanged"/> with the version last backed up, and
+    /// makes no request. Never filtered by a cluster: a snapshot is this machine's own record (registry ADR 0004).
+    /// </remarks>
+    Task<ConfigRun<ConfigPush>> BackUpAsync(string? registry, string? harnessHome, CancellationToken cancellationToken) =>
+        PushAsync(registry, harnessHome, cancellationToken);
 
     /// <summary>Whether this machine's setup changed since it was last backed up to <paramref name="registry"/>, read from disk and the ledger alone.</summary>
     /// <param name="registry">The <c>--registry</c> option; <c>null</c> for the registry hooks use.</param>
@@ -151,7 +164,11 @@ internal sealed record ConfigRun<T>(T? Value, bool Ok, SessionSyncFailure Failur
 /// <param name="Skipped">Folders whose local-scope MCP servers were not backed up, because the registry has no project for them.</param>
 internal sealed record ConfigPush(
     bool Sent, bool Created, int Version, int Entries, IReadOnlyList<HeldBackValue> HeldBack, IReadOnlyList<string> Notes, MachineInfo Machine,
-    IReadOnlyList<SkippedFolder> Skipped);
+    IReadOnlyList<SkippedFolder> Skipped)
+{
+    /// <summary>Whether the setup was unchanged since its last backup, so the registry was not asked at all (<see cref="IConfigurationService.BackUpAsync"/>).</summary>
+    public bool Unchanged { get; init; }
+}
 
 /// <summary>Production <see cref="IConfigurationService"/>.</summary>
 internal sealed partial class ConfigurationService : IConfigurationService
@@ -241,13 +258,69 @@ internal sealed partial class ConfigurationService : IConfigurationService
         return _ledger.Pushed(RegistryEndpoint.Resolve(registry), location.ConfigDir) != Fingerprint(configuration.ReadConfiguration(location));
     }
 
+    /// <inheritdoc />
+    public async Task<ConfigRun<ConfigPush>> BackUpAsync(string? registryOption, string? harnessHome, CancellationToken cancellationToken)
+    {
+        using var span = CliActivity.Source.StartActivity("ConfigurationService.BackUp");
+        span?.SetTag(CliAttributes.ResourceKind, "snapshot");
+        var run = Unchanged(registryOption, harnessHome) ?? await PushAsync(registryOption, harnessHome, cancellationToken);
+        if (span is null)
+            return run;
+
+        if (run.Value is { } pushed)
+        {
+            span.SetTag(CliAttributes.ResourceVersion, pushed.Version);
+            span.SetTag(CliAttributes.Outcome, pushed.Created ? "created" : "unchanged");
+        }
+        else if (run.Failure == SessionSyncFailure.Incompatible || run.Refusal?.Type == NoHarness)
+        {
+            span.SetTag(CliAttributes.Outcome, "skipped");
+        }
+        else
+        {
+            span.SetStatus(System.Diagnostics.ActivityStatusCode.Error);
+            span.SetTag(CliAttributes.Outcome, run.Refusal is null ? "failed" : "refused");
+            span.SetTag(CliAttributes.ErrorType, run.Refusal is null ? run.Failure.ToString() : run.Refusal.Type ?? "refused");
+        }
+        return run;
+    }
+
+    // The fingerprint of the last backup is this setup's own: the push is skipped, and nothing is asked of the registry.
+    private ConfigRun<ConfigPush>? Unchanged(string? registryOption, string? harnessHome)
+    {
+        Uri registry;
+        try
+        {
+            registry = RegistryEndpoint.Resolve(registryOption);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+
+        if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
+            return null;
+        if (_ledger.Get(registry, location.ConfigDir, ConfigLedger.PushSource) is not { Fingerprint: { } last } record)
+            return null;
+
+        var read = configuration.ReadConfiguration(location);
+        var document = FingerprintDocument(read);
+        if (document.Hash != last)
+            return null;
+
+        var unchanged = new ConfigPush(false, false, record.Version, document.EntryCount, document.HeldBack, read.Notes, _machine.Get(), []) { Unchanged = true };
+        return new ConfigRun<ConfigPush>(unchanged, true, SessionSyncFailure.None, null, registry, null);
+    }
+
     /// <summary>What <see cref="Changed"/> compares: the document's hash, built by a push's rules, with each local-scope MCP server under its folder.</summary>
     /// <remarks>Kept on this machine only, so the folder may be in it.</remarks>
-    internal static string Fingerprint(HarnessConfiguration read) =>
+    internal static string Fingerprint(HarnessConfiguration read) => FingerprintDocument(read).Hash;
+
+    private static ConfigurationDocument FingerprintDocument(HarnessConfiguration read) =>
         ConfigurationDocument.Build(Harness, read with
         {
             Entries = [.. read.Entries, .. read.LocalMcpServers.Select(s => new HarnessConfigurationEntry($"local/{s.Folder}/{s.Name}", LocalMcpServers.Kind, s.Definition))],
-        }, ignoreCase: OperatingSystem.IsWindows()).Hash;
+        }, ignoreCase: OperatingSystem.IsWindows());
 
     /// <inheritdoc />
     public Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken) =>
