@@ -35,10 +35,27 @@ jobs:
           $failed = @()
           foreach ($i in 1..5) {
             $out = dotnet test -c Release --no-build 2>&1
+            $out | Select-String -Pattern "\[FAIL\]" -Context 0,12 | ForEach-Object { "DETAIL $_" }
             $names = $out | Select-String -Pattern '^\s+Failed (.+?) \[' | ForEach-Object { $_.Matches[0].Groups[1].Value }
             "shard ${{ matrix.shard }} iteration ${i}: exit $LASTEXITCODE, failed: $($names -join '; ')"
             $failed += $names
           }
           "SUMMARY shard ${{ matrix.shard }}: $($failed.Count) failures"
+          $failed | Group-Object | ForEach-Object { "SUMMARY $($_.Count) x $($_.Name)" }
+          if ($failed.Count -gt 0) { exit 1 }
+
+      - name: Background backup scenarios ten times
+        if: always()
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($i in 1..10) {
+            $out = dotnet test test/Protostar.Cli.Acceptance -c Release --no-build --filter "FullyQualifiedName~BackgroundBackup" 2>&1
+            $out | Select-String -Pattern "\[FAIL\]" -Context 0,12 | ForEach-Object { "DETAIL $_" }
+            $names = $out | Select-String -Pattern '^\s+Failed (.+?) \[' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+            "shard ${{ matrix.shard }} background iteration ${i}: exit $LASTEXITCODE, failed: $($names -join '; ')"
+            $failed += $names
+          }
+          "SUMMARY background shard ${{ matrix.shard }}: $($failed.Count) failures"
           $failed | Group-Object | ForEach-Object { "SUMMARY $($_.Count) x $($_.Name)" }
           if ($failed.Count -gt 0) { exit 1 }
