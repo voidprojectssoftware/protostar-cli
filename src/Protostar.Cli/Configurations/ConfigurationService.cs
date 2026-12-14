@@ -166,6 +166,11 @@ internal sealed class ConfigurationService : IConfigurationService
             read = configuration.ReadConfiguration(location);
         }
 
+        // Asked first, so a registry too old to diff is refused by name before machines are looked up on it.
+        var ready = await RunAsync(registryOption, write: false, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken, RegistryCapability.ConfigDiff);
+        if (!ready.Ok)
+            return new ConfigRun<ConfigDiff>(default, false, ready.Failure, ready.Detail, ready.Registry, ready.Refusal);
+
         var sides = new List<RemoteSnapshot>();
         foreach (var machine in machines)
         {

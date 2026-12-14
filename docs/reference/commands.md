@@ -1023,6 +1023,51 @@ Show a machine's snapshot, entry by entry, with held-back values as `held back` 
 name or an id, as `list` shows them; a name more than one machine has is refused, with their ids. `--version N` shows an
 earlier version. `--json` prints the [document](json-output.md#config-list-and-config-show).
 
+### `protostar config diff --machine <MACHINE> [--machine <MACHINE>]`
+
+Compare two machines' snapshots, or, with one `--machine`, that machine's snapshot with this machine's setup as it is now.
+This machine's side is read from disk and built as `push` builds it, values held back, and sent only to be compared: the
+registry stores nothing, so the snapshot's version does not change. The registry decides what differs, the same way for
+every client (it needs the `config-diff` capability). A read-only access token may diff.
+
+- Entries equal on both sides are counted, not listed. Home folders are stored as `~`, so `/home/alice/.claude/x` and
+  `/home/bob/.claude/x` are equal.
+- A held-back value compares by name only: present on both is equal, whatever the values are; present on one side is a
+  difference.
+- A changed file shows a line diff when both sides are UTF-8 text of at most 64 KiB; otherwise its size and hash.
+- A value tied to its machine is marked: a path outside the home folder, a Windows drive path, a shell script when the
+  other machine runs Windows, a PowerShell script when it does not.
+
+```console
+$ protostar config diff --machine laptop --machine desktop
+Comparing laptop (linux, version 1) with desktop (windows, version 1).
+
+Only on laptop:
+  mcp/db  {"args":["--data","~/data"],"type":"stdio","command":"/opt/db/bin/db-mcp"}
+    machine-specific on laptop: a path outside the home folder: /opt/db/bin/db-mcp
+  settings/env/GITHUB_TOKEN  held back
+
+Different:
+  file/CLAUDE.md
+    --- left/file/CLAUDE.md
+    +++ right/file/CLAUDE.md
+    @@ -1,3 +1,3 @@
+     # Rules
+     Be brief.
+    -Use tabs.
+    +Use spaces.
+  settings/model
+    laptop   "opus"
+    desktop  "sonnet"
+
+✓ 2 only on laptop, 2 different, 4 the same. 1 tied to its machine.
+```
+
+| Option | |
+|---|---|
+| `--harness-home <DIR>` | Read this machine's setup from this folder instead of `~/.claude`, when it is a side. |
+| `--json` | Print the [registry's comparison](json-output.md#config-diff). |
+
 ### `protostar config delete --machine <MACHINE>`
 
 Delete a machine's snapshot and every version of it, after asking (`--yes` to skip the question). The machine stays

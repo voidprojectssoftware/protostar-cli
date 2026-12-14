@@ -232,7 +232,9 @@ internal static class ConfigurationPresenter
 
         static string SideTitle(ConfigDiffSide side) => side.Version is { } version
             ? $"[{Theme.Accent}]{Markup.Escape(side.MachineName)}[/] ({Markup.Escape(side.OperatingSystem)}, version {version})"
-            : $"this machine as it is now ([{Theme.Accent}]{Markup.Escape(side.MachineName)}[/], {Markup.Escape(side.OperatingSystem)}, not stored)";
+            : side.MachineName == "this machine"
+                ? $"this machine as it is now ({Markup.Escape(side.OperatingSystem)}, not stored)"
+                : $"this machine as it is now ([{Theme.Accent}]{Markup.Escape(side.MachineName)}[/], {Markup.Escape(side.OperatingSystem)}, not stored)";
     }
 
     // A line of a unified diff, coloured by what it does; the leading +, - or space says the same without colour.
