@@ -6,7 +6,7 @@ Feature: Listing my machines
   Scenario: machines and machine list the same, and need a sign-in
     When I run protostar with "machines --registry https://unused.invalid"
     Then the exit code is 1
-    And the output contains "Not logged in"
+    And the output contains "Not signed in"
     When I run protostar with "machine list --json --registry https://unused.invalid"
     Then the exit code is 1
     And the output contains "not_signed_in"
