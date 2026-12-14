@@ -22,7 +22,7 @@ internal sealed partial class RegistryApi
     /// </remarks>
     public async Task<McpClient> ConnectMcpAsync(Uri registry, IMcpTokenProvider tokens, CancellationToken cancellationToken)
     {
-        var http = new HttpClient(new McpBearer(registry, tokens, new HttpClientHandler())) { Timeout = Timeout.InfiniteTimeSpan };
+        var http = McpHttp(registry, tokens);
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
             {
@@ -40,6 +40,10 @@ internal sealed partial class RegistryApi
             loggerFactory: null,
             cancellationToken);
     }
+
+    // Made here, not in the async method, so the architecture test sees RegistryApi make it (an async body is a nested type).
+    private static HttpClient McpHttp(Uri registry, IMcpTokenProvider tokens) =>
+        new(new McpBearer(registry, tokens, new HttpClientHandler())) { Timeout = Timeout.InfiniteTimeSpan };
 
     // Puts the MCP endpoint's bearer token on each request, asking for it again when it has expired or was refused.
     private sealed class McpBearer : DelegatingHandler

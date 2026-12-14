@@ -54,18 +54,21 @@ internal sealed class McpTokenProvider : IMcpTokenProvider
 
         if (lookup.Session is not { } stored)
             return new McpTokenLookup(null, lookup.Problem ?? SignInAgain);
-        if (stored.Mcp is not { } mcp)
-            return new McpTokenLookup(null, SignInAgain);
-        if (!mcp.IsExpired)
-            return new McpTokenLookup(mcp.AccessToken, null, mcp.ExpiresAtUtc);
-        if (mcp.RefreshToken is not { Length: > 0 } refreshToken)
+        if (stored.Mcp is { IsExpired: false } current)
+            return new McpTokenLookup(current.AccessToken, null, current.ExpiresAtUtc);
+
+        // An expired token for /mcp is renewed with its own refresh token. A sign-in from before the CLI asked for one has none,
+        // so the session's own refresh token is offered with the resource instead: a registry that issued it without one refuses
+        // (invalid_target) and leaves it usable, and the person is told to sign in again.
+        var ownRefresh = stored.Mcp?.RefreshToken is { Length: > 0 };
+        if ((ownRefresh ? stored.Mcp!.RefreshToken : stored.RefreshToken) is not { Length: > 0 } refreshToken)
             return new McpTokenLookup(null, SignInAgain);
 
         var (oidc, error) = await OidcClientFactory.CreateAsync(registry, browser: null, cancellationToken, loadProfile: false);
         if (oidc is null)
             return new McpTokenLookup(null, $"Could not reach the registry to renew the MCP endpoint's token: {error}");
 
-        // RFC 8707: the refresh names the resource again, so the new token is for /mcp as the sign-in was.
+        // RFC 8707: the refresh names the resource, so the new token is for /mcp.
         RefreshTokenResult refreshed;
         try
         {
@@ -84,16 +87,27 @@ internal sealed class McpTokenProvider : IMcpTokenProvider
         if (refreshed.IsError || string.IsNullOrEmpty(refreshed.AccessToken))
             return new McpTokenLookup(null, SignInAgain);
 
+        var rotated = string.IsNullOrEmpty(refreshed.RefreshToken) ? refreshToken : refreshed.RefreshToken;
         var renewed = new McpSignIn
         {
             AccessToken = refreshed.AccessToken,
-            RefreshToken = string.IsNullOrEmpty(refreshed.RefreshToken) ? refreshToken : refreshed.RefreshToken,
+            RefreshToken = ownRefresh ? rotated : null,
             ExpiresAtUtc = refreshed.AccessTokenExpiration,
         };
 
-        // Saved over the latest stored session, which the API refresh above may have just replaced.
-        var latest = _tokens.Load(registry) ?? stored;
-        _tokens.Save(latest with { Mcp = renewed });
+        // Saved over the latest stored session, which the API refresh above may have just replaced. When the session's own refresh
+        // token was used, the one that came back replaces it, since a refresh token may be good for one use only.
+        StoredToken latest;
+        try
+        {
+            latest = _tokens.Load(registry) ?? stored;
+        }
+        catch (CredentialsUnreadableException)
+        {
+            latest = stored;
+        }
+
+        _tokens.Save(ownRefresh ? latest with { Mcp = renewed } : latest with { Mcp = renewed, RefreshToken = rotated });
         return new McpTokenLookup(renewed.AccessToken, null, renewed.ExpiresAtUtc, Refreshed: true);
     }
 }
