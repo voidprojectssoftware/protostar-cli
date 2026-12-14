@@ -35,7 +35,7 @@ jobs:
           $failed = @()
           foreach ($i in 1..5) {
             $out = dotnet test -c Release --no-build 2>&1
-            $out | Select-String -Pattern "\[FAIL\]" -Context 0,12 | ForEach-Object { "DETAIL $_" }
+            $out | Select-String -Pattern "\[FAIL\]" -Context 0,30 | ForEach-Object { "DETAIL $_" }
             $names = $out | Select-String -Pattern '^\s+Failed (.+?) \[' | ForEach-Object { $_.Matches[0].Groups[1].Value }
             "shard ${{ matrix.shard }} iteration ${i}: exit $LASTEXITCODE, failed: $($names -join '; ')"
             $failed += $names
@@ -51,7 +51,7 @@ jobs:
           $failed = @()
           foreach ($i in 1..10) {
             $out = dotnet test test/Protostar.Cli.Acceptance -c Release --no-build --filter "FullyQualifiedName~BackgroundBackup" 2>&1
-            $out | Select-String -Pattern "\[FAIL\]" -Context 0,12 | ForEach-Object { "DETAIL $_" }
+            $out | Select-String -Pattern "\[FAIL\]" -Context 0,30 | ForEach-Object { "DETAIL $_" }
             $names = $out | Select-String -Pattern '^\s+Failed (.+?) \[' | ForEach-Object { $_.Matches[0].Groups[1].Value }
             "shard ${{ matrix.shard }} background iteration ${i}: exit $LASTEXITCODE, failed: $($names -join '; ')"
             $failed += $names
