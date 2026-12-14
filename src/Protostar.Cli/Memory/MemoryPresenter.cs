@@ -1,4 +1,5 @@
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 
@@ -50,8 +51,10 @@ internal static class MemoryPresenter
         var projects = result.Folders.Count(f => f.Uploaded + f.Deleted > 0);
         if (result.Folders.Count == 0)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]No agent memory found on this machine.[/]");
-        else if (uploaded + deleted == 0 && result.Complete)
+        else if (uploaded + deleted == 0 && result.Complete && result.Folders.All(f => f.Erased.Count == 0))
             AnsiConsole.MarkupLine($"Memory for {SessionsPresenter.Count(result.Folders.Count, "project")} was already up to date in [{Theme.Muted}]{authority}[/].");
+        else if (uploaded + deleted == 0 && result.Complete)
+            AnsiConsole.MarkupLine($"Nothing else to back up for {SessionsPresenter.Count(result.Folders.Count, "project")} in [{Theme.Muted}]{authority}[/].");
         else
             AnsiConsole.MarkupLine(
                 $"Backed up {SessionsPresenter.Count(uploaded, "file")} for {SessionsPresenter.Count(projects, "project")} from [{Theme.Muted}]{machine}[/]" +
@@ -201,7 +204,10 @@ internal static class MemoryPresenter
 
     /// <summary>One line per memory file or folder the push left out, and why, except worktree folders that lose nothing (<see cref="SkippedMemoryFolder.Shared"/>). Shared with the Memory step of <c>setup</c> and <c>sync</c>.</summary>
     public static IEnumerable<string> ProblemLines(MemoryPushResult result) =>
-        ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped);
+        ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped)
+            .Concat(result.Folders.SelectMany(f => f.Erased.Select(path =>
+                $"[{Theme.Warn}]Not backed up[/] {Markup.Escape(f.Folder)}/memory/{Markup.Escape(path)}: it was erased from the registry with every version, " +
+                $"which refuses it. Remove it here, or start it afresh with {Markup.Escape(ShellWord.Inline($"protostar memory create {path}"))}.")));
 
     private static IEnumerable<string> ProblemLines(IEnumerable<(string Folder, OversizedMemoryFile File)> oversized, IReadOnlyList<SkippedMemoryFolder> skipped)
     {

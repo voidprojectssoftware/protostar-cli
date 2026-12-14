@@ -1,0 +1,109 @@
+using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Sessions;
+using Spectre.Console;
+
+namespace Protostar.Cli.Memory;
+
+/// <summary>The console face of <c>memory delete</c>: the question, and how it ended.</summary>
+/// <remarks>Prints paths and counts, never the file's content, which may hold a secret.</remarks>
+internal static class MemoryDeletePresenter
+{
+    /// <summary>Asks before the delete, as every delete does (ADR 0002); returns the exit code to stop with, or <c>null</c> to go ahead.</summary>
+    /// <remarks>
+    /// The question names the file, its project, how many versions go and what stays on this machine. Without a terminal
+    /// and without <c>--yes</c> nothing changes and the exit code is 1; a "no" at the terminal is 0.
+    /// </remarks>
+    public static int? Confirm(MemoryDeleteTarget target, bool yes, bool inputRedirected)
+    {
+        var request = target.Request;
+        var path = Markup.Escape(request.Path);
+        var project = $"[{Theme.Accent}]{Markup.Escape(target.ProjectName)}[/]";
+        var registry = $"[{Theme.Muted}]{Markup.Escape(target.Registry.Authority)}[/]";
+        if (request.AllVersions)
+        {
+            AnsiConsole.MarkupLine(
+                $"This erases {path} in {project} from {registry} with {Versions(target.Versions)}, for every machine. " +
+                "Nothing of it stays in the registry, and it cannot be undone.");
+            AnsiConsole.MarkupLine("No machine can back it up again. Creating it with `protostar memory create` starts it afresh.");
+        }
+        else
+        {
+            AnsiConsole.MarkupLine(
+                $"This deletes {path} in {project} from {registry} for every machine. Its {Versions(target.Versions)} {(target.Versions == 1 ? "stays" : "stay")} in the registry, " +
+                "and an edit on any machine brings the file back. Read one with:");
+            Theme.Line($"  {Markup.Escape(ShellWord.Inline(ShowCommand(request.Path, request.Project, target.Versions)))}");
+            AnsiConsole.MarkupLine($"[{Theme.Warn}]Anything secret written in it stays too.[/] To erase every version instead, add --all-versions.");
+        }
+
+        foreach (var copy in target.CopiesHere)
+            Theme.Line($"[{Theme.Muted}]This machine keeps its copy at {Markup.Escape(copy)}{(request.AllVersions ? "; remove it yourself if it holds a secret" : "")}.[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Muted}]No machine's local file is deleted: only the registry's copy {(request.AllVersions ? "goes" : "is marked deleted")}.[/]");
+
+        if (yes)
+            return null;
+        if (inputRedirected)
+        {
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
+            return 1;
+        }
+
+        if (AnsiConsole.Confirm(request.AllVersions ? $"Erase {path} with {Versions(target.Versions)}?" : $"Delete {path}?", defaultValue: false))
+            return null;
+        AnsiConsole.MarkupLine("Not deleted.");
+        return 0;
+    }
+
+    /// <summary>Renders how the delete ended and returns the exit code: 0 when the file is deleted (now or already), 1 otherwise.</summary>
+    public static int Render(MemoryDeleteResult result, IHarnessCatalog catalog)
+    {
+        var path = Markup.Escape(result.Path);
+        var project = $"[{Theme.Accent}]{Markup.Escape(result.ProjectName ?? "the project")}[/]";
+        switch (result.Outcome)
+        {
+            case MemoryDeleteOutcome.Deleted:
+                Theme.Line($"{Theme.Done}Deleted {path} in {project} for every machine. Its {Versions(result.Versions)} {(result.Versions == 1 ? "is" : "are")} kept.");
+                Theme.Line($"  Read the last with {Markup.Escape(ShellWord.Inline(ShowCommand(result.Path, result.Project, result.Versions)))}.");
+                Untouched(result);
+                return 0;
+
+            case MemoryDeleteOutcome.Erased:
+                Theme.Line($"{Theme.Done}Erased {path} in {project} with {Versions(result.Versions)}. Nothing of it is left in the registry.");
+                Untouched(result);
+                return 0;
+
+            case MemoryDeleteOutcome.AlreadyDone:
+                Theme.Line($"{Theme.Done}{path} in {project} is already {(result.Erased ? "erased" : "deleted")}. Nothing changed.");
+                if (!result.Erased)
+                    Theme.Line("  To erase its versions too, add --all-versions.");
+                return 0;
+
+            case MemoryDeleteOutcome.NotFound or MemoryDeleteOutcome.Ambiguous:
+                Theme.Line($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(result.Outcome == MemoryDeleteOutcome.Ambiguous
+                    ? "That name matches more than one project with memory. Give its id with --project."
+                    : $"{result.Detail ?? $"No memory file {result.Path}."} Run `protostar memory list` to see your files.")}[/]");
+                foreach (var p in result.Candidates)
+                    Theme.Line($"  {p.ProjectId}  {Markup.Escape(p.ProjectName)}");
+                return 1;
+
+            default:
+                var message = SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) ?? result.Detail ?? "The file was not deleted.";
+                Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not deleted: {Markup.Escape(message)}[/]");
+                return 1;
+        }
+    }
+
+    private static void Untouched(MemoryDeleteResult result)
+    {
+        foreach (var copy in result.CopiesHere)
+            Theme.Line($"  [{Theme.Muted}]This machine's copy is untouched: {Markup.Escape(copy)}[/]");
+        if (result.CopiesHere.Count == 0)
+            Theme.Line($"  [{Theme.Muted}]No local file was touched.[/]");
+    }
+
+    // The project is named only when the command named one, so the line runs from wherever the delete did.
+    private static FormattableString ShowCommand(string path, string project, int version) =>
+        project == "." ? (FormattableString)$"protostar memory show {path} --version {version}" : $"protostar memory show {path} --project {project} --version {version}";
+
+    private static string Versions(int count) => count == 1 ? "1 version" : $"{count} versions";
+}

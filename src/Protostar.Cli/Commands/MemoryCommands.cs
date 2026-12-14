@@ -241,6 +241,57 @@ internal sealed class MemoryCreateCommand : MemoryChangeCommand
     protected override bool Create => true;
 }
 
+/// <summary><c>protostar memory delete</c>: deletes a memory file from the registry for every machine, keeping or erasing its versions.</summary>
+internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Settings>
+{
+    private readonly IMemorySyncService _memory;
+    private readonly IHarnessCatalog _catalog;
+
+    public MemoryDeleteCommand(IMemorySyncService memory, IHarnessCatalog catalog)
+    {
+        _memory = memory;
+        _catalog = catalog;
+    }
+
+    public sealed class Settings : MemorySettings
+    {
+        [CommandArgument(0, "<PATH>")]
+        [Description("The file's path in the project's memory folder, as `protostar memory list` shows it.")]
+        public string Path { get; init; } = "";
+
+        [CommandOption("-p|--project <ID|NAME|.>")]
+        [Description("The project: its id, text in its name, or `.` for this folder's project (the default). It need not be checked out here.")]
+        public string Project { get; init; } = ".";
+
+        [CommandOption("--all-versions")]
+        [Description("Erase every version for good, as for a secret written into the note. Without it the versions are kept and can still be read.")]
+        public bool AllVersions { get; init; }
+
+        [CommandOption("-y|--yes")]
+        [Description("Delete without asking. Needed when input is not a terminal.")]
+        public bool Yes { get; init; }
+
+        public override ValidationResult Validate() =>
+            string.IsNullOrWhiteSpace(Path) ? ValidationResult.Error("Give a memory file's path. Run `protostar memory list` to see them.")
+            : string.IsNullOrWhiteSpace(Project) ? ValidationResult.Error("--project needs an id, text in a name, or `.`.")
+            : ValidationResult.Success();
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        var request = new MemoryDeleteRequest(settings.Registry, settings.HarnessHome, settings.Project, settings.Path, settings.AllVersions, Environment.CurrentDirectory);
+        using var ctrlC = new CtrlCCancellation(cancellation);
+        var found = await Waiting.ForAsync($"Looking for {settings.Path} on {Waiting.Registry(settings.Registry)}", () => _memory.FindDeleteAsync(request, ctrlC.Token));
+        if (found.Stopped is { } stopped)
+            return MemoryDeletePresenter.Render(stopped, _catalog);
+        if (MemoryDeletePresenter.Confirm(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
+            return declined;
+        return MemoryDeletePresenter.Render(
+            await Waiting.ForAsync($"Deleting {settings.Path} from {Waiting.Registry(settings.Registry)}", () => _memory.DeleteAsync(found.Target!, ctrlC.Token)),
+            _catalog);
+    }
+}
+
 /// <summary><c>protostar memory edit</c>: changes the registry's version of a memory file in an editor.</summary>
 internal sealed class MemoryEditCommand : MemoryChangeCommand
 {

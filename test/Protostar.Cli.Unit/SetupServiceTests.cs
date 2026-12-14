@@ -1149,6 +1149,10 @@ public sealed class SetupServiceTests
         public Task<MemoryChangeStart> StartChangeAsync(MemoryChangeRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<MemoryChangeResult> FinishChangeAsync(MemoryDraft draft, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<MemoryDeleteStart> FindDeleteAsync(MemoryDeleteRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<MemoryDeleteResult> DeleteAsync(MemoryDeleteTarget target, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public List<string> Calls { get; set; } = [];
         public List<MemoryPullRequest> Requests { get; } = [];
         public int Written { get; set; } = 1;

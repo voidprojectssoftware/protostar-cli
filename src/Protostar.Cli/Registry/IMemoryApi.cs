@@ -52,6 +52,21 @@ internal interface IMemoryApi
     /// <remarks>Needs the <c>memory-write</c> capability. A refusal the registry explains (a stale base, a path in use) comes back as an answer, not an error.</remarks>
     Task<ApiResult<MemoryWriteAnswer>> WriteMemoryFileAsync(
         Uri registry, string accessToken, Guid machineId, Guid projectId, string path, byte[] content, int? baseVersion, CancellationToken cancellationToken);
+
+    /// <summary><c>DELETE /v1/memory/{projectId}/files?path=</c>: deletes one memory file for every machine, keeping its versions or, with <paramref name="allVersions"/>, erasing them.</summary>
+    /// <remarks>Needs the <c>memory-delete</c> capability and a token that may write. An unknown project or path comes back with <see cref="ApiResult{T}.MemoryUnknown"/> set.</remarks>
+    Task<ApiResult<MemoryDeleteAnswer>> DeleteMemoryFileAsync(
+        Uri registry, string accessToken, Guid projectId, string path, bool allVersions, CancellationToken cancellationToken);
+}
+
+/// <summary>What the registry answered to a memory delete.</summary>
+internal sealed record MemoryDeleteAnswer
+{
+    /// <summary><c>deleted</c> (versions kept), <c>erased</c> (every version removed), or <c>unchanged</c> (it already was).</summary>
+    [JsonPropertyName("change")] public string Change { get; init; } = "";
+
+    /// <summary>How many versions the file keeps after a delete, or how many were erased.</summary>
+    [JsonPropertyName("versions")] public int Versions { get; init; }
 }
 
 /// <summary>What the registry answered to a memory write.</summary>
@@ -105,6 +120,12 @@ internal sealed record RemoteMemoryListedFile
 
     /// <summary>When a version was added or a copy changed.</summary>
     [JsonPropertyName("updatedAt")] public DateTimeOffset UpdatedAt { get; init; }
+
+    /// <summary>When the file was deleted from the registry for every machine (<c>memory delete</c>); <c>null</c> while it is not, and from a registry without <c>memory-delete</c>.</summary>
+    [JsonPropertyName("deletedAt")] public DateTimeOffset? DeletedAt { get; init; }
+
+    /// <summary>Whether every version was erased (<c>memory delete --all-versions</c>): the file is then a marker with no versions.</summary>
+    [JsonPropertyName("erased")] public bool Erased { get; init; }
 }
 
 /// <summary>One version of a memory file, as the registry lists it.</summary>

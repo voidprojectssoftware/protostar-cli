@@ -151,6 +151,22 @@ internal sealed partial class RegistryApi
         }
     }
 
+    /// <inheritdoc />
+    public async Task<ApiResult<MemoryDeleteAnswer>> DeleteMemoryFileAsync(
+        Uri registry, string accessToken, Guid projectId, string path, bool allVersions, CancellationToken cancellationToken)
+    {
+        var query = "path=" + Uri.EscapeDataString(path) + (allVersions ? "&allVersions=true" : "");
+        using var request = Request(HttpMethod.Delete, registry, $"/v1/memory/{projectId}/files?{query}", accessToken);
+        var result = await SendAsync(
+            request,
+            async response => await response.Content.ReadFromJsonAsync<MemoryDeleteAnswer>(TranscriptJson.Options) ?? throw new System.Text.Json.JsonException("Empty response."),
+            cancellationToken);
+        // A registry from before memory deletes has no such route, and answers without a problem.
+        return result.Error == Describe(System.Net.HttpStatusCode.NotFound) || result.Error == Describe(System.Net.HttpStatusCode.MethodNotAllowed)
+            ? ApiResult<MemoryDeleteAnswer>.Fail(ApiCompatibility.TooOld(RegistryCapability.MemoryDelete))
+            : result;
+    }
+
     private sealed record WriteResponse
     {
         [System.Text.Json.Serialization.JsonPropertyName("version")] public int Version { get; init; }

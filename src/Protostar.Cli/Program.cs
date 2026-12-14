@@ -258,6 +258,10 @@ app.Configure(config =>
         memory.AddCommand<MemoryEditCommand>("edit")
             .WithDescription("Edit the registry's version of a memory file in your editor, or replace it with --from. Refused if it changed elsewhere meanwhile; nothing is sent when nothing changed.")
             .WithExample("memory", "edit", "MEMORY.md");
+        memory.AddCommand<MemoryDeleteCommand>("delete")
+            .WithDescription("Delete a memory file from the registry for every machine. Its versions are kept and can still be read, unless --all-versions erases them for good. Asks first; never deletes a local file.")
+            .WithExample("memory", "delete", "notes/old.md")
+            .WithExample("memory", "delete", "notes/token.md", "--all-versions");
         memory.AddCommand<MemoryPullCommand>("pull")
             .WithDescription("Bring the registry's memory to the checkouts of each project on this machine, never over a local file.");
     });
