@@ -60,17 +60,8 @@ internal sealed class OtlpConnections : IDisposable
     // As the exporter's own client: a collector's redirect is not followed.
     private static HttpMessageHandler Pool()
     {
-        Diag302.Mark("pool-made");
         var pool = UntracedHttp.Connections();
         pool.AllowAutoRedirect = false;
-        pool.ConnectCallback = async (context, token) =>
-        {
-            Diag302.Mark("connect-start");
-            var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
-            await socket.ConnectAsync(context.DnsEndPoint, token).ConfigureAwait(false);
-            Diag302.Mark("connect-done");
-            return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
-        };
-        return new Diag302.Timing(pool);
+        return pool;
     }
 }
