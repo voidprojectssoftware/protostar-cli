@@ -1,6 +1,11 @@
 # 0001. A local, read-only MCP server for agents
 
-- **Status:** accepted 2026-11-20
+- **Status:** superseded 2026-12-14 by registry ADR 0007 ("Resources and their rules live in the registry; the CLI and
+  a registry-hosted MCP server are equal clients"), with protostar-cli#226. Against a registry that lists `mcp-endpoint`,
+  `protostar mcp` is now a stdio proxy to the registry's `/mcp`: the server is remote, it writes, and "read-only by
+  construction" became "read-only by token". The local server below still runs against an older registry, until the
+  oldest registry the CLI supports has the endpoint. Standard output is the protocol, redaction, failures as tool
+  errors and the result cap carry over. Accepted 2026-11-20.
 - **Date:** 2026-11-20
 - **Issue:** voidprojectssoftware/protostar-registry#13 ("My agents can mine my history"), protostar-cli#48 ("My
   agents can search all my memory"), protostar-cli#116 (`get_session_skills`). PR protostar-cli#117, with the
