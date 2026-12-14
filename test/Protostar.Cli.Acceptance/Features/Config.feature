@@ -12,8 +12,9 @@ Feature: Backing up this machine's Claude Code setup
     And the output contains "delete"
 
   Scenario: A registry without snapshots is refused by name before anything is sent
-    Given I am signed in to a registry whose capabilities are "skills,sessions"
-    When I run protostar with "config push --registry {registry}"
+    Given a fake claude-code harness
+    And I am signed in to a registry whose capabilities are "skills,sessions"
+    When I run protostar with "config push --harness-home {harnessHome} --registry {registry}"
     Then the exit code is 1
     And the output contains "too old for backing up harness setups"
     And the registry was asked only for its capabilities
