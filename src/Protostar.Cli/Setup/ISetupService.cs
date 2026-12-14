@@ -235,6 +235,10 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The other machines' setups and the named configurations, for <see cref="SetupStep.Configuration"/>.</summary>
     public ConfigRun<ConfigListing>? OtherSetups { get; init; }
 
+    /// <summary>The configuration this machine's cluster carries, which setup applies, for <see cref="SetupStep.Configuration"/>; <c>null</c> without one.</summary>
+    /// <remarks>It is not among those left for the person to choose.</remarks>
+    public string? CarriedConfiguration { get; init; }
+
     /// <summary>What was done with the configuration the cluster carries, for <see cref="SetupStep.ClusterConfiguration"/>.</summary>
     public ClusterConfigurationResult? ClusterConfiguration { get; init; }
 

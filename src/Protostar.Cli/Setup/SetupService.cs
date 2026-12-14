@@ -131,14 +131,16 @@ internal sealed class SetupService : ISetupService
 
         // As sync does: only a cluster that carries a configuration applies one (registry ADR 0004). Before the backup, so the
         // backup records what was applied.
+        string? carried = null;
         if (whyNoSync == SetupSkip.None && cluster is { Configuration: { } configuration, Report: { } kept })
         {
+            carried = configuration.Name;
             interaction.StepStarted(SetupStep.ClusterConfiguration);
             Finish(await _sync.ConfigurationAsync(scope, kept.Name, configuration, interaction.ConfirmConfiguration, cancellationToken));
         }
 
         interaction.StepStarted(SetupStep.Configuration);
-        Finish(await ConfigurationAsync(request, whyNotSignedIn, pullOnly, cancellationToken));
+        Finish(await ConfigurationAsync(request, whyNotSignedIn, pullOnly, cancellationToken) with { CarriedConfiguration = carried });
 
         interaction.StepStarted(SetupStep.Mcp);
         Finish(RegisterMcp(request.HarnessHome));

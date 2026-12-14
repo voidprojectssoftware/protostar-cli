@@ -38,6 +38,7 @@ public sealed class SetupServiceTests
     private readonly FakeCheckouts _checkouts = new();
     private readonly FakeConfiguration _configuration = new();
     private readonly FakeConfigurations _configurations = new();
+    private Protostar.Cli.Sync.PullAnswer _configurationAnswer = Protostar.Cli.Sync.PullAnswer.NoTerminal;
     private readonly List<string> _calls = [];
     private readonly List<SetupStepResult> _reported = [];
     private bool _answer;
@@ -1161,6 +1162,27 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
+    public async Task The_configuration_the_cluster_carries_is_applied_and_not_left_to_choose()
+    {
+        _clusters.Report = new ClusterReport("containers");
+        _clusters.Configuration = new Protostar.Cli.Registry.RemoteClusterMember(Guid.NewGuid(), "global");
+        _configurations.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+        _configuration.Named!.Add(new RemoteConfiguration(Guid.NewGuid(), "global", "claude-code", 2, 1, "h", 9, 80, DateTimeOffset.UtcNow));
+        _configuration.Named!.Add(new RemoteConfiguration(Guid.NewGuid(), "work", "claude-code", 1, 1, "h", 9, 80, DateTimeOffset.UtcNow));
+        _configurationAnswer = Protostar.Cli.Sync.PullAnswer.Write;
+
+        var result = await Run(yes: true);
+
+        Assert.Equal(SetupOutcome.Done, result.Steps.Single(s => s.Step == SetupStep.ClusterConfiguration).Outcome);
+        var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.Contains("In the registry: the configuration work.", text);
+        Assert.Contains("Setup applies only the configuration your cluster carries (global)", text);
+        var closing = Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result));
+        Assert.Contains("the configuration global from the registry.", closing);
+        Assert.Contains("1 configuration in the registry, which setup never applies for you", closing);
+    }
+
+    [Fact]
     public async Task A_named_configuration_is_named_first_and_is_the_example_to_pull()
     {
         _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "vm-dev-01", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
@@ -1283,7 +1305,10 @@ public sealed class SetupServiceTests
             _asked++;
             return _answer;
         },
-        (_, sync) => sync(null));
+        (_, sync) => sync(null))
+    {
+        ConfirmConfiguration = _ => _configurationAnswer,
+    };
 
     // ── fakes ─────────────────────────────────────────────────────────────────────
 

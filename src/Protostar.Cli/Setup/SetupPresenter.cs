@@ -157,6 +157,8 @@ internal static class SetupPresenter
             have.Add(Count(agents, "agent"));
         if (memory.Count > 0)
             have.Add($"the memory of {JoinAnd(memory.Select(m => $"[{Theme.Accent}]{Markup.Escape(m)}[/]"))}");
+        if (result.Steps.FirstOrDefault(s => s.Step == SetupStep.ClusterConfiguration && s.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone)?.ClusterConfiguration is { } applied)
+            have.Add($"the configuration [{Theme.Accent}]{Markup.Escape(applied.Configuration)}[/]");
         var now = have.Count == 0 ? "Nothing from the registry is on this machine yet." : $"On this machine now: {JoinAnd(have)} from the registry.";
 
         var left = new List<string>();
@@ -171,8 +173,9 @@ internal static class SetupPresenter
             left.Add("nothing was backed up from here (the access token is read-only)");
         if (result.Steps.SelectMany(s => s.MemoryPull?.NotHere ?? []).Count() is var absent and > 0)
             left.Add($"the memory of {Count(absent, "project")} with no checkout here");
+        var carried = result.Steps.Select(s => s.CarriedConfiguration).FirstOrDefault(c => c is not null);
         if (result.Steps.Select(s => s.OtherSetups?.Value).OfType<ConfigListing>().FirstOrDefault() is { } listing &&
-            Theme.Counts((Named(listing).Count, Named(listing).Count == 1 ? "configuration" : "configurations", null),
+            Theme.Counts((Named(listing, carried).Count, Named(listing, carried).Count == 1 ? "configuration" : "configurations", null),
                 (listing.Snapshots.Count, listing.Snapshots.Count == 1 ? "other machine's setup" : "other machines' setups", null)) is { } setups)
             left.Add($"{setups} in the registry, which setup never applies for you");
         return left.Count == 0 ? $"{now} Nothing was left." : $"{now} Left: {string.Join("; ", left)}.";
@@ -208,7 +211,9 @@ internal static class SetupPresenter
         _ => null,
     };
 
-    private static IReadOnlyList<RemoteConfiguration> Named(ConfigListing listing) => listing.Configurations?.Configurations ?? [];
+    // The configurations left for the person to choose: all but the one the cluster carries, which setup applies itself.
+    private static IReadOnlyList<RemoteConfiguration> Named(ConfigListing listing, string? carried = null) =>
+        [.. (listing.Configurations?.Configurations ?? []).Where(c => !string.Equals(c.Name, carried, StringComparison.Ordinal))];
 
     private static string JoinAnd(IEnumerable<string> items)
     {
@@ -356,10 +361,12 @@ internal static class SetupPresenter
             var p => $"This machine's Claude Code setup is backed up (version {p.Version}).",
         };
         var listing = others!.Value!;
-        var named = Named(listing);
+        var named = Named(listing, step.CarriedConfiguration);
         var machines = listing.Snapshots;
         if (named.Count + machines.Count == 0)
-            return [$"{backedUp} No configuration and no other machine's setup is in the registry yet."];
+            return [step.CarriedConfiguration is null
+                ? $"{backedUp} No configuration and no other machine's setup is in the registry yet."
+                : $"{backedUp} No other configuration and no other machine's setup is in the registry."];
 
         string Names(IEnumerable<string> names) => JoinAnd(names.Select(n => $"[{Theme.Accent}]{Markup.Escape(n)}[/]"));
         var found = new List<string>();
@@ -376,7 +383,9 @@ internal static class SetupPresenter
         return
         [
             $"{backedUp} In the registry: {string.Join("; ", found)}.",
-            $"Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:",
+            step.CarriedConfiguration is { } carried
+                ? $"Setup applies only the configuration your cluster carries ([{Theme.Accent}]{Markup.Escape(carried)}[/]); another is yours to choose. To see what one would change here, then apply it:"
+                : $"Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:",
             $"  [{Theme.Accent}]{Markup.Escape(example)}[/]",
         ];
     }
