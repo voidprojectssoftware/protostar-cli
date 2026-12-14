@@ -63,28 +63,18 @@ internal sealed class CredentialFile
     {
         var dir = ProtostarPaths.ConfigDir();
         Directory.CreateDirectory(dir);
-        RestrictToOwner(dir, isDirectory: true);
+        OwnerOnly.Restrict(dir, isDirectory: true);
 
         var path = ProtostarPaths.CredentialsFile();
         var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
 
         File.WriteAllText(temp, JsonSerializer.Serialize(this, AuthJson.Default));
-        RestrictToOwner(temp, isDirectory: false);
+        OwnerOnly.Restrict(temp, isDirectory: false);
 
         // Atomic replace so a crash mid-write can never leave a corrupt store.
         FileRetry.Replace(temp, path);
     }
 
-    private static void RestrictToOwner(string path, bool isDirectory)
-    {
-        if (OperatingSystem.IsWindows())
-            return; // Protected by the per-user profile ACL.
-
-        var mode = isDirectory
-            ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-            : UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        File.SetUnixFileMode(path, mode);
-    }
 }
 
 /// <summary>The credential store exists but could not be read, so whether this machine is signed in is not known.</summary>
