@@ -377,9 +377,33 @@ public sealed class ProjectServiceTests : IDisposable
 
         var result = await Sut().RenameAsync(Registry, "widget-2", "widget", CancellationToken.None);
 
-        Assert.Equal(ProjectFailure.Failed, result.Failure);
+        Assert.Equal(ProjectFailure.Refused, result.Failure);
         Assert.Null(result.Rename);
         Assert.Equal(_api.RenameError, result.Detail);
+    }
+
+    [Fact]
+    public async Task A_rename_the_registry_could_not_be_reached_for_is_a_failure_not_a_refusal()
+    {
+        _api.RenameError = "Could not reach the registry: connection refused";
+
+        var result = await Sut().RenameAsync(Registry, "widget-2", "widget", CancellationToken.None);
+
+        Assert.Equal(ProjectFailure.Failed, result.Failure);
+    }
+
+    [Fact]
+    public async Task A_read_only_token_is_refused_a_rename_before_it_is_sent_but_may_list()
+    {
+        _session = SessionLookups.ReadOnlyToken(Registry);
+        _api.Listed.Add(new RemoteProjectListing { Name = "widget", Origin = "github.com/acme/widget" });
+
+        var renamed = await Sut().RenameAsync(Registry, "widget", "w", CancellationToken.None);
+        var listed = await Sut().ListAsync(Registry, CancellationToken.None);
+
+        Assert.Equal(ProjectFailure.ReadOnlyToken, renamed.Failure);
+        Assert.Null(_api.LastRename);
+        Assert.Equal(ProjectFailure.None, listed.Failure);
     }
 
     [Fact]

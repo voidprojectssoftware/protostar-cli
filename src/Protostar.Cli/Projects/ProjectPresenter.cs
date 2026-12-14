@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
 using Protostar.Cli.Skills;
 using Spectre.Console;
 
@@ -46,17 +47,14 @@ internal static class ProjectPresenter
         if (result.Projects is not { } projects)
         {
             if (json)
-            {
-                Console.Out.WriteLine(JsonSerializer.Serialize(new { registryError = Problem(result.Failure, result.Detail, result.Registry) }, TranscriptJson.Options));
-                return 1;
-            }
+                return SessionsJson.Error(Code(result.Failure), Problem(result.Failure, result.Detail, result.Registry));
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
             return 1;
         }
 
         if (json)
         {
-            Console.Out.WriteLine(JsonSerializer.Serialize(projects, TranscriptJson.Options));
+            SessionsJson.WriteArray(projects.Select(p => JsonSerializer.SerializeToNode(p, TranscriptJson.Options)!));
             return 0;
         }
 
@@ -83,15 +81,14 @@ internal static class ProjectPresenter
         {
             var problem = Problem(result.Failure, result.Detail, result.Registry);
             if (json)
-                Console.Out.WriteLine(JsonSerializer.Serialize(new { registryError = problem }, TranscriptJson.Options));
-            else
-                AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(problem)}[/]");
+                return SessionsJson.Error(Code(result.Failure), problem);
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(problem)}[/]");
             return 1;
         }
 
         if (json)
         {
-            Console.Out.WriteLine(JsonSerializer.Serialize(rename, TranscriptJson.Options));
+            SessionsJson.WriteObject(JsonSerializer.SerializeToNode(rename, TranscriptJson.Options)!);
             return 0;
         }
 
@@ -289,6 +286,18 @@ internal static class ProjectPresenter
 
     private static string Short(string? commit) => commit is null ? "(none)" : commit[..Math.Min(12, commit.Length)];
 
+    // The --json error code for a list or rename that failed (docs/reference/json-output.md#errors).
+    private static string Code(ProjectFailure failure) => failure switch
+    {
+        ProjectFailure.InvalidRegistry => SessionsJson.InvalidRegistry,
+        ProjectFailure.NotLoggedIn => SessionsJson.NotSignedIn,
+        ProjectFailure.SessionExpired => SessionsJson.SessionExpired,
+        ProjectFailure.Incompatible => SessionsJson.RegistryIncompatible,
+        ProjectFailure.ReadOnlyToken => SessionsJson.ReadOnlyToken,
+        ProjectFailure.Refused => "refused",
+        _ => SessionsJson.RegistryUnreachable,
+    };
+
     private static string Problem(ProjectFailure failure, string? detail, Uri? registry)
     {
         var authority = registry?.GetLeftPart(UriPartial.Authority) ?? "";
@@ -297,6 +306,7 @@ internal static class ProjectPresenter
             ProjectFailure.NotLoggedIn => $"not logged in to {authority}. Run `protostar auth login` first.",
             ProjectFailure.SessionExpired => detail ?? $"your session for {authority} has expired. Run `protostar auth login` again.",
             ProjectFailure.InvalidRegistry => detail ?? "invalid registry URL.",
+            ProjectFailure.ReadOnlyToken => Auth.AccessTokenPresenter.ReadOnlyChange,
             _ => detail ?? $"could not reach {authority}.",
         };
     }

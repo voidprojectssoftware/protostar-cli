@@ -2301,7 +2301,7 @@ Name a project by its name or id: `protostar projects link NAME`, `protostar pro
 | Option | Description |
 |---|---|
 | `--registry <URL>` | Registry to ask. |
-| `--json` | Print the registry's list as JSON: each project's `id`, `name`, `origin`, `createdAt` and `folders`. |
+| `--json` | Print one JSON array of [project records](json-output.md#projects-list-and-projects-rename); an error goes to standard error as an error object. |
 
 Needs a registry with the `project-names` capability.
 
@@ -2330,7 +2330,7 @@ Another of your projects is named 'demo-app' (84ae7ab4-363a-4328-b80c-81c5f64957
 | Option | Description |
 |---|---|
 | `--registry <URL>` | Registry to use. |
-| `--json` | Print the registry's answer as JSON: `outcome` (`renamed` or `unchanged`) and the `project`. |
+| `--json` | Print [the rename](json-output.md#projects-list-and-projects-rename) as one JSON object: `outcome` and `project`; an error goes to standard error as an error object. |
 
 Needs a registry with the `project-names` capability.
 

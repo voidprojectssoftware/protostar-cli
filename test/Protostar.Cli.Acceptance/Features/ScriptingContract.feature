@@ -18,6 +18,7 @@ Feature: The scripting contract
       | --registry x skills list | --registry goes after the subcommand |
       | update --channel other   | --channel must be stable or edge     |
       | skills show              | missing required argument            |
+      | projects rename widget   | missing required argument            |
 
   Scenario Outline: with --json a refused command line is the JSON error invalid_usage
     When I run protostar with "<typed>"
@@ -76,6 +77,17 @@ Feature: The scripting contract
       | sync        |
       | skills push |
       | agents push |
+
+  Scenario Outline: projects <command> --json when not signed in prints the error object only
+    When I run protostar with "projects <command> --json --registry https://unused.invalid"
+    Then the exit code is 1
+    And standard output is empty
+    And standard error is a JSON error with code "not_signed_in"
+
+    Examples:
+      | command               |
+      | list                  |
+      | rename widget gadget  |
 
   Scenario: a list the registry could not complete marks each record incomplete
     Given a global skill named "solo" in the harness
