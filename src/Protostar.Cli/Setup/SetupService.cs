@@ -248,9 +248,10 @@ internal sealed class SetupService : ISetupService
             ? await OfferAsync(request, candidate, interaction, cancellationToken)
             : null;
 
-        var push = pullOnly ? null : await _configuration.PushAsync(request.Registry, request.HarnessHome, cancellationToken);
-        if (push is not null && NotRun(push) is { } pushStopped)
-            return pushStopped with { ConfigPush = push, OtherSetups = others, Offer = offer };
+        // The same backup as sync's, so nothing is sent when the setup is unchanged since its last backup.
+        var push = pullOnly ? null : await _configuration.BackUpAsync(request.Registry, request.HarnessHome, cancellationToken);
+        if (push is not null && SyncSteps.BackupStep(push) is { Outcome: SetupOutcome.Skipped or SetupOutcome.Failed } pushStopped)
+            return pushStopped with { OtherSetups = others, Offer = offer };
         if (NotRun(others) is { } listStopped)
             return listStopped with { ConfigPush = push, OtherSetups = others };
 

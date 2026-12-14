@@ -153,7 +153,7 @@ internal sealed class ConfigLedger : IConfigLedger
         Record(registry, configDir, PushSource, new ConfigLedgerSource("this machine", version, DateTimeOffset.UtcNow, new Dictionary<string, ConfigLedgerEntry>(), fingerprint));
 
     // Beside the machine:ID records of what was applied, in the same file, so an older CLI reads the file as it did and skips it.
-    private const string PushSource = "push";
+    internal const string PushSource = "push";
 
     // The registry, the harness folder written into, and the source, such as machine:ID.
     private static string Key(Uri registry, string configDir, string source) =>

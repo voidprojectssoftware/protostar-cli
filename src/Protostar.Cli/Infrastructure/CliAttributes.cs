@@ -25,7 +25,8 @@ internal static class CliAttributes
 
     /// <summary>
     /// The command's low-cardinality result: <c>ok</c> or <c>failed</c>, or <c>skipped</c> for a hook's push that its
-    /// throttle skipped.
+    /// throttle skipped. On a service span, registry ADR 0011's set: <c>created</c>, <c>unchanged</c>, <c>refused</c>,
+    /// <c>skipped</c> or <c>failed</c>.
     /// </summary>
     public const string Outcome = "protostar.outcome";
 
@@ -43,6 +44,9 @@ internal static class CliAttributes
 
     /// <summary>The name of the one resource acted on, as the user named it (a skill's name): a name, never a path or its content.</summary>
     public const string ResourceName = "protostar.resource.name";
+
+    /// <summary>The version of the one resource acted on, such as the snapshot version a backup left in the registry: a number.</summary>
+    public const string ResourceVersion = "protostar.resource.version";
 
     /// <summary>The name of the <c>exception</c> event, from the semantic conventions for recording errors.</summary>
     public const string ExceptionEvent = "exception";
