@@ -64,6 +64,12 @@ own database and object store:
   then `curl -sk -L` the printed URL.
 - Never stop a stack you did not start. Find your own processes by your worktree path.
 
+Tests that pass here and fail on CI. In one council wave (cli#338, cli#336) three PRs went red on CI for this reason alone, each costing a round trip:
+
+- CI sets `CI=true`, and Spectre then writes styles (bold) as escape codes even on a test console set to no ANSI. Run the unit tests once as `CI=true GITHUB_ACTIONS=true dotnet test`, or strip escape codes before comparing text.
+- The runner is not this VM: never expect this machine's host name, user or paths. Use `Environment.MachineName`, and build expected paths with `Path.Combine`.
+- `test (windows-latest)` sees `\` in paths and `\r\n` line ends. Compare paths built for the OS, and let a text match accept both line ends.
+
 Then exercise the change the way the real user would. Stop anything you started (AppHost, API
 processes) before you finish. Disk on the dev VM is limited: `dotnet clean` your worktree after the
 last build.
