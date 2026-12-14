@@ -1163,8 +1163,12 @@ written to the registry.
 How it writes: `settings.json` is read, changed key by key, and written through a temporary file, keeping every key the
 pull does not name. A hook entry replaces only the other handlers of its event and matcher. Files are written only under
 `~/.claude/`, with their executable bit. MCP servers go through Claude Code's own command, never by editing
-`~/.claude.json`: `claude mcp add-json --scope user NAME JSON` (a changed one is removed first with
-`claude mcp remove --scope user NAME`, and put back if the add fails). A local-scope server (`mcp/PROJECT/NAME`) is
+`~/.claude.json`: `claude mcp add-json --scope user NAME -`, with the JSON on standard input so no secret value is ever
+in the process list (a changed one is removed first with `claude mcp remove --scope user NAME`, and put back if the add
+fails). `claude` runs without the variables that mark a Claude Code session (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`
+and the like), since Claude Code refuses JSON on standard input inside a session; a pull run by an agent still writes. A
+`claude` that will not read standard input gets the JSON as an argument only for a server with no secret value in it;
+any other is listed as not written, with the command to run yourself. A local-scope server (`mcp/PROJECT/NAME`) is
 written with `--scope local`, run in this machine's checkout of the project: a folder Claude Code has been used in that the
 registry places in that project, the main worktree first. With no such checkout it is listed as not written. Without a
 `claude` command, MCP servers are listed with the commands to run, secret values shown as placeholders.

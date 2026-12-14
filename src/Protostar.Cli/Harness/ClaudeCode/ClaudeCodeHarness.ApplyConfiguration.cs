@@ -196,38 +196,59 @@ internal sealed partial class ClaudeCodeHarness
         var scope = write.Folder is null ? "user" : "local";
         var configDir = UserStatePath(location) == Path.Combine(_home, ".claude.json") ? null : location.ConfigDir;
 
-        var shown = (write.Shown ?? write.Value)?.ToJsonString(CompactJson) ?? "{}";
         var remove = new[] { "mcp", "remove", "--scope", scope, name };
         string[] Add(string json) => ["mcp", "add-json", "--scope", scope, name, json];
-        var printed = new List<string>();
-        if (write.Previous is not null || write.Remove)
-            printed.Add(Printed(remove, configDir, write.Folder));
+        var removes = write.Previous is not null || write.Remove;
+
+        // What a person runs by hand: the JSON as an argument, secret values as placeholders.
+        var byHand = new List<string>();
+        if (removes)
+            byHand.Add(Printed(remove, configDir, write.Folder));
         if (!write.Remove)
-            printed.Add(Printed(Add(shown), configDir, write.Folder));
+            byHand.Add(Printed(Add((write.Shown ?? write.Value)?.ToJsonString(CompactJson) ?? "{}"), configDir, write.Folder));
 
         if (_claude.Find() is not { } claude)
-            return new ConfigurationWriteOutcome(write.Key, false, printed, "no claude command was found");
+            return new ConfigurationWriteOutcome(write.Key, false, byHand, "no claude command was found");
 
-        if (write.Previous is not null || write.Remove)
+        var ran = new List<string>();
+        if (removes)
         {
             var (removed, said) = _claude.Run(claude, remove, configDir, write.Folder);
             if (removed != 0)
-                return new ConfigurationWriteOutcome(write.Key, false, printed[..1], Said(said, removed));
+                return new ConfigurationWriteOutcome(write.Key, false, byHand[..1], Said(said, removed));
+            ran.Add(byHand[0]);
             if (write.Remove)
-                return new ConfigurationWriteOutcome(write.Key, true, printed, null);
+                return new ConfigurationWriteOutcome(write.Key, true, ran, null);
         }
 
-        var (added, output) = _claude.Run(claude, Add(write.Value!.ToJsonString(CompactJson)), configDir, write.Folder);
+        var (added, output, how) = AddServer(write.Value!.AsObject());
         if (added == 0)
-            return new ConfigurationWriteOutcome(write.Key, true, printed, null);
+            return new ConfigurationWriteOutcome(write.Key, true, [.. ran, how], null);
 
         // The old definition is gone by now; put it back so a failed change leaves the server as it was.
-        if (write.Previous is not null)
-            _claude.Run(claude, Add(write.Previous.ToJsonString(CompactJson)), configDir, write.Folder);
-        return new ConfigurationWriteOutcome(write.Key, false, printed, Said(output, added));
+        var restored = write.Previous is null || AddServer(write.Previous).ExitCode == 0;
+        var problem = Said(output, added) + (restored ? "" : " It was removed and could not be put back.");
+        return new ConfigurationWriteOutcome(write.Key, false, restored ? byHand.Skip(removes ? 1 : 0).ToList() : byHand, problem);
+
+        // The JSON goes on standard input, so no secret value is ever in the process list. Only a server with no secret value
+        // in it falls back to an argument, for a claude that will not read standard input.
+        (int ExitCode, string Output, string Ran) AddServer(JsonObject server)
+        {
+            var json = server.ToJsonString(CompactJson);
+            var (exit, said) = _claude.Run(claude, Add("-"), configDir, write.Folder, input: json);
+            if (exit == 0 || HoldsSecret(server))
+                return (exit, said, Printed(Add("-"), configDir, write.Folder) + "  (the JSON on standard input)");
+            var (retried, again) = _claude.Run(claude, Add(json), configDir, write.Folder);
+            return (retried, retried == 0 ? again : said, Printed(Add(json), configDir, write.Folder));
+        }
 
         static string Said(string output, int exit) => output.Trim() is { Length: > 0 } text ? text : $"claude exited with {exit}.";
     }
+
+    /// <summary>Whether an MCP server's definition holds a secret value: any <c>env</c> or <c>headers</c> value, or a string the secret patterns match.</summary>
+    internal static bool HoldsSecret(JsonObject server) =>
+        server["env"] is JsonObject { Count: > 0 } || server["headers"] is JsonObject { Count: > 0 }
+        || Configurations.SecretPatterns.Find(server.ToJsonString(CompactJson)).Count > 0;
 
     // A command as the person would run it: in the checkout for a local-scope server, with the config folder when it moved.
     private static string Printed(string[] arguments, string? configDir, string? folder)

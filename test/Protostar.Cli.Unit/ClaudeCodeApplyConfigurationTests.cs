@@ -123,7 +123,7 @@ public sealed class ClaudeCodeApplyConfigurationTests : IDisposable
     }
 
     [Fact]
-    public void A_changed_mcp_server_is_removed_and_added_through_claude_with_placeholders_in_what_is_printed()
+    public void A_changed_mcp_server_is_removed_and_added_with_its_json_on_standard_input()
     {
         var value = new JsonObject { ["command"] = "npx", ["env"] = new JsonObject { ["TOKEN"] = "real-value" } };
         var shown = new JsonObject { ["command"] = "npx", ["env"] = new JsonObject { ["TOKEN"] = "<value on this machine>" } };
@@ -131,10 +131,45 @@ public sealed class ClaudeCodeApplyConfigurationTests : IDisposable
         var outcome = Assert.Single(Write(new ConfigurationWrite("mcp/github", "mcp-server", value, Shown: shown, Previous: new JsonObject { ["command"] = "old" })));
 
         Assert.True(outcome.Done);
-        Assert.Equal(["mcp remove --scope user github", "mcp add-json --scope user github {\"command\":\"npx\",\"env\":{\"TOKEN\":\"real-value\"}}"], _claude.Calls.Select(c => c.Arguments));
+        Assert.Equal(["mcp remove --scope user github", "mcp add-json --scope user github -"], _claude.Calls.Select(c => c.Arguments));
+        Assert.Equal("{\"command\":\"npx\",\"env\":{\"TOKEN\":\"real-value\"}}", _claude.Calls[1].Input);
         Assert.All(_claude.Calls, c => Assert.Null(c.ConfigDir));
         Assert.DoesNotContain(outcome.Commands, c => c.Contains("real-value", StringComparison.Ordinal));
-        Assert.Contains(outcome.Commands, c => c.Contains("<value on this machine>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void No_secret_value_is_ever_an_argument_even_when_claude_will_not_read_standard_input()
+    {
+        _claude.RefuseStdin = true;
+        var secret = new JsonObject { ["command"] = "npx", ["env"] = new JsonObject { ["TOKEN"] = "real-value" } };
+        var header = new JsonObject { ["type"] = "http", ["url"] = "https://x.invalid", ["headers"] = new JsonObject { ["Authorization"] = "Bearer real-header" } };
+        var previous = new JsonObject { ["command"] = "old", ["env"] = new JsonObject { ["TOKEN"] = "old-value" } };
+
+        var outcomes = Write(
+            new ConfigurationWrite("mcp/github", "mcp-server", secret, Shown: new JsonObject { ["command"] = "npx", ["env"] = new JsonObject { ["TOKEN"] = "<value on this machine>" } }, Previous: previous),
+            new ConfigurationWrite("mcp/search", "mcp-server", header, Shown: new JsonObject { ["type"] = "http", ["url"] = "https://x.invalid", ["headers"] = new JsonObject { ["Authorization"] = "<value on this machine>" } }));
+
+        Assert.All(outcomes, o => Assert.False(o.Done));
+        foreach (var argument in _claude.Calls.SelectMany(c => c.Arguments.Split(' ')))
+        {
+            Assert.DoesNotContain("real-value", argument, StringComparison.Ordinal);
+            Assert.DoesNotContain("real-header", argument, StringComparison.Ordinal);
+            Assert.DoesNotContain("old-value", argument, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("could not be put back", outcomes[0].Problem, StringComparison.Ordinal);
+        Assert.DoesNotContain(outcomes.SelectMany(o => o.Commands), c => c.Contains("real-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_server_with_no_secret_falls_back_to_an_argument_when_claude_will_not_read_standard_input()
+    {
+        _claude.RefuseStdin = true;
+
+        var outcome = Assert.Single(Write(new ConfigurationWrite("mcp/db", "mcp-server", new JsonObject { ["command"] = "db" })));
+
+        Assert.True(outcome.Done);
+        Assert.Equal(["mcp add-json --scope user db -", "mcp add-json --scope user db {\"command\":\"db\"}"], _claude.Calls.Select(c => c.Arguments));
     }
 
     [Fact]
@@ -143,7 +178,8 @@ public sealed class ClaudeCodeApplyConfigurationTests : IDisposable
         Write(new ConfigurationWrite("mcp/0b6f0c54-6a59-4c3e-9b0e-4c43cb6b9a43/db", "mcp-server", new JsonObject { ["command"] = "db" }, Folder: "/src/app"));
 
         var call = Assert.Single(_claude.Calls);
-        Assert.Equal("mcp add-json --scope local db {\"command\":\"db\"}", call.Arguments);
+        Assert.Equal("mcp add-json --scope local db -", call.Arguments);
+        Assert.Equal("{\"command\":\"db\"}", call.Input);
         Assert.Equal("/src/app", call.WorkingDirectory);
     }
 
@@ -155,7 +191,8 @@ public sealed class ClaudeCodeApplyConfigurationTests : IDisposable
         var outcome = Assert.Single(Write(new ConfigurationWrite("mcp/x", "mcp-server", new JsonObject { ["command"] = "new" }, Previous: new JsonObject { ["command"] = "old" })));
 
         Assert.False(outcome.Done);
-        Assert.Equal("mcp add-json --scope user x {\"command\":\"old\"}", _claude.Calls[^1].Arguments);
+        Assert.Equal("{\"command\":\"old\"}", _claude.Calls.Last(c => c.Input is not null).Input);
+        Assert.DoesNotContain("could not be put back", outcome.Problem, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -176,14 +213,20 @@ public sealed class ClaudeCodeApplyConfigurationTests : IDisposable
 
         public string? FailAddOf { get; set; }
 
-        public List<(string Arguments, string? ConfigDir, string? WorkingDirectory)> Calls { get; } = [];
+        public bool RefuseStdin { get; set; }
+
+        public List<(string Arguments, string? ConfigDir, string? WorkingDirectory, string? Input)> Calls { get; } = [];
 
         public string? Find() => Path;
 
-        public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null)
+        public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null, string? input = null)
         {
-            Calls.Add((string.Join(' ', arguments), configDir, workingDirectory));
-            return FailAddOf is { } bad && arguments[1] == "add-json" && arguments[^1].Contains(bad, StringComparison.Ordinal) ? (1, "boom") : (0, "ok");
+            Calls.Add((string.Join(' ', arguments), configDir, workingDirectory, input));
+            if (arguments[1] != "add-json")
+                return (0, "ok");
+            if (RefuseStdin && arguments[^1] == "-")
+                return (1, "Reading the JSON from stdin is refused inside a Claude Code session");
+            return FailAddOf is { } bad && (input ?? arguments[^1]).Contains(bad, StringComparison.Ordinal) ? (1, "boom") : (0, "ok");
         }
     }
 }

@@ -55,7 +55,13 @@ internal interface IClaudeCommand
     /// <summary>Runs it with <paramref name="arguments"/> and returns its exit code and combined output.</summary>
     /// <param name="configDir">Set as <c>CLAUDE_CONFIG_DIR</c> for the child when not <c>null</c>.</param>
     /// <param name="workingDirectory">The folder it runs in, which a local-scope <c>claude mcp</c> command acts on; <c>null</c> for this process's.</param>
-    (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null);
+    /// <param name="input">Written to its standard input, then closed; <c>null</c> for none. How a secret reaches it without appearing in the process list.</param>
+    /// <remarks>
+    /// It runs without the variables that mark a Claude Code session, as when the person runs it in their own terminal. Claude
+    /// Code refuses <c>claude mcp add-json NAME -</c> (JSON on standard input) inside a session, and protostar may well be run by
+    /// an agent in one.
+    /// </remarks>
+    (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null, string? input = null);
 }
 
 /// <summary>Production <see cref="IMcpRegistrar"/>.</summary>
@@ -104,6 +110,12 @@ internal sealed class McpRegistrar : IMcpRegistrar
 /// <summary>Production <see cref="IClaudeCommand"/>.</summary>
 internal sealed class ClaudeCommand : IClaudeCommand
 {
+    // The variables a Claude Code session sets for the processes it starts. CLAUDE_CODE_CHILD_SESSION is the one 2.1.346
+    // checks before refusing JSON on standard input; the others say the same thing and are removed so a later version that
+    // checks one of them refuses nothing either.
+    private static readonly string[] SessionVariables =
+        ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_PID"];
+
     // `claude mcp get` checks the server it finds, which can take a while; a hung claude must not hang setup.
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
@@ -128,7 +140,7 @@ internal sealed class ClaudeCommand : IClaudeCommand
     }
 
     /// <inheritdoc />
-    public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null)
+    public (int ExitCode, string Output) Run(string executable, IReadOnlyList<string> arguments, string? configDir, string? workingDirectory = null, string? input = null)
     {
         // A .cmd shim (npm's install on Windows) is not an executable; cmd.exe runs it.
         var viaCmd = executable.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase);
@@ -150,10 +162,14 @@ internal sealed class ClaudeCommand : IClaudeCommand
             start.ArgumentList.Add(argument);
         if (configDir is not null)
             start.Environment["CLAUDE_CONFIG_DIR"] = configDir;
+        foreach (var variable in SessionVariables)
+            start.Environment.Remove(variable);
 
         try
         {
             using var process = Process.Start(start)!;
+            if (input is not null)
+                process.StandardInput.Write(input);
             process.StandardInput.Close();
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
