@@ -19,12 +19,18 @@
 .PARAMETER Channel
   Release track: `stable` (default, the latest tagged release) or `edge` (the rolling prerelease
   built from the tip of main).
+
+.PARAMETER Version
+  Install this release (X.Y.Z) instead of the newest, for a reproducible image:
+
+    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.ps1))) -Version 0.12.0
 #>
 # PositionalBinding off: otherwise a forwarded argument such as `--dir` lands in -Channel by position.
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [ValidateSet('stable', 'edge')]
     [string]$Channel = 'stable',
+    [string]$Version = '',
     [Parameter(ValueFromRemainingArguments = $true)] [string[]]$InstallArgs
 )
 
@@ -48,6 +54,12 @@ switch ("$osArch") {
 
 $asset = "protostar-$rid.exe"
 $base = if ($Channel -eq 'edge') { "https://github.com/$repo/releases/download/edge" } else { "https://github.com/$repo/releases/latest/download" }
+if ($Version) {
+    # A release is tagged vX.Y.Z; its binaries keep that version for good, unlike edge's.
+    $Version = $Version.TrimStart('v')
+    $base = "https://github.com/$repo/releases/download/v$Version"
+    $Channel = "v$Version"
+}
 $url = "$base/$asset"
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("protostar-download-" + [System.IO.Path]::GetRandomFileName())

@@ -4,20 +4,28 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.sh | sh
 #
-# Pass --channel stable|edge (default stable) as the first argument to pick the release track:
+# Pass --channel stable|edge (default stable) to pick the release track:
 #   stable = the latest tagged release; edge = the rolling prerelease built from the tip of main.
-# Any other args are forwarded to `protostar install` (e.g. --dir, --no-modify-path) when the
+# Or pass --version X.Y.Z to install that release, for a reproducible image:
+#   curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.sh | sh -s -- --version 0.12.0
+# Either comes before any other argument. Any other args are forwarded to `protostar install` (e.g. --dir, --no-modify-path) when the
 # script is run directly (not via the piped one-liner).
 set -e
 
 repo="voidprojectssoftware/protostar-cli"
 
-# Channel selector (first arg). Everything else is forwarded to `protostar install`.
+# Channel or version selector (leading args). Everything else is forwarded to `protostar install`.
 channel="stable"
-case "$1" in
-  --channel) channel="$2"; shift 2 ;;
-  --channel=*) channel="${1#*=}"; shift ;;
-esac
+version=""
+while :; do
+  case "$1" in
+    --channel) channel="$2"; shift 2 ;;
+    --channel=*) channel="${1#*=}"; shift ;;
+    --version) version="${2#v}"; shift 2 ;;
+    --version=*) version="${1#*=}"; version="${version#v}"; shift ;;
+    *) break ;;
+  esac
+done
 
 os=$(uname -s)
 arch=$(uname -m)
@@ -46,6 +54,11 @@ case "$channel" in
   edge)   url="https://github.com/${repo}/releases/download/edge/${asset}" ;;
   *) echo "Unknown channel: $channel (use 'stable' or 'edge')" >&2; exit 1 ;;
 esac
+if [ -n "$version" ]; then
+  # A release is tagged vX.Y.Z; its binaries keep that version for good, unlike edge's.
+  url="https://github.com/${repo}/releases/download/v${version}/${asset}"
+  channel="v${version}"
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
