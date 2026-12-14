@@ -1,0 +1,301 @@
+# 0006. Telemetry from the CLI: a root span per command, carried to the registry and to detached pushes
+
+- **Status:** Accepted 2026-12-14. The direction is the owner's (#252); the owner answered the three questions on
+  2026-12-14, recorded on #252 and in "Owner decisions" below. Two new questions are under "Open questions".
+- **Date:** 2026-12-14
+- **Issue:** #252 (epic E11). The registry half, and the conventions both programs follow, are registry ADR 0009.
+  Stories: see "Decomposition".
+
+## Context
+
+The owner, 2026-12-14 (the full quote is in #252 and registry ADR 0009): "Any action that is taken on a given resource
+should be traceable through the world so we know where latency is at, if there is an error, we can see what trace it
+happened in, and logs are organized and structure passed through telemetry as well. Please e2e test the telemetry
+system as well ... The patterns set here should be codified."
+
+What exists, checked on `main` (CLI 5e81076, registry f1a4adb):
+
+- **No telemetry and no logging framework.** The CLI references no OpenTelemetry or `Microsoft.Extensions.Logging`
+  package. What it writes for later is `~/.protostar/capture.log` (`CaptureLog.Append`, one line per hook or background
+  problem) and the capture records. Everything else is console output through presenters.
+- **One command pipeline.** `Program.cs` builds a `ServiceCollection`, a Spectre.Console.Cli `CommandApp` with
+  `ICommandInterceptor`s (`UpdateNotice`, `WhatsNewNotice`, `OptionGuard`), and returns `app.Run(args)`.
+- **One HTTP client for the registry.** `RegistryApi` owns a single `HttpClient` over `RegistryTraffic`, a
+  `DelegatingHandler` that tells `UpdateNotice` the registry was contacted. `ReleaseFeed` talks to GitHub separately.
+  On .NET 9 and later, `HttpClient` creates its own activities and injects `traceparent` whenever an activity is
+  current and someone listens; with no listener it does neither.
+- **Hooks are short processes with a bound.** `capture --hook <EVENT>` reads the payload from stdin, acts, and always
+  exits 0 within 15 seconds. `PostToolUse` on the Skill tool pushes the skill inline. `Stop` (throttled to 30 s per
+  session) and `SessionEnd` hand the session to a detached `protostar sessions push --session <path>`, and `SessionEnd`
+  also starts `protostar agents push --from-hook` when agents changed (`BackgroundPush`). On Unix the child is started
+  with `UseShellExecute=false`, its three streams piped and closed, then `setsid`; on Windows it is started through
+  the shell (`UseShellExecute=true`) so it inherits no handles.
+- **The MCP server is long-lived.** `protostar mcp` serves seven read tools on stdio with `ModelContextProtocol.Core`
+  2.3.1, whose SDK emits spans from `Experimental.ModelContextProtocol` and reads `traceparent` from `params._meta`.
+  Standard output is the protocol.
+- **The registry already exports** when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, but has no spans of its own (registry
+  ADR 0009).
+
+### What a hook costs today
+
+Measured for this record on the dev VM (8 vCPU QEMU), the CLI published from this worktree as the edge workflow does
+(`-r linux-x64 --self-contained -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true`), with a fresh temp
+`HOME`, no network at all (`unshare -rn`), one warm-up then 30 runs each, wall time including process start:
+
+| Invocation | p50 | p90 | max |
+|---|---|---|---|
+| `protostar --version` (process start alone) | 250 ms | 275 ms | 320 ms |
+| `capture --hook UserPromptSubmit` (ignored) | 318 ms | 333 ms | 351 ms |
+| `capture --hook PostToolUse`, not the Skill tool (ignored) | 330 ms | 347 ms | 382 ms |
+| `capture --hook PostToolUse`, Skill tool, not signed in | 551 ms | 598 ms | 1426 ms |
+| `capture --hook Stop` (hands off a detached push) | 373 ms | 397 ms | 498 ms |
+| `capture --hook SessionEnd` (session and agents) | 449 ms | 516 ms | 658 ms |
+
+A throwaway probe (a single-file app built the same way, with the OpenTelemetry 1.15 SDK, the OTLP exporter over
+`http/protobuf`, HttpClient instrumentation and the logging provider; one span and one log record; 15 runs) measured
+what turning the SDK on costs a process this short:
+
+| Probe | p50 | Note |
+|---|---|---|
+| `ActivitySource.StartActivity` with no listener, SDK never touched | 94 ms | the activity is null: no allocation, no `traceparent` |
+| SDK on, receiver answering | 367 ms | building both providers 155 to 176 ms, flushing 32 to 57 ms |
+| SDK on, connection refused | 354 ms | the exporter fails fast and drops |
+| SDK on, black-holed address, 250 ms exporter timeout per signal | 798 ms | each provider waits out its own timeout at shutdown |
+
+So: off must mean the SDK is never built; on costs roughly 250 to 300 ms per short process on this machine; and the
+deadline must be one deadline for the whole flush, not one per signal, or an unreachable collector doubles it. (The
+Skill hook's 230 ms beyond an ignored hook, with no network, is worth a look once it has spans.)
+
+## Owner decisions (2026-12-14, #252)
+
+1. **The CLI sends telemetry whenever a valid OTLP endpoint is configured,** with no separate opt-in. No endpoint means
+   nothing is sent and nothing is spent.
+2. **The registry relays OTLP from a signed-in CLI** (stories 11.10 and 11.11), so containers and laptops need no
+   direct collector access.
+3. **The owner's telemetry goes to the homelab observability VM.** The orchestrator repairs it separately; no test
+   depends on it. Tests use a local OTLP receiver.
+
+## Decision
+
+The conventions (span names and kinds, `protostar.*` attributes, what may never be recorded, status and error rules,
+log shape) are registry ADR 0009's "Conventions" section, adopted here unchanged. This record adds what is particular
+to a CLI.
+
+### When it is on
+
+- **On when an endpoint is configured, from, in order:** `OTEL_EXPORTER_OTLP_ENDPOINT` (the standard variable, with
+  `OTEL_EXPORTER_OTLP_PROTOCOL`, `_HEADERS` and `_TIMEOUT` honoured as the OTLP exporter defines them [otel-otlp]), then
+  `telemetry.endpoint` in protostar's `config.json`, written by `protostar telemetry endpoint <url>` (story 11.8). The
+  setting exists because hooks and the pushes they start run with the harness's environment, not the user's shell.
+- **Valid** means an absolute `http` or `https` URL (or, after 11.11, the word `registry`). An invalid value turns
+  nothing on, never fails a command, and is reported by `protostar telemetry` and `protostar status`.
+- **`OTEL_SDK_DISABLED=true` turns it off** whatever is configured, as the specification defines.
+- **Off costs nothing.** `Program` asks one class, `CliTelemetry`, whether telemetry is on before anything else. Only
+  when it is does it call a separate method that touches OpenTelemetry types, so the JIT never loads the SDK's
+  assemblies on the off path. With no listener, `ActivitySource.StartActivity` returns null everywhere, `HttpClient`
+  sends no `traceparent`, and `ILogger` is `NullLogger`. The registry then starts its own trace at its server span.
+
+### The root span
+
+- **One root span per process,** started in `Program` around `app.Run(args)`, named `protostar` until the command is
+  known and then renamed by a `TelemetryInterceptor` (an `ICommandInterceptor`, beside `UpdateNotice`) to
+  `protostar {command path}`: `protostar skills push`, `protostar capture`. Kind Internal. Attributes from the CLI
+  conventions [semconv-cli]: `process.executable.name=protostar`, `process.pid`, `process.exit.code` (set after `Run`
+  returns), and `error.type` when the exit code is not 0; plus `protostar.command` (the path), `protostar.outcome`,
+  and `protostar.machine.id` when known. `process.command_args` is never recorded: the conventions say not to by
+  default, and here arguments carry paths, names and, for `auth login --token`, a token.
+- **Starting it in `Program`, not in the interceptor,** keeps it `Activity.Current` for the whole command without
+  depending on how Spectre's pipeline flows the execution context, and lets an exception Spectre's handler sees
+  (`config.SetExceptionHandler`) be recorded on it with `RecordFailure` before the exit code is set.
+- **Status:** Error only when the command exits non-zero. A command that reports a refusal and exits 1 is Error at the
+  root, while the registry's spans for that refusal stay Unset (ADR 0009); the root's `protostar.outcome=refused` says
+  which.
+- **`TRACEPARENT` at start-up.** If the process starts with a valid `TRACEPARENT` (and optionally `TRACESTATE`) in its
+  environment, the root span's parent is that context. This is how a detached push joins its hook's trace, and how a
+  harness or CI step that sets the variable gets protostar's spans in its own trace, as the environment carrier
+  specification describes [env-carriers]. An invalid value is ignored.
+- **Not for `protostar mcp`.** A stdio server lives for hours; a process-long root would make one trace of a day's
+  tool calls. `Program` starts no root for `mcp`; each MCP request's server span from the SDK (`tools/call search`) is
+  the root of its own trace, or the child of the client's `traceparent` in `_meta` when the client sends one
+  [semconv-mcp], and the tool's HTTP calls nest under it.
+
+### Steps inside a command
+
+- **HTTP:** `AddHttpClientInstrumentation()` on the CLI's tracer, so every registry request is a Client span carrying
+  `traceparent`. `RegistryApi`'s single client is the only path to the registry, so propagation needs no per-call code.
+- **Not to GitHub:** `ReleaseFeed`'s handler sets `SocketsHttpHandler.ActivityHeadersPropagator` to the no-output
+  propagator, so trace ids are not sent to a third party, and its requests are filtered out of tracing.
+- **Our own spans** only where a command does several units of work a person would recognise: one per resource pushed
+  or pulled (`SkillPushService.PushOne` with `protostar.resource.name`), one per session in `sessions push`. A loop over
+  more than about a hundred items records counts on its parent span instead (`protostar.item.count`), so a full
+  `sessions push` does not make thousands of spans.
+
+### Hooks and detached pushes
+
+- **The hook's span** is the root `protostar capture` with `protostar.hook.event` (`PostToolUse`, `Stop`,
+  `SessionEnd`), `protostar.capture.action` (`skill-backed-up`, `session-handed-off`, `ignored`, `failed`) and, for a
+  skill, `protostar.resource.name`. Never the transcript path or the payload.
+- **A detached push is a child of the hook's span, in the same trace.** `BackgroundPush` writes the current activity's
+  `traceparent` (and `tracestate`) into the child's environment as `TRACEPARENT` and `TRACESTATE`. The child's root,
+  `protostar sessions push`, takes it as its parent at start-up. The child starts after the hook's span has ended,
+  which OpenTelemetry allows, and a trace view then shows hook, hand-off, upload, registry service and database as one
+  tree, which is what the owner asked for. A span link was considered (below).
+- **Unix:** the variables go into `ProcessStartInfo.Environment`, the child's copy, as the environment carrier
+  specification asks [env-carriers].
+- **Windows:** the child is started through the shell, and `ProcessStartInfo` refuses environment variables when
+  `UseShellExecute` is true (`InvalidOperationException`) [dotnet-env]. The shell gives the child a copy of the
+  hook's own environment, so `BackgroundPush` sets `TRACEPARENT` and `TRACESTATE` in the hook's environment
+  immediately before the shell start and restores the previous values right after, in one method. The specification
+  advises against changing the parent's environment; here the parent is a hook about to exit and nothing else reads
+  the variables in between, which is why this deviation is acceptable and documented on the method.
+- **The child's flush deadline is longer** (5 s), since nobody waits for it.
+
+### Logs
+
+- `Microsoft.Extensions.Logging` with the OpenTelemetry provider only when telemetry is on, and never a console
+  provider: standard output is the command's output, or the MCP protocol. `ILogger<T>` is injected like any service;
+  when off it is `NullLogger<T>`.
+- `CaptureLog.Append` keeps writing `capture.log` (the user's local record) and also writes the same event as a log
+  record through a `[LoggerMessage]` method, so a hook failure is in the trace's logs with its trace and span id.
+- Same shape as the registry: `[LoggerMessage]`, PascalCase named properties that are ids, names, counts or outcomes,
+  the exception in its own parameter, no paths under the home folder, no tokens.
+
+### Exporting and the deadline
+
+- Batch processors for both signals, the OTLP exporter for both, the resource `service.name=protostar`,
+  `service.version`, and nothing that names the person: no `host.name`, `process.owner` or command line.
+- **One deadline per process** for flushing and shutting down both providers together: **300 ms** for `capture`,
+  **2 s** for interactive commands, **5 s** for detached pushes and for `mcp` at shutdown. The exporter's
+  `TimeoutMilliseconds` is set to the time left, overriding `OTEL_EXPORTER_OTLP_TIMEOUT`'s 10 s default, which would
+  otherwise hold a hook for 10 s against a dead collector. What does not make it is dropped: no retry, no disk queue,
+  and the exporter's failures never reach the console (the SDK reports them only on its own `EventSource`).
+
+### The hook cost budget
+
+Measured by `scripts/check-hook-cost.mjs` (story 11.12) on the CI's ubuntu runner, against a binary published as the
+edge workflow publishes it, 30 runs each, no network but a local receiver where one is needed:
+
+| Budget | Today | Limit |
+|---|---|---|
+| Off: ignored hook p50 minus `--version` p50, same binary | 68 ms | at most 100 ms |
+| On, receiver answering: ignored hook p50 minus the off p50 | (probe: about 270 ms) | at most 300 ms |
+| On, receiver black-holed: any hook's max minus the off p50 | (probe: 700 ms with two deadlines) | at most 450 ms |
+| A hook's own 15 s bound | unchanged | unchanged |
+
+Comparing against `--version` from the same run makes the off budget mostly independent of the runner's speed. If the
+on budget cannot be met, the fallback is in "Options considered": hand the hook's spans to the detached child to send.
+
+### Proving it: the cross-program end-to-end test
+
+A new test project, `test/Protostar.Cli.EndToEnd` (Reqnroll, like the acceptance suite), run by a new CI job
+`e2e (ubuntu-latest)`. Docker is needed, so it is Linux only and not part of `dotnet test protostar.sln`'s default
+run on Windows.
+
+- **The stack,** on one Testcontainers network, started once per run: `postgres:18`, `rustfs/rustfs:1.0.5`, the
+  registry image `ghcr.io/voidprojectssoftware/protostar-registry` pinned by digest in
+  `test/Protostar.Cli.EndToEnd/registry-image.txt` (as the registry's own CI smoke test runs it: `Development`, plain
+  HTTP on 8080, which the registry accepts on loopback addresses, and the dev sign-in), and the OpenTelemetry Collector
+  (`otel/opentelemetry-collector-contrib`, pinned) with an `otlp` receiver on 4318 and a `file` exporter writing OTLP
+  JSON lines. The registry gets `OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318`, `http/protobuf`, and a short batch
+  delay.
+- **The CLI** is the binary built from the PR (the acceptance suite's `CliRunner`), run with a temp `HOME`,
+  `PROTOSTAR_CONFIG_DIR`, `--harness-home`, `PROTOSTAR_REGISTRY_URL=http://localhost:<mapped>`, and
+  `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:<collector>`. It signs in with `auth login --provider dev --no-browser`,
+  the test following the printed URL with an `HttpClient`, as `docs/process/working-an-issue.md` does with curl.
+- **Reading:** `CollectedTelemetry` (the same helper as the registry's, copied until the monorepo) parses the file and
+  waits for a trace to contain an expected span, bounded, polling the file: the thing itself, not a sleep.
+- **Scenario 1, a command is one trace.** `protostar skills push` of a fixture skill. One trace id holds, parent to
+  child: `protostar skills push` (CLI, `process.exit.code=0`), its `POST` Client span (`server.address`), the registry's
+  `POST /v1/skills` Server span (resource `service.name=protostar-registry`), `SkillPushService.Push` with
+  `protostar.resource.kind=skill`, `protostar.resource.name`, `protostar.outcome=created`, and Npgsql Client spans
+  under it. Every child starts and ends within its parent's time, except across the process boundary, where only
+  order is asserted (two clocks). All statuses Unset.
+- **Scenario 2, a failure is findable from either end.** The test stops the RustFS container and runs
+  `protostar sessions push --session <fixture>`. The registry's server span, `TranscriptService.Append` and
+  `S3.PutObject` are Error with `error.type`, the service span has an `exception` event, and a registry Error log
+  record carries that trace's `traceId` and the failing span's `spanId`. On the CLI side the `POST` span is Error, the
+  root is Error with a non-zero exit code, and the CLI's log record for the failure carries the same trace id.
+- **Scenario 3, a hook's push joins the hook's trace.** A `Stop` payload naming a fixture transcript is piped to
+  `protostar capture --hook Stop`. The trace holds `protostar capture` (`protostar.hook.event=Stop`) with
+  `protostar sessions push` as its child, from another `process.pid`, and the registry's spans under that.
+- **Scenario 4, no content leaves either program.** Fixtures carry a canary (a fresh Guid per run) in a SKILL.md body,
+  a transcript's text, a memory file and a search query (`protostar search <canary>`), and the run uses an access token
+  whose value is known. No attribute, event attribute, log body or log attribute from either service contains the
+  canary or the token, and no CLI attribute contains the temp home folder's path.
+- **Scenario 5, off is off.** The same `skills push` with no endpoint configured sends nothing from the CLI, and the
+  registry's `POST /v1/skills` span has no parent.
+
+### Codification
+
+- **AGENTS.md** gains a "Telemetry" section (in this PR).
+- **Mechanical checks:**
+  - `TelemetryArchitectureTests` (unit): every `SetTag`/`AddTag` key in the CLI's IL is a `CliAttributes` constant or
+    an allowed semantic-convention name; the only `HttpClient` that propagates is `RegistryApi`'s; the only code that
+    starts a protostar child process is `BackgroundPush`, so `TRACEPARENT` cannot be forgotten in a new one; and no
+    method calls `LoggerExtensions.Log*`.
+  - `scripts/check-hook-cost.mjs` in CI (11.12) holds the budget above.
+  - The end-to-end canary scenario holds "no content" for both programs, including library instrumentation.
+
+## Decomposition
+
+Stories filed with this record, as sub-issues of #252, are listed in registry ADR 0009's "Decomposition", the one
+table for the epic. The CLI's are 11.6 to 11.9, 11.11 and 11.12:
+
+| Story | Issue | What | Depends on |
+|---|---|---|---|
+| 11.6 | #STORY_11_6 | CLI telemetry core: endpoint detection, nothing loaded when off, the root span, HttpClient propagation, OTLP logs, one deadline, the architecture tests | nothing |
+| 11.7 | #STORY_11_7 | Hooks, detached pushes and the stdio MCP server | 11.6 |
+| 11.8 | #STORY_11_8 | `protostar telemetry`: show and set the endpoint | 11.6 |
+| 11.9 | #STORY_11_9 | The cross-program end-to-end test | 11.7, registry 11.4 |
+| 11.11 | #STORY_11_11 | Send through the registry's relay | 11.8, registry 11.10 |
+| 11.12 | #STORY_11_12 | The hook cost check in CI | 11.6 |
+
+## Open questions (new, for the owner)
+
+4. **Should a signed-in CLI use the registry's relay without being told to,** whenever the registry offers it? That
+   would turn telemetry on for every signed-in machine. Recommend no: the relay is one more endpoint the user
+   configures (`protostar telemetry endpoint registry`), which keeps answer 1's rule (on when configured) and keeps a
+   self-hosted registry's users from sending by surprise.
+5. **Should `e2e (ubuntu-latest)` be a required check?** It runs a registry image, so a registry regression could block
+   a CLI merge. Recommend required, with the registry image pinned by digest and bumped by a deliberate PR, so the
+   check fails only on what the PR changed or what the bump brought in.
+
+## Consequences
+
+- **A configured endpoint costs every hook about 250 to 300 ms** on the dev VM, within the budget, and nothing when
+  none is configured. Someone who configured `OTEL_EXPORTER_OTLP_ENDPOINT` for another tool (Claude Code's own
+  telemetry uses the same variables) gets protostar's telemetry sent there too. That is answer 1 as decided, and
+  `OTEL_SDK_DISABLED` or a protostar setting can turn it off.
+- **Three packages join the CLI:** `OpenTelemetry` (with the OTLP exporter), `OpenTelemetry.Instrumentation.Http`, and
+  `Microsoft.Extensions.Logging`. The single-file binary grows by a few MB.
+- **A detached push's trace outlives its root.** Viewers show this fine; a query for "traces shorter than X" sees the
+  hook's span, not the upload.
+- **A new CI job with Docker**, a few minutes per PR.
+
+## Options considered
+
+- **Link the detached push to the hook instead of parenting it.** Each would be its own trace, and the hook's trace
+  would end at the hand-off. Rejected: the owner asked for one trace per action, and a push started by a hook is that
+  hook's action.
+- **A hidden `--traceparent` option for the child.** Works on Windows without touching the hook's environment.
+  Rejected because every command must read `TRACEPARENT` anyway (harnesses and CI set it), and one way in is simpler;
+  the Windows set-and-restore is four lines.
+- **Defer a hook's export to the detached child** (spool the finished spans to a file the child sends). Keeps the SDK
+  out of the hook entirely. Kept as the fallback if the on budget is missed: it adds a file format and a second
+  sender, and only `Stop` and `SessionEnd` have a child to send.
+- **Turn on ReadyToRun to cut the SDK's start-up.** The probe built with `PublishReadyToRun` plus compression halved
+  provider construction (about 80 ms) but made the bare start slower (211 ms), since the compressed bundle is larger.
+  Not worth deciding here; 11.12's check gives the numbers to decide it later.
+- **A process-long root span for `protostar mcp`.** Rejected above: one trace per day.
+- **On by default to the owner's collector.** Superseded by the owner's answer 1.
+
+## References
+
+- [semconv-cli] Semantic conventions for CLI programs: https://opentelemetry.io/docs/specs/semconv/cli/cli-spans/
+- [env-carriers] Environment variables as context propagation carriers: https://opentelemetry.io/docs/specs/otel/context/env-carriers/ (and the 2026 call to stabilize it: https://opentelemetry.io/blog/2026/environment-variable-context-propagation/)
+- [semconv-mcp] Semantic conventions for MCP: https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/mcp.md
+- [otel-otlp] OTLP exporter README (variables, defaults): https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/src/OpenTelemetry.Exporter.OpenTelemetryProtocol/README.md; the default timeout of 10 s is the specification's, https://opentelemetry.io/docs/specs/otel/protocol/exporter/
+- [otel-net-trace] OpenTelemetry .NET, "Tracing: best practices" (dispose the provider or lose spans): https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/docs/trace/README.md
+- [otel-net-logs] OpenTelemetry .NET, "Logging: best practices": https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/docs/logs/README.md
+- [dotnet-env] `ProcessStartInfo.Environment` (throws when `UseShellExecute` is true): https://learn.microsoft.com/dotnet/api/system.diagnostics.processstartinfo.environment
+- Registry ADR 0009 for the conventions and the remaining references.
