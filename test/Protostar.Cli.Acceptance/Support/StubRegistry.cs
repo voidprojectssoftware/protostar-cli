@@ -18,6 +18,7 @@ public sealed class StubRegistry : IDisposable
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     private readonly CancellationTokenSource _stop = new();
     private readonly List<string> _requests = [];
+    private readonly List<string?> _traceparents = [];
     private string _meta = "{}";
     private bool _started;
 
@@ -31,6 +32,16 @@ public sealed class StubRegistry : IDisposable
         {
             lock (_requests)
                 return [.. _requests];
+        }
+    }
+
+    /// <summary>The <c>traceparent</c> header of each request in <see cref="Requests"/>, or <c>null</c> where it had none.</summary>
+    public IReadOnlyList<string?> Traceparents
+    {
+        get
+        {
+            lock (_requests)
+                return [.. _traceparents];
         }
     }
 
@@ -74,13 +85,19 @@ public sealed class StubRegistry : IDisposable
                 var stream = client.GetStream();
                 var reader = new StreamReader(stream, Encoding.ASCII);
                 var requestLine = await reader.ReadLineAsync(timeout.Token) ?? "";
-                while (!string.IsNullOrEmpty(await reader.ReadLineAsync(timeout.Token)))
+                string? traceparent = null;
+                while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 } header)
                 {
-                    // Headers; the stub needs none of them.
+                    // Of the headers, only the trace context matters here (ADR 0006).
+                    if (header.StartsWith("traceparent:", StringComparison.OrdinalIgnoreCase))
+                        traceparent = header["traceparent:".Length..].Trim();
                 }
 
                 lock (_requests)
+                {
                     _requests.Add(requestLine);
+                    _traceparents.Add(traceparent);
+                }
                 var isMeta = requestLine.StartsWith("GET /v1/meta ", StringComparison.Ordinal);
                 var body = Encoding.UTF8.GetBytes(isMeta ? _meta : """{"title":"The stub registry answers only /v1/meta."}""");
                 var head = $"HTTP/1.1 {(isMeta ? "200 OK" : "500 Internal Server Error")}\r\n" +

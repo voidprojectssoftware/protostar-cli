@@ -1,0 +1,146 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using Protostar.Cli.Acceptance.Support;
+using Reqnroll;
+using Xunit;
+
+namespace Protostar.Cli.Acceptance.Steps;
+
+/// <summary>Telemetry steps (ADR 0006): a local OTLP receiver, the trace context the registry was sent, and the off path.</summary>
+public sealed partial class CliSteps
+{
+    private readonly Dictionary<string, string> _telemetry = [];
+
+    [Given("an OTLP receiver")]
+    public void GivenAnOtlpReceiver()
+    {
+        _otlp.Start();
+        SetTelemetry("OTEL_EXPORTER_OTLP_ENDPOINT", _otlp.Url);
+    }
+
+    // Started, so a stray export would land in it, but named nowhere.
+    [Given("an OTLP receiver that nothing names")]
+    public void GivenAnUnnamedOtlpReceiver() => _otlp.Start();
+
+    [Given("an OTLP endpoint that never answers")]
+    public void GivenABlackHoledEndpoint()
+    {
+        _otlp.Start(blackHoled: true);
+        SetTelemetry("OTEL_EXPORTER_OTLP_ENDPOINT", _otlp.Url);
+    }
+
+    [Given("the telemetry variable {word} is {string}")]
+    public void GivenATelemetryVariable(string name, string value) => SetTelemetry(name, value);
+
+    [When("I time protostar with {string} and {string} on standard input")]
+    public async Task WhenITimeProtostar(string argLine, string stdin)
+    {
+        var args = SubstituteArgs(argLine);
+        _lastArgs = (args, stdin);
+        var started = Stopwatch.StartNew();
+        _result = await CliRunner.RunAsync(args, stdin);
+        _elapsed = started.Elapsed;
+    }
+
+    // A copy of the built binary's folder without OpenTelemetry*.dll, and without the dependency manifest that lists them,
+    // so the host loads whatever is there. Any attempt to load the SDK in that copy fails.
+    [When("I run a copy of protostar without its OpenTelemetry assemblies with {string}")]
+    public async Task WhenIRunWithoutOpenTelemetry(string argLine)
+    {
+        var built = Path.GetDirectoryName(CliRunner.BinaryPath)!;
+        if (!File.Exists(Path.Combine(built, "OpenTelemetry.dll")))
+        {
+            // A single-file binary (PROTOSTAR_BIN) has no assemblies beside it to take away.
+            _runtime.TestIgnore("Needs the framework-dependent build, whose assemblies sit beside the binary.");
+            return;
+        }
+
+        var copy = Path.Combine(Sandbox.Root, "without-opentelemetry");
+        Directory.CreateDirectory(copy);
+        foreach (var file in Directory.EnumerateFiles(built))
+        {
+            var name = Path.GetFileName(file);
+            if (!name.StartsWith("OpenTelemetry", StringComparison.Ordinal))
+                File.Copy(file, Path.Combine(copy, name));
+        }
+
+        // The host refuses to start when the manifest lists an assembly that is not there, so the OpenTelemetry packages
+        // keep their entries but lose their assemblies.
+        var manifest = Directory.EnumerateFiles(copy, "*.deps.json").Single();
+        var deps = JsonNode.Parse(File.ReadAllText(manifest))!;
+        foreach (var target in deps["targets"]!.AsObject())
+            foreach (var package in target.Value!.AsObject().Where(p => p.Key.StartsWith("OpenTelemetry", StringComparison.Ordinal)))
+                package.Value!.AsObject().Remove("runtime");
+        File.WriteAllText(manifest, deps.ToJsonString());
+
+        _result = await CliRunner.RunBinaryAsync(Path.Combine(copy, Path.GetFileName(CliRunner.BinaryPath)), SubstituteArgs(argLine));
+    }
+
+    [Then("the receiver got the span {string}")]
+    public void ThenTheReceiverGotTheSpan(string name) =>
+        Assert.True(_otlp.Holds("/v1/traces", name), $"No export to /v1/traces names '{name}'. Exports: {Describe()}");
+
+    [Then("the receiver got the log record {string}")]
+    public void ThenTheReceiverGotTheLogRecord(string text) =>
+        Assert.True(_otlp.Holds("/v1/logs", text), $"No export to /v1/logs holds '{text}'. Exports: {Describe()}");
+
+    [Then("the receiver got nothing")]
+    public void ThenTheReceiverGotNothing() => Assert.Empty(_otlp.Exports);
+
+    // Each request's traceparent names the same trace, and that trace is the one the receiver was sent.
+    [Then("every registry request carried the trace the receiver got")]
+    public void ThenEveryRegistryRequestCarriedTheTrace()
+    {
+        var traceIds = TraceIds();
+        Assert.Single(traceIds.Distinct());
+        Assert.True(_otlp.Holds("/v1/traces", Convert.FromHexString(traceIds[0])), "The receiver got no span of the trace the registry was sent.");
+    }
+
+    [Then("every registry request carried trace {string}")]
+    public void ThenEveryRegistryRequestCarriedTrace(string traceId) =>
+        Assert.All(TraceIds(), id => Assert.Equal(traceId, id));
+
+    [Then("no registry request carried trace context")]
+    public void ThenNoRegistryRequestCarriedTraceContext()
+    {
+        Assert.NotEmpty(_registry.Requests);
+        Assert.All(_registry.Traceparents, Assert.Null);
+    }
+
+    // The same command, run again with every telemetry variable unset: exit code, standard output and standard error alike.
+    [Then("the output and exit code are the same as with telemetry off")]
+    public async Task ThenTheSameAsOff()
+    {
+        var on = Result;
+        var args = _lastArgs ?? throw new InvalidOperationException("Time a run first.");
+        CliRunner.Telemetry.Value = null;
+        var off = await CliRunner.RunAsync(args.Args, args.Stdin);
+
+        Assert.Equal(off.ExitCode, on.ExitCode);
+        Assert.Equal(off.StandardOutput, on.StandardOutput);
+        Assert.Equal(off.StandardError, on.StandardError);
+    }
+
+    private (IReadOnlyList<string> Args, string Stdin)? _lastArgs;
+
+    private List<string> TraceIds()
+    {
+        var traceparents = _registry.Traceparents;
+        Assert.NotEmpty(traceparents);
+        return [.. traceparents.Select(t =>
+        {
+            Assert.NotNull(t);
+            var parts = t.Split('-');
+            Assert.Equal(4, parts.Length);
+            return parts[1];
+        })];
+    }
+
+    private void SetTelemetry(string name, string value)
+    {
+        _telemetry[name] = value;
+        CliRunner.Telemetry.Value = new Dictionary<string, string>(_telemetry);
+    }
+
+    private string Describe() => string.Join(", ", _otlp.Exports.Select(e => $"{e.Path} ({e.Body.Length} bytes)"));
+}

@@ -32,6 +32,15 @@ public static class CliRunner
     /// <summary>Whether the scenario's runs have <c>NO_COLOR</c> set; unset by default, whatever the developer's shell has.</summary>
     public static readonly AsyncLocal<bool> NoColor = new();
 
+    /// <summary>
+    /// The telemetry variables for the scenario's runs (<c>OTEL_EXPORTER_OTLP_ENDPOINT</c>, <c>TRACEPARENT</c> and the like). Unset by
+    /// default, whatever the developer's shell has, so a run never sends telemetry to a collector the developer configured.
+    /// </summary>
+    public static readonly AsyncLocal<IReadOnlyDictionary<string, string>?> Telemetry = new();
+
+    private static readonly string[] TelemetryVariables =
+        ["OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_SDK_DISABLED", "TRACEPARENT", "TRACESTATE"];
+
     /// <summary>Absolute path to the protostar binary under test.</summary>
     public static string BinaryPath => LazyBinary.Value;
 
@@ -96,6 +105,7 @@ public static class CliRunner
                 .Set("PROTOSTAR_CONFIG_DIR", LazyConfigDir.Value)
                 .Set("PROTOSTAR_TOKEN", AccessToken.Value)
                 .Set("PROTOSTAR_HARNESS_ROOT", harnessRoot)
+                .Set(TelemetryVariables.ToDictionary(v => v, v => Telemetry.Value?.GetValueOrDefault(v)))
                 .Build())
             .WithStandardInputPipe(PipeSource.FromString(stdin))
             .WithValidation(CommandResultValidation.None)
@@ -108,7 +118,8 @@ public static class CliRunner
         .Set("PROTOSTAR_CONFIG_DIR", ConfigDirOverride.Value ?? LazyConfigDir.Value)
         .Set("PROTOSTAR_TOKEN", AccessToken.Value)
         .Set("NO_COLOR", NoColor.Value ? "1" : null)
-        .Set("PROTOSTAR_CLAUDE", Path.Combine(LazyConfigDir.Value, "no-claude-here"));
+        .Set("PROTOSTAR_CLAUDE", Path.Combine(LazyConfigDir.Value, "no-claude-here"))
+        .Set(TelemetryVariables.ToDictionary(v => v, v => Telemetry.Value?.GetValueOrDefault(v)));
 
     private static string ResolveBinary()
     {

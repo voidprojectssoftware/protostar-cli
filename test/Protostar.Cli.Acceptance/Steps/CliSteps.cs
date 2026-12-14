@@ -18,15 +18,19 @@ public sealed partial class CliSteps : IDisposable
 {
     private readonly HarnessSandbox _harness;
     private readonly StubRegistry _registry;
+    private readonly OtlpReceiver _otlp;
+    private readonly Reqnroll.UnitTestProvider.IUnitTestRuntimeProvider _runtime;
     private Sandbox? _sandbox;
     private BufferedCommandResult? _result;
     private TimeSpan _elapsed;
 
-    // Reqnroll resolves one HarnessSandbox and one StubRegistry per scenario and injects them here.
-    public CliSteps(HarnessSandbox harness, StubRegistry registry)
+    // Reqnroll resolves one HarnessSandbox, one StubRegistry and one OtlpReceiver per scenario and injects them here.
+    public CliSteps(HarnessSandbox harness, StubRegistry registry, OtlpReceiver otlp, Reqnroll.UnitTestProvider.IUnitTestRuntimeProvider runtime)
     {
         _harness = harness;
         _registry = registry;
+        _otlp = otlp;
+        _runtime = runtime;
     }
 
     private Sandbox Sandbox => _sandbox ??= new Sandbox();
