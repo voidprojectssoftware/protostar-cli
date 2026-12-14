@@ -36,6 +36,9 @@ public sealed class BackgroundBackupSteps : IDisposable
     private BufferedCommandResult? _hook;
     private TimeSpan _hookTime;
     private bool _registryInEnvironment = true;
+    private readonly OtlpReceiver _otlp;
+
+    public BackgroundBackupSteps(OtlpReceiver otlp) => _otlp = otlp;
 
     private string ConfigDir => Path.Combine(_root, "protostar");
 
@@ -85,6 +88,41 @@ public sealed class BackgroundBackupSteps : IDisposable
     public Task WhenTheSessionEndHookFires() =>
         FireAsync("SessionEnd", JsonSerializer.Serialize(new { session_id = "s", hook_event_name = "SessionEnd", reason = "exit" }));
 
+    // A SessionEnd naming the transcript, in a harness whose setup changed: it hands off the session and the setup.
+    [When("the SessionEnd hook fires for the transcript")]
+    public Task WhenTheSessionEndHookFiresForTheTranscript() =>
+        FireAsync("SessionEnd", JsonSerializer.Serialize(new { session_id = "s", hook_event_name = "SessionEnd", reason = "exit", transcript_path = _transcript }));
+
+    // ADR 0006, "Hooks and detached pushes": each push the hook started is a child of the hook's root span, in its trace,
+    // from another process. The child starts after the hook's span ended, so only that order is asserted, not containment.
+    [Then("the receiver got {string} from another process as a child of the hook's {string} span for {string}")]
+    public async Task ThenTheChildJoinedTheHooksTrace(string children, string hookSpan, string hookEvent)
+    {
+        var names = children.Split(',', StringSplitOptions.TrimEntries);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        IReadOnlyList<OtlpSpan> spans = [];
+        while (DateTime.UtcNow < deadline)
+        {
+            spans = OtlpSpans.Read(_otlp.Exports);
+            if (names.All(n => spans.Any(s => s.Name == n)) && spans.Any(s => s.Name == hookSpan))
+                break;
+            await Task.Delay(200);
+        }
+
+        var hook = Assert.Single(spans, s => s.Name == hookSpan);
+        Assert.Equal(hookEvent, hook.Attributes.GetValueOrDefault("protostar.hook.event"));
+        Assert.Equal("", hook.ParentSpanId);
+        foreach (var name in names)
+        {
+            var child = Assert.Single(spans, s => s.Name == name);
+            Assert.Equal(hook.TraceId, child.TraceId);
+            Assert.Equal(hook.SpanId, child.ParentSpanId);
+            Assert.NotEqual(hook.Attributes["process.pid"], child.Attributes["process.pid"]);
+            // Every span the child made, its registry requests included, is in the hook's trace.
+            Assert.All(spans.Where(s => s.Export == child.Export), s => Assert.Equal(hook.TraceId, s.TraceId));
+        }
+    }
+
     private async Task FireAsync(string hookEvent, string payload)
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -102,6 +140,8 @@ public sealed class BackgroundBackupSteps : IDisposable
                 // The scenario's own harness, never the real ~/.claude; HOME also places ~/.claude.json where Unix looks for it.
                 .Set("CLAUDE_CONFIG_DIR", ClaudeDir)
                 .Set("HOME", OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("HOME") : _root)
+                // The scenario's telemetry variables, and none the test runner inherited.
+                .Set(CliRunner.TelemetryEnvironment())
                 .Build())
             .WithValidation(CommandResultValidation.None)
             .ExecuteBufferedAsync(limit.Token);

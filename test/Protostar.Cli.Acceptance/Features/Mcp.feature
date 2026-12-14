@@ -16,3 +16,13 @@ Feature: Agents reach my history through an MCP server
     When the client calls "delete_session" for "7d3c9a52"
     Then the call is refused as an unknown tool
     And the server is still running, and wrote nothing but JSON-RPC to standard output
+
+  Scenario: Each tool call is its own trace, with its registry requests in it
+    Given an OTLP receiver
+    And I am signed in to a registry whose capabilities are "search,agent-search"
+    When an MCP client starts protostar with "mcp --registry {registry}"
+    And the client calls "search" for "migration"
+    And the client calls "search" for "deploy"
+    And the client ends the session
+    Then the server exited 0, having written nothing but JSON-RPC to standard output
+    And the receiver got 2 "tools/call search" spans, each the root of its own trace, with the registry requests of that call under it
