@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.10.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.9.0...v0.10.0) (2026-12-14)
+
+
+### Features
+
+* **cli:** memory delete, keeping the versions or erasing them with --all-versions ([#164](https://github.com/voidprojectssoftware/protostar-cli/issues/164)) ([#223](https://github.com/voidprojectssoftware/protostar-cli/issues/223)) ([22406d2](https://github.com/voidprojectssoftware/protostar-cli/commit/22406d2fd70099bd544ec0a69bd8790839e9c788))
+* **cli:** memory is backed up when its transcripts were cleaned up ([#218](https://github.com/voidprojectssoftware/protostar-cli/issues/218)) ([#227](https://github.com/voidprojectssoftware/protostar-cli/issues/227)) ([4e3d11e](https://github.com/voidprojectssoftware/protostar-cli/commit/4e3d11eca92ad306981290537969405b0157edde))
+* **cli:** project skills and agents sync only from the default branch ([#78](https://github.com/voidprojectssoftware/protostar-cli/issues/78)) ([#220](https://github.com/voidprojectssoftware/protostar-cli/issues/220)) ([c0ad794](https://github.com/voidprojectssoftware/protostar-cli/commit/c0ad79412b2e02480ed7824d8a69520310931c6d))
+* **sessions:** sessions delete removes a session from the registry for good ([#166](https://github.com/voidprojectssoftware/protostar-cli/issues/166)) ([#221](https://github.com/voidprojectssoftware/protostar-cli/issues/221)) ([b625117](https://github.com/voidprojectssoftware/protostar-cli/commit/b62511773d26b433a7e63e675ddf3715eb59ea89))
+
 ## [0.9.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.8.1...v0.9.0) (2026-12-13)
 
 
