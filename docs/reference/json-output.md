@@ -309,6 +309,39 @@ machine's file as it is.
 | `skills`, `agents` | array | The personal skills and personal agents in it: `id` and current `name` for each. |
 | `projects` | array | The projects in it, in the same form. Each brings its own skills, agents and memory, which are not listed here. |
 
+## `config list` and `config show` {#config-list-and-config-show}
+
+`list` prints `{"snapshots": [...]}`, one record per machine's snapshot:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `machineId` | string (UUID) | The machine. |
+| `machineName`, `operatingSystem` | string | As the machine registered itself. |
+| `harness` | string | `claude-code`. |
+| `version` | number | The current version. |
+| `entries` | number | How many entries it has. |
+| `size` | number | Its size in bytes, files included. |
+| `documentHash` | string | SHA-256 of the canonical document, uppercase hex. The same entries always have the same hash. |
+| `pushedAt` | time | When the current version was pushed. |
+| `thisMachine` | boolean | Whether it is this machine's. |
+
+`show` prints one version: `machineId`, `machineName`, `operatingSystem`, `harness`, `version`, `documentHash`,
+`pushedAt`, `redacted` (always `true`) and `document`. The document is the registry's format 1:
+
+```json
+{"format":1,"harness":"claude-code","entries":[
+ {"key":"file/hooks/format.sh","kind":"file","sha256":"…","size":310,"executable":true,"content":"IyEvYmluL3No…"},
+ {"key":"hooks/PostToolUse/Edit|Write","kind":"hook","value":[{"type":"command","command":"~/.claude/hooks/format.sh"}]},
+ {"key":"mcp/github","kind":"mcp-server","value":{"command":"npx","env":{"GITHUB_TOKEN":{"heldBack":true}}}},
+ {"key":"settings/env/EDITOR","kind":"env","heldBack":true},
+ {"key":"settings/model","kind":"setting","value":"opus"}]}
+```
+
+Entries are sorted by `key`. `kind` is `setting`, `env`, `hook`, `mcp-server` or `file`. A held-back value is
+`{"heldBack": true}`, with `secretType` when a pattern found it; a held-back file has `heldBack` and `secretType` and no
+`content`. A file's `content` is base64. A name that fits no machine is `not_found`, and one that fits several is
+`ambiguous_id`; both add `candidates`, records as `list` prints them.
+
 ## `search`
 
 One record per hit, best match first. Every field but the snippet comes from the

@@ -84,6 +84,7 @@ internal static class RegistryCapability
     public const string MemoryPulledCopies = "memory-pulled-copies";
     public const string SessionDelete = "session-delete";
     public const string MemoryDelete = "memory-delete";
+    public const string ConfigSnapshots = "config-snapshots";
 
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
@@ -115,6 +116,7 @@ internal static class RegistryCapability
         MemoryPulledCopies => "listing the machines that pulled memory",
         SessionDelete => "deleting sessions",
         MemoryDelete => "deleting memory",
+        ConfigSnapshots => "backing up harness setups",
         _ => capability,
     };
 }

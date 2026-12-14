@@ -1,0 +1,71 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Protostar.Cli.Auth;
+
+namespace Protostar.Cli.Registry;
+
+internal sealed partial class RegistryApi : IConfigurationApi
+{
+    private const string ClaudeCode = "claude-code";
+
+    /// <inheritdoc />
+    public async Task<ConfigReply<SnapshotPushed>> PushSnapshotAsync(
+        Uri registry, string accessToken, Guid machineId, JsonObject document, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Post, registry, "/v1/snapshots", accessToken);
+        request.Content = JsonContent.Create(new JsonObject { ["machineId"] = machineId, ["harness"] = document["harness"]?.DeepClone(), ["document"] = document });
+        return await SendConfigAsync(request, ReadConfigAsync<SnapshotPushed>, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ConfigReply<IReadOnlyList<RemoteSnapshot>>> ListSnapshotsAsync(Uri registry, string accessToken, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Get, registry, "/v1/snapshots", accessToken);
+        return await SendConfigAsync(request, async (r, c) => (IReadOnlyList<RemoteSnapshot>)(await ReadConfigAsync<SnapshotList>(r, c)).Snapshots, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ConfigReply<SnapshotContent>> GetSnapshotAsync(Uri registry, string accessToken, Guid machineId, int? version, CancellationToken cancellationToken)
+    {
+        var query = $"?harness={ClaudeCode}&redacted=true" + (version is { } v ? $"&version={v}" : "");
+        using var request = Request(HttpMethod.Get, registry, $"/v1/snapshots/{machineId}/content{query}", accessToken);
+        return await SendConfigAsync(request, ReadConfigAsync<SnapshotContent>, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ConfigReply<bool>> DeleteSnapshotAsync(Uri registry, string accessToken, Guid machineId, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Delete, registry, $"/v1/snapshots/{machineId}?harness={ClaudeCode}", accessToken);
+        return await SendConfigAsync(request, (_, _) => Task.FromResult(true), cancellationToken);
+    }
+
+    private static async Task<T> ReadConfigAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken) =>
+        await response.Content.ReadFromJsonAsync<T>(TranscriptJson.Options, cancellationToken) ?? throw new JsonException("Empty response.");
+
+    // Its own send, as clusters have: a secret refusal carries the entries refused, which ApiResult has no place for.
+    private async Task<ConfigReply<T>> SendConfigAsync<T>(
+        HttpRequestMessage request, Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await _http.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+                return new ConfigReply<T>(await read(response, cancellationToken), null, true);
+
+            var problem = response.Content.Headers.ContentType?.MediaType == "application/problem+json"
+                ? await response.Content.ReadFromJsonAsync<ConfigProblem>(TranscriptJson.Options, cancellationToken)
+                : null;
+            return new ConfigReply<T>(default, new ConfigRefusal(problem?.Type, problem?.Title ?? Describe(response.StatusCode), problem?.Secrets), false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
+            return new ConfigReply<T>(default, null, false);
+        }
+    }
+
+    private sealed record SnapshotList(IReadOnlyList<RemoteSnapshot> Snapshots);
+
+    private sealed record ConfigProblem(string? Type, string? Title, IReadOnlyList<RefusedSecret>? Secrets);
+}

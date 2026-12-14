@@ -1,0 +1,122 @@
+using System.ComponentModel;
+using Protostar.Cli.Configurations;
+using Protostar.Cli.Harness;
+using Protostar.Cli.Sessions;
+using Spectre.Console;
+using Spectre.Console.Cli;
+
+namespace Protostar.Cli.Commands;
+
+/// <summary>The option every <c>protostar config</c> command takes.</summary>
+internal class ConfigSettings : CommandSettings
+{
+    [CommandOption("--registry <URL>")]
+    [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+    public string? Registry { get; init; }
+}
+
+/// <summary>Settings of a command about one machine's snapshot.</summary>
+internal class MachineConfigSettings : ConfigSettings
+{
+    [CommandOption("--machine <MACHINE>")]
+    [Description("The machine, by name or id, as `protostar config list` shows them.")]
+    public string? Machine { get; init; }
+
+    public override ValidationResult Validate() =>
+        string.IsNullOrWhiteSpace(Machine) ? ValidationResult.Error("Name the machine with --machine NAME.") : ValidationResult.Success();
+}
+
+/// <summary><c>protostar config push</c>: backs up this machine's Claude Code setup as its snapshot.</summary>
+internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Settings>
+{
+    private readonly IConfigurationService _config;
+    private readonly IHarnessCatalog _catalog;
+
+    public ConfigPushCommand(IConfigurationService config, IHarnessCatalog catalog) => (_config, _catalog) = (config, catalog);
+
+    public sealed class Settings : ConfigSettings
+    {
+        [CommandOption("--harness-home <DIR>")]
+        [Description("Read Claude Code's setup from this folder instead of ~/.claude.")]
+        public string? HarnessHome { get; init; }
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
+        ConfigurationPresenter.RenderPushed(
+            await Waiting.ForAsync($"Backing up this machine's setup to {Waiting.Registry(settings.Registry)}", () => _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation)), _catalog);
+}
+
+/// <summary><c>protostar config list</c>: every machine's snapshot.</summary>
+internal sealed class ConfigListCommand : AsyncCommand<ConfigListCommand.Settings>
+{
+    private readonly IConfigurationService _config;
+    private readonly IMachineIdentity _machine;
+    private readonly IHarnessCatalog _catalog;
+
+    public ConfigListCommand(IConfigurationService config, IMachineIdentity machine, IHarnessCatalog catalog) => (_config, _machine, _catalog) = (config, machine, catalog);
+
+    public sealed class Settings : ConfigSettings
+    {
+        [CommandOption("--json")]
+        [Description("Print a JSON object with one record per snapshot instead of a table.")]
+        public bool Json { get; init; }
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        var listed = await Waiting.ForAsync($"Looking for snapshots on {Waiting.Registry(settings.Registry)}", () => _config.ListAsync(settings.Registry, cancellation));
+        return ConfigurationPresenter.RenderList(listed, settings.Json, _machine.Get().Id, _catalog);
+    }
+}
+
+/// <summary><c>protostar config show --machine M</c>: one machine's snapshot, with secrets redacted.</summary>
+internal sealed class ConfigShowCommand : AsyncCommand<ConfigShowCommand.Settings>
+{
+    private readonly IConfigurationService _config;
+    private readonly IHarnessCatalog _catalog;
+
+    public ConfigShowCommand(IConfigurationService config, IHarnessCatalog catalog) => (_config, _catalog) = (config, catalog);
+
+    public sealed class Settings : MachineConfigSettings
+    {
+        [CommandOption("--version <N>")]
+        [Description("Show this version instead of the current one.")]
+        public int? Version { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print the snapshot as JSON: the machine, the version and the document with every entry.")]
+        public bool Json { get; init; }
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
+        ConfigurationPresenter.RenderShow(
+            await Waiting.ForAsync($"Looking for the snapshot on {Waiting.Registry(settings.Registry)}", () => _config.ShowAsync(settings.Registry, settings.Machine!, settings.Version, cancellation)),
+            settings.Json, _catalog);
+}
+
+/// <summary><c>protostar config delete --machine M</c>: drops a machine's snapshot and its history, after asking.</summary>
+internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Settings>
+{
+    private readonly IConfigurationService _config;
+    private readonly IHarnessCatalog _catalog;
+
+    public ConfigDeleteCommand(IConfigurationService config, IHarnessCatalog catalog) => (_config, _catalog) = (config, catalog);
+
+    public sealed class Settings : MachineConfigSettings
+    {
+        [CommandOption("-y|--yes")]
+        [Description("Delete without asking. Needed when input is not a terminal.")]
+        public bool Yes { get; init; }
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        var found = await Waiting.ForAsync($"Looking for the snapshot on {Waiting.Registry(settings.Registry)}", () => _config.FindAsync(settings.Registry, settings.Machine!, cancellation));
+        if (ConfigurationPresenter.ConfirmDelete(found, settings.Yes, Console.IsInputRedirected, _catalog) is { } stopped)
+            return stopped;
+        return ConfigurationPresenter.RenderDeleted(
+            found.Value!,
+            await Waiting.ForAsync($"Deleting the snapshot from {Waiting.Registry(settings.Registry)}", () => _config.DeleteAsync(settings.Registry, found.Value!.MachineId, cancellation)),
+            _catalog);
+    }
+}
