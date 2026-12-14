@@ -23,7 +23,7 @@ the same thing without it.
 
 ## Symbols
 
-One at the start of a step line and of a closing line, nowhere else.
+One at the start of a step line, a closing line and a plan's headline and question, nowhere else.
 
 | `Theme` | Symbol | ASCII | Means |
 |---|---|---|---|
@@ -31,7 +31,7 @@ One at the start of a step line and of a closing line, nowhere else.
 | `Decision` | `?` | `?` | Only you can choose |
 | `Warning` | `!` | `!` | Skipped or left out |
 | `Failed` | `✗` | `x` | Failed |
-| `Star` | `✦` | `*` | A milestone: something real happened, and nothing is left to you (see Voice). In the accent |
+| `Star` | `✦` | `*` | A milestone: something real happened, and nothing is left to you (see Voice). Also the headline of a plan (see Plans). In the accent |
 | `NothingYet` | `-` | `-` | Not available yet, or not meant to happen here, such as a backup with a read-only access token |
 
 They appear only on a terminal with colour on. Piped output, hook runs and `NO_COLOR` get none, and `--json`
@@ -125,6 +125,46 @@ Spectre's own flat list.
 - **No mark,** not even at the root: it has its three places. Hidden commands (`IsHidden()`) stay out.
 - Spectre wraps help at the terminal's width, so it reads at 80 columns. Piped and `NO_COLOR` help is plain text, and
   headings are bold only where output is `Theme.Decorated`, because `NO_COLOR` drops colours but not bold.
+
+## Plans
+
+Before a command writes or deletes something a person may not expect, it says what it is about to do. Every such place
+draws it with `PlanView` (`src/Protostar.Cli/PlanView.cs`): setup's plan, the question about what another machine added,
+the settings preview of `configs pull` (and setup's offer and `--settings-from`), and every delete that asks. Council
+testers found files in their checkouts before they had seen that setup would put them there (wave 4).
+
+```
+✦ Here is what setup will change on this machine.
+│ From the registry
+│   5 skills         ~/.claude/skills
+│   2 agents         ~/.claude/agents
+│ Into your checkout of acme-web
+│   1 project skill  ~/repos/acme-web/.claude/skills
+│   3 memory files   ~/.claude/projects/…/memory
+│ Claude Code
+│   capture hooks    ~/.claude/settings.json
+│ Your Claude Code settings stay as they are. `--settings-from NAME` brings another machine's too.
+? Go ahead? [y/n] (y):
+```
+
+- **A short headline with the star.** One sentence, the facts first: what is about to change, or "This deletes the skill
+  x from the registry." Bold, after `Theme.Star`'s glyph.
+- **Groups, each with a heading,** one per kind of place: from the registry, into a checkout (named), Claude Code, settings.
+  A group with nothing in it is left out. `depth: 1` sets a group under the one before (a pull's entries under the
+  settings they come from).
+- **Each line is a count, then where it goes.** "5 skills", not five names; the destination beside it, muted and lined up,
+  written with `PlanView.Path`: the home folder as `~`, a long path cut at its start. Details (a diff, what an entry is
+  tied to) go under their line, indented further.
+- **Muted notes last:** what the plan leaves alone, and how to change that.
+- **One question, last,** with `Theme.Decision`'s `?`, and the answers in the palette. Yes by default for a plan the person
+  started (setup, new items); no by default for a delete or another machine's settings. Ask only through `PlanView.Ask`,
+  only when there is someone to ask (`Terminal.CanAsk`), never with `--yes` or `--json`.
+- **Without a question, the plan still prints,** so a log shows what was intended, and ends where the question would be with
+  why it goes ahead: "Going ahead: --yes was given." A plan that writes nothing is not shown at all.
+- **Decoration follows the symbols' rules.** On a terminal with colour, a muted rail (`│`) runs from the star to the
+  question; with ASCII only, `*` and `|`. Piped or with `NO_COLOR` the same lines print indented, with no star, rail or
+  styles, so the words line up the same.
+- `--json` never shows a plan: `setup --json` puts it in the object as `plan`.
 
 ## Waiting
 

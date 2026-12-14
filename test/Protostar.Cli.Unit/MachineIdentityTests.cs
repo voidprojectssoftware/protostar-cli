@@ -42,7 +42,7 @@ public sealed class MachineIdentityTests : IDisposable
     }
 
     [Fact]
-    public void A_tokens_machine_keeps_the_tokens_name_until_it_is_given_one()
+    public void A_machine_on_a_token_in_PROTOSTAR_TOKEN_keeps_the_tokens_name_until_it_is_given_one()
     {
         var info = new AccessTokenInfo { Name = "council-3", MachineId = Guid.NewGuid() };
         var machine = Token(info);
@@ -56,6 +56,23 @@ public sealed class MachineIdentityTests : IDisposable
         Assert.Equal((info.MachineId, "sofia-desktop"), (Token(info).Get().Id, Token(info).Get().Name));
         Assert.Equal("ci", Token(new AccessTokenInfo { Name = "ci", MachineId = Guid.NewGuid() }).Get().Name);
     }
+
+    // cli#336: "council-2" read as somebody else's machine. A token signed in here names the machine after the host, as a
+    // browser sign-in does; the token's own name stays in `auth status`.
+    [Fact]
+    public void A_machine_signed_in_with_a_stored_token_is_named_after_the_host_until_it_is_given_one()
+    {
+        var info = new AccessTokenInfo { Name = "council-2", MachineId = Guid.NewGuid() };
+        var machine = Stored(info);
+        Assert.Equal((info.MachineId, Environment.MachineName), (machine.Get().Id, machine.Get().Name));
+        Assert.False(File.Exists(Path.Combine(_dir, "machine.json")));
+
+        machine.Rename("marcus-laptop");
+
+        Assert.Equal("marcus-laptop", Stored(info).Get().Name);
+    }
+
+    private static MachineIdentity Stored(AccessTokenInfo info) => new(EnvironmentTokens.None, AccessTokenChecks.Described(info));
 
     private static MachineIdentity Signed() => new(EnvironmentTokens.None, AccessTokenChecks.Unused);
 

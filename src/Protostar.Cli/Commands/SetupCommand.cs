@@ -31,8 +31,10 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         public string? Registry { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Back up this machine's sessions, apply its cluster's configuration, and install what another machine added since the last sync, without asking. " +
-            "Without it, setup asks on a terminal. With no terminal it installs the new items, naming each with its machine, and skips the other two.")]
+        [Description("Go ahead without asking: setup still prints its plan first, then backs up this machine's sessions, installs what another machine added since the last sync, " +
+            "and writes the settings a cluster made with `protostar clusters` shares, if this machine keeps to one. " +
+            "Without it, setup shows its plan and asks once on a terminal; with no terminal it goes ahead but leaves the session backup and the cluster's settings. " +
+            "Setup never applies another machine's settings on its own. To bring another machine's settings too, add `--settings-from NAME`.")]
         public bool Yes { get; init; }
 
         [CommandOption("--no-browser")]
@@ -57,9 +59,14 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             "Setup always looks in the folder it runs in the same way. Give it more than once for several folders.")]
         public string[] Projects { get; init; } = [];
 
+        [CommandOption("--settings-from <MACHINE>")]
+        [Description("Also apply this machine's Claude Code settings from another of your machines, by its name or id, as `protostar configs pull --machine NAME` does. " +
+            "Setup shows what would change in its plan first, and writes it on a yes, or with --yes.")]
+        public string? SettingsFrom { get; init; }
+
         [CommandOption("--machine-name <NAME>")]
         [Description("Name this machine in the registry, as history, sessions, search and every table show it. " +
-            "Defaults to the host name, or with an access token, the token's name. `protostar machines rename` changes it later.")]
+            "Defaults to the host name; with an access token in PROTOSTAR_TOKEN, the token's name. `protostar machines rename` changes it later.")]
         public string? MachineName { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
@@ -75,6 +82,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
             : TokenStdin && !Console.IsInputRedirected ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar setup --token-stdin < token.txt`.")
+            : SettingsFrom is { } from && string.IsNullOrWhiteSpace(from) ? ValidationResult.Error("--settings-from names one of your machines, as `protostar machines` lists them.")
             : MachineName is not null && Machines.MachineName.Check(MachineName, "--machine-name") is { } badName ? ValidationResult.Error(badName)
             : Projects.FirstOrDefault(p => !Directory.Exists(p)) is { } missing ? ValidationResult.Error($"--projects names a folder that does not exist: {missing}")
             : ValidationResult.Success();
@@ -97,6 +105,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             Token = token?.Trim(),
             Projects = [.. settings.Projects.Select(Path.GetFullPath)],
             MachineName = settings.MachineName?.Trim(),
+            SettingsFrom = settings.SettingsFrom?.Trim(),
         };
         var registry = Waiting.Registry(settings.Registry);
         var pushCommand = SetupPresenter.PushCommand(settings.Registry, settings.HarnessHome);
@@ -109,8 +118,8 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             {
                 StepStarted = step => waiting.Say(SetupPresenter.Doing(step, registry)),
                 ConfirmConfiguration = ConfigurationPresenter.AskForCluster(settings.Yes, !request.CanAsk, settings.Json),
-                ConfirmNew = SyncPresenter.AskNew,
                 OfferSetup = ConfigurationPresenter.OfferSetup,
+                ShowPlan = settings.Json ? (_, _) => true : SetupPresenter.ShowPlan(settings.Yes),
             };
             result = await _setup.RunAsync(request, interaction, ctrlC.Token);
         }

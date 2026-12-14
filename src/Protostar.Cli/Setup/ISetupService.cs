@@ -70,6 +70,10 @@ internal sealed record SetupRequest(
     /// <summary>The name to give this machine once signed in, from <c>--machine-name</c>; <c>null</c> keeps the one it has.</summary>
     /// <remarks>The steps after sign-in register the machine under it.</remarks>
     public string? MachineName { get; init; }
+
+    /// <summary>The machine whose settings to apply here, from <c>--settings-from</c>; <c>null</c> applies none of another machine's.</summary>
+    /// <remarks>Shown in the plan as <c>configs pull --machine NAME</c> previews it, and written with a yes to the plan or <c>--yes</c> (cli#336).</remarks>
+    public string? SettingsFrom { get; init; }
 }
 
 /// <summary>The presentation side of a setup run, injected so the service never touches the console.</summary>
@@ -81,6 +85,10 @@ internal sealed record SetupInteraction(
     Func<SessionBacklog, bool> ConfirmBackup,
     Func<SessionBacklog, Func<IProgress<SessionSyncProgress>?, Task<SessionSyncResult>>, Task<SessionSyncResult>> RunBackup)
 {
+    /// <summary>Shows what setup is about to write, and asks to go ahead when the second argument is true; returns whether to go ahead.</summary>
+    /// <remarks>Asked only on a terminal without <c>--yes</c> or <c>--json</c>, and only when the plan writes something. A no stops setup before it writes anything.</remarks>
+    public Func<SetupPlan, bool, bool> ShowPlan { get; init; } = (_, _) => true;
+
     /// <summary>Called as each step begins, so a slow one can be named while it runs.</summary>
     public Action<SetupStep> StepStarted { get; init; } = _ => { };
 
@@ -89,10 +97,6 @@ internal sealed record SetupInteraction(
 
     /// <summary>Shows what another machine's setup would change here and asks whether to apply it, no by default; only called on a terminal without <c>--yes</c>.</summary>
     public Func<PullPlan, PullAnswer> OfferSetup { get; init; } = _ => PullAnswer.Declined;
-
-    /// <summary>Asks once whether to install what another machine added since this machine last synced; only called on a terminal without <c>--yes</c>.</summary>
-    /// <remarks><c>null</c> installs them without asking, as a run with no terminal does (cli#307).</remarks>
-    public Func<IReadOnlyList<NewItem>, bool>? ConfirmNew { get; init; }
 }
 
 /// <summary>What setup did with another machine's setup it offered to apply here (cli#307).</summary>
@@ -105,6 +109,9 @@ internal sealed record SetupOffer(string Machine)
 
     /// <summary>The plan, or why there is none.</summary>
     public ConfigRun<PullPlan>? Planned { get; init; }
+
+    /// <summary>Whether the person asked for it with <c>--settings-from</c>, rather than setup offering it.</summary>
+    public bool Asked { get; init; }
 
     /// <summary>The answer to the offer; <c>null</c> when nothing would change here, so nothing was asked.</summary>
     public PullAnswer? Answer { get; init; }
@@ -130,6 +137,9 @@ internal sealed record SetupOffer(string Machine)
 internal enum SetupStep
 {
     SignIn,
+
+    /// <summary>Working out what setup is about to write, before it writes anything. Never reported as a step: the plan is shown instead.</summary>
+    Plan,
     Hooks,
     /// <summary>What there is to say about the cluster this machine keeps to: after memory, or before skills when it cannot be used. Not reported without one.</summary>
     Cluster,
@@ -359,6 +369,12 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
 /// <param name="InvalidRegistry">Why the registry URL was rejected before any step ran; <c>null</c> otherwise.</param>
 internal sealed record SetupResult(Uri? Registry, string? InvalidRegistry, IReadOnlyList<SetupStepResult> Steps)
 {
+    /// <summary>What setup was about to write when it showed its plan; <c>null</c> when it stopped before one.</summary>
+    public SetupPlan? Plan { get; init; }
+
+    /// <summary>Whether the person answered no to the plan, so nothing after the sign-in ran.</summary>
+    public bool Declined { get; init; }
+
     /// <summary>True when the run went ahead, no step failed and there was a harness to set up. Any other skipped step is not a failure.</summary>
     public bool Succeeded => InvalidRegistry is null && !NoHarness && Steps.All(s => s.Outcome != SetupOutcome.Failed);
 

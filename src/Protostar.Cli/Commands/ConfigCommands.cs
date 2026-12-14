@@ -241,7 +241,7 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
         var planned = await Waiting.ForAsync(
             $"Comparing this machine with {settings.Name ?? settings.Snapshot} on {Waiting.Registry(settings.Registry)}",
             () => _config.PlanPullAsync(settings.Registry, settings.HarnessHome, settings.Side, cancellation));
-        if (ConfigurationPresenter.RenderPullPlan(planned, settings.Force, _catalog) is { } stopped)
+        if (ConfigurationPresenter.RenderPullPlan(planned, _catalog) is { } stopped)
             return stopped;
 
         var (exit, flagged) = ConfigurationPresenter.ConfirmPull(planned.Value!, settings.Yes, Console.IsInputRedirected, settings.Force);

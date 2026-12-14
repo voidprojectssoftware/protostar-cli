@@ -147,21 +147,10 @@ internal static partial class ConfigurationPresenter
 
         var configuration = found.Value!;
         var versions = configuration.Version - configuration.FirstVersion + 1;
-        AnsiConsole.MarkupLine(
-            $"This deletes the configuration [{Theme.Accent}]{Markup.Escape(configuration.Name)}[/] and its {versions} " +
-            $"version{(versions == 1 ? "" : "s")}. No machine's files change.");
-        if (yes)
-            return null;
-        if (inputRedirected)
-        {
-            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
-            return 1;
-        }
-
-        if (AnsiConsole.Confirm($"Delete the configuration [{Theme.Accent}]{Markup.Escape(configuration.Name)}[/]?", defaultValue: false))
-            return null;
-        AnsiConsole.MarkupLine("Not deleted.");
-        return 0;
+        var view = new PlanView($"This deletes the configuration [{Theme.Accent}]{Markup.Escape(configuration.Name)}[/].")
+            .Group("From the registry", new PlanItem(versions == 1 ? "its only version" : $"all {versions} versions"))
+            .Note("No machine's files change.");
+        return AskToDelete(view, yes, inputRedirected, $"Delete the configuration [{Theme.Accent}]{Markup.Escape(configuration.Name)}[/]?");
     }
 
     public static int RenderDeletedConfiguration(string name, ConfigRun<bool> run, IHarnessCatalog catalog)

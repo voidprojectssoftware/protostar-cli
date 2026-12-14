@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Machines;
+using Protostar.Cli.Sessions;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -18,9 +19,11 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
     private readonly IEnvironmentToken _environment;
     private readonly IMachineService _machines;
     private readonly IHarnessCatalog _catalog;
+    private readonly IMachineIdentity _identity;
 
-    public LoginCommand(ISignInService signIn, IEnvironmentToken environment, IMachineService machines, IHarnessCatalog catalog)
+    public LoginCommand(ISignInService signIn, IEnvironmentToken environment, IMachineService machines, IHarnessCatalog catalog, IMachineIdentity identity)
     {
+        _identity = identity;
         _signIn = signIn;
         _environment = environment;
         _machines = machines;
@@ -52,7 +55,7 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
 
         [CommandOption("--machine-name <NAME>")]
         [Description("Name this machine in the registry once signed in, as history, sessions, search and every table show it. " +
-            "Defaults to the host name, or with an access token, the token's name. `protostar machines rename` changes it later.")]
+            "Defaults to the host name; with an access token in PROTOSTAR_TOKEN, the token's name. `protostar machines rename` changes it later.")]
         public string? MachineName { get; init; }
 
         public override ValidationResult Validate() =>
@@ -89,7 +92,7 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
             var value = settings.Token ?? await Task.Run(Console.In.ReadToEnd, CancellationToken.None).WaitAsync(cancellation);
             var signedIn = await Waiting.ForAsync($"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInWithTokenAsync(registry, value.Trim(), cancellation));
             var named = signedIn.Succeeded ? await NameAsync(settings, cancellation) : null;
-            var exit = SignInPresenter.RenderTokenSignIn(signedIn, named is { Renamed: true } ? named.Name : null);
+            var exit = SignInPresenter.RenderTokenSignIn(signedIn, named is { Renamed: true } ? named.Name : signedIn.Succeeded ? _identity.Get().Name : null);
             return exit != 0 || named is null or { Renamed: true } ? exit : MachinesPresenter.RenderRename(named, _catalog);
         }
 

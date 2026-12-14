@@ -16,7 +16,7 @@ public sealed class StoredAccessTokenTests
     private const string Value = "protostar_pat_Zx9Kq2Lm4N";
     private const string Meta = """{"apiMajors":[1],"capabilities":["access-tokens"]}""";
     private const string Current =
-        """{"accessToken":{"id":"00000000-0000-0000-0000-000000000001","name":"vm-dev-01","readOnly":true,"machineId":"00000000-0000-0000-0000-000000000002","createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-03-01T00:00:00Z"},"login":"alice"}""";
+        """{"accessToken":{"id":"00000000-0000-0000-0000-000000000001","name":"council-2","readOnly":true,"machineId":"00000000-0000-0000-0000-000000000002","createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-03-01T00:00:00Z"},"login":"alice"}""";
 
     private static readonly Uri Registry = new("https://registry.test");
     private static readonly Guid TokenMachine = Guid.Parse("00000000-0000-0000-0000-000000000002");
@@ -29,7 +29,7 @@ public sealed class StoredAccessTokenTests
         var result = await SignIn(new Stub(_ => (HttpStatusCode.OK, Current)), store, defaults).SignInWithTokenAsync(Registry, Value, CancellationToken.None);
 
         Assert.True(result.Succeeded);
-        Assert.Equal(("alice", "vm-dev-01"), (result.Login, result.Token!.Name));
+        Assert.Equal(("alice", "council-2"), (result.Login, result.Token!.Name));
         var saved = Assert.Single(store.Saved);
         Assert.Equal((Value, true, "https://registry.test", "alice"), (saved.AccessToken, saved.IsAccessToken, saved.Registry, saved.Login));
         Assert.Null(saved.RefreshToken);
@@ -82,7 +82,7 @@ public sealed class StoredAccessTokenTests
     }
 
     [Fact]
-    public async Task A_stored_token_is_described_by_the_registry_and_its_machine_is_the_tokens()
+    public async Task A_stored_token_is_described_by_the_registry_and_its_machine_is_the_tokens_named_after_the_host()
     {
         var check = Check(new Stub(_ => (HttpStatusCode.OK, Current)));
         var provider = new AccessTokenProvider(new Store(Stored()), EnvironmentTokens.None, check);
@@ -94,7 +94,7 @@ public sealed class StoredAccessTokenTests
         Assert.False(lookup.FromEnvironment);
         Assert.True(lookup.ReadOnly);
         var machine = new MachineIdentity(EnvironmentTokens.None, check).Get();
-        Assert.Equal((TokenMachine, "vm-dev-01"), (machine.Id, machine.Name));
+        Assert.Equal((TokenMachine, Environment.MachineName), (machine.Id, machine.Name));
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class StoredAccessTokenTests
 
         var session = await signIn.CheckAsync(Registry, CancellationToken.None);
 
-        Assert.Equal((SessionVerification.Verified, "alice", "vm-dev-01"), (session.Verification, session.Login, session.Token!.Name));
+        Assert.Equal((SessionVerification.Verified, "alice", "council-2"), (session.Verification, session.Login, session.Token!.Name));
         Assert.True(session.IsAccessToken);
         Assert.False(session.FromEnvironment);
     }

@@ -93,19 +93,8 @@ internal static class ClusterPresenter
             return failed;
 
         var cluster = found.Value!;
-        AnsiConsole.MarkupLine($"This deletes the cluster {Name(cluster.Name)}. {Staying(cluster)}");
-        if (yes)
-            return null;
-        if (inputRedirected)
-        {
-            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
-            return 1;
-        }
-
-        if (AnsiConsole.Confirm($"Delete the cluster {Name(cluster.Name)}?", defaultValue: false))
-            return null;
-        AnsiConsole.MarkupLine("Not deleted.");
-        return 0;
+        var view = new PlanView($"This deletes the cluster {Name(cluster.Name)}.").Note(Markup.Escape(Staying(cluster)));
+        return Configurations.ConfigurationPresenter.AskToDelete(view, yes, inputRedirected, $"Delete the cluster {Name(cluster.Name)}?");
     }
 
     public static int RenderDeleted(string name, ClusterRun<bool> run, IHarnessCatalog catalog)

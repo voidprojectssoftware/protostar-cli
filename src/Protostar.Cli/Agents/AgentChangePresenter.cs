@@ -32,23 +32,16 @@ internal static class AgentChangePresenter
     {
         if (yes)
             return null;
-        AnsiConsole.MarkupLine($"This deletes the {Describe(target)} from [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/], {Versions(target.Agent.Version - target.Agent.FirstVersion + 1)}. It cannot be undone.");
-        foreach (var copy in target.Copies)
-        {
-            AnsiConsole.MarkupLine(copy.HasLocalChanges
-                ? $"[{Theme.Warn}]This machine has a copy with changes that were never pushed:[/] {Markup.Escape(copy.Path)}"
-                : $"[{Theme.Muted}]This machine has a copy at {Markup.Escape(copy.Path)}.[/]");
-        }
-        if (target.Copies.Count > 0)
-            AnsiConsole.MarkupLine($"[{Theme.Muted}]{Skills.SkillChangePresenter.LocalFiles(local, asked: !inputRedirected && target.Copies.Any(c => !c.HasLocalChanges), "file")}[/]");
-
+        var view = Skills.SkillChangePresenter.DeleteView($"the {Describe(target)}", Authority(target.Registry), target.Agent.Version - target.Agent.FirstVersion + 1,
+            target.Copies.Select(c => (c.Path, c.HasLocalChanges)), Skills.SkillChangePresenter.LocalFiles(local, asked: !inputRedirected && target.Copies.Any(c => !c.HasLocalChanges), "file"));
         if (inputRedirected)
         {
+            view.Print();
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
-        if (AnsiConsole.Confirm($"Delete {Describe(target)}?", defaultValue: false))
+        if (view.Ask($"Delete the {Describe(target)}?", yesByDefault: false))
             return null;
         AnsiConsole.MarkupLine("Not deleted.");
         return 0;

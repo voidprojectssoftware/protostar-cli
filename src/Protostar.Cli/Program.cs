@@ -125,6 +125,7 @@ services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();
 services.AddSingleton<ISyncSteps, SyncSteps>();
 services.AddSingleton<INewItemFinder, NewItemFinder>();
+services.AddSingleton<ISetupPlanner, SetupPlanner>();
 services.AddSingleton<IClaudeCommand, ClaudeCommand>();
 services.AddSingleton<IMcpRegistrar, McpRegistrar>();
 services.AddSingleton<IMcpTokenProvider, McpTokenProvider>();

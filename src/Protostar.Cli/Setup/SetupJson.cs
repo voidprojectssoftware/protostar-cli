@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Mcp;
@@ -39,6 +40,28 @@ internal static class SetupJson
         ["decisions"] = new JsonArray([.. result.Steps.SelectMany(SyncJson.Decisions)]),
         ["kept"] = new JsonArray([.. result.Steps.SelectMany(SyncJson.Kept)]),
         ["new"] = SyncJson.New([.. result.Steps.SelectMany(s => s.New)], result.Steps.Any(s => s.HeldNew)),
+        ["plan"] = result.Plan is { } plan ? Plan(plan) : null,
+    };
+
+    // What setup was about to write before it wrote anything (cli#336), as its plan shows it without --json.
+    private static JsonObject Plan(SetupPlan plan) => new()
+    {
+        ["writes"] = new JsonArray([.. plan.Writes.Select(w => (JsonNode)new JsonObject
+        {
+            ["kind"] = JsonNamingPolicy.CamelCase.ConvertName(w.Kind.ToString()),
+            ["directory"] = w.Directory,
+            ["project"] = w.Project,
+            ["new"] = w.New,
+            ["updated"] = w.Updated,
+        })]),
+        ["hooks"] = new JsonArray([.. plan.Hooks.Select(h => (JsonNode)JsonValue.Create(h))]),
+        ["settingsFrom"] = plan.Settings is { } settings ? new JsonObject
+        {
+            ["machine"] = settings.Machine,
+            ["version"] = settings.Planned?.Value?.Version,
+            ["changes"] = settings.Planned?.Value?.Chosen(force: false, flagged: true).Count,
+            ["problem"] = settings.Planned is { Ok: false } failed ? failed.Refusal?.Title ?? failed.Detail : null,
+        } : null,
     };
 
     private static JsonObject Step(SetupStepResult step, IHarnessCatalog catalog, FormattableString pushCommand)
@@ -75,6 +98,8 @@ internal static class SetupJson
             case SetupStep.Configuration:
                 if (step.ConfigPush?.Value is { } pushed)
                     json["backedUp"] = new JsonObject { ["version"] = pushed.Version, ["created"] = pushed.Created, ["unchanged"] = pushed.Unchanged };
+                if (step.Offer is { Asked: true } settingsFrom)
+                    json["settingsFrom"] = new JsonObject { ["machine"] = settingsFrom.Machine, ["applied"] = settingsFrom.Applied };
                 if (step.OtherSetups?.Value is { } listing)
                 {
                     json["otherMachines"] = new JsonArray([.. listing.Snapshots.Select(m => (JsonNode)JsonValue.Create(m.MachineName))]);

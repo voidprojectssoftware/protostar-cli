@@ -26,30 +26,24 @@ internal static class SyncPresenter
             SetupPresenter.Step(step, catalog, summaryFollows: true);
     };
 
-    /// <summary>How <c>sync</c> and <c>setup</c> ask about what another machine added since this machine last synced: the list, then one question, yes by default (cli#307).</summary>
+    /// <summary>How <c>sync</c> asks about what another machine added since this machine last synced: a plan of them, then one question, yes by default (cli#307).</summary>
     /// <remarks>Only called on a terminal without <c>--yes</c>: otherwise the items are installed, and the steps name each one with its machine.</remarks>
     public static bool AskNew(IReadOnlyList<NewItem> items)
     {
-        using var paused = Waiting.Pause();
-        AnsiConsole.MarkupLine(items.Count == 1 ? "New in the registry since this machine last synced:" : $"New in the registry since this machine last synced ({items.Count}):");
-        // One item is named in the question itself, with the machine it came from, so the answer says what it installs.
-        if (items.Count > 1)
-        {
-            foreach (var item in items)
-                AnsiConsole.MarkupLine($"  {NewItem(item)}");
-        }
-
+        var machines = items.Select(i => i.Machine).Distinct().Count();
+        var view = new PlanView($"{(machines == 1 ? "Another machine" : "Your other machines")} added {(items.Count == 1 ? "1 item" : $"{items.Count} items")} since this machine last synced.")
+            .Group("New in the registry", items.Select(NewItem));
         if (items.Any(i => Machines.MachineLabels.NamesUnregistered(i.Machine)))
-            Theme.Line($"[{Theme.Muted}]{Machines.MachineLabels.UnregisteredNote}[/]");
-        return AnsiConsole.Confirm(items.Count == 1 ? $"Install {NewItem(items[0])} here?" : $"Install these {items.Count} here?", defaultValue: true);
+            view.Note(Markup.Escape(Machines.MachineLabels.UnregisteredNote));
+        return view.Ask(items.Count == 1 ? "Install it here?" : $"Install these {items.Count} here?", yesByDefault: true);
     }
 
-    // "skill sofia-sql-style (from sofia-laptop)", as markup.
-    private static string NewItem(NewItem item)
+    // "skill sofia-sql-style", with "from sofia-laptop" beside it, as markup.
+    private static PlanItem NewItem(NewItem item)
     {
         var kind = item.Kind == ClusterItemKind.Agent ? "agent" : "skill";
         var name = Markup.Escape(item.Project is { } project ? $"{item.Name} ({project})" : item.Name);
-        return $"{kind} [{Theme.Accent}]{name}[/] [{Theme.Muted}](from {Markup.Escape(item.Machine ?? "another machine")})[/]";
+        return new PlanItem($"{kind} [{Theme.Accent}]{name}[/]", $"from {Markup.Escape(item.Machine ?? "another machine")}");
     }
 
     /// <summary>Prints the summary and returns the exit code: 0 when nothing went wrong, 1 when anything failed, was refused or needs a decision.</summary>

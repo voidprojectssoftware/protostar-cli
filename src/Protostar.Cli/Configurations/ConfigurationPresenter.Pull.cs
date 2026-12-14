@@ -7,11 +7,10 @@ namespace Protostar.Cli.Configurations;
 /// <summary>The console face of <c>configs pull</c>: the preview, the questions and what was done.</summary>
 internal static partial class ConfigurationPresenter
 {
-    /// <summary>Shows what the pull would do, entry by entry; returns the exit code when there is nothing to go on with.</summary>
+    /// <summary>Says why there is no plan to show and returns the exit code; <c>null</c> when there is one, which <see cref="ConfirmPull"/> shows.</summary>
     /// <param name="run">The plan, or why there is none.</param>
-    /// <param name="force"><c>--force</c>: conflicts are written as the source has them.</param>
     /// <param name="catalog">The harnesses, for failure messages.</param>
-    public static int? RenderPullPlan(ConfigRun<PullPlan> run, bool force, IHarnessCatalog catalog)
+    public static int? RenderPullPlan(ConfigRun<PullPlan> run, IHarnessCatalog catalog)
     {
         if (run.Refusal?.Secrets is { Count: > 0 } secrets)
         {
@@ -22,66 +21,60 @@ internal static partial class ConfigurationPresenter
             return 1;
         }
 
-        if (Failed(run, catalog) is { } failed)
-            return failed;
-
-        RenderPlan(run.Value!, force);
-        return null;
+        return Failed(run, catalog);
     }
 
-    /// <summary>Shows what a plan would do, entry by entry, as <c>configs pull</c> and a sync of a cluster with a configuration show it.</summary>
-    public static void RenderPlan(PullPlan plan, bool force)
+    /// <summary>The preview of a pull as a <see cref="Cli.PlanView"/>: where it comes from, then each entry under what the pull does with it, then the counts.</summary>
+    internal static PlanView PlanView(PullPlan plan, bool force)
+    {
+        var view = new PlanView(
+            $"This pulls [{Theme.Accent}]{Markup.Escape(plan.Source.Name)}[/] ({Markup.Escape(plan.Source.Describe)}, version {plan.Version}) " +
+            $"onto this machine ({Markup.Escape(plan.ThisMachine.OperatingSystem)}).");
+        AddPlan(view, plan, force);
+        return view.Note(Markup.Escape(string.Join(", ", PlanCounts(plan)) + "."));
+    }
+
+    /// <summary>Adds a pull's entries to <paramref name="view"/>, one group per thing the pull does with them, as <c>configs pull</c> shows them and setup's plan repeats them.</summary>
+    /// <param name="view">The plan to add to.</param>
+    /// <param name="plan">The pull.</param>
+    /// <param name="force"><c>--force</c>: conflicts are written as the source has them.</param>
+    /// <param name="depth">How far under the group before its groups sit: 1 in setup's plan, under the settings they come from.</param>
+    internal static void AddPlan(PlanView view, PullPlan plan, bool force, int depth = 0)
     {
         var source = plan.Source.Name;
-        AnsiConsole.MarkupLine(
-            $"Pulling [{Theme.Accent}]{Markup.Escape(source)}[/] ({Markup.Escape(plan.Source.Describe)}, version {plan.Version}) " +
-            $"onto this machine ({Markup.Escape(plan.ThisMachine.OperatingSystem)}).");
-
         var sections = new (ApplyStep Step, string Heading)[]
         {
-            (ApplyStep.Add, "To add:"),
-            (ApplyStep.Change, "To change:"),
-            (ApplyStep.Remove, $"To remove (an earlier pull of {source} wrote them, and they are unchanged here):"),
+            (ApplyStep.Add, "To add"),
+            (ApplyStep.Change, "To change"),
+            (ApplyStep.Remove, $"To remove (an earlier pull of {source} wrote them, and they are unchanged here)"),
             (ApplyStep.Conflict, force
-                ? $"Conflicts, changed here and on {source} since the last pull ({source}'s side is written, --force):"
-                : $"Conflicts, changed here and on {source} since the last pull (written only with --force):"),
-            (ApplyStep.KeptHere, "Kept as they are here:"),
-            (ApplyStep.NotWritten, "Not written:"),
+                ? $"Conflicts, changed here and on {source} since the last pull ({source}'s side is written, --force)"
+                : $"Conflicts, changed here and on {source} since the last pull (written only with --force)"),
+            (ApplyStep.KeptHere, "Kept as they are here"),
+            (ApplyStep.NotWritten, "Not written"),
         };
         foreach (var (step, heading) in sections)
-        {
-            var items = plan.Items.Where(i => i.Step == step).ToList();
-            if (items.Count == 0)
-                continue;
-
-            AnsiConsole.WriteLine();
-            AnsiConsole.MarkupLine(Markup.Escape(heading));
-            foreach (var item in items)
-                PlanItem(item, source);
-        }
+            view.Group(Markup.Escape(heading), plan.Items.Where(i => i.Step == step).Select(i => PlanItem(i, source)), depth);
 
         if (plan.MissingSecrets.Count > 0)
         {
-            AnsiConsole.WriteLine();
-            AnsiConsole.MarkupLine($"Secret values {Markup.Escape(source)} has and this machine does not (the registry never holds them):");
-            foreach (var key in plan.MissingSecrets)
-                Theme.Line($"  {Markup.Escape(key)}");
-            Theme.Line($"Set them here with {Command("protostar configs secrets")}.");
+            view.Group(Markup.Escape($"Secret values {source} has and this machine does not (the registry never holds them)"),
+                plan.MissingSecrets.Select(key => new PlanItem(Markup.Escape(key))), depth);
+            view.Note($"Set them here with {Command("protostar configs secrets")}.");
         }
-
-        var counts = new[]
-        {
-            (plan.Items.Count(i => i.Step == ApplyStep.Add), "to add"),
-            (plan.Items.Count(i => i.Step == ApplyStep.Change), "to change"),
-            (plan.Items.Count(i => i.Step == ApplyStep.Remove), "to remove"),
-            (plan.Items.Count(i => i.Step == ApplyStep.Conflict), "in conflict"),
-            (plan.Items.Count(i => i.Step == ApplyStep.KeptHere), "kept as they are here"),
-            (plan.Items.Count(i => i.Step == ApplyStep.NotWritten), "not written"),
-            (plan.Equal, "already the same"),
-        }.Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}");
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine(Markup.Escape(string.Join(", ", counts) + "."));
     }
+
+    /// <summary>A pull's counts, "4 to add, 9 already the same", zeros left out.</summary>
+    internal static IEnumerable<string> PlanCounts(PullPlan plan) => new[]
+    {
+        (plan.Items.Count(i => i.Step == ApplyStep.Add), "to add"),
+        (plan.Items.Count(i => i.Step == ApplyStep.Change), "to change"),
+        (plan.Items.Count(i => i.Step == ApplyStep.Remove), "to remove"),
+        (plan.Items.Count(i => i.Step == ApplyStep.Conflict), "in conflict"),
+        (plan.Items.Count(i => i.Step == ApplyStep.KeptHere), "kept as they are here"),
+        (plan.Items.Count(i => i.Step == ApplyStep.NotWritten), "not written"),
+        (plan.Equal, "already the same"),
+    }.Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}");
 
     /// <summary>How <c>sync</c> and <c>setup</c> ask about the configuration of the cluster they keep to: the preview, then the question <c>configs pull</c> asks.</summary>
     /// <param name="yes"><c>--yes</c>: write without asking, as a container does.</param>
@@ -94,7 +87,6 @@ internal static partial class ConfigurationPresenter
 
         using var paused = Waiting.Pause();
         AnsiConsole.WriteLine();
-        RenderPlan(plan, force: false);
         var (exit, flagged) = ConfirmPull(plan, yes, inputRedirected, force: false);
         return exit switch
         {
@@ -109,46 +101,54 @@ internal static partial class ConfigurationPresenter
     {
         using var paused = Waiting.Pause();
         AnsiConsole.WriteLine();
-        RenderPlan(plan, force: false);
         var (exit, flagged) = ConfirmPull(plan, yes: false, inputRedirected: false, force: false, question: $"Apply {Markup.Escape(plan.Source.Name)}'s settings here?");
         return exit is null ? flagged ? Sync.PullAnswer.Write : Sync.PullAnswer.WriteUntied : Sync.PullAnswer.Declined;
     }
 
-    /// <summary>Asks whether to write the plan; returns the answers, or the exit code when nothing is to be written.</summary>
-    /// <param name="plan">The plan shown.</param>
+    /// <summary>Shows the plan and asks whether to write it; returns the answers, or the exit code when nothing is to be written.</summary>
+    /// <param name="plan">The plan to show.</param>
     /// <param name="yes"><c>--yes</c>: write everything chosen, entries tied to the source's machine included, without asking.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
     /// <param name="force"><c>--force</c>.</param>
     /// <returns><c>Exit</c> to stop with that code; otherwise whether to write the entries tied to the source's machine.</returns>
     /// <param name="question">The first question; <c>null</c> asks whether to write the changes, as <c>configs pull</c> does.</param>
+    /// <remarks>The plan is the question's: printed whole, then the question under it, as every plan is (cli#336).</remarks>
     public static (int? Exit, bool Flagged) ConfirmPull(PullPlan plan, bool yes, bool inputRedirected, bool force, string? question = null)
     {
+        var view = PlanView(plan, force);
         var plain = plan.Chosen(force, flagged: false).Count;
         var flagged = plan.Chosen(force, flagged: true).Count - plain;
         if (plain + flagged == 0 || yes)
+        {
+            view.Print();
             return (null, true);
+        }
 
         if (inputRedirected)
         {
+            view.Print();
             AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Nothing was written: confirmation is needed and there is no terminal to ask on. Pass --yes to write without asking.[/]");
             return (1, false);
         }
 
         var source = Markup.Escape(plan.Source.Name);
-        if (plain > 0 && !AnsiConsole.Confirm(question ?? (plain == 1 ? "Write this change to this machine?" : $"Write these {plain} changes to this machine?"), defaultValue: false))
+        // Only entries tied to the source: the one question is about them.
+        if (plain == 0)
+        {
+            if (view.Ask($"Write the {flagged} entr{(flagged == 1 ? "y" : "ies")} tied to {source} (marked above)?", yesByDefault: false))
+                return (null, true);
+            AnsiConsole.MarkupLine("Nothing was written.");
+            return (0, false);
+        }
+
+        if (!view.Ask(question ?? (plain == 1 ? "Write this change to this machine?" : $"Write these {plain} changes to this machine?"), yesByDefault: false))
         {
             AnsiConsole.MarkupLine("Nothing was written.");
             return (0, false);
         }
 
-        var withFlagged = flagged > 0 && AnsiConsole.Confirm(
-            $"Also write the {flagged} entr{(flagged == 1 ? "y" : "ies")} tied to {source} (marked above)?", defaultValue: false);
-        if (plain == 0 && !withFlagged)
-        {
-            AnsiConsole.MarkupLine("Nothing was written.");
-            return (0, false);
-        }
-
+        var withFlagged = flagged > 0 && AnsiConsole.Prompt(Cli.PlanView.Question(
+            $"Also write the {flagged} entr{(flagged == 1 ? "y" : "ies")} tied to {source} (marked above)?", yesByDefault: false));
         return (null, withFlagged);
     }
 
@@ -228,41 +228,39 @@ internal static partial class ConfigurationPresenter
         return exit;
     }
 
-    private static void PlanItem(ApplyItem item, string source)
+    private static PlanItem PlanItem(ApplyItem item, string source)
     {
-        var tail = item.Step switch
+        var aside = item.Step switch
         {
-            ApplyStep.KeptHere or ApplyStep.NotWritten => $"  [{Theme.Muted}]{Markup.Escape(item.Reason ?? "")}[/]",
-            ApplyStep.Remove => item.Here is { } here ? $"  {Value(here)}" : "",
-            ApplyStep.Add => item.There is { } there ? $"  {Value(there)}" : "",
-            _ => "",
+            ApplyStep.KeptHere or ApplyStep.NotWritten => Markup.Escape(item.Reason ?? ""),
+            ApplyStep.Remove => item.Here is { } here ? Value(here) : null,
+            ApplyStep.Add => item.There is { } there ? Value(there) : null,
+            _ => null,
         };
-        Theme.Line($"  {Markup.Escape(item.Key)}{tail}");
 
+        var details = new List<string>();
         if (item.Step is ApplyStep.Change or ApplyStep.Conflict)
         {
             if (item.TextDiff is { Length: > 0 } text)
             {
-                foreach (var line in text.TrimEnd('\n').Split('\n'))
-                    Theme.Line($"    {DiffLine(line)}");
+                details.AddRange(text.TrimEnd('\n').Split('\n').Select(DiffLine));
             }
             else
             {
                 var width = Math.Max("this machine".Length, source.Length);
-                Theme.Line($"    [{Theme.Muted}]{Markup.Escape("this machine".PadRight(width))}[/]  {(item.Here is { } here ? Value(here) : $"[{Theme.Muted}]removed[/]")}");
-                Theme.Line($"    [{Theme.Muted}]{Markup.Escape(source.PadRight(width))}[/]  {(item.There is { } there ? Value(there) : $"[{Theme.Muted}]none[/]")}");
+                details.Add($"[{Theme.Muted}]{Markup.Escape("this machine".PadRight(width))}[/]  {(item.Here is { } here ? Value(here) : $"[{Theme.Muted}]removed[/]")}");
+                details.Add($"[{Theme.Muted}]{Markup.Escape(source.PadRight(width))}[/]  {(item.There is { } there ? Value(there) : $"[{Theme.Muted}]none[/]")}");
             }
         }
 
         if (item.Kind == PluginEntries.PluginKind && item.Write is not null && !item.Write.Remove)
         {
             var recorded = PluginEntries.Version(item.There) is { } version ? $", not the {version} recorded on {source}" : "";
-            Theme.Line($"    [{Theme.Muted}]installs its marketplace's current version{Markup.Escape(recorded)}[/]");
+            details.Add($"[{Theme.Muted}]installs its marketplace's current version{Markup.Escape(recorded)}[/]");
         }
 
-        foreach (var flag in item.Flags)
-            Theme.Line($"    [{Theme.Warn}]tied to {Markup.Escape(source)}: {Markup.Escape(flag)}[/]");
-        foreach (var missing in item.MissingSecrets)
-            Theme.Line($"    [{Theme.Muted}]written without {Markup.Escape(missing)}, which this machine has no value for[/]");
+        details.AddRange(item.Flags.Select(flag => $"[{Theme.Warn}]tied to {Markup.Escape(source)}: {Markup.Escape(flag)}[/]"));
+        details.AddRange(item.MissingSecrets.Select(missing => $"[{Theme.Muted}]written without {Markup.Escape(missing)}, which this machine has no value for[/]"));
+        return new PlanItem(Markup.Escape(item.Key), aside) { Details = details };
     }
 }
