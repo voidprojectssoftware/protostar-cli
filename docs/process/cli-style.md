@@ -62,7 +62,36 @@ Tests draw it with a fixed seed through `Mark.Draw`.
 - **Commands and paths are never wrapped.** Print a line that has one with `Theme.Line`. Plain sentences may use
   `AnsiConsole.MarkupLine`, which wraps at words.
 - **End with one closing line** that says where things stand.
-- Tables are for lists of items with the same fields. Use `TableBorder.Rounded`, which Spectre degrades itself.
+- Tables are for lists of items with the same fields. Build every one with `CliTable` (see Tables).
+
+## Tables
+
+Every table is a `CliTable` (`src/Protostar.Cli/CliTable.cs`), never a bare Spectre `Table`: Spectre fits a table to
+the width by wrapping every cell, a letter at a time, so ids came out split over two lines (#255). The policy lives
+there, in one place, and the unit tests in `CliTableTests` hold it.
+
+- **How wide:** `COLUMNS` when it is set, on a terminal or not. Output that is not a terminal and has no `COLUMNS`
+  gets 160 columns, not Spectre's 80: a script, a log or an agent (Claude Code captures every command it runs) does
+  not wrap, and 160 holds the widest list, `sessions list`, with full titles and projects, leaving out at most
+  the harness. A terminal keeps its own width.
+  `Program.cs` sets it once, for all output.
+- **No cell wraps.** Each column says how it gives way:
+  - `Whole` (the default): names, ids, versions, dates, counts and short states. Never shortened or split.
+  - `Text`: titles and descriptions, cut at the end with `…`. Give it a `max` so a long one does not take a wide
+    terminal.
+  - `Path`: paths, and names read from their end such as a project, cut at the start from a separator:
+    `…/acme-web/.claude/skills/x`. Write the home folder as `~` with `CliTable.FromHome`. `CliCell.Path` makes one
+    cell of another column a path.
+- **When it does not fit:** text and path columns that have a `drop` rank are shortened to their `min` first, lowest
+  rank first. Then the column with the lowest rank is left out, and the layout starts again. Once nothing is left to
+  leave out, the other text and path columns are shortened, the widest first. A table that still does not fit is drawn
+  wider than the output rather than splitting an id. Give a drop rank to what can be done without (a harness that is
+  always the same, a size, a count), and none to what identifies a row or what the command is for.
+- **Explanations go under the table.** A cell says what, in a few words: `other project ¹`. `table.Note(text)` returns
+  that marker and prints the note, numbered, under the table, one line each, never wrapped, since a note may hold a
+  command to copy. The same note on several rows is printed once. Where the terminal has no glyphs for it
+  (`Theme.Glyphs`, as for the symbols), the marker is `[1]`.
+- `--json` output never goes through `CliTable` and is not affected.
 
 ## Help
 

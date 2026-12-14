@@ -121,11 +121,7 @@ internal static class SessionsPresenter
         var notable = result.Transcripts.Where(t => t.Status != TranscriptSyncStatus.UpToDate).ToList();
         if (notable.Count > 0)
         {
-            var table = new Table().Border(TableBorder.Rounded);
-            table.AddColumn("Session");
-            table.AddColumn("Kind");
-            table.AddColumn(new TableColumn("Sent").RightAligned());
-            table.AddColumn("Result");
+            var table = new CliTable().Column("Session").Column("Kind", drop: 1).Column("Sent", drop: 2, right: true).Column("Result");
             // Failed, then partly sent, then skipped: after a large or stopped run they are the rows worth reading.
             foreach (var t in notable.OrderBy(t => t.Status switch
             {
@@ -139,9 +135,12 @@ internal static class SessionsPresenter
                     Markup.Escape(Short(t.Transcript.Key)),
                     t.Transcript.Kind == TranscriptKind.Session ? "session" : $"[{Theme.Muted}]subagent[/]",
                     Bytes(t.BytesUploaded),
-                    Describe(t));
+                    // Why a transcript was skipped or failed is a sentence: it goes under the table.
+                    t is { Status: TranscriptSyncStatus.Skipped or TranscriptSyncStatus.Failed, Message: { } message }
+                        ? (t.Status == TranscriptSyncStatus.Skipped ? $"[{Theme.Muted}]skipped[/]" : $"[{Theme.Fail}]failed[/]") + table.Note(Markup.Escape(message))
+                        : Describe(t));
             }
-            AnsiConsole.Write(table);
+            table.Write();
             if (notable.Count > MaxRows)
                 AnsiConsole.MarkupLine($"[{Theme.Muted}]... and {notable.Count - MaxRows} more.[/]");
         }
@@ -207,12 +206,7 @@ internal static class SessionsPresenter
 
         if (rows.Count > 0)
         {
-            var table = new Table().Border(TableBorder.Rounded);
-            table.AddColumn("Session");
-            table.AddColumn("Kind");
-            table.AddColumn(new TableColumn("Pending").RightAligned());
-            table.AddColumn("Changed");
-            table.AddColumn("State");
+            var table = new CliTable().Column("Session").Column("Kind", drop: 1).Column("Pending", right: true).Column("Changed", drop: 2).Column("State");
             foreach (var t in rows.Take(MaxRows))
             {
                 var state = State(t) switch
@@ -234,7 +228,7 @@ internal static class SessionsPresenter
                     Markup.Escape(Ago(t.LastModifiedAt)),
                     state);
             }
-            AnsiConsole.Write(table);
+            table.Write();
             if (rows.Count > MaxRows)
                 AnsiConsole.MarkupLine($"[{Theme.Muted}]... and {rows.Count - MaxRows} more.[/]");
         }
@@ -285,16 +279,18 @@ internal static class SessionsPresenter
 
         if (result.Sessions.Count > 0)
         {
-            var table = new Table().Border(TableBorder.Rounded);
-            table.AddColumn("Last active");
-            table.AddColumn("Title");
-            table.AddColumn("Project");
-            table.AddColumn("Machine");
-            table.AddColumn("Harness");
-            table.AddColumn(new TableColumn("Prompts").RightAligned());
-            table.AddColumn(new TableColumn("Size").RightAligned());
-            table.AddColumn("Backup");
-            table.AddColumn("Id");
+            // Left out first when there is no room: the harness, the prompt count, the size, then the machine.
+            // The time, the title, the project, whether it is backed up and the id, which `sessions show` takes, always stay.
+            var table = new CliTable()
+                .Column("Last active")
+                .Column("Title", CellFit.Text, max: 48)
+                .Column("Project", CellFit.Path, min: 10)
+                .Column("Machine", drop: 4)
+                .Column("Harness", drop: 1)
+                .Column("Prompts", drop: 2, right: true)
+                .Column("Size", drop: 3, right: true)
+                .Column("Backup")
+                .Column("Id");
             foreach (var row in result.Sessions)
             {
                 var s = row.Session;
@@ -302,8 +298,8 @@ internal static class SessionsPresenter
                 table.AddRow(
                     Markup.Escape(row.When?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-"),
                     // Only the registry knows a title; for a session it has none of, the file says where it is.
-                    fromFile ? $"[{Theme.Muted}]{Markup.Escape(TruncateStart(row.Pending!.Path, 48))}[/]"
-                        : Markup.Escape(Truncate(s.Title ?? "(untitled)", 48)),
+                    fromFile ? CliCell.Path($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(row.Pending!.Path))}[/]")
+                        : Markup.Escape(s.Title ?? "(untitled)"),
                     Markup.Escape(s.Project ?? "-") + (s.ProjectSubpath is { } sub ? $" [{Theme.Muted}]{Markup.Escape(sub)}[/]" : ""),
                     Markup.Escape(s.MachineName ?? "-"),
                     Markup.Escape(s.Harness),
@@ -317,7 +313,7 @@ internal static class SessionsPresenter
                     },
                     Markup.Escape(Short(s.Key)) + (s.SubagentCount > 0 ? $" [{Theme.Muted}]+{s.SubagentCount}[/]" : ""));
             }
-            AnsiConsole.Write(table);
+            table.Write();
         }
 
         var pending = result.Sessions.Count(r => r.Pending is not null);
@@ -441,9 +437,6 @@ internal static class SessionsPresenter
     internal static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
 
     internal static string Truncate(string text, int max) => text.Length <= max ? text : text[..(max - 3)] + "...";
-
-    // Keeps the end, where a path's file name is.
-    private static string TruncateStart(string text, int max) => text.Length <= max ? text : "..." + text[^(max - 3)..];
 
     internal static string Ago(DateTimeOffset when)
     {

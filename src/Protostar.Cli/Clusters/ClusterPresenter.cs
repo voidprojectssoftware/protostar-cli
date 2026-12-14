@@ -32,10 +32,10 @@ internal static class ClusterPresenter
             return 0;
         }
 
-        var table = new Table().Border(TableBorder.Rounded).AddColumns("Cluster", "Skills", "Agents", "Projects");
+        var table = new CliTable().Column("Cluster").Column("Skills").Column("Agents").Column("Projects");
         foreach (var c in clusters)
             table.AddRow(Markup.Escape(c.Name), $"{c.Skills.Count}", $"{c.Agents.Count}", $"{c.Projects.Count}");
-        AnsiConsole.Write(table);
+        table.Write();
         return 0;
     }
 
@@ -58,11 +58,11 @@ internal static class ClusterPresenter
             return 0;
         }
 
-        var table = new Table().Border(TableBorder.Rounded).AddColumns("Kind", "Name");
+        var table = new CliTable().Column("Kind").Column("Name");
         foreach (var (kind, members) in new[] { ("skill", cluster.Skills), ("agent", cluster.Agents), ("project", cluster.Projects) })
             foreach (var member in members)
                 table.AddRow(kind, Markup.Escape(member.Name));
-        AnsiConsole.Write(table);
+        table.Write();
         return 0;
     }
 

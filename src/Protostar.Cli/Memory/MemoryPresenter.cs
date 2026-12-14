@@ -21,22 +21,22 @@ internal static class MemoryPresenter
         var sent = result.Folders.Where(f => f.Uploaded + f.Deleted > 0 || f.Error is not null).ToList();
         if (sent.Count > 0)
         {
-            var table = new Table().Border(TableBorder.Rounded);
-            table.AddColumn("Project");
-            table.AddColumn("Folder");
-            table.AddColumn(new TableColumn("Uploaded").RightAligned());
-            table.AddColumn(new TableColumn("Deleted").RightAligned());
-            table.AddColumn("Result");
+            var table = new CliTable()
+                .Column("Project", CellFit.Path, drop: 1, min: 10)
+                .Column("Folder", CellFit.Path, min: 16)
+                .Column("Uploaded", right: true)
+                .Column("Deleted", right: true)
+                .Column("Result");
             foreach (var f in sent)
             {
                 table.AddRow(
                     Markup.Escape(f.ProjectName ?? "?"),
-                    Markup.Escape(f.Directory),
+                    Markup.Escape(CliTable.FromHome(f.Directory)),
                     f.Uploaded.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     f.Deleted.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    f.Error is null ? $"[{Theme.Ok}]backed up[/]" : $"[{Theme.Fail}]{Markup.Escape(f.Error)}[/]");
+                    f.Error is null ? $"[{Theme.Ok}]backed up[/]" : $"[{Theme.Fail}]failed[/]" + table.Note(Markup.Escape(f.Error)));
             }
-            AnsiConsole.Write(table);
+            table.Write();
         }
 
         foreach (var line in ProblemLines(result))
@@ -79,18 +79,17 @@ internal static class MemoryPresenter
         var conflicted = result.Folders.Where(f => f.Conflicts.Count > 0).ToList();
         if (pending.Count + conflicted.Count > 0)
         {
-            var table = new Table().Border(TableBorder.Rounded);
-            table.AddColumn("Folder");
-            table.AddColumn("Not backed up, or to resolve");
+            var table = new CliTable().Column("Folder", CellFit.Path, min: 16).Column("Not backed up, or to resolve", CellFit.Path, min: 16);
+            var resolve = $"[{Theme.Warn}]Conflict copy:[/] merge it into the file it is beside, then delete it.";
             foreach (var f in result.Folders.Where(f => f.Pending > 0 || f.Conflicts.Count > 0))
             {
                 var lines = f.New.Select(p => $"{Markup.Escape(p)} [{Theme.Muted}](new)[/]")
                     .Concat(f.Changed.Select(p => $"{Markup.Escape(p)} [{Theme.Muted}](changed)[/]"))
                     .Concat(f.Deleted.Select(p => $"{Markup.Escape(p)} [{Theme.Muted}](deleted here)[/]"))
-                    .Concat(f.Conflicts.Select(p => $"{Markup.Escape(p)} [{Theme.Warn}](conflict: merge it into the file it is beside, then delete it)[/]"));
-                table.AddRow(Markup.Escape(f.Directory), string.Join('\n', lines));
+                    .Concat(f.Conflicts.Select(p => $"{Markup.Escape(p)} [{Theme.Warn}](conflict)[/]{table.Note(resolve)}"));
+                table.AddRow(Markup.Escape(CliTable.FromHome(f.Directory)), string.Join('\n', lines));
             }
-            AnsiConsole.Write(table);
+            table.Write();
         }
 
         foreach (var line in ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped))

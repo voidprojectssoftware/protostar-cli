@@ -40,20 +40,20 @@ internal static class AgentPullPresenter
 
         if (agents.Count > 0)
         {
-            var table = new Table().Border(TableBorder.Rounded);
-            table.AddColumn("Scope");
-            table.AddColumn("Name");
-            table.AddColumn("File");
-            table.AddColumn("Description");
+            var table = new CliTable()
+                .Column("Scope")
+                .Column("Name")
+                .Column("File", CellFit.Path, drop: 2, min: 16)
+                .Column("Description", CellFit.Text, drop: 1, max: 60);
             foreach (var agent in agents)
             {
                 table.AddRow(
                     agent.Scope == AgentScope.Personal ? "personal" : "project",
                     Markup.Escape(agent.Name!),
                     $"[{Theme.Muted}]{Markup.Escape(agent.RelativePath)}[/]",
-                    agent.Description is { } description ? Markup.Escape(Skills.SkillsPresenter.Truncate(description, 60)) : $"[{Theme.Muted}](no description)[/]");
+                    agent.Description is { } description ? Markup.Escape(description) : $"[{Theme.Muted}](no description)[/]");
             }
-            AnsiConsole.Write(table);
+            table.Write();
         }
 
         if (problem is not null)
@@ -91,28 +91,25 @@ internal static class AgentPullPresenter
         }
 
         var showHarness = result.Agents.Select(a => a.Harness.Id).Distinct().Count() > 1;
-        var table = new Table().Border(TableBorder.Rounded);
+        var table = new CliTable();
         if (showHarness)
-            table.AddColumn("Harness");
-        table.AddColumn("Scope");
-        table.AddColumn("Name");
-        table.AddColumn("Registry");
-        table.AddColumn("This machine");
-        table.AddColumn("File");
+            table.Column("Harness", drop: 1);
+        table.Column("Scope", CellFit.Path, drop: 3).Column("Name").Column("Registry").Column("This machine").Column("File", CellFit.Path, drop: 2, min: 16);
         foreach (var agent in result.Agents)
         {
-            var cells = new List<string>();
+            var cells = new List<CliCell>();
             if (showHarness)
                 cells.Add(Markup.Escape(agent.Harness.Id));
             cells.Add(Scope(agent.Project));
             cells.Add(Markup.Escape(agent.Name));
             cells.Add(agent.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
-            cells.Add(Describe(agent, result.Version));
+            var (state, note) = Parts(agent, result.Version);
+            cells.Add(note is null ? state : state + table.Note(Markup.Escape(note)));
             // The registry's path relative to the agents folder; for a copy only here, its own file.
             cells.Add($"[{Theme.Muted}]{Markup.Escape(agent.Remote?.Path ?? (agent.LocalPath is { } local ? Path.GetFileName(local) : ""))}[/]");
             table.AddRow(cells.ToArray());
         }
-        AnsiConsole.Write(table);
+        table.Write();
 
         var pullable = result.Agents.Count(a => a.State is AgentSyncState.NotInstalled or AgentSyncState.UpdateAvailable);
         if (result.Version is { } version)
@@ -157,25 +154,22 @@ internal static class AgentPullPresenter
         }
 
         var showHarness = result.Entries.Select(e => e.Harness.Id).Distinct().Count() > 1;
-        var table = new Table().Border(TableBorder.Rounded);
+        var table = new CliTable();
         if (showHarness)
-            table.AddColumn("Harness");
-        table.AddColumn("Scope");
-        table.AddColumn("Name");
-        table.AddColumn("Result");
-        table.AddColumn("Path");
+            table.Column("Harness", drop: 1);
+        table.Column("Scope", CellFit.Path, drop: 3).Column("Name").Column("Result").Column("Path", CellFit.Path, drop: 2, min: 16);
         foreach (var entry in result.Entries)
         {
-            var cells = new List<string>();
+            var cells = new List<CliCell>();
             if (showHarness)
                 cells.Add(Markup.Escape(entry.Harness.Id));
             cells.Add(Scope(entry.Project));
             cells.Add(Markup.Escape(entry.Name));
-            cells.Add(Describe(entry));
-            cells.Add($"[{Theme.Muted}]{Markup.Escape(entry.Path)}[/]");
+            cells.Add(entry.Message is { } message ? Outcome(entry) + table.Note(Markup.Escape(message)) : Outcome(entry));
+            cells.Add($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(entry.Path))}[/]");
             table.AddRow(cells.ToArray());
         }
-        AnsiConsole.Write(table);
+        table.Write();
 
         int Of(AgentPullStatus status) => result.Entries.Count(e => e.Status == status && !e.Dismissed);
         AnsiConsole.MarkupLine($"From [{Theme.Muted}]{Markup.Escape(authority)}[/]: " + Theme.Counts(
@@ -213,10 +207,25 @@ internal static class AgentPullPresenter
     }
 
     // The states whose text does not already carry the note get it after, when there is one.
-    internal static string Describe(AgentComparison agent, int? version = null) =>
-        agent.Note is { } note && agent.State is AgentSyncState.UpToDate or AgentSyncState.UpdateAvailable or AgentSyncState.LocalOnly
-            ? $"{State(agent, version)} {Markup.Escape(note)}"
-            : State(agent, version);
+    internal static string Describe(AgentComparison agent, int? version = null)
+    {
+        var (state, note) = Parts(agent, version);
+        var labelled = agent.State is AgentSyncState.Conflict or AgentSyncState.OtherProject or AgentSyncState.RemovedInRegistry;
+        return labelled ? $"{state}: {Markup.Escape(note ?? string.Empty)}"
+            : note is null ? state
+            : $"{state} {Markup.Escape(note)}";
+    }
+
+    // The state as markup, and the note that explains it, which a table prints under itself.
+    private static (string State, string? Note) Parts(AgentComparison agent, int? version) => agent.State switch
+    {
+        AgentSyncState.Conflict => ($"[{Theme.Fail}]conflict[/]", agent.Note),
+        AgentSyncState.OtherProject => ($"[{Theme.Muted}]other project[/]", agent.Note),
+        AgentSyncState.RemovedInRegistry when agent.Remote is not null => ($"[{Theme.Warn}]a new agent took this name[/]", agent.Note),
+        AgentSyncState.RemovedInRegistry => ($"[{Theme.Warn}]gone from the registry[/]", agent.Note),
+        AgentSyncState.UpToDate or AgentSyncState.UpdateAvailable or AgentSyncState.LocalOnly => (State(agent, version), agent.Note),
+        _ => (State(agent, version), null),
+    };
 
     private static string State(AgentComparison agent, int? version) => agent.State switch
     {
@@ -231,33 +240,32 @@ internal static class AgentPullPresenter
         AgentSyncState.ChangedBoth => agent.LocalVersion is { } based and > 0
             ? $"[{Theme.Fail}]changed here and in the registry[/] (this copy is based on v{based})"
             : $"[{Theme.Fail}]changed here and in the registry[/]",
-        AgentSyncState.Conflict => $"[{Theme.Fail}]conflict:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
-        AgentSyncState.OtherProject => $"[{Theme.Muted}]other project:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
-        AgentSyncState.RemovedInRegistry when agent.Remote is not null => $"[{Theme.Warn}]a new agent took this name:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
-        AgentSyncState.RemovedInRegistry => $"[{Theme.Warn}]gone from the registry:[/] {Markup.Escape(agent.Note ?? string.Empty)}",
         _ => $"[{Theme.Muted}]only here (not backed up)[/]",
     };
 
     /// <summary>Markup for what a pull did with one agent, with its message. Also used by <c>setup</c>.</summary>
-    internal static string Describe(AgentPullEntry entry)
+    internal static string Describe(AgentPullEntry entry) =>
+        entry.Status is AgentPullStatus.Conflict or AgentPullStatus.OtherProject or AgentPullStatus.FollowedRename or AgentPullStatus.RemovedInRegistry or AgentPullStatus.OffDefaultBranch
+            ? $"{Outcome(entry)}: {Markup.Escape(entry.Message ?? string.Empty)}"
+        : entry.Message is { } message ? $"{Outcome(entry)} {Markup.Escape(message)}"
+        : Outcome(entry);
+
+    // What a pull did, as markup, without the message that explains it, which a table prints under itself.
+    private static string Outcome(AgentPullEntry entry) => entry.Status switch
     {
-        var text = entry.Status switch
-        {
-            AgentPullStatus.Installed => $"[{Theme.Ok}]installed v{entry.Version}[/]",
-            AgentPullStatus.Updated => $"[{Theme.Ok}]updated to v{entry.Version}[/]",
-            AgentPullStatus.UpToDate => $"[{Theme.Muted}]up to date (v{entry.Version})[/]",
-            AgentPullStatus.LocalChanges => $"[{Theme.Warn}]kept: has local changes[/]",
-            AgentPullStatus.ChangedBoth => $"[{Theme.Warn}]kept: changed here and in the registry[/]",
-            AgentPullStatus.Conflict => $"[{Theme.Fail}]conflict:[/]",
-            AgentPullStatus.OtherProject => $"[{Theme.Muted}]not here:[/]",
-            AgentPullStatus.FollowedRename => $"[{Theme.Ok}]followed the rename:[/]",
-            AgentPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry:[/]",
-            AgentPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry:[/]",
-            AgentPullStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here:[/]",
-            _ => $"[{Theme.Fail}]failed[/]",
-        };
-        return entry.Message is { } message ? $"{text} {Markup.Escape(message)}" : text;
-    }
+        AgentPullStatus.Installed => $"[{Theme.Ok}]installed v{entry.Version}[/]",
+        AgentPullStatus.Updated => $"[{Theme.Ok}]updated to v{entry.Version}[/]",
+        AgentPullStatus.UpToDate => $"[{Theme.Muted}]up to date (v{entry.Version})[/]",
+        AgentPullStatus.LocalChanges => $"[{Theme.Warn}]kept: has local changes[/]",
+        AgentPullStatus.ChangedBoth => $"[{Theme.Warn}]kept: changed here and in the registry[/]",
+        AgentPullStatus.Conflict => $"[{Theme.Fail}]conflict[/]",
+        AgentPullStatus.OtherProject => $"[{Theme.Muted}]not here[/]",
+        AgentPullStatus.FollowedRename => $"[{Theme.Ok}]followed the rename[/]",
+        AgentPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry[/]",
+        AgentPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry[/]",
+        AgentPullStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here[/]",
+        _ => $"[{Theme.Fail}]failed[/]",
+    };
 
     /// <summary>Why a run stopped early, as plain text; <c>null</c> when it went ahead. Also used by <c>setup</c>.</summary>
     internal static string? FailureMessage(AgentPullRunFailure failure, string? detail, Uri? registry, IHarnessCatalog catalog)
