@@ -70,8 +70,14 @@ internal sealed record PendingBackup(long Bytes, bool InRegistry, bool FromFile,
 /// Ask the registry what it holds of every transcript the ledger records, and back up again what it lost. Costs a few
 /// requests even when nothing changed, so only <c>sessions push --verify</c> sets it, never a hook.
 /// </param>
+/// <param name="SessionEnded">
+/// The session at <see cref="SessionPath"/> has ended: the last chunk of each of its transcripts says so, for a registry
+/// that lists <c>session-ended-signal</c>, so it compacts their storage at once (registry ADR 0014). Only the push the
+/// <c>SessionEnd</c> hook starts sets it.
+/// </param>
 internal sealed record SessionSyncRequest(
-    string? Registry, string? HarnessId, string? HarnessHome, string? SessionPath, TimeSpan? Budget, TimeSpan? Throttle, bool Verify = false);
+    string? Registry, string? HarnessId, string? HarnessHome, string? SessionPath, TimeSpan? Budget, TimeSpan? Throttle, bool Verify = false,
+    bool SessionEnded = false);
 
 /// <summary>Why a sync stopped before looking at any transcript.</summary>
 internal enum SessionSyncFailure
@@ -561,7 +567,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
         if (Throttled(request, plan))
             return Skipped(transcript, plan, ThrottledMessage);
 
-        return await UploadAsync(registry, session, transcript, plan, request.Budget, clock, sent, cancellationToken);
+        var signalEnd = request.SessionEnded && session.SignalsEnd;
+        return await UploadAsync(registry, session, transcript, plan, request.Budget, signalEnd, clock, sent, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -629,12 +636,14 @@ internal sealed partial class SessionSyncService : ISessionSyncService
 
     // ── uploading ─────────────────────────────────────────────────────────────────
 
-    private sealed record Session(string AccessToken, Guid MachineId);
+    // Encoding and SignalsEnd come from the registry's capabilities, so a registry without them is sent what it always was.
+    private sealed record Session(string AccessToken, Guid MachineId, ChunkEncoding Encoding, bool SignalsEnd);
 
     // Reports the bytes sent so far through onSent after each accepted chunk. Cancellation stops it between or during
-    // chunks and keeps what was sent: the ledger only ever holds a position the registry confirmed.
+    // chunks and keeps what was sent: the ledger only ever holds a position the registry confirmed. With sessionEnded, the
+    // chunk after which no whole line is left says the session ended with it.
     private async Task<TranscriptSyncOutcome> UploadAsync(
-        Uri registry, Session session, LocalTranscript transcript, UploadPlan plan, TimeSpan? budget, Stopwatch clock,
+        Uri registry, Session session, LocalTranscript transcript, UploadPlan plan, TimeSpan? budget, bool sessionEnded, Stopwatch clock,
         Action<long> onSent, CancellationToken cancellationToken)
     {
         var now = _time.GetUtcNow();
@@ -703,14 +712,18 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             if (chunk.Length == 0)
                 return Finish(sent > 0 || plan.Rewritten ? TranscriptSyncStatus.Uploaded : TranscriptSyncStatus.UpToDate, null);
 
+            // The last chunk is the one after which no whole line is left, so a push that takes several chunks signals once.
+            var last = sessionEnded && !HasCompleteLineAfter(transcript.Path, offset + chunk.Length);
             AppendResult result;
             try
             {
-                result = await _api.AppendAsync(registry, session.AccessToken, transcript.Harness, transcript.Key, revision, offset, session.MachineId, chunk, cancellationToken);
+                result = await _api.AppendAsync(
+                    registry, session.AccessToken, transcript.Harness, transcript.Key, revision, offset, session.MachineId, chunk, session.Encoding, last, cancellationToken);
                 if (result.Status == AppendStatus.UnknownMachine)
                 {
                     await RegisterMachineAgainAsync(registry, session, cancellationToken);
-                    result = await _api.AppendAsync(registry, session.AccessToken, transcript.Harness, transcript.Key, revision, offset, session.MachineId, chunk, cancellationToken);
+                    result = await _api.AppendAsync(
+                        registry, session.AccessToken, transcript.Harness, transcript.Key, revision, offset, session.MachineId, chunk, session.Encoding, last, cancellationToken);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -832,7 +845,9 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             _machine.MarkRegistered(registry);
         }
 
-        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, machine.Id));
+        var encoding = check.Supports(RegistryCapability.ZstdChunkUpload) == CapabilitySupport.Listed ? ChunkEncoding.Zstd : ChunkEncoding.Gzip;
+        var signalsEnd = check.Supports(RegistryCapability.SessionEndedSignal) == CapabilitySupport.Listed;
+        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, machine.Id, encoding, signalsEnd));
     }
 
     // Registers the transcript, registering the machine again first when the registry has forgotten it too, so the

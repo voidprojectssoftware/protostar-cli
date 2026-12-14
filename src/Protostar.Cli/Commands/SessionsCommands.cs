@@ -67,6 +67,10 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
         [Description("With --session: skip a transcript whose last push started less than this many seconds ago.")]
         public int? Throttle { get; init; }
 
+        [CommandOption("--session-ended", IsHidden = true)]
+        [Description("With --session: the session has ended, so its last chunk tells a registry that can hear it to compact it now. Started by the SessionEnd hook.")]
+        public bool SessionEnded { get; init; }
+
         [CommandOption("--verify")]
         [Description("Ask the registry what it holds of every backed-up transcript, in batches, and back up again what it lost.")]
         public bool Verify { get; init; }
@@ -82,7 +86,9 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
                 ? ValidationResult.Error("--verify cannot be combined with --session; capture hooks never verify.")
                 : Json && Session is not null
                     ? ValidationResult.Error("--json cannot be combined with --session; a hook's push logs to capture.log.")
-                    : ValidationResult.Success();
+                    : SessionEnded && Session is null
+                        ? ValidationResult.Error("--session-ended needs --session; only the SessionEnd hook's push says a session ended.")
+                        : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -108,7 +114,7 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
         BackgroundPush.DetachFromTerminal();
         LoadedProgram.LoadAll();
         var throttle = settings.Throttle is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
-        var one = new SessionSyncRequest(settings.Registry, settings.Harness, settings.HarnessHome, session, null, throttle);
+        var one = new SessionSyncRequest(settings.Registry, settings.Harness, settings.HarnessHome, session, null, throttle, SessionEnded: settings.SessionEnded);
         var pushed = await _sessions.SyncAsync(one, null, cancellation);
         if (pushed.Throttled)
             CliActivity.Skipped();

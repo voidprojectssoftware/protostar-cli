@@ -22,6 +22,8 @@
     <PackageReference Include="Spectre.Console" Version="0.55.2" />
     <PackageReference Include="Spectre.Console.Cli" Version="0.55.0" />
     <PackageReference Include="YamlDotNet" Version="18.0.0" />
+    <!-- zstd for session uploads (registry ADR 0014): a managed port, so no native library per platform; the registry uses the same. -->
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
   </ItemGroup>
 
   <!--

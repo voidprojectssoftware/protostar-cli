@@ -88,6 +88,23 @@ public sealed class SessionShowRenderTests
     }
 
     [Fact]
+    public async Task The_header_says_what_the_store_keeps_when_the_registry_says()
+    {
+        var output = new StringWriter();
+        var writer = new ConversationWriter(Terminal(new StringWriter(), 120), output, plain: true);
+        var id = Guid.Parse("92ce5737-9b3f-4180-9bbb-09e6c3759562");
+        var opened = Session(id);
+        var stored = opened with
+        {
+            Detail = opened.Detail with { Transcript = opened.Detail.Transcript with { Length = 4 * 1024 * 1024, StoredBytes = 1024 * 1024 } },
+        };
+
+        await SessionShowPresenter.RenderAsync(stored, Array.Empty<ShownEntry>().ToAsyncEnumerable(), full: false, json: false, writer);
+
+        Assert.Contains($"id {id} · key s · 4 MB, stored as 1 MB" + Environment.NewLine, output.ToString());
+    }
+
+    [Fact]
     public async Task The_header_names_the_machine_by_its_name_now_with_the_system_the_session_came_from()
     {
         var output = new StringWriter();

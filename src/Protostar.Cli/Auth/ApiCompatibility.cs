@@ -130,6 +130,15 @@ internal static class RegistryCapability
     /// <summary>The registry answers every item a cluster covers, by id (registry#133).</summary>
     public const string ClusterCoverage = "cluster-coverage";
 
+    /// <summary>A transcript chunk may be appended as zstd as well as gzip (registry#201, registry ADR 0014).</summary>
+    public const string ZstdChunkUpload = "zstd-chunk-upload";
+
+    /// <summary>Every transcript the registry answers carries <c>storedBytes</c>, what it takes in the store compressed (registry#201).</summary>
+    public const string TranscriptStoredBytes = "transcript-stored-bytes";
+
+    /// <summary>An append may say the session ended with it, and the registry then compacts the transcript (registry#201).</summary>
+    public const string SessionEndedSignal = "session-ended-signal";
+
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
     {
@@ -184,6 +193,9 @@ internal static class RegistryCapability
         MetaLimits => "advertising its limits",
         MemoryTemplate => "memory note templates",
         ClusterCoverage => "cluster coverage",
+        ZstdChunkUpload => "zstd session uploads",
+        TranscriptStoredBytes => "saying how much a session takes in its store",
+        SessionEndedSignal => "compacting a session when it ends",
         _ => capability,
     };
 }

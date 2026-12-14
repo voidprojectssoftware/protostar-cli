@@ -99,4 +99,20 @@ public sealed class SessionsJsonTests
         Assert.Equal(SessionId, (string?)record["key"]);
         Assert.False(record.ContainsKey("registryId"));
     }
+
+    [Fact]
+    public void A_list_record_carries_stored_bytes_beside_length_only_when_the_registry_gives_them()
+    {
+        var registry = System.Text.Json.JsonSerializer.Deserialize<RemoteTranscript>(
+            """{"harness":"claude-code","key":"k","kind":"session","length":40960,"storedBytes":9000}""", TranscriptJson.Options)!;
+        var older = registry with { StoredBytes = null };
+
+        var record = SessionsJson.ListRecord(new ListedSession(registry, null)).AsObject();
+        var olderRecord = SessionsJson.ListRecord(new ListedSession(older, null)).AsObject();
+
+        Assert.Equal((40960L, 9000L), (record["length"]!.GetValue<long>(), record["storedBytes"]!.GetValue<long>()));
+        Assert.False(olderRecord.ContainsKey("storedBytes"));
+        // sessions show's first record carries the list record, so it says the same.
+        Assert.Equal(9000L, SessionsJson.SessionRecord(registry, null)["session"]!["storedBytes"]!.GetValue<long>());
+    }
 }

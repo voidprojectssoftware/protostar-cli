@@ -118,7 +118,8 @@ the session, `id` first.
 | `sourcePath` | string | The transcript file on that machine. |
 | `startedAt`, `lastActivityAt` | time | Its first and latest timestamps. |
 | `userMessages`, `assistantMessages` | integer | Prompts typed and replies. |
-| `length` | integer | Bytes stored. |
+| `length` | integer | Bytes backed up, uncompressed. |
+| `storedBytes` | integer | What those bytes take in the registry's store, compressed. Absent from a registry older than `transcript-stored-bytes`. |
 | `subagentCount` | integer | Subagent transcripts backed up for it. |
 | `provenance` | object | Where it came from, as its latest backup recorded it: a [provenance](#provenance) object, without `source`. Absent from a registry older than `version-provenance`. |
 | `pending` | object | Only for a session on this machine not fully backed up: `bytes` still to send, `inRegistry` (whether the registry holds part of it), `fromFile` (the registry has none of it, so the row was made from the file and has no title or counts), `path`, `changedAt`. |

@@ -2450,7 +2450,7 @@ on), and so is each subagent, through the call that started it:
 $ protostar sessions show 7d3c9a52
 List files and summarise README
 github.com/example/demo-app · vm-dev-01 · claude-code · 2026-11-19 04:00 to 2026-11-19 04:01
-id 92ce5737-9b3f-4180-9bbb-09e6c3759562 · key 7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d
+id 92ce5737-9b3f-4180-9bbb-09e6c3759562 · key 7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d · 4.2 MB, stored as 980 KB
 Skills used
   code-review                   2 uses  v3?  installed here
   user-stories                   1 use  v1?  not installed here
@@ -2585,7 +2585,10 @@ is matched by reading the session list a page at a time.
 the registry gave the session (registry ADR 0009), `id` in `sessions list --json`
 and first in the header here; it stays the same when the session is backed up from
 another machine or its folder is linked to another project. The key is the
-harness's, `key` in the JSON. A Claude Code key is a UUID too, so a whole UUID is
+harness's, `key` in the JSON. After the key comes the session transcript's size and
+what the registry's store keeps of it, compressed, from a registry that lists
+`transcript-stored-bytes` (`storedBytes` in the JSON); an older registry does not
+say, and the header ends at the key. A Claude Code key is a UUID too, so a whole UUID is
 tried as the registry's id first and as a key when it is no session's id (on a
 registry that lists `transcript-ids`; an older one only knows keys). The start of a
 key still works. `sessions delete` takes the same, and a whole id is enough for
@@ -2988,7 +2991,13 @@ On `Stop` (after each reply) and `SessionEnd`, `capture` starts a background
 `protostar sessions push` for that session and returns at once, without waiting for
 the upload. The same background push then backs up the memory of the session's
 project (its own folder and its main worktree's), sending only files that changed. A `Stop` push is skipped when the session's last push started less
-than 30 seconds ago; `SessionEnd` always pushes. Only one push of a transcript
+than 30 seconds ago; `SessionEnd` always pushes. The `SessionEnd` push also tells a
+registry that lists `session-ended-signal` that the session ended, on the last chunk
+it sends of the session and of each subagent, so the registry compacts their storage
+straight away; when nothing new is left to send there is no chunk to carry it, and the
+registry compacts the session on its own later. The hook itself does not ask the
+registry: the background push does. Every push sends chunks as zstd to a registry that
+lists `zstd-chunk-upload`, and as gzip to any other. Only one push of a transcript
 runs at a time. A background push that fails (registry unreachable, not signed in)
 marks its session in the local ledger; the next background push of any session
 that reaches the registry also sends up to three marked sessions, oldest failure
