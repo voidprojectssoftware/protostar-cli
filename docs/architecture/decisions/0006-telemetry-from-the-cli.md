@@ -243,12 +243,12 @@ table for the epic. The CLI's are 11.6 to 11.9, 11.11 and 11.12:
 
 | Story | Issue | What | Depends on |
 |---|---|---|---|
-| 11.6 | #STORY_11_6 | CLI telemetry core: endpoint detection, nothing loaded when off, the root span, HttpClient propagation, OTLP logs, one deadline, the architecture tests | nothing |
-| 11.7 | #STORY_11_7 | Hooks, detached pushes and the stdio MCP server | 11.6 |
-| 11.8 | #STORY_11_8 | `protostar telemetry`: show and set the endpoint | 11.6 |
-| 11.9 | #STORY_11_9 | The cross-program end-to-end test | 11.7, registry 11.4 |
-| 11.11 | #STORY_11_11 | Send through the registry's relay | 11.8, registry 11.10 |
-| 11.12 | #STORY_11_12 | The hook cost check in CI | 11.6 |
+| 11.6 | #263 | CLI telemetry core: endpoint detection, nothing loaded when off, the root span, HttpClient propagation, OTLP logs, one deadline, the architecture tests | nothing |
+| 11.7 | #264 | Hooks, detached pushes and the stdio MCP server | 11.6 |
+| 11.8 | #265 | `protostar telemetry`: show and set the endpoint | 11.6 |
+| 11.9 | #266 | The cross-program end-to-end test | 11.7, registry 11.4 |
+| 11.11 | #267 | Send through the registry's relay | 11.8, registry 11.10 |
+| 11.12 | #268 | The hook cost check in CI | 11.6 |
 
 ## Open questions (new, for the owner)
 
