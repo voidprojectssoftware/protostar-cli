@@ -226,7 +226,10 @@ const scenarios = {
 
     const up = await run(it.bin, ['update', '--version', NEW, '--yes', '--json']);
     assert.equal(up.code, 0, up.output);
-    assert.deepEqual(JSON.parse(up.output), { outcome: 'updated', channel: 'stable', from: OLD, to: NEW, path: it.bin });
+    const { path: replaced, ...rest } = JSON.parse(up.output);
+    assert.deepEqual(rest, { outcome: 'updated', channel: 'stable', from: OLD, to: NEW });
+    // Windows may spell the temp folder in its short 8.3 form on one side, so compare the files, not the strings.
+    assert.equal(fs.realpathSync.native(replaced), fs.realpathSync.native(it.bin));
     await expectUpdated(it);
     return [asked, down, again, missing, up].map(r => r.output).join('\n');
   },
