@@ -45,6 +45,30 @@ public sealed class OtlpReceiver : IDisposable
         _ = Task.Run(AcceptAsync);
     }
 
+    /// <summary>How long a scenario waits for an export to arrive before it fails.</summary>
+    /// <remarks>
+    /// The CLI exports at exit within its deadline, but the receiver can finish reading a request after the process has
+    /// gone, and a slow runner (Windows in CI, #282) is slower at both, so a step polls rather than looking once.
+    /// </remarks>
+    public static readonly TimeSpan ArrivalBound = TimeSpan.FromSeconds(15);
+
+    /// <summary>Waits until any export to <paramref name="path"/> holds <paramref name="bytes"/>, up to <see cref="ArrivalBound"/>.</summary>
+    public async Task<bool> WaitForAsync(string path, byte[] bytes)
+    {
+        var deadline = DateTime.UtcNow + ArrivalBound;
+        while (!Holds(path, bytes))
+        {
+            if (DateTime.UtcNow >= deadline)
+                return false;
+            await Task.Delay(50);
+        }
+
+        return true;
+    }
+
+    /// <summary>As <see cref="WaitForAsync(string, byte[])"/>, for <paramref name="text"/> in UTF-8.</summary>
+    public Task<bool> WaitForAsync(string path, string text) => WaitForAsync(path, Encoding.UTF8.GetBytes(text));
+
     /// <summary>Whether any export to <paramref name="path"/> holds <paramref name="bytes"/>.</summary>
     public bool Holds(string path, byte[] bytes) =>
         Exports.Any(e => e.Path == path && e.Body.AsSpan().IndexOf(bytes) >= 0);
