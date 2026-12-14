@@ -737,7 +737,11 @@ List the skills in your registry and on this machine, and how each one compares.
 Nothing is downloaded or written. Signed out, or when the registry cannot be
 reached, it lists the skills on this machine, says why the rest is missing and
 exits 1. `--local` reads only this machine, without contacting the registry, and
-exits 0. The old name, `protostar skills remote`, still works and is left out of
+exits 0. Its **Backed up** column says, from what this machine last synced, which
+registry version each copy is, `changed since vN` for one edited here since, or
+`not yet` for one never backed up, and a line under the table gives
+`protostar skills push` for those (`agents list --local` does the same for agents).
+The old name, `protostar skills remote`, still works and is left out of
 `--help`. Each registry skill is followed by its id (registry ADR 0009), which
 `skills show`, `edit`, `rename` and `delete` take with `--id` instead of the name.
 Given names, it lists only those, and its closing line speaks for them alone
@@ -1979,9 +1983,11 @@ Verified 5 transcripts against the registry: 5 confirmed, 0 missing, 0 short.
 ### `protostar sessions list`
 
 List the sessions the registry holds from every machine, newest activity first,
-plus this machine's sessions that are not fully backed up yet. Each row shows when
+plus this machine's sessions that are not fully backed up yet. Each row shows the day
 it was last active, its title, project, machine, harness, number of prompts, size,
-backup state and the start of its key.
+backup state and the start of its key. On a narrow terminal the harness, prompts
+and size go first, then the title and project are cut, so 80 columns still show the
+machine.
 
 ```console
 $ protostar sessions list --project nomatch
