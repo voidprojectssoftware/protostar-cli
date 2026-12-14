@@ -173,9 +173,10 @@ internal static class SessionsJson
     {
         var record = new JsonObject
         {
-            ["type"] = "session", ["transcriptId"] = session.Key, ["harness"] = session.Harness,
+            ["type"] = "session", ["transcriptId"] = session.Id?.ToString(), ["transcriptKey"] = session.Key, ["harness"] = session.Harness,
             ["session"] = ListRecord(new ListedSession(session, null)),
         };
+        DropAbsentId(record);
         if (skills is not null)
             record["skills"] = new JsonArray([.. skills.Select(SkillRecord)]);
         if (agents is not null)
@@ -194,12 +195,17 @@ internal static class SessionsJson
     /// <summary>A <c>sessions show</c> record: one message of the conversation, or where a subagent starts or ends.</summary>
     /// <remarks>
     /// <c>type</c> is <c>prompt</c>, <c>reply</c>, <c>toolCall</c>, <c>toolResult</c>, <c>subagentStart</c> or
-    /// <c>subagentEnd</c>; <c>transcriptId</c> is the session's id, or a subagent's for what ran inside it. A tool call's
+    /// <c>subagentEnd</c>; <c>transcriptId</c> is the registry's id for the session, or a subagent's for what ran inside it
+    /// (left out by a registry older than <c>transcript-ids</c>), and <c>transcriptKey</c> that transcript's harness key. A tool call's
     /// full <c>input</c> is included only with <paramref name="full"/>, as are tool results and subagents.
     /// </remarks>
     public static JsonNode ShowRecord(ShownEntry shown, string harness, bool full)
     {
-        var record = new JsonObject { ["type"] = null, ["transcriptId"] = shown.TranscriptId, ["harness"] = harness };
+        var record = new JsonObject
+        {
+            ["type"] = null, ["transcriptId"] = shown.TranscriptId?.ToString(), ["transcriptKey"] = shown.TranscriptKey, ["harness"] = harness,
+        };
+        DropAbsentId(record);
         if (shown.Entry.At is { } at)
             record["at"] = at;
         if (shown.Entry.Sidechain)
@@ -242,6 +248,13 @@ internal static class SessionsJson
         }
 
         return record;
+    }
+
+    // Absent values are left out, never null: a registry older than transcript-ids gives no id.
+    private static void DropAbsentId(JsonObject record)
+    {
+        if (record["transcriptId"] is null)
+            record.Remove("transcriptId");
     }
 
     /// <summary>A candidate for an ambiguous id, as the <c>ambiguous_id</c> error lists it.</summary>

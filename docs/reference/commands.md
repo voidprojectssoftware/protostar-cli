@@ -2057,10 +2057,11 @@ open; it is removed once the edit is stored or nothing changed.
 
 ```console
 $ protostar memories edit notes/deploy.md
-✓ Saved notes/deploy.md in github.com/example/alpha as version 4.
+✓ Saved notes/deploy.md in github.com/example/alpha as version 4. Its id is 4b1e7c52-0f3a-4d8e-9a61-2c5d7e8f9b10.
   Updated this machine's copy /home/me/.claude/projects/-home-me-src-alpha/memory/notes/deploy.md
 ```
 
+- The file's id ends the line, from a registry that lists `memory-file-ids`: `memories show --id`, `edit --id`, `move` and `delete --id` take it, and it does not change when the file moves.
 - Close the editor without a change and nothing is sent. A new note left empty is not
   created.
 - If the file changed in the registry while you edited it, nothing is stored. Your edit
@@ -2477,7 +2478,7 @@ nothing backed up yet has no project, so it finds nothing.
 
 ```console
 $ protostar search '"DNS records"' --kind memory --project homelab --json
-[{"kind":"memory","path":"dns.md","projectId":"ecb56db5-bb0f-41d1-8a7f-4b476620727c","project":"github.com/example/homelab","machineId":"178aa838-787d-4a5c-82e3-009c277ccec5","machineName":"vm-dev-01","date":"2026-11-20T07:08:23.134151+00:00","snippet":"«DNS»\n\n«DNS» «records» are added with the Technitium API, never by editing zone files"}]
+[{"kind":"memory","id":"3f0c2a8e-6d4b-4e7a-9b1c-5a2e8d7f4c10","path":"dns.md","projectId":"ecb56db5-bb0f-41d1-8a7f-4b476620727c","project":"github.com/example/homelab","machineId":"178aa838-787d-4a5c-82e3-009c277ccec5","machineName":"vm-dev-01","date":"2026-11-20T07:08:23.134151+00:00","snippet":"«DNS»\n\n«DNS» «records» are added with the Technitium API, never by editing zone files"}]
 ```
 
 ## `protostar mcp`

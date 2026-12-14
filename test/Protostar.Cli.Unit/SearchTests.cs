@@ -179,18 +179,18 @@ public sealed class SearchTests
     }
 
     [Fact]
-    public void A_json_record_names_a_session_by_id_and_leaves_absent_fields_out()
+    public void A_json_record_names_a_session_by_id_and_key_and_leaves_absent_fields_out()
     {
         var hit = new SearchHit
         {
-            Kind = "session", Harness = "claude-code", Key = "7d3c.agent-a1", ParentKey = "7d3c", ProjectName = "demo",
+            Id = Guid.Parse("92ce5737-9b3f-4180-9bbb-09e6c3759562"), Kind = "session", Harness = "claude-code", Key = "7d3c.agent-a1", ParentKey = "7d3c", ProjectName = "demo",
             MachineId = Guid.Empty, Snippet = "«x»",
         };
 
         var json = SearchPresenter.Record(hit).ToJsonString();
 
         Assert.Equal(
-            """{"kind":"session","id":"7d3c.agent-a1","harness":"claude-code","parentId":"7d3c","project":"demo","machineId":"00000000-0000-0000-0000-000000000000","snippet":"«x»"}""",
+            """{"kind":"session","id":"92ce5737-9b3f-4180-9bbb-09e6c3759562","key":"7d3c.agent-a1","harness":"claude-code","parentKey":"7d3c","project":"demo","machineId":"00000000-0000-0000-0000-000000000000","snippet":"«x»"}""",
             json.Replace("\\u00AB", "«", StringComparison.Ordinal).Replace("\\u00BB", "»", StringComparison.Ordinal));
     }
 

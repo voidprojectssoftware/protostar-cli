@@ -29,6 +29,9 @@ internal sealed record SearchQuery(string Text, string? Kind, string? Project, i
 /// <remarks>The snippet and title are redacted by the registry; nothing here comes from anywhere else.</remarks>
 internal sealed record SearchHit
 {
+    /// <summary>The registry's id for what matched (registry ADR 0009): the session's or subagent's, the memory file's or the agent's; <c>null</c> from a registry older than that.</summary>
+    [JsonPropertyName("id")] public Guid? Id { get; init; }
+
     /// <summary><c>session</c> (a session or subagent transcript), <c>memory</c> or <c>agent</c>.</summary>
     [JsonPropertyName("kind")] public string Kind { get; init; } = "";
 

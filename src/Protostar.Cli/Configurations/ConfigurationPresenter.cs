@@ -127,7 +127,8 @@ internal static partial class ConfigurationPresenter
 
         AnsiConsole.MarkupLine(
             $"[{Theme.Accent}]{Markup.Escape(content.MachineName)}[/] ({Markup.Escape(content.OperatingSystem)}), version {content.Version}, " +
-            $"backed up {content.PushedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}." +
+            $"backed up {content.PushedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}" +
+            (PushedFrom(content.Provenance) is { } from ? $" from {Markup.Escape(from)}" : "") + "." +
             (content.Id is { } id ? $" [{Theme.Muted}]Snapshot id {id}.[/]" : ""));
         var table = new CliTable().Column("Entry").Column("Kind", drop: 1).Column("Value", CellFit.Text, min: 16);
         foreach (var entry in content.Document["entries"]?.AsArray().OfType<JsonObject>() ?? [])
@@ -135,6 +136,11 @@ internal static partial class ConfigurationPresenter
         table.Write();
         return 0;
     }
+
+    // The machine and system the version came from when it was pushed (registry ADR 0012); null from a registry that does not say,
+    // or for a version from before it kept this, which has only the machine id the header already names.
+    private static string? PushedFrom(RegistryProvenance? provenance) =>
+        provenance is { MachineName: not null } or { System: not null } ? RegistryProvenance.Compact(provenance) : null;
 
     /// <summary>Says what a delete would do and asks to go ahead; returns <c>null</c> to go ahead, otherwise the exit code.</summary>
     /// <param name="found">The snapshot to delete, or why there is none.</param>
@@ -290,20 +296,26 @@ internal static partial class ConfigurationPresenter
     }
 
     /// <summary>One <c>configs list --json</c> record.</summary>
-    internal static JsonObject Record(RemoteSnapshot s, bool thisMachine) => new()
+    internal static JsonObject Record(RemoteSnapshot s, bool thisMachine)
     {
-        ["id"] = s.Id,
-        ["machineId"] = s.MachineId,
-        ["machineName"] = s.MachineName,
-        ["operatingSystem"] = s.OperatingSystem,
-        ["harness"] = s.Harness,
-        ["version"] = s.Version,
-        ["entries"] = s.Entries,
-        ["size"] = s.Size,
-        ["documentHash"] = s.DocumentHash,
-        ["pushedAt"] = s.PushedAt,
-        ["thisMachine"] = thisMachine,
-    };
+        var record = new JsonObject
+        {
+            ["id"] = s.Id,
+            ["machineId"] = s.MachineId,
+            ["machineName"] = s.MachineName,
+            ["operatingSystem"] = s.OperatingSystem,
+            ["harness"] = s.Harness,
+            ["version"] = s.Version,
+            ["entries"] = s.Entries,
+            ["size"] = s.Size,
+            ["documentHash"] = s.DocumentHash,
+            ["pushedAt"] = s.PushedAt,
+            ["thisMachine"] = thisMachine,
+        };
+        if (RegistryProvenance.Json(s.Provenance) is { } provenance)
+            record["provenance"] = provenance;
+        return record;
+    }
 
     // An entry's value in a few words: held back, a file's size, or the value's JSON cut short.
     private static string Summary(JsonObject entry)

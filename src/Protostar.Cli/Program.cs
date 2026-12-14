@@ -77,6 +77,7 @@ services.AddSingleton<ITranscriptApi>(sp => sp.GetRequiredService<RegistryApi>()
 services.AddSingleton<IRegistryCapabilities, RegistryCapabilities>();
 services.AddSingleton<ISessionLedger, SessionLedger>();
 services.AddSingleton<IMachineIdentity, MachineIdentity>();
+services.AddSingleton<IMachineRegistration, MachineRegistration>();
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<IProjectFactsResolver, ProjectFactsResolver>();
 services.AddSingleton<ICheckoutBranches, CheckoutBranches>();

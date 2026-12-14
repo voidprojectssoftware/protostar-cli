@@ -28,7 +28,7 @@ public sealed class SkillChangeServiceTests : IDisposable
     private string SkillsDir => Path.Combine(_root, "skills");
 
     private ISkillChangeService Build() =>
-        new SkillChangeService(new Tokens(), _api, new RegistryCapabilities(_api), _ledger, new FakeFacts(), _projects, new FakeMachine());
+        new SkillChangeService(new Tokens(), _api, new RegistryCapabilities(_api), _ledger, new FakeFacts(), _projects, new FakeMachine(), new FakeMachineRegistration());
 
     private static string Manifest(string name, string body = "body") => $"---\nname: {name}\ndescription: d\n---\n{body}";
 

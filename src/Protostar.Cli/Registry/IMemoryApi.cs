@@ -128,7 +128,8 @@ internal sealed record MemoryDeleteAnswer
 /// <param name="Version">The file's current version: the one written, or for a refusal the one there now.</param>
 /// <param name="Change"><c>created</c>, <c>versioned</c> or <c>unchanged</c> when taken; <c>null</c> for a refusal.</param>
 /// <param name="Message">For a refusal, the registry's reason.</param>
-internal sealed record MemoryWriteAnswer(MemoryWriteRefusal Refusal, int Version, string? Change, string? Message = null);
+/// <param name="Id">The file's own id (registry ADR 0009) when taken; <c>null</c> for a refusal, or from a registry older than <c>memory-file-ids</c>.</param>
+internal sealed record MemoryWriteAnswer(MemoryWriteRefusal Refusal, int Version, string? Change, string? Message = null, Guid? Id = null);
 
 /// <summary>Why the registry refused a memory write it understood.</summary>
 internal enum MemoryWriteRefusal

@@ -71,9 +71,10 @@ internal sealed class HistoryTools
 
     [McpServerTool(Name = "search", Title = "Search history and memory", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Search the developer's backed-up sessions and memory, from every project and machine, by what they say. Returns hits best first: " +
-        "kind (session or memory), id (a session's key, for get_session), project, machineName, date and a snippet with each match between « and ». " +
+        "kind (session or memory), id (the registry's id: a session's, for get_session, or a memory file's), key (a session's harness key), " +
+        "project, machineName, date and a snippet with each match between « and ». " +
         "With kind agent, searches the developer's custom agents (Claude Code subagent definitions) by what they do instead: each hit has name, " +
-        "version, description and project, for get_agent. Secrets are redacted by the registry.")]
+        "version, description and project, for get_agent, and its id. Secrets are redacted by the registry.")]
     public async Task<CallToolResult> SearchAsync(
         [Description("The words to find. All are required; \"quoted words\" are a phrase, `or` gives an alternative, -word excludes.")] string query,
         [Description("Only `session` (sessions and their subagents) or `memory`; or `agent` for custom agents, which are searched only then. Sessions and memory when left out.")] string? kind = null,
@@ -135,7 +136,8 @@ internal sealed class HistoryTools
 
     [McpServerTool(Name = "get_session", Title = "Read a session", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read a backed-up session as a conversation, in order, with secrets redacted: prompts, replies and tool calls (with full, also tool " +
-        "inputs and results, and each subagent's conversation nested where it ran). Each message has an index. A long session comes in pages: " +
+        "inputs and results, and each subagent's conversation nested where it ran). Each message has an index, and the transcript it is in as " +
+        "transcriptId (the registry's id: the session's, or a subagent's) and transcriptKey (its harness key). A long session comes in pages: " +
         "when nextOffset is present, call again with offset set to it. A field longer than 4,000 characters is cut, and its message has truncated: true.")]
     public async Task<CallToolResult> GetSessionAsync(
         [Description("The session's id, its key, or enough of its key's start to name one session; an id wins over a key that is the same. A subagent's id or whole key works too.")] string id,
@@ -223,17 +225,29 @@ internal sealed class HistoryTools
 
     [McpServerTool(Name = "get_memory", Title = "Read memory", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read the memory files the developer's agents keep about a project, as the registry has them now, with secrets redacted: each " +
-        "file's path, version, the machine that wrote it and its content. Without path, every file of the project; files that do not fit are " +
-        "listed under omitted, to read one at a time with path.")]
+        "file's id, path, version, the machine that wrote it and its content. Without path, every file of the project; files that do not fit are " +
+        "listed under omitted, to read one at a time with path. With id, the one file that id names wherever it is filed now, without project or path.")]
     public async Task<CallToolResult> GetMemoryAsync(
-        [Description("The project: its name or id, or text in its name or origin. search and list_sessions show projects.")] string project,
-        [Description("Only this file, by its path in the project's memory folder (for example MEMORY.md).")] string? path = null,
+        [Description("The project: its name or id, or text in its name or origin. search and list_sessions show projects. Not given with id.")] string? project = null,
+        [Description("Only this file, by its path in the project's memory folder (for example MEMORY.md). Not given with id.")] string? path = null,
+        [Description("One file by its id, as get_memory and search give it; it finds the file after a move or a project rename. Needs a registry that lists memory-file-ids.")] string? id = null,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(project))
-            return Invalid("project is required: a project name or id, or text in its name or origin.");
+        Guid? fileId = null;
+        if (!string.IsNullOrWhiteSpace(id))
+        {
+            if (!Guid.TryParse(id.Trim(), out var parsed))
+                return Invalid($"id must be a memory file's full id, such as {Guid.Empty}; get_memory and search give them.");
+            if (!string.IsNullOrWhiteSpace(project) || !string.IsNullOrWhiteSpace(path))
+                return Invalid("id names the file on its own: give it without project or path.");
+            fileId = parsed;
+        }
+        else if (string.IsNullOrWhiteSpace(project))
+        {
+            return Invalid("project is required: a project name or id, or text in its name or origin. Or give a file's id.");
+        }
 
-        var result = await _history.GetMemoryAsync(_registry, project.Trim(), string.IsNullOrWhiteSpace(path) ? null : path, cancellationToken);
+        var result = await _history.GetMemoryAsync(_registry, project?.Trim() ?? "", string.IsNullOrWhiteSpace(path) ? null : path, fileId, cancellationToken);
         switch (result.Outcome)
         {
             case MemoryReadOutcome.NotFound:
