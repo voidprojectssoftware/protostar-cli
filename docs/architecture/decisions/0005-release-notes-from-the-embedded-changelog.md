@@ -32,14 +32,27 @@ between versions. If that run fails, the update has still happened: it says so a
 **The first-run rule.** The config folder holds `version-seen.json`, the version this machine last ran or last showed
 notes for. On each command a person runs at a terminal:
 
-- no record (a fresh install): record this version, print nothing;
+- no record and no `update-check.json` beside it (a fresh install): record this version, print nothing;
+- no record but an `update-check.json` (an upgrade from 0.10.0 or older, which kept no record): print the one release
+  this build is or contains, headed `protostar X: what's new` with no "since"; an edge build says which release that
+  is, as `protostar changelog` does. Then record this version;
 - this version is newer: print the releases in (recorded, this], once, to standard error, before the command's own
   output, cut at 12 changes with the `protostar changelog --since` command for the rest; then record this version;
 - the same or an older version: print nothing; record the version that ran.
 
 `protostar update` records B once it printed B's notes, so the next command does not repeat them. Because the rule
-reads only the machine's record, it covers every way of upgrading, including an older `protostar update` that predates
-it, which is what lets the first release with this feature show anything.
+reads only the machine's own files, it covers every way of upgrading, including an older `protostar update` that
+predates it.
+
+**Why `update-check.json` is the sign of an earlier run** (protostar-cli#235). Every machine upgrading to 0.11.0, the
+first release with the record, has none, so "no record" alone would have made that release print nothing anywhere. The
+sign must be something a fresh install cannot create before the rule reads it. The update notice (0.6.0 and later)
+writes `update-check.json` only under the same `MayInterrupt` gate, and only once the command reaches the registry,
+after every interceptor has run; a version with the record has already written it on that same command. So the file
+without a record can only come from an older version. The credentials and `config.json` were rejected: a fresh install
+signed in by a script, with nobody watching, has them and no record, and would show notes to a new user. A machine
+that ran 0.10.0 or older only through hooks, pipes or with `PROTOSTAR_NO_UPDATE_CHECK` has no sign and is treated as
+a fresh install, which costs one release's notes.
 
 **It speaks under the update notice's rule, and otherwise does nothing.** `UpdateNotice.MayInterrupt` decides for both:
 never for `mcp`, `--json`, a hook's hidden options, a pipe, `CI`, or `PROTOSTAR_NO_UPDATE_CHECK`. When it says no, the

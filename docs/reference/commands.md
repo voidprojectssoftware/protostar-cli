@@ -286,6 +286,11 @@ command prints nothing. More than 12 changes are cut, ending with the
 `protostar changelog --since` command that prints the rest.
 
 - A first install, the same version, or an older one prints nothing.
+- Versions up to 0.10.0 kept no record of the version last seen. On a machine where one
+  of them ran (it left `update-check.json` in protostar's folder), the first command on
+  the new version prints that version's own release once, headed
+  `protostar 0.11.0: what's new` with no "since". An edge build prints the newest release
+  it contains and says so, as `protostar changelog` does.
 - Between two edge builds with no release between them there is nothing to print.
   An edge build contains the releases before it, not notes of its own.
 - The same rules as for the notice above decide when it may appear: only on a terminal,
