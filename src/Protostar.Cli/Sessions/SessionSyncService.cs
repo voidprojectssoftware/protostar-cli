@@ -159,9 +159,11 @@ internal sealed record SessionSyncProgress(
 /// <param name="LastModifiedAt">When the file last changed.</param>
 /// <param name="Verified">What the registry holds compared with the ledger, from <c>sessions status --verify</c>; <c>null</c> otherwise.</param>
 /// <param name="BackupFailedAt">When a hook's background backup of its session last failed, so a later hook retries it; <c>null</c> when not marked.</param>
+/// <param name="Deleted">Whether its session was deleted from the registry, so it is never sent again and nothing is pending.</param>
 internal sealed record TranscriptStatus(
     LocalTranscript Transcript, long SizeOnDisk, long BytesBackedUp, long BytesPending, bool Rewritten,
-    DateTimeOffset? LastSyncedAt, DateTimeOffset LastModifiedAt, VerifiedBackup? Verified = null, DateTimeOffset? BackupFailedAt = null);
+    DateTimeOffset? LastSyncedAt, DateTimeOffset LastModifiedAt, VerifiedBackup? Verified = null, DateTimeOffset? BackupFailedAt = null,
+    bool Deleted = false);
 
 /// <summary>Every transcript's backup state on this machine.</summary>
 internal sealed record SessionStatusResult(SessionSyncFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<TranscriptStatus> Transcripts)
@@ -185,6 +187,9 @@ internal enum BackupCheck
 
     /// <summary>The registry holds more than the ledger records, or a different revision. Left alone; see <see cref="SessionSyncService"/>.</summary>
     Diverged,
+
+    /// <summary>The session was deleted from the registry, so it is never sent again.</summary>
+    Deleted,
 }
 
 /// <summary>What a verify found in the registry for one transcript.</summary>
@@ -238,6 +243,12 @@ internal sealed record VerifiedBackup(BackupCheck Check, int? Revision, long? Le
 /// first. Only marked sessions are retried, never the transcripts that were simply never backed up, so a hook still
 /// never takes on the backlog (#62). Any run that finds every transcript of a marked session backed up clears its
 /// mark, a manual <c>sessions push</c> included.
+/// </para>
+/// <para>
+/// A session deleted from the registry (<c>sessions delete</c>) is never sent again. The registry keeps its key and refuses
+/// it as deleted when it is registered or appended to, and a lookup says so; whichever answer comes first, the ledger
+/// records the transcript as deleted (<see cref="SessionLedgerEntry.Deleted"/>) and every later run treats it as done
+/// without asking. A machine that lost its ledger learns it from that first answer, before a byte is sent.
 /// </para>
 /// </remarks>
 internal sealed partial class SessionSyncService : ISessionSyncService
@@ -318,6 +329,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
                 var verified = verifying.Checks!.GetValueOrDefault((p.Transcript.Harness, p.Transcript.Key));
                 return (p.Transcript, Plan: AfterCheck(p.Plan, verified), Verified: verified);
             }).ToList();
+            foreach (var (transcript, _, _) in planned.Where(p => p.Verified?.Check == BackupCheck.Deleted))
+                MarkDeleted(_ledger, registry, transcript);
             outcomes.AddRange(planned.Where(p => p.Verified?.Check == BackupCheck.Diverged).Select(p => LeftAlone(p.Transcript, p.Plan, p.Verified!)));
             planned.RemoveAll(p => p.Verified?.Check == BackupCheck.Diverged);
         }
@@ -554,7 +567,7 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             var backedUp = plan.Rewritten ? 0 : plan.Entry?.Length ?? 0;
             statuses.Add(new TranscriptStatus(
                 transcript, plan.Size, backedUp, plan.Pending, plan.Rewritten, plan.Entry?.LastSyncedAt, plan.Modified,
-                BackupFailedAt: failed(transcript)));
+                BackupFailedAt: failed(transcript), Deleted: plan.Entry?.Deleted == true));
         }
 
         return new SessionStatusResult(SessionSyncFailure.None, null, registry, statuses);
@@ -574,6 +587,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     {
         var (size, modified) = Stat(transcript.Path);
         var entry = _ledger.Get(registry, transcript.Harness, transcript.Key);
+        if (entry is { Deleted: true })
+            return new UploadPlan(entry, size, modified, true, false);
         if (entry is null || !entry.Registered)
             return new UploadPlan(entry, size, modified, false, false);
 
@@ -631,6 +646,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
                 return Stopped();
             }
 
+            if (registered.TranscriptDeleted)
+                return Deleted();
             if (!registered.Ok)
                 return Failed(transcript, plan, 0, registered.Error!);
             filing = project is null ? ProjectFiling.Pending : ProjectFiling.Sent;
@@ -711,6 +728,9 @@ internal sealed partial class SessionSyncService : ISessionSyncService
                 case AppendStatus.Mismatch:
                     return Failed(transcript, plan, sent, "The registry's position kept moving; another machine may be uploading the same transcript.");
 
+                case AppendStatus.Deleted:
+                    return Deleted();
+
                 case AppendStatus.UnknownTranscript when !reRegistered:
                     // The registry lost the transcript (its rows were deleted, or the database was reset), so what the
                     // ledger says it holds is gone. Register it again and upload from the position that returns: a
@@ -727,6 +747,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
                         return Stopped();
                     }
 
+                    if (again.TranscriptDeleted)
+                        return Deleted();
                     if (!again.Ok)
                         return Failed(transcript, plan, sent, again.Error!);
                     filing = project is null ? ProjectFiling.Pending : ProjectFiling.Sent;
@@ -749,7 +771,21 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             new(transcript, status, sent, Math.Max(0, SafeLength(transcript.Path) - offset), plan.Rewritten, message);
 
         TranscriptSyncOutcome Stopped() => sent > 0 ? Finish(TranscriptSyncStatus.Partial, StoppedMessage) : Skipped(transcript, plan, StoppedMessage);
+
+        // The registry refused it as deleted: nothing is left to do, now or on any later run.
+        TranscriptSyncOutcome Deleted()
+        {
+            MarkDeleted(_ledger, registry, transcript);
+            return new(transcript, TranscriptSyncStatus.UpToDate, sent, 0, false, DeletedMessage);
+        }
     }
+
+    internal const string DeletedMessage = "Deleted from the registry; not backed up again.";
+
+    /// <summary>Records in the ledger that <paramref name="transcript"/>'s session was deleted from the registry, keeping what it held.</summary>
+    internal static void MarkDeleted(ISessionLedger ledger, Uri registry, LocalTranscript transcript) =>
+        ledger.Save(registry, transcript.Harness, transcript.Key,
+            (ledger.Get(registry, transcript.Harness, transcript.Key) ?? new SessionLedgerEntry(0, 0, null, false, null, null)) with { Deleted = true });
 
     // The facts of the directory the transcript's session ran in, or null while its file records none.
     private ProjectFacts? ProjectFactsFor(LocalTranscript transcript) =>

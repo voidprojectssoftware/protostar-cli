@@ -82,6 +82,7 @@ internal static class RegistryCapability
     public const string SkillRedactedRead = "skill-redacted-read";
     public const string MemoryWrite = "memory-write";
     public const string MemoryPulledCopies = "memory-pulled-copies";
+    public const string SessionDelete = "session-delete";
 
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
@@ -111,6 +112,7 @@ internal static class RegistryCapability
         SkillRedactedRead => "reading skills with secrets redacted",
         MemoryWrite => "creating and editing memory",
         MemoryPulledCopies => "listing the machines that pulled memory",
+        SessionDelete => "deleting sessions",
         _ => capability,
     };
 }

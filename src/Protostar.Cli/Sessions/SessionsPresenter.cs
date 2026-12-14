@@ -218,6 +218,7 @@ internal static class SessionsPresenter
                 var state = State(t) switch
                 {
                     TranscriptState.Diverged => $"[{Theme.Warn}]registry differs, push leaves it alone[/]",
+                    TranscriptState.Deleted => $"[{Theme.Muted}]deleted from the registry[/]",
                     TranscriptState.BackedUp => t.Verified?.Check == BackupCheck.Confirmed ? $"[{Theme.Ok}]backed up, verified[/]" : $"[{Theme.Ok}]backed up[/]",
                     TranscriptState.BackupFailed => $"[{Theme.Warn}]failed to back up, will retry[/]",
                     TranscriptState.Rewritten => $"[{Theme.Warn}]rewritten, re-upload[/]",
@@ -367,7 +368,8 @@ internal static class SessionsPresenter
     /// <summary>What a transcript's backup state is, as the status table words it and its JSON names it.</summary>
     /// <remarks>Checked in this order, so a verify's finding outranks what the ledger alone says.</remarks>
     internal static TranscriptState State(TranscriptStatus t) =>
-        t.Verified?.Check == BackupCheck.Diverged ? TranscriptState.Diverged
+        t.Deleted ? TranscriptState.Deleted
+        : t.Verified?.Check == BackupCheck.Diverged ? TranscriptState.Diverged
         : t.BytesPending == 0 ? TranscriptState.BackedUp
         : t.BackupFailedAt is not null ? TranscriptState.BackupFailed
         : t.Rewritten ? TranscriptState.Rewritten
@@ -405,7 +407,8 @@ internal static class SessionsPresenter
         return $"Verified {Count(found.Count, "transcript")} against the registry: {Of(BackupCheck.Confirmed)} confirmed" +
             (missing > 0 ? $", [{Theme.Fail}]{missing} missing[/]" : ", 0 missing") +
             (shorter > 0 ? $", [{Theme.Warn}]{shorter} short[/]" : ", 0 short") +
-            (diverged > 0 ? $", [{Theme.Warn}]{diverged} differ (left alone)[/]" : "") + ".";
+            (diverged > 0 ? $", [{Theme.Warn}]{diverged} differ (left alone)[/]" : "") +
+            (Of(BackupCheck.Deleted) is > 0 and var deleted ? $", {deleted} deleted from the registry (not sent again)" : "") + ".";
     }
 
     internal static string Describe(TranscriptSyncOutcome t) => t.Status switch
@@ -478,4 +481,7 @@ internal enum TranscriptState
 
     /// <summary>A verify found the registry holds more, or another revision; push leaves it alone.</summary>
     Diverged,
+
+    /// <summary>Its session was deleted from the registry, so it is never sent again.</summary>
+    Deleted,
 }

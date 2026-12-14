@@ -1009,6 +1009,95 @@ public sealed class SessionSyncServiceTests : IDisposable
 
     // ── fakes ─────────────────────────────────────────────────────────────────────
 
+    // ── a session deleted from the registry ───────────────────────────────────────
+
+    private const string SubagentKey = SessionId + ".agent-ae75b028226c93701";
+
+    // A session with one subagent, backed up, then deleted from the registry as `sessions delete` does it from elsewhere.
+    private async Task BackUpAndDeleteElsewhereAsync()
+    {
+        WriteSession("""{"n":1}""");
+        var subagents = Path.Combine(ProjectDir, SessionId, "subagents");
+        Directory.CreateDirectory(subagents);
+        File.WriteAllText(Path.Combine(subagents, "agent-ae75b028226c93701.jsonl"), "{\"type\":\"user\"}\n");
+        Assert.True((await Sync()).Complete);
+        await _registry.DeleteAsync(new Uri(Registry), "tok", "claude-code", SessionId, CancellationToken.None);
+        _registry.ResetCounters();
+    }
+
+    private void Grow()
+    {
+        AppendRaw("{\"n\":2}\n");
+        File.AppendAllText(Path.Combine(ProjectDir, SessionId, "subagents", "agent-ae75b028226c93701.jsonl"), "{\"type\":\"assistant\"}\n");
+    }
+
+    [Fact]
+    public async Task A_session_deleted_from_the_registry_is_not_sent_again_when_it_grows_and_never_asked_about_after()
+    {
+        await BackUpAndDeleteElsewhereAsync();
+        Grow();
+
+        var first = await Sync();
+
+        Assert.True(first.Complete);
+        Assert.All(first.Transcripts, t => Assert.Equal(SessionSyncService.DeletedMessage, t.Message));
+        Assert.Equal(0, _registry.Appends);
+        Assert.False(_registry.Registered.ContainsKey(SessionId));
+        Assert.All(Sut().Status(Registry, "claude-code", _root).Transcripts, t => Assert.Equal(TranscriptState.Deleted, SessionsPresenter.State(t)));
+        Assert.True(Sut().Status(Registry, "claude-code", _root).FullySynced);
+
+        Grow();
+        _registry.ResetCounters();
+        var again = await Sync();
+
+        Assert.True(again.Complete);
+        Assert.Equal(0, _registry.Calls);
+    }
+
+    [Fact]
+    public async Task A_machine_that_lost_its_ledger_sends_nothing_of_a_deleted_session()
+    {
+        await BackUpAndDeleteElsewhereAsync();
+        _ledger.Clear();
+
+        var result = await Sync();
+
+        Assert.True(result.Complete);
+        Assert.Equal(0, _registry.Appends);
+        Assert.Equal([SessionId, SubagentKey], _registry.RegistrationOrder.Order());
+        Assert.All(Sut().Status(Registry, "claude-code", _root).Transcripts, t => Assert.True(t.Deleted));
+    }
+
+    [Fact]
+    public async Task A_hook_push_of_a_deleted_session_sends_nothing_and_marks_nothing_failed()
+    {
+        await BackUpAndDeleteElsewhereAsync();
+        Grow();
+
+        var result = await HookPush(SessionFile);
+
+        Assert.True(result.Complete);
+        Assert.Equal(0, _registry.Appends);
+        Assert.Null(Mark(SessionId));
+    }
+
+    [Fact]
+    public async Task Verify_finds_a_deleted_session_deleted_and_sends_nothing()
+    {
+        await BackUpAndDeleteElsewhereAsync();
+
+        var status = await VerifyStatus();
+        Assert.All(status.Transcripts, t => Assert.Equal(BackupCheck.Deleted, t.Verified!.Check));
+        Assert.True(status.FullySynced);
+
+        var result = await Verify();
+
+        Assert.True(result.Complete);
+        Assert.Equal(0, _registry.Appends);
+        Assert.Equal([SessionId, SubagentKey], _registry.RegistrationOrder.Order());
+        Assert.True(_ledger.Get(new Uri(Registry), "claude-code", SubagentKey)!.Deleted);
+    }
+
     // ── retrying failed background backups ────────────────────────────────────────
 
     private static string Id(int n) => $"0b8f5c21-0000-4000-8000-{n:D12}";
@@ -1226,6 +1315,22 @@ public sealed class SessionSyncServiceTests : IDisposable
         /// <summary>Stands in for a rebuilt or restored database: transcripts kept, machines gone.</summary>
         public void ForgetMachines() => _machines.Clear();
 
+        /// <summary>Sessions deleted as <c>DELETE /v1/transcripts/{harness}/{key}</c> does: their keys only.</summary>
+        public HashSet<string> DeletedSessions { get; } = [];
+
+        public Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken)
+        {
+            Calls++;
+            foreach (var held in _content.Keys.Where(k => k == key || k.StartsWith(key + ".", StringComparison.Ordinal)).ToList())
+                ForgetTranscript(held);
+            DeletedSessions.Add(key);
+            return Task.FromResult(ApiResult<bool>.Success(true));
+        }
+
+        private bool IsDeleted(string key, string? parentKey) => DeletedSessions.Contains(parentKey ?? key);
+
+        private const string DeletedTitle = "This session was deleted from the registry, so it is not backed up again.";
+
         /// <summary>Stands in for a transcript's rows being lost: its content and registration are gone.</summary>
         public void ForgetTranscript(string key)
         {
@@ -1280,7 +1385,7 @@ public sealed class SessionSyncServiceTests : IDisposable
                 return Task.FromResult(ApiResult<IReadOnlyList<TranscriptLookup>>.Fail("Too many."));
             IReadOnlyList<TranscriptLookup> answers = [.. transcripts.Select(t => _content.TryGetValue(t.Key, out var held)
                 ? new TranscriptLookup(t.Harness, t.Key, true, held.Revision, held.Bytes.Count)
-                : new TranscriptLookup(t.Harness, t.Key, false, null, null))];
+                : new TranscriptLookup(t.Harness, t.Key, false, null, null, IsDeleted(t.Key, t.ParentKey)))];
             return Task.FromResult(ApiResult<IReadOnlyList<TranscriptLookup>>.Success(answers));
         }
 
@@ -1331,6 +1436,8 @@ public sealed class SessionSyncServiceTests : IDisposable
             Calls++;
             if (!_machines.Contains(machineId))
                 return Task.FromResult(ApiResult<TranscriptPosition>.UnknownMachine(NotRegistered(machineId)));
+            if (IsDeleted(transcript.Key, transcript.ParentKey))
+                return Task.FromResult(ApiResult<TranscriptPosition>.DeletedTranscript(DeletedTitle));
             Registered[transcript.Key] = transcript;
             RegistrationOrder.Add(transcript.Key);
             (Filed.TryGetValue(transcript.Key, out var filed) ? filed : Filed[transcript.Key] = []).Add(project);
@@ -1349,6 +1456,8 @@ public sealed class SessionSyncServiceTests : IDisposable
             if (AppendAnswer is { } answer)
                 return Task.FromResult(answer);
             // The real registry looks the transcript up before the machine (TranscriptService.AppendAsync).
+            if (!_content.ContainsKey(key) && DeletedSessions.Contains(key))
+                return Task.FromResult(new AppendResult(AppendStatus.Deleted, null, DeletedTitle));
             if (!_content.TryGetValue(key, out var stored))
                 return Task.FromResult(new AppendResult(AppendStatus.UnknownTranscript, null, "No transcript with that harness and key."));
             if (!_machines.Contains(machineId))

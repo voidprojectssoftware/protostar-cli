@@ -191,6 +191,52 @@ internal sealed class SessionsListCommand : AsyncCommand<SessionsListCommand.Set
     }
 }
 
+/// <summary><c>protostar sessions delete</c>: deletes one backed-up session from the registry for good, after asking.</summary>
+internal sealed class SessionsDeleteCommand : AsyncCommand<SessionsDeleteCommand.Settings>
+{
+    private readonly ISessionDeleteService _delete;
+    private readonly IHarnessCatalog _catalog;
+
+    public SessionsDeleteCommand(ISessionDeleteService delete, IHarnessCatalog catalog)
+    {
+        _delete = delete;
+        _catalog = catalog;
+    }
+
+    public sealed class Settings : SessionsSettings
+    {
+        [CommandArgument(0, "<ID>")]
+        [Description("The session's id from `protostar sessions list`, or enough of its start to name one session. With --yes, the whole id.")]
+        public string Id { get; init; } = "";
+
+        [CommandOption("-H|--harness <ID>")]
+        [Description("Only look in this harness's sessions.")]
+        public string? Harness { get; init; }
+
+        [CommandOption("--harness-home <DIR>")]
+        [Description("Override the harness config root where this machine's transcript is looked for (testing or a non-default location).")]
+        public string? HarnessHome { get; init; }
+
+        [CommandOption("-y|--yes")]
+        [Description("Delete without asking. Needed when input is not a terminal, and only accepted with the session's whole id.")]
+        public bool Yes { get; init; }
+
+        public override ValidationResult Validate() =>
+            string.IsNullOrWhiteSpace(Id) ? ValidationResult.Error("Give a session id. Run `protostar sessions list` to see them.") : ValidationResult.Success();
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        var id = settings.Id.Trim();
+        var found = await Waiting.ForAsync($"Looking for the session on {Waiting.Registry(settings.Registry)}", () => _delete.FindAsync(settings.Registry, settings.Harness, settings.HarnessHome, id, cancellation));
+        if (SessionDeletePresenter.RenderFind(found, id, _catalog) is { } failed)
+            return failed;
+        if (SessionDeletePresenter.Confirm(found, id, settings.Yes, Console.IsInputRedirected) is { } declined)
+            return declined;
+        return SessionDeletePresenter.RenderDelete(await Waiting.ForAsync($"Deleting the session from {Waiting.Registry(settings.Registry)}", () => _delete.DeleteAsync(found, cancellation)));
+    }
+}
+
 /// <summary><c>protostar sessions show</c>: reads a backed-up session back as a conversation, from any machine.</summary>
 internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Settings>
 {

@@ -1,7 +1,7 @@
 # 0002. One verb set for every resource type
 
-- **Status:** proposed 2026-12-12. Two parts are open owner questions (see the end): deleting a session, and
-  whether deleting memory erases its versions.
+- **Status:** proposed 2026-12-12. Question 1, deleting a session, was decided by the owner on 2026-12-13 and is
+  built (protostar-cli#166). Question 2, whether deleting memory erases its versions, is still open (see the end).
 - **Date:** 2026-12-12
 - **Issue:** protostar-cli#156, for epic protostar-cli#153 (E8). Informs protostar-cli#34 (E4, harness
   configuration) and protostar-cli#159 (clusters).
@@ -52,7 +52,7 @@ Four rules hold everywhere:
 | `create` | `skills create NAME`: both. New | `agents create NAME`: both. New | `memory create PATH`: both. New | Absent (a) | Absent (b) | `cluster create NAME`: registry |
 | `edit` | `skills edit NAME`: both. New | `agents edit NAME`: both. New | `memory edit PATH`: both. New | Absent (a) | Absent (b) | Absent (c) |
 | `rename` | `skills rename OLD NEW`: both. Exists | `agents rename OLD NEW`: both. Exists | Absent (d) | Absent (a) | Absent (b) | `cluster rename OLD NEW`: registry |
-| `delete` | `skills delete NAME`: registry. Exists | `agents delete NAME`: registry. Exists | `memory delete PATH`: registry. New, see question 2 | `sessions delete ID`: registry. **Not decided, question 1** | `config delete MACHINE`: registry | `cluster delete NAME`: registry, never its members |
+| `delete` | `skills delete NAME`: registry. Exists | `agents delete NAME`: registry. Exists | `memory delete PATH`: registry. New, see question 2 | `sessions delete ID`: registry. New, decided (question 1) | `config delete MACHINE`: registry | `cluster delete NAME`: registry, never its members |
 | `push` | `skills push`: local to registry. Exists | `agents push`: local to registry. Exists | `memory push`: local to registry. Exists | `sessions push`: local to registry. Exists | `config push`: local to registry (story 4.1) | Absent (e) |
 | `pull` | `skills pull`: registry to local. Exists | `agents pull`: registry to local. Exists | `memory pull`: registry to local. Exists | Absent (f) | `config pull MACHINE`: registry to local (story 4.3) | Absent (e) |
 | `dismiss` | `skills dismiss NAME`: local. Exists | `agents dismiss NAME`: local. Exists | Absent (g) | Absent (g) | Absent (g) | Absent (g) |
@@ -159,7 +159,8 @@ The one change under an old name is that `remote`, signed out or offline, lists 
 ## Consequences
 
 - Nine new commands across skills, agents and memory (`show`, `create` and `edit` for each), plus `memory list` and
-  `memory delete`, two renames, and no new kind of verb to learn. `sessions delete` waits for the owner.
+  `memory delete`, two renames, and no new kind of verb to learn. `sessions delete` was decided as question 1
+  recommends and is built (protostar-cli#166).
 - **Registry work comes first for some of it.** Memory needs a write that names a project by id, belongs to no
   machine's folder, and refuses a stale base: today's push needs folder facts and accepts parallel edits. It also needs
   a delete marker on the file itself, because deletion is now recorded per machine. Skills need a redacted read. Agents
@@ -175,6 +176,9 @@ The one change under an old name is that `remote`, signed out or offline, lists 
 ## Open owner questions
 
 **1. May `protostar sessions delete ID` permanently delete a backed-up session?**
+
+*Decided 2026-12-13, as recommended below.* The owner: "Yes, sessions can be deleted for good. It should require some
+sort of confirmation." Built in protostar-cli#166 and the registry's `session-delete` capability.
 
 It would be the first permanent deletion of session history. Skills and agents can already be deleted with all their
 versions, but a session's registry copy is often the only one left once the harness or the machine is gone.

@@ -52,9 +52,13 @@ internal sealed record FailedBackup(string Harness, string Key, string Path, Dat
 /// <param name="LastSyncedAt">When the registry last confirmed this position.</param>
 /// <param name="LastAttemptAt">When a sync last started for it, for throttling hooks.</param>
 /// <param name="Project">Whether its project facts reached the registry; <c>null</c> for entries written before projects existed.</param>
+/// <param name="Deleted">
+/// Whether its session was deleted from the registry, by <c>sessions delete</c> here or as the registry answered a backup. Such a
+/// transcript is never sent again, whatever its file does.
+/// </param>
 internal sealed record SessionLedgerEntry(
     int Revision, long Length, string? TailSha256, bool Registered, DateTimeOffset? LastSyncedAt, DateTimeOffset? LastAttemptAt,
-    ProjectFiling? Project = null);
+    ProjectFiling? Project = null, bool Deleted = false);
 
 /// <summary>Whether a registered transcript's project facts reached the registry.</summary>
 internal enum ProjectFiling

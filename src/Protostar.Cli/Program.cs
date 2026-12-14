@@ -53,6 +53,7 @@ services.AddSingleton<IProjectFactsResolver, ProjectFactsResolver>();
 services.AddSingleton<ICheckoutBranches, CheckoutBranches>();
 services.AddSingleton<ISessionSyncService, SessionSyncService>();
 services.AddSingleton<ISessionReader, SessionReader>();
+services.AddSingleton<ISessionDeleteService, SessionDeleteService>();
 services.AddSingleton<ISessionSkills, SessionSkills>();
 services.AddSingleton<ISessionAgents, SessionAgents>();
 services.AddSingleton<IProjectApi>(sp => sp.GetRequiredService<RegistryApi>());
@@ -227,6 +228,8 @@ app.Configure(config =>
             .WithDescription("List sessions backed up from every machine.");
         sessions.AddCommand<SessionsShowCommand>("show")
             .WithDescription("Read a backed-up session as a conversation: prompts and replies, with tool calls and subagents on one line each.");
+        sessions.AddCommand<SessionsDeleteCommand>("delete")
+            .WithDescription("Delete one backed-up session from the registry for good, with its subagents. Asks first; the transcript on this machine stays.");
     });
 
     config.AddCommand<SearchCommand>(Named("search"))

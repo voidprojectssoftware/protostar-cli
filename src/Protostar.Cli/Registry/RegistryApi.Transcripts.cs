@@ -65,6 +65,8 @@ internal sealed partial class RegistryApi : ITranscriptApi
                 return new AppendResult(AppendStatus.UnknownMachine, null, problem!.Title);
             if (IsUnknownTranscript(response, problem))
                 return new AppendResult(AppendStatus.UnknownTranscript, null, problem!.Title);
+            if (IsDeletedTranscript(response, problem))
+                return new AppendResult(AppendStatus.Deleted, null, problem!.Title);
 
             return response.StatusCode switch
             {
@@ -88,7 +90,7 @@ internal sealed partial class RegistryApi : ITranscriptApi
     {
         using var request = Request(HttpMethod.Post, registry, "/v1/transcripts/lookup", accessToken);
         request.Content = JsonContent.Create(
-            new { transcripts = transcripts.Select(t => new { harness = t.Harness, key = t.Key }) }, options: TranscriptJson.Options);
+            new { transcripts = transcripts.Select(t => new { harness = t.Harness, key = t.Key, parentKey = t.ParentKey }) }, options: TranscriptJson.Options);
 
         var result = await SendAsync<IReadOnlyList<TranscriptLookup>>(
             request,
@@ -98,6 +100,13 @@ internal sealed partial class RegistryApi : ITranscriptApi
         return result.Error == Describe(HttpStatusCode.NotFound)
             ? ApiResult<IReadOnlyList<TranscriptLookup>>.Fail(ApiCompatibility.TooOld(RegistryCapability.TranscriptLookup))
             : result;
+    }
+
+    /// <inheritdoc />
+    public async Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Delete, registry, TranscriptPath(harness, key), accessToken);
+        return await SendAsync(request, _ => Task.FromResult(true), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -252,6 +261,8 @@ internal sealed partial class RegistryApi : ITranscriptApi
                 return ApiResult<T>.UnknownMachine(problem!.Title!);
             if (IsUnknownTranscript(response, problem))
                 return ApiResult<T>.UnknownTranscript(problem!.Title ?? "No such transcript.");
+            if (IsDeletedTranscript(response, problem))
+                return ApiResult<T>.DeletedTranscript(problem!.Title ?? "The session was deleted from the registry.");
             if (response.StatusCode == HttpStatusCode.NotFound && problem?.Type is UnknownProjectType or UnknownMemoryFileType)
                 return ApiResult<T>.UnknownMemory(problem.Title ?? "No such project or memory file.");
             if (response.StatusCode == HttpStatusCode.NotFound && problem?.Type == UnknownAgentType)
@@ -300,7 +311,12 @@ internal sealed partial class RegistryApi : ITranscriptApi
     private static bool IsUnknownTranscript(HttpResponseMessage response, ProblemBody? problem) =>
         response.StatusCode == HttpStatusCode.NotFound && problem?.Type == UnknownTranscriptType;
 
+    // Only the problem type: a 410 from anything else must not make a machine stop backing a session up.
+    private static bool IsDeletedTranscript(HttpResponseMessage response, ProblemBody? problem) =>
+        response.StatusCode == HttpStatusCode.Gone && problem?.Type == DeletedTranscriptType;
+
     private const string UnknownMachineType = "https://protostar.dev/problems/unknown-machine";
+    private const string DeletedTranscriptType = "https://protostar.dev/problems/deleted-transcript";
     private const string UnknownTranscriptType = "https://protostar.dev/problems/unknown-transcript";
     private const string UnknownProjectType = "https://protostar.dev/problems/unknown-project";
     private const string UnknownMemoryFileType = "https://protostar.dev/problems/unknown-memory-file";
