@@ -187,14 +187,13 @@ public sealed partial class CliSteps : IDisposable
         File.WriteAllText(Path.Combine(memory, file), "A note.\n");
     }
 
-    [Then("standard output is a JSON array naming the skipped memory folder")]
-    public void ThenStandardOutputNamesTheSkippedFolder()
+    // A folder nobody can place goes to a stand-in named after it (cli#219), so it is listed as this machine's file, not skipped.
+    [Then("standard output is a JSON array listing {string} under its memory folder's name")]
+    public void ThenStandardOutputListsTheFileUnderItsFolder(string path)
     {
         var record = Assert.Single(JsonNode.Parse(Result.StandardOutput)!.AsArray())!;
-        Assert.Equal("skippedFolder", record["type"]!.GetValue<string>());
-        Assert.Equal("unknown", record["kind"]!.GetValue<string>());
-        Assert.Equal("-fixture-project", record["folder"]!.GetValue<string>());
-        Assert.False(string.IsNullOrWhiteSpace(record["reason"]!.GetValue<string>()));
+        Assert.Equal(("file", "-fixture-project", path), (record["type"]!.GetValue<string>(), record["project"]!.GetValue<string>(), record["path"]!.GetValue<string>()));
+        Assert.Equal("new", Assert.Single(record["copies"]!.AsArray())!["state"]!.GetValue<string>());
     }
 
     // The --json contract (docs/reference/json-output.md): data alone on stdout, at most one error object on stderr.

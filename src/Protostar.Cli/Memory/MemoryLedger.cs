@@ -22,9 +22,20 @@ internal interface IMemoryLedger
     /// <summary>The checkout a pull last wrote, or a push last backed up, <paramref name="memoryFolder"/> for; <c>null</c> when none was recorded.</summary>
     MemoryCheckout? Checkout(Uri registry, string memoryFolder);
 
-    /// <summary>Replaces the entries recorded for <paramref name="memoryFolder"/>, and its checkout when one is given. Never throws.</summary>
+    /// <summary>The stand-in project a push last filed <paramref name="memoryFolder"/> under (registry ADR 0008); <c>null</c> when it is filed by its checkout.</summary>
+    /// <remarks>
+    /// Set while nobody can place the folder. Once a push places it, every file is sent again (the move may renumber versions)
+    /// and <see cref="Place"/> clears it.
+    /// </remarks>
+    Guid? StandIn(Uri registry, string memoryFolder);
+
+    /// <summary>Replaces the entries recorded for <paramref name="memoryFolder"/>, and its checkout or stand-in when one is given. Never throws.</summary>
     /// <param name="checkout">The checkout a pull wrote the folder for or a push backed it up from; <c>null</c> keeps the one recorded.</param>
-    void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null);
+    /// <param name="standIn">The stand-in project a push filed the folder under; <c>null</c> keeps the one recorded.</param>
+    void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null, Guid? standIn = null);
+
+    /// <summary>Forgets the stand-in <paramref name="memoryFolder"/> was filed under, now that a push placed it with its checkout. Never throws.</summary>
+    void Place(Uri registry, string memoryFolder);
 
     /// <summary>Takes the folder's push lock, or returns <c>null</c> when another process holds it.</summary>
     IDisposable? TryLock(Uri registry, string memoryFolder);
@@ -90,15 +101,31 @@ internal sealed class MemoryLedger : IMemoryLedger
     public MemoryCheckout? Checkout(Uri registry, string memoryFolder) => Read(registry, memoryFolder)?.Checkout;
 
     /// <inheritdoc />
-    public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null)
+    public Guid? StandIn(Uri registry, string memoryFolder) => Read(registry, memoryFolder)?.StandIn;
+
+    /// <inheritdoc />
+    public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null, Guid? standIn = null)
+    {
+        var stored = Read(registry, memoryFolder);
+        Write(registry, new Stored(
+            memoryFolder, new Dictionary<string, MemoryLedgerEntry>(entries, StringComparer.Ordinal), checkout ?? stored?.Checkout, standIn ?? stored?.StandIn));
+    }
+
+    /// <inheritdoc />
+    public void Place(Uri registry, string memoryFolder)
+    {
+        if (Read(registry, memoryFolder) is { StandIn: not null } stored)
+            Write(registry, stored with { StandIn = null });
+    }
+
+    private static void Write(Uri registry, Stored stored)
     {
         try
         {
-            var path = EntryPath(registry, memoryFolder);
-            checkout ??= Read(registry, memoryFolder)?.Checkout;
+            var path = EntryPath(registry, stored.Folder);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
-            File.WriteAllText(temp, JsonSerializer.Serialize(new Stored(memoryFolder, new Dictionary<string, MemoryLedgerEntry>(entries, StringComparer.Ordinal), checkout), Options));
+            File.WriteAllText(temp, JsonSerializer.Serialize(stored, Options));
             FileRetry.Replace(temp, path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -126,8 +153,8 @@ internal sealed class MemoryLedger : IMemoryLedger
         }
     }
 
-    // Checkout is missing from files written before cli#180, which then read as having none.
-    private sealed record Stored(string Folder, Dictionary<string, MemoryLedgerEntry> Files, MemoryCheckout? Checkout = null);
+    // Checkout is missing from files written before cli#180, and StandIn from those before cli#219, which then read as having none.
+    private sealed record Stored(string Folder, Dictionary<string, MemoryLedgerEntry> Files, MemoryCheckout? Checkout = null, Guid? StandIn = null);
 
     private static Stored? Read(Uri registry, string memoryFolder)
     {

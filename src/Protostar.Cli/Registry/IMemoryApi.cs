@@ -8,10 +8,16 @@ namespace Protostar.Cli.Registry;
 internal interface IMemoryApi
 {
     /// <summary><c>POST /v1/memory</c>: backs up the changed and deleted files of one project folder.</summary>
+    /// <param name="facts">The checkout's facts; <c>null</c> for memory nobody can place, filed by <paramref name="harnessFolder"/> alone.</param>
+    /// <param name="harnessFolder">
+    /// The harness's name for the memory folder, for the <c>memory-stand-in</c> capability (registry ADR 0008): alone, it files the
+    /// memory under that folder's stand-in project; with <paramref name="facts"/>, it moves the stand-in's memory to their project.
+    /// <c>null</c> otherwise.
+    /// </param>
     /// <remarks>A registry that does not know <paramref name="machineId"/> answers with <see cref="ApiResult{T}.MachineUnknown"/> set.</remarks>
     Task<ApiResult<MemoryPushResponse>> PushMemoryAsync(
-        Uri registry, string accessToken, Guid machineId, ProjectFacts facts, IReadOnlyList<MemoryUpload> files, IReadOnlyList<string> deleted,
-        CancellationToken cancellationToken);
+        Uri registry, string accessToken, Guid machineId, ProjectFacts? facts, IReadOnlyList<MemoryUpload> files, IReadOnlyList<string> deleted,
+        MemoryHarnessFolder? harnessFolder, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory</c>: the signed-in user's projects that have memory.</summary>
     Task<ApiResult<IReadOnlyList<RemoteMemoryProject>>> ListMemoryProjectsAsync(Uri registry, string accessToken, CancellationToken cancellationToken);
@@ -96,6 +102,10 @@ internal sealed record RemoteMemoryProject
 
     /// <summary>How many memory files it has, deleted ones included.</summary>
     [JsonPropertyName("files")] public int Files { get; init; }
+
+    /// <summary>Whether it stands in for a memory folder nobody could place (registry ADR 0008), so no checkout of it exists to pull into.</summary>
+    /// <remarks>Always false from a registry without <c>memory-stand-in</c>, which has no stand-ins.</remarks>
+    [JsonPropertyName("standIn")] public bool StandIn { get; init; }
 }
 
 /// <summary>A project's memory files without their content, as the registry lists them.</summary>
@@ -206,6 +216,9 @@ internal sealed record RemoteMemoryCopy
 /// <param name="Path">Its path within the memory folder, with <c>/</c> separators.</param>
 /// <param name="Version">The registry version the pull downloaded.</param>
 internal sealed record PulledMemoryFile(string Path, int Version);
+
+/// <summary>A harness memory folder as a push names it: the harness id and the folder's name as the harness wrote it.</summary>
+internal sealed record MemoryHarnessFolder(string Harness, string Name);
 
 /// <summary>One memory file to back up.</summary>
 /// <param name="Path">Its path within the memory folder, with <c>/</c> separators.</param>

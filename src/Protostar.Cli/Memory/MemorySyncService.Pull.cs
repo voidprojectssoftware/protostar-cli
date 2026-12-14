@@ -197,7 +197,9 @@ internal sealed partial class MemorySyncService
                 break;
             if (!byProject.TryGetValue(project.ProjectId, out var targets))
             {
-                notHere.Add(new MemoryPullAbsent(project.ProjectId, project.ProjectName, project.Files));
+                // A stand-in has no checkout anywhere: there is nothing to clone, so it is not reported as missing here.
+                if (!project.StandIn)
+                    notHere.Add(new MemoryPullAbsent(project.ProjectId, project.ProjectName, project.Files));
                 continue;
             }
 

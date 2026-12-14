@@ -1252,22 +1252,40 @@ Every subcommand takes these, except that `show` reads only the registry and has
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--harness-home <DIR>` | Override the harness config root. |
 
-Some memory folders are reported as skipped rather than backed up:
+Memory whose project cannot be known is still backed up, under a stand-in project
+of its own named after the folder, for example `home-alice-tmp-scratch (folder not found)`.
+One folder on one machine always lands on the same stand-in; the same folder name on
+another machine is another folder. `memory list` shows its files under it, and
+`memory pull` never writes it anywhere, since it has no checkout. If protostar later
+finds where the folder belongs (a transcript appears, or the directory is created
+again), the next push sends every file once more with the checkout, and the registry
+moves the stand-in's memory to the checkout's project and removes the stand-in. A
+`MEMORY.md` that project already has keeps every version of both, as if two machines
+had backed it up. A registry too old for stand-ins (no `memory-stand-in` capability)
+gets nothing, and the folder is reported as skipped, as before.
 
-- a folder whose project cannot be known. A folder with no transcript of its own
+How a memory folder's project is found:
+
+- A folder with no transcript of its own
   borrows one from a worktree or subfolder session only when that session's
   checkout is the one the folder is named after. A folder that `memory pull` (or
   `sync`) wrote, or that a push once backed up, is recognised without a
   transcript: protostar records which git checkout it was for, and that record is
   used while the checkout is still there and still the same repo (same root
   commit, or with none, the same remotes). If it was moved, deleted or replaced,
-  the folder is skipped and the message names the checkout. A transcript always
+  the folder is skipped and the message names the checkout, rather than filed under
+  a stand-in apart from the project it was backed up for. A transcript always
   wins over the record. Last, since Claude Code deletes old transcripts but never
   memory, protostar looks on disk for the directory the folder is named after,
   encoding real paths the way the harness does (never decoding the name): exactly
-  one match is used, and when the name fits more than one (`/tmp/x/my-repo` and
-  `/tmp/x/my/repo`) the folder is skipped and the message names them. The capture
-  hooks never look on disk;
+  one match is used. When the name fits more than one (`/tmp/x/my-repo` and
+  `/tmp/x/my/repo`), or none, the folder goes to its stand-in (or, from an older
+  registry, is skipped with a message naming them). The capture hooks never look on
+  disk.
+
+Some memory folders are reported as skipped rather than backed up:
+
+- a folder whose recorded checkout was moved, deleted or replaced, as above;
 - a second memory folder of the same checkout: worktrees share their main
   worktree's memory, which is backed up once. Nothing is lost, so these are not
   named one by one: `memory push` and `memory status` count them on one line,
@@ -1292,13 +1310,20 @@ $ protostar memory push
 │ alpha   │ /home/alice/src/alpha  │        3 │       0 │ backed up │
 │ beta    │ /home/alice/src/beta   │        2 │       0 │ backed up │
 ╰─────────┴────────────────────────┴──────────┴─────────┴───────────╯
-Skipped memory folder -tmp-scratch: No transcript records the folder it belongs
-to, so its project is unknown.
 Backed up 5 files for 2 projects from vm-dev-01. Registry: https://localhost:7443.
 ```
 
 The exit code is `0` when every memory folder that could be backed up was, and `1`
 otherwise. Skipped folders and files are reported but do not fail the push.
+
+When a push places a folder that was backed up under a stand-in, it says so:
+
+```console
+$ protostar memory push
+Memory of -home-alice-src-zoe, backed up when nobody could place it, is filed
+under github.com/example/zoe now.
+Memory for 1 project was already up to date in https://localhost:7443.
+```
 
 The capture hooks' background push (see [`capture`](#protostar-capture)) also backs
 up the memory of the session's project, so memory goes up as agents write it.
@@ -1340,8 +1365,6 @@ $ protostar memory list
 │                          │           │          │ up                         │
 │ github.com/example/beta  │ MEMORY.md │        1 │ desktop v1                 │
 ╰──────────────────────────┴───────────┴──────────┴────────────────────────────╯
-Skipped memory folder -tmp-scratch: No transcript records the folder it belongs
-to, so its project is unknown.
 ```
 
 **Versions** is how many versions the registry keeps, numbered from 1 (a file created again after

@@ -20,6 +20,7 @@ public sealed class MemoryBrowseTests : IDisposable
     private static readonly Guid Alpha = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid Beta = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
     private static readonly Guid Laptop = Guid.Parse("cccccccc-0000-0000-0000-000000000003");
+    private static readonly Guid StandIn = Guid.Parse("dddddddd-0000-0000-0000-000000000004");
 
     private readonly string _root = Directory.CreateTempSubdirectory("pstar-browse-").FullName;
     private readonly ClaudeCodeHarness _harness = new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
@@ -114,16 +115,29 @@ public sealed class MemoryBrowseTests : IDisposable
     }
 
     [Fact]
-    public async Task A_memory_folder_that_cannot_be_matched_is_named_with_its_reason_even_under_a_filter()
+    public async Task A_memory_folder_nobody_can_place_is_listed_under_its_folder_name_and_never_as_skipped()
     {
         Local("/src/orphan", "MEMORY.md", "x", matched: false);
 
-        var result = await List(project: "alpha");
+        var result = await List();
 
-        Assert.Empty(result.Projects);
-        var skipped = Assert.Single(result.Skipped);
-        Assert.Equal("-src-orphan", skipped.Folder);
-        Assert.Contains("No transcript records", skipped.Reason, StringComparison.Ordinal);
+        Assert.Empty(result.Skipped);
+        Assert.Equal(["-src-orphan/MEMORY.md here v New"], Shape(result));
+        Assert.Empty((await List(project: "alpha")).Projects);
+    }
+
+    [Fact]
+    public async Task A_memory_folder_backed_up_under_a_stand_in_is_listed_under_the_stand_in_with_the_registrys_record()
+    {
+        _registry.File(StandIn, "MEMORY.md", versions: 1, (FakeMachine.Id, "here", "-src-orphan", 1, false));
+        Local("/src/orphan", "MEMORY.md", "x", syncedAt: 1, matched: false);
+        _ledger.StandIns[Path.Combine(_root, "projects", "-src-orphan", "memory")] = StandIn;
+
+        var result = await List(project: "not found");
+
+        Assert.Equal(["src-orphan (folder not found)/MEMORY.md here v1 BackedUp"], Shape(result));
+        Assert.Equal(StandIn, Assert.Single(result.Projects).ProjectId);
+        Assert.DoesNotContain(_registry.Asked, r => r.StartsWith("POST /v1/projects/resolve", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -337,7 +351,7 @@ public sealed class MemoryBrowseTests : IDisposable
             return Json(new JsonObject { ["projectId"] = project, ["projectName"] = Name(project), ["files"] = files });
         }
 
-        private static string Name(Guid project) => project == Alpha ? "example/alpha" : "example/beta";
+        private static string Name(Guid project) => project == Alpha ? "example/alpha" : project == StandIn ? "src-orphan (folder not found)" : "example/beta";
 
         private static HttpResponseMessage Json(JsonNode body) =>
             new(HttpStatusCode.OK) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
@@ -366,8 +380,15 @@ public sealed class MemoryBrowseTests : IDisposable
 
         public MemoryCheckout? Checkout(Uri registry, string memoryFolder) => null;
 
-        public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null) =>
+        /// <summary>The stand-in each memory folder was last pushed under.</summary>
+        public Dictionary<string, Guid> StandIns { get; } = [];
+
+        public Guid? StandIn(Uri registry, string memoryFolder) => StandIns.TryGetValue(memoryFolder, out var id) ? id : null;
+
+        public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null, Guid? standIn = null) =>
             throw new InvalidOperationException("Browsing must not write the ledger.");
+
+        public void Place(Uri registry, string memoryFolder) => throw new InvalidOperationException("Browsing must not write the ledger.");
 
         public IDisposable? TryLock(Uri registry, string memoryFolder) => throw new InvalidOperationException("Browsing must not lock the ledger.");
     }

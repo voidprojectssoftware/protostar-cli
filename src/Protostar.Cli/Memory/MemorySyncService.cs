@@ -123,6 +123,9 @@ internal sealed record MemoryFolderOutcome(
 
     /// <summary>Files the registry refused because they were erased from it with every version (<c>memory delete --all-versions</c>).</summary>
     public IReadOnlyList<string> Erased { get; init; } = [];
+
+    /// <summary>Whether this push placed a folder backed up under a stand-in before, moving its memory to <see cref="ProjectName"/>.</summary>
+    public bool Placed { get; init; }
 }
 
 /// <summary>The result of a memory push.</summary>
@@ -148,7 +151,11 @@ internal sealed record MemoryPushResult(
 /// that transcript's checkout encodes forward to exactly this folder's name. Next come the checkout the folder was
 /// started in, then the checkout a pull or push recorded in the ledger (cli#180, cli#218), and last the disk: an
 /// <see cref="IEncodedDirectorySearch"/> for directories that encode forward to the name, used only when exactly one
-/// exists. A memory folder none of these places is skipped and reported, never guessed.
+/// exists. A memory folder none of these places is never guessed: it is backed up under a stand-in project for its folder name
+/// on this machine (registry ADR 0008), or, from a registry without <c>memory-stand-in</c>, skipped and reported. Once a later
+/// run places it, the next push sends every file with the facts and the folder name, and the registry moves the stand-in's
+/// memory to the checkout's project. A folder whose recorded checkout is no longer there is still skipped: the record says
+/// whose it was, and a stand-in would file it apart from that project.
 /// </para>
 /// <para>
 /// <b>Worktrees.</b> Every memory folder is filed under its checkout's main worktree. When two memory folders
@@ -225,11 +232,19 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
             using var held = _ledger.TryLock(registry, folder.Memory.MemoryPath!);
             var plan = held is null ? null : Plan(registry, folder);
+            // Placed since a push filed it under a stand-in: every file goes, whatever changed, so the registry moves the stand-in.
+            var placing = plan is not null && folder.Facts is not null && _ledger.StandIn(registry, folder.Memory.MemoryPath!) is not null;
+            if (placing)
+                plan = Everything(plan!);
+
+            // A cluster names projects, and a folder nobody can place is in none of them.
+            if (request.Cluster is not null && folder.Facts is null)
+                continue;
 
             // Asked only for a folder with something to say, so a push with nothing new stays offline.
             if (request.Cluster is { } cluster && plan is not { Pending: 0, Conflicts.Count: 0, Oversized.Count: 0 })
             {
-                var membership = await cluster.FolderAsync(folder.Facts, cancellationToken);
+                var membership = await cluster.FolderAsync(folder.Facts!, cancellationToken);
                 if (membership.Problem is { } problem)
                     return MemoryPushResult.Fail(problem.Failure, problem.InOneLine, registry);
                 if (!membership.Included)
@@ -261,7 +276,14 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 session = connected.Session!;
             }
 
-            outcomes.Add(await UploadAsync(registry, session, folder, plan, checkout, cancellationToken) with { Conflicts = plan.Conflicts });
+            // A registry that cannot take a stand-in would refuse a push without facts: skip it as before, with the reason it had.
+            if (folder.Facts is null && !await TakesStandInsAsync(registry, cancellationToken))
+            {
+                skipped.Add(new SkippedMemoryFolder(folder.Memory.Name, folder.Unplaced!));
+                continue;
+            }
+
+            outcomes.Add(await UploadAsync(registry, session, folder, plan, checkout, placing, cancellationToken) with { Conflicts = plan.Conflicts });
         }
 
         return new MemoryPushResult(SessionSyncFailure.None, null, registry, _machine.Get().Name, outcomes, skipped);
@@ -288,11 +310,18 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
     // ── finding memory folders and their projects ─────────────────────────────────
 
-    /// <summary>A memory folder and the checkout it belongs to.</summary>
-    private sealed record MemoryFolder(HarnessProjectFolder Memory, ProjectFacts Facts)
+    /// <summary>A memory folder and the checkout it belongs to, or no checkout when nobody can place it.</summary>
+    /// <param name="Facts">The checkout's facts; <c>null</c> for a folder backed up under a stand-in (registry ADR 0008).</param>
+    private sealed record MemoryFolder(HarnessProjectFolder Memory, ProjectFacts? Facts)
     {
-        /// <summary>The main worktree for git, else the folder git was run in: what memory is filed under.</summary>
-        public string Directory => Facts.MainWorktree ?? Facts.Directory;
+        /// <summary>Why nobody can place the folder, which is the reason it is skipped from a registry that cannot take a stand-in.</summary>
+        public string? Unplaced { get; init; }
+
+        /// <summary>The main worktree for git, else the folder git was run in: what memory is filed under. For a stand-in, the folder's name.</summary>
+        public string Directory => Facts is null ? Memory.Name : Facts.MainWorktree ?? Facts.Directory;
+
+        /// <summary>The folder as a push names it, for a stand-in or for placing one.</summary>
+        public MemoryHarnessFolder HarnessFolder => new(Memory.Harness, Memory.Name);
     }
 
     private (List<MemoryFolder> Folders, List<SkippedMemoryFolder> Skipped) Find(Uri registry, string? harnessHome, string? sessionPath, string? start)
@@ -371,9 +400,12 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             if (disk.Only is { } onDisk)
                 found.Add(new MemoryFolder(folder, _projects.Resolve(onDisk)));
             else
-                skipped.Add(new SkippedMemoryFolder(folder.Name, disk.Directories.Count > 1
-                    ? $"Its name fits {Either(disk.Directories)}, so its project is unknown."
-                    : "No transcript records the folder it belongs to, so its project is unknown."));
+                found.Add(new MemoryFolder(folder, null)
+                {
+                    Unplaced = disk.Directories.Count > 1
+                        ? $"Its name fits {Either(disk.Directories)}, so its project is unknown."
+                        : "No transcript records the folder it belongs to, so its project is unknown.",
+                });
         }
     }
 
@@ -399,7 +431,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
     private MemoryCheckout? CheckoutToRecord(Uri registry, MemoryFolder folder)
     {
         var memory = (IMemoryCapability)_catalog.ById(folder.Memory.Harness)!;
-        if (MemoryCheckout.Of(folder.Facts) is not { } now || !now.IsStill(folder.Facts) || memory.ProjectFolderName(now.Directory) != folder.Memory.Name)
+        if (folder.Facts is null || MemoryCheckout.Of(folder.Facts) is not { } now || !now.IsStill(folder.Facts) || memory.ProjectFolderName(now.Directory) != folder.Memory.Name)
             return null;
         return _ledger.Checkout(registry, folder.Memory.MemoryPath!) is { } had && had.IsStill(folder.Facts) ? null : now;
     }
@@ -435,7 +467,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
     /// <param name="Entries">The ledger's entries, with write times refreshed for files found unchanged by hash.</param>
     /// <param name="Refreshed">Whether <paramref name="Entries"/> differs from what the ledger holds.</param>
     private sealed record UploadPlan(
-        Dictionary<string, MemoryLedgerEntry> Entries, bool Refreshed, IReadOnlyList<Pending> Send, IReadOnlyList<string> Delete,
+        string Root, Dictionary<string, MemoryLedgerEntry> Entries, bool Refreshed, IReadOnlyList<Pending> Send, IReadOnlyList<string> Delete,
         IReadOnlyList<string> UpToDate, IReadOnlyList<OversizedMemoryFile> Oversized, IReadOnlyList<string> Conflicts)
     {
         public int Pending => Send.Count + Delete.Count;
@@ -496,8 +528,18 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         }
 
         var delete = entries.Where(e => !e.Value.Deleted && !onDisk.Contains(e.Key)).Select(e => e.Key).Order(StringComparer.Ordinal).ToList();
-        return new UploadPlan(entries, refreshed, send, delete, upToDate, oversized, conflicts);
+        return new UploadPlan(root, entries, refreshed, send, delete, upToDate, oversized, conflicts);
     }
+
+    // Every file of the plan to send, for the push that places a stand-in's folder: the move may renumber what the ledger holds.
+    private static UploadPlan Everything(UploadPlan plan) => plan with
+    {
+        Send = [.. plan.Send, .. plan.UpToDate.Select(p => new Pending(p, Path.Combine(plan.Root, p), IsNew: false))],
+        UpToDate = [],
+    };
+
+    private async Task<bool> TakesStandInsAsync(Uri registry, CancellationToken cancellationToken) =>
+        (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryStandIn) == CapabilitySupport.Listed;
 
     // ── uploading ─────────────────────────────────────────────────────────────────
 
@@ -505,9 +547,12 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
     // Sends the folder's pending files in batches; the ledger takes each batch's answer before the next is sent, so a
     // run stopped part way loses nothing and the next run sends only what is left.
+    // A folder nobody can place goes with its harness folder name alone, under its stand-in; the push that places it goes with
+    // both, so the registry moves the stand-in's memory, and with no bases, which name the stand-in's version numbers.
     private async Task<MemoryFolderOutcome> UploadAsync(
-        Uri registry, Session session, MemoryFolder folder, UploadPlan plan, MemoryCheckout? checkout, CancellationToken cancellationToken)
+        Uri registry, Session session, MemoryFolder folder, UploadPlan plan, MemoryCheckout? checkout, bool placing, CancellationToken cancellationToken)
     {
+        var harnessFolder = folder.Facts is null || placing ? folder.HarnessFolder : null;
         var root = folder.Memory.MemoryPath!;
         var entries = plan.Entries;
         var uploaded = 0;
@@ -543,13 +588,13 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                     continue;
                 // The size is the file's, for the next plan's stat; the hash is of what was sent.
                 stats[pending.Path] = (read.Length, modified, Convert.ToHexStringLower(SHA256.HashData(content)));
-                files.Add(new MemoryUpload(pending.Path, content, entries.TryGetValue(pending.Path, out var synced) ? synced.Version : null));
+                files.Add(new MemoryUpload(pending.Path, content, !placing && entries.TryGetValue(pending.Path, out var synced) ? synced.Version : null));
             }
 
             ApiResult<MemoryPushResponse> result;
             try
             {
-                result = await PushAsync(registry, session, folder.Facts, files, batch.Delete, cancellationToken);
+                result = await PushAsync(registry, session, folder.Facts, harnessFolder, files, batch.Delete, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -590,10 +635,12 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 }
             }
 
-            _ledger.Save(registry, root, entries, checkout);
+            _ledger.Save(registry, root, entries, checkout, folder.Facts is null ? response.ProjectId : null);
         }
 
-        return Outcome(folder, projectName, uploaded, deleted, upToDate, plan.Oversized, null) with { Erased = erased };
+        if (placing)
+            _ledger.Place(registry, root);
+        return Outcome(folder, projectName, uploaded, deleted, upToDate, plan.Oversized, null) with { Erased = erased, Placed = placing };
     }
 
     private static IEnumerable<(List<Pending> Send, List<string> Delete)> Batches(UploadPlan plan)
@@ -631,16 +678,17 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
     // Pushes, registering the machine again first when the registry has forgotten it (its database was rebuilt).
     private async Task<ApiResult<MemoryPushResponse>> PushAsync(
-        Uri registry, Session session, ProjectFacts facts, List<MemoryUpload> files, List<string> deleted, CancellationToken cancellationToken)
+        Uri registry, Session session, ProjectFacts? facts, MemoryHarnessFolder? harnessFolder, List<MemoryUpload> files, List<string> deleted,
+        CancellationToken cancellationToken)
     {
-        var result = await _api.PushMemoryAsync(registry, session.AccessToken, session.MachineId, facts, files, deleted, cancellationToken);
+        var result = await _api.PushMemoryAsync(registry, session.AccessToken, session.MachineId, facts, files, deleted, harnessFolder, cancellationToken);
         if (!result.MachineUnknown)
             return result;
 
         var machine = _machine.Get();
         if ((await _machines.RegisterMachineAsync(registry, session.AccessToken, machine.Id, machine.Name, machine.OperatingSystem, cancellationToken)).Ok)
             _machine.MarkRegistered(registry);
-        return await _api.PushMemoryAsync(registry, session.AccessToken, session.MachineId, facts, files, deleted, cancellationToken);
+        return await _api.PushMemoryAsync(registry, session.AccessToken, session.MachineId, facts, files, deleted, harnessFolder, cancellationToken);
     }
 
     // Push needs memory backups; pull also names memory-content. Base versions are optional: pull without history falls back to version numbers.
