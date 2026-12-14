@@ -41,6 +41,23 @@ internal static class CliActivity
     /// <summary>Records on the root span that the command did nothing on purpose (a hook's push its throttle skipped).</summary>
     public static void Skipped() => Root?.SetTag(CliAttributes.Outcome, "skipped");
 
+    /// <summary>Marks the root span failed although the process exits 0: a hook, or the push it started, could not back something up.</summary>
+    /// <param name="errorType">What went wrong, low in cardinality: a <see cref="Capture.CaptureFailure"/> name such as <c>RegistryUnreachable</c>.</param>
+    /// <remarks>
+    /// cli#296. A hook and its detached pushes exit 0 whatever happened, so a harness session is never failed over a
+    /// backup, which left the root Unset and the failure findable only in <c>capture.log</c>. The root is Error with
+    /// <c>error.type</c> and <c>protostar.outcome=failed</c>, which the exit code 0 does not overwrite, and the line written
+    /// to <c>capture.log</c> is the warning log record that carries the trace id (<c>CaptureLog</c>).
+    /// </remarks>
+    public static void BackupFailed(string errorType)
+    {
+        if (Root is not { } root)
+            return;
+        root.SetStatus(ActivityStatusCode.Error);
+        root.SetTag(CliAttributes.ErrorType, errorType);
+        root.SetTag(CliAttributes.Outcome, "failed");
+    }
+
     // Claude Code's events are short PascalCase words; anything else on --hook is not recorded as given.
     private static bool IsEventName(string value) =>
         value.Length is > 0 and <= 40 && char.IsAsciiLetterUpper(value[0]) && value.All(char.IsAsciiLetter);

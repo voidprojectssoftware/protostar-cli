@@ -44,12 +44,13 @@ internal sealed class CaptureCommand : AsyncCommand<CaptureCommand.Settings>
         catch (OperationCanceledException)
         {
             CliActivity.HookHandled(hook, "failed", null);
+            CliActivity.BackupFailed("InputTimeout");
             return CapturePresenter.RenderUnread(hook, Timeout, Console.Out, CaptureLog.Append);
         }
 
         var result = await _capture.HandleAsync(hook, payload, timeout.Token);
         CliActivity.HookHandled(hook, ActionName(result.Action), result.Action is CaptureAction.SkillBackedUp or CaptureAction.Failed ? result.SkillName : null);
-        return CapturePresenter.Render(hook, result, Console.Out, CaptureLog.Append, CaptureRecords.Append);
+        return CapturePresenter.Render(hook, result, Console.Out, CaptureLog.Append, CaptureRecords.AppendFromHook);
     }
 
     /// <summary>The value of <c>protostar.capture.action</c> for <paramref name="action"/>.</summary>
