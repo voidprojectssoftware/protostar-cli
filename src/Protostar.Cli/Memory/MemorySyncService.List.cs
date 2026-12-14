@@ -37,6 +37,9 @@ internal enum MemoryLocalState
 
     /// <summary>This machine recorded it as synced, but the registry does not hold that version (its database was rebuilt, say).</summary>
     Missing,
+
+    /// <summary>Moved to another project while changed here (registry#161): kept, and not backed up from this folder.</summary>
+    MovedAway,
 }
 
 /// <summary>One machine's copy of a memory file.</summary>
@@ -250,7 +253,8 @@ internal sealed partial class MemorySyncService
             .Concat(plan.Send.Select(s => (s.Path, s.IsNew ? MemoryLocalState.New : MemoryLocalState.Changed)))
             .Concat(plan.Delete.Select(p => (p, MemoryLocalState.DeletedHere)))
             .Concat(plan.Oversized.Select(o => (o.Path, MemoryLocalState.TooLarge)))
-            .Concat(plan.Conflicts.Select(p => (p, MemoryLocalState.ConflictCopy)));
+            .Concat(plan.Conflicts.Select(p => (p, MemoryLocalState.ConflictCopy)))
+            .Concat(plan.Moved.Select(m => (m.Path, MemoryLocalState.MovedAway)));
 
     // The registry's rule for --project (registry ADR 0010): an id matches exactly; when some project's whole name is the
     // filter (whole), only that name matches; anything else is text in the name or origin, ignoring case.

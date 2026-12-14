@@ -44,6 +44,10 @@ internal interface IMemorySyncService
 
     /// <summary>Deletes the file from the registry for every machine, keeping or erasing its versions. No local file is touched.</summary>
     Task<MemoryDeleteResult> DeleteAsync(MemoryDeleteTarget target, CancellationToken cancellationToken);
+
+    /// <summary>Moves one memory file, by id, to another project, keeping its id and versions (registry#161).</summary>
+    /// <remarks>No local file is touched: each machine's next pull lets go of the old project's copy, or keeps it if it was changed there.</remarks>
+    Task<MemoryMoveResult> MoveAsync(MemoryMoveRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>What to back up.</summary>
@@ -76,6 +80,9 @@ internal sealed record SkippedMemoryFolder(string Folder, string Reason)
 /// <summary>A memory file over <see cref="MemorySyncService.MaxFileBytes"/>, never uploaded.</summary>
 internal sealed record OversizedMemoryFile(string Path, long Size);
 
+/// <summary>A memory file kept here after it was moved to another project, with changes the registry never got.</summary>
+internal sealed record MovedMemoryFile(string Path, string Project);
+
 /// <summary>One memory folder's backup state on this machine.</summary>
 /// <param name="Folder">The harness's project folder name.</param>
 /// <param name="Directory">The checkout the memory belongs to: the main worktree for git, else the working directory.</param>
@@ -92,6 +99,12 @@ internal sealed record MemoryFolderStatus(
     string Folder, string Directory, IReadOnlyList<string> New, IReadOnlyList<string> Changed, IReadOnlyList<string> Deleted, int UpToDate,
     IReadOnlyList<OversizedMemoryFile> Oversized, IReadOnlyList<string> Conflicts)
 {
+    /// <summary>
+    /// Files moved to another project (registry#161) while changed here: kept, never backed up from this folder. Each with the
+    /// project it went to. Not pending: the changes reach the registry only by hand, with <c>memories edit</c> in that project.
+    /// </summary>
+    public IReadOnlyList<MovedMemoryFile> Moved { get; init; } = [];
+
     public int Pending => New.Count + Changed.Count + Deleted.Count;
 }
 
@@ -100,7 +113,7 @@ internal sealed record MemoryStatusResult(
     SessionSyncFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<MemoryFolderStatus> Folders, IReadOnlyList<SkippedMemoryFolder> Skipped)
 {
     /// <summary>True when nothing is pending and no conflict is left to resolve. Skipped folders and oversized files are reported, but backing up again would not change them.</summary>
-    public bool FullySynced => Failure == SessionSyncFailure.None && Folders.All(f => f.Pending == 0 && f.Conflicts.Count == 0);
+    public bool FullySynced => Failure == SessionSyncFailure.None && Folders.All(f => f.Pending == 0 && f.Conflicts.Count == 0 && f.Moved.Count == 0);
 }
 
 /// <summary>What a push did for one memory folder.</summary>
@@ -303,7 +316,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 folder.Memory.Name, folder.Directory,
                 [.. plan.Send.Where(s => s.IsNew).Select(s => s.Path)],
                 [.. plan.Send.Where(s => !s.IsNew).Select(s => s.Path)],
-                plan.Delete, plan.UpToDate.Count, plan.Oversized, plan.Conflicts);
+                plan.Delete, plan.UpToDate.Count, plan.Oversized, plan.Conflicts) { Moved = plan.Moved };
         }).ToList();
         return new MemoryStatusResult(SessionSyncFailure.None, null, registry, statuses, skipped);
     }
@@ -470,6 +483,8 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         string Root, Dictionary<string, MemoryLedgerEntry> Entries, bool Refreshed, IReadOnlyList<Pending> Send, IReadOnlyList<string> Delete,
         IReadOnlyList<string> UpToDate, IReadOnlyList<OversizedMemoryFile> Oversized, IReadOnlyList<string> Conflicts)
     {
+        public IReadOnlyList<MovedMemoryFile> Moved { get; init; } = [];
+
         public int Pending => Send.Count + Delete.Count;
     }
 
@@ -483,6 +498,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         var oversized = new List<OversizedMemoryFile>();
         var conflicts = new List<string>();
         var onDisk = new HashSet<string>(StringComparer.Ordinal);
+        var moved = new List<MovedMemoryFile>();
 
         foreach (var file in Files(root))
         {
@@ -508,6 +524,13 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 continue;
             }
 
+            // Moved to another project with changes made here: sending it would file it back under this one (registry#161).
+            if (entry.MovedTo is { } project)
+            {
+                moved.Add(new MovedMemoryFile(path, project));
+                continue;
+            }
+
             // A write in the same clock tick as the one recorded leaves size and write time alone, so a write time
             // within RacyWindow of when the entry was recorded proves nothing and the file is hashed (git's "racy clean").
             if (entry.Size == size && entry.ModifiedAt == modified && modified < entry.RecordedAt - RacyWindow)
@@ -527,8 +550,15 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             send.Add(new Pending(path, file, false));
         }
 
+        // A moved file's copy deleted here is nothing to tell this project: it no longer has the file.
+        foreach (var gone in entries.Where(e => e.Value.MovedTo is not null && !onDisk.Contains(e.Key)).Select(e => e.Key).ToList())
+        {
+            entries.Remove(gone);
+            refreshed = true;
+        }
+
         var delete = entries.Where(e => !e.Value.Deleted && !onDisk.Contains(e.Key)).Select(e => e.Key).Order(StringComparer.Ordinal).ToList();
-        return new UploadPlan(root, entries, refreshed, send, delete, upToDate, oversized, conflicts);
+        return new UploadPlan(root, entries, refreshed, send, delete, upToDate, oversized, conflicts) { Moved = moved };
     }
 
     // Every file of the plan to send, for the push that places a stand-in's folder: the move may renumber what the ledger holds.

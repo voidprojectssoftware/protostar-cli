@@ -111,6 +111,7 @@ internal static class MemoryBrowsePresenter
             MemoryLocalState.DeletedHere => $" [{Theme.Warn}]deleted here, not recorded yet[/]",
             MemoryLocalState.TooLarge => $" [{Theme.Warn}]too large to back up[/]",
             MemoryLocalState.ConflictCopy => $" [{Theme.Warn}]conflict copy from a pull[/]",
+            MemoryLocalState.MovedAway => $" [{Theme.Warn}]moved to another project; changed here, not backed up[/]",
             MemoryLocalState.Missing => $" [{Theme.Fail}]missing from the registry[/]",
             _ => "",
         };
