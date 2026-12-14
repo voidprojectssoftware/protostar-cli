@@ -177,7 +177,13 @@ internal static class SetupPresenter
             have.Add($"the memory of {JoinAnd(memory.Select(m => $"[{Theme.Accent}]{Markup.Escape(m)}[/]"))}");
         if (result.Steps.FirstOrDefault(s => s.Step == SetupStep.ClusterConfiguration && s.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone)?.ClusterConfiguration is { } applied)
             have.Add($"the configuration [{Theme.Accent}]{Markup.Escape(applied.Configuration)}[/]");
-        var now = have.Count == 0 ? "Nothing from the registry is on this machine yet." : $"On this machine now: {JoinAnd(have)} from the registry.";
+        // What came down is known only from the steps that ran: a skipped or failed one says nothing about what an earlier run
+        // brought, so "nothing is here" would be a guess (cli#307).
+        var looked = result.Steps.Where(s => s.Step is SetupStep.Skills or SetupStep.Agents or SetupStep.Memory)
+            .All(s => s.Outcome is not (SetupOutcome.Skipped or SetupOutcome.Failed) || s.Skip == SetupSkip.NoHarness);
+        var now = have.Count > 0 ? $"On this machine now: {JoinAnd(have)} from the registry."
+            : looked ? "Nothing from the registry is on this machine yet."
+            : "What this machine has from the registry was not checked.";
 
         var left = new List<string>();
         foreach (var step in result.Steps)
@@ -189,6 +195,8 @@ internal static class SetupPresenter
         }
         if (result.Steps.Any(s => (s.SignIn?.Token ?? s.SessionCheck?.Token) is { ReadOnly: true }))
             left.Add("nothing was backed up from here (the access token is read-only)");
+        if (result.Steps.Where(s => s.HeldNew).Sum(s => s.New.Count) is var held and > 0)
+            left.Add($"{(held == 1 ? "1 new item" : $"{held} new items")} from other machines, as you chose");
         if (result.Steps.SelectMany(s => s.MemoryPull?.NotHere ?? []).Count() is var absent and > 0)
             left.Add($"the memory of {Count(absent, "project")} with no checkout here");
         var carried = result.Steps.Select(s => s.CarriedConfiguration).FirstOrDefault(c => c is not null);
@@ -298,6 +306,8 @@ internal static class SetupPresenter
         var (symbol, outcome) = step.Outcome switch
         {
             SetupOutcome.Done => (Theme.Done, $"[{Theme.Ok}]done[/]"),
+            // "Already done" only where there was something to do: a machine with no sessions has none (cli#307).
+            SetupOutcome.AlreadyDone when step is { Step: SetupStep.Sessions, SessionStatus.Transcripts.Count: 0 } => (Theme.Done, $"[{Theme.Ok}]nothing to do[/]"),
             SetupOutcome.AlreadyDone => (Theme.Done, $"[{Theme.Ok}]already done[/]"),
             SetupOutcome.NeedsDecision => (Theme.Decision, $"[{Theme.Warn}]needs a decision ({step.Decisions})[/]"),
             SetupOutcome.Skipped when Expected(step.Skip) => (Theme.NothingYet, $"[{Theme.Muted}]skipped[/]"),
@@ -655,7 +665,7 @@ internal static class SetupPresenter
                 SkillPushPresenter.Describe(e.Outcome));
         var pullLines = pull.Entries
             .Where(e => e.Status is not (SkillPullStatus.UpToDate or SkillPullStatus.OtherProject) && !e.Dismissed && !decisions.Contains(e))
-            .Select(e => SkillLine(e, showHarness));
+            .Select(e => SkillLine(e, showHarness) + NewFrom(step, e.Name, e.Project, e.Status == SkillPullStatus.Installed));
         return
         [
             Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(Pulled(SkillPullStatus.OtherProject))),
@@ -663,6 +673,7 @@ internal static class SetupPresenter
             .. Capped(pullLines.ToList(), "protostar skills list"),
             .. new[] { push?.Warning, pull.Warning }.OfType<string>().Distinct().Select(w => $"[{Theme.Warn}]{Markup.Escape(w)}[/]"),
             .. summaryFollows ? [] : decisions.SelectMany(d => SkillDecision(d, showHarness, push is not null, step.Checkouts)),
+            .. summaryFollows ? [] : HeldLines(step),
         ];
     }
 
@@ -710,7 +721,7 @@ internal static class SetupPresenter
                 AgentPushPresenter.Describe(e.Outcome));
         var pullLines = pull.Entries
             .Where(e => e.Status is not (AgentPullStatus.UpToDate or AgentPullStatus.OtherProject) && !e.Dismissed && !decisions.Contains(e))
-            .Select(AgentLine);
+            .Select(e => AgentLine(e) + NewFrom(step, e.Name, e.Project, e.Status == AgentPullStatus.Installed));
         return
         [
             Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(Pulled(AgentPullStatus.OtherProject))),
@@ -718,8 +729,25 @@ internal static class SetupPresenter
             .. Capped(pullLines.ToList(), "protostar agents list"),
             .. new[] { push?.Warning, pull.Warning }.OfType<string>().Distinct().Select(w => $"[{Theme.Warn}]{Markup.Escape(w)}[/]"),
             .. summaryFollows ? [] : decisions.SelectMany(d => AgentDecision(d, push is not null, step.Checkouts)),
+            .. summaryFollows ? [] : HeldLines(step),
         ];
     }
+
+    // After an item the pull installed that another machine added since this machine last synced: which machine (cli#307).
+    private static string NewFrom(SetupStepResult step, string name, string? project, bool installed) =>
+        installed && step.New.FirstOrDefault(i => i.Name == name && i.Project == project) is { } item
+            ? $" [{Theme.Muted}](new, from {Markup.Escape(item.Machine ?? "another machine")})[/]"
+            : "";
+
+    /// <summary>One line for each new item left in the registry because the person said no, with the command that installs it.</summary>
+    /// <remarks>Also in the summary of <c>sync</c>, which says what was left out.</remarks>
+    internal static IEnumerable<string> HeldLines(SetupStepResult step) => !step.HeldNew ? [] : step.New.Select(i =>
+    {
+        var kind = i.Kind == ClusterItemKind.Agent ? "agents" : "skills";
+        var name = Markup.Escape(i.Project is { } project ? $"{i.Name} ({project})" : i.Name);
+        var pull = Markup.Escape(ShellWord.Inline($"protostar {kind} pull {i.Name}"));
+        return $"{name}: [{Theme.Warn}]not installed, as you chose[/] (new, from {Markup.Escape(i.Machine ?? "another machine")}). {pull} installs it.";
+    });
 
     private static List<string> Memory(SetupStepResult step, IHarnessCatalog catalog, bool summaryFollows)
     {

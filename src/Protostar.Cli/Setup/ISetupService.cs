@@ -79,6 +79,10 @@ internal sealed record SetupInteraction(
 
     /// <summary>Shows the plan for the cluster's configuration and answers it; without one, nothing is written, as without a terminal.</summary>
     public Func<PullPlan, PullAnswer> ConfirmConfiguration { get; init; } = _ => PullAnswer.NoTerminal;
+
+    /// <summary>Asks once whether to install what another machine added since this machine last synced; only called on a terminal without <c>--yes</c>.</summary>
+    /// <remarks><c>null</c> installs them without asking, as a run with no terminal does (cli#307).</remarks>
+    public Func<IReadOnlyList<NewItem>, bool>? ConfirmNew { get; init; }
 }
 
 /// <summary>The steps of a setup run, in the order they run.</summary>
@@ -256,6 +260,13 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
 
     /// <summary>The backup, for <see cref="SetupStep.Sessions"/> when one ran.</summary>
     public SessionSyncResult? Backup { get; init; }
+
+    /// <summary>For <see cref="SetupStep.Skills"/> and <see cref="SetupStep.Agents"/>: what another machine added since this machine last synced (cli#307).</summary>
+    /// <remarks>Installed by the pull unless <see cref="HeldNew"/>; empty on a machine's first sync, when everything is new.</remarks>
+    public IReadOnlyList<NewItem> New { get; init; } = [];
+
+    /// <summary>Whether <see cref="New"/> was left in the registry, because the person answered no.</summary>
+    public bool HeldNew { get; init; }
 
     /// <summary>The skills the pull kept or left alone that only the user can settle, in pull order; empty for other steps.</summary>
     /// <remarks>

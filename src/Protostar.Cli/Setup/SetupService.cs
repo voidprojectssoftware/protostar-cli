@@ -29,10 +29,13 @@ internal sealed class SetupService : ISetupService
     private readonly IClusterChoice _clusters;
     private readonly ICheckoutFinder _checkouts;
     private readonly IConfigurationService _configuration;
+    private readonly INewItemFinder _newItems;
 
     public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
-        IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration)
+        IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration,
+        INewItemFinder? newItems = null)
     {
+        _newItems = newItems ?? NoNewItems.Instance;
         _checkouts = checkouts;
         _configuration = configuration;
         _signIn = signIn;
@@ -111,8 +114,12 @@ internal sealed class SetupService : ISetupService
         }
 
         // One sync-state request for both steps and every checkout, as in sync.
+        // Then what another machine added since this machine last synced: asked about once, on a terminal without --yes (cli#307).
         if (whyNoSync == SetupSkip.None)
+        {
             await _sync.PrimeAsync(scope, cancellationToken);
+            scope = await SyncService.NewItemsAsync(_newItems, scope, request.CanAsk && !request.Yes ? interaction.ConfirmNew : null, cancellationToken);
+        }
 
         interaction.StepStarted(SetupStep.Skills);
         // The found checkouts go with the steps, so a decision in one can say where to settle it.
@@ -241,7 +248,14 @@ internal sealed class SetupService : ISetupService
         if (NotRun(others) is { } listStopped)
             return listStopped with { ConfigPush = push, OtherSetups = others };
 
-        return new SetupStepResult(SetupStep.Configuration, push?.Value is { Created: true } ? SetupOutcome.Done : SetupOutcome.AlreadyDone)
+        // With a read-only access token nothing was backed up, so the step did not run, as intended: never "already done" (cli#307).
+        var (outcome, skip) = push switch
+        {
+            null => (SetupOutcome.Skipped, SetupSkip.ReadOnlyToken),
+            { Value.Created: true } => (SetupOutcome.Done, SetupSkip.None),
+            _ => (SetupOutcome.AlreadyDone, SetupSkip.None),
+        };
+        return new SetupStepResult(SetupStep.Configuration, outcome, skip)
         {
             ConfigPush = push,
             OtherSetups = others,

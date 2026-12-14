@@ -5,6 +5,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Setup;
+using Protostar.Cli.Sync;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -30,7 +31,8 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         public string? Registry { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Back up this machine's sessions, and apply its cluster's configuration, without asking. Without it, setup asks on a terminal and skips both otherwise.")]
+        [Description("Back up this machine's sessions, apply its cluster's configuration, and install what another machine added since the last sync, without asking. " +
+            "Without it, setup asks on a terminal. With no terminal it installs the new items, naming each with its machine, and skips the other two.")]
         public bool Yes { get; init; }
 
         [CommandOption("--no-browser")]
@@ -78,7 +80,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             settings.HarnessHome,
             new SignInOptions(settings.Provider, settings.NoBrowser, TimeSpan.FromMinutes(5)),
             settings.Yes,
-            CanAsk: !Console.IsInputRedirected && AnsiConsole.Profile.Capabilities.Interactive,
+            CanAsk: Terminal.CanAsk,
             ProjectStart: Directory.GetCurrentDirectory())
         {
             Token = token?.Trim(),
@@ -92,6 +94,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             {
                 StepStarted = step => waiting.Say(SetupPresenter.Doing(step, registry)),
                 ConfirmConfiguration = ConfigurationPresenter.AskForCluster(settings.Yes, !request.CanAsk),
+                ConfirmNew = SyncPresenter.AskNew,
             };
             result = await _setup.RunAsync(request, interaction, ctrlC.Token);
         }

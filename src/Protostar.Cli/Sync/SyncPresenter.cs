@@ -25,6 +25,22 @@ internal static class SyncPresenter
             SetupPresenter.Step(step, catalog, summaryFollows: true);
     };
 
+    /// <summary>How <c>sync</c> and <c>setup</c> ask about what another machine added since this machine last synced: the list, then one question, yes by default (cli#307).</summary>
+    /// <remarks>Only called on a terminal without <c>--yes</c>: otherwise the items are installed, and the steps name each one with its machine.</remarks>
+    public static bool AskNew(IReadOnlyList<NewItem> items)
+    {
+        using var paused = Waiting.Pause();
+        AnsiConsole.MarkupLine(items.Count == 1 ? "New in the registry since this machine last synced:" : $"New in the registry since this machine last synced ({items.Count}):");
+        foreach (var item in items)
+        {
+            var kind = item.Kind == ClusterItemKind.Agent ? "agent" : "skill";
+            var name = Markup.Escape(item.Project is { } project ? $"{item.Name} ({project})" : item.Name);
+            AnsiConsole.MarkupLine($"  {kind} [{Theme.Accent}]{name}[/] [{Theme.Muted}](from {Markup.Escape(item.Machine ?? "another machine")})[/]");
+        }
+
+        return AnsiConsole.Confirm(items.Count == 1 ? "Install it here?" : $"Install these {items.Count} here?", defaultValue: true);
+    }
+
     /// <summary>Prints the summary and returns the exit code: 0 when nothing went wrong, 1 when anything failed, was refused or needs a decision.</summary>
     public static int Render(SyncResult result, ClusterPick pick)
     {
@@ -158,6 +174,8 @@ internal static class SyncPresenter
                 _ => "no supported harness was found on this machine.",
             });
         }
+
+        lines.AddRange(steps.SelectMany(SetupPresenter.HeldLines));
 
         foreach (var push in steps.Select(s => s.MemoryPush).OfType<MemoryPushResult>())
             lines.AddRange(MemoryPresenter.ProblemLines(push));

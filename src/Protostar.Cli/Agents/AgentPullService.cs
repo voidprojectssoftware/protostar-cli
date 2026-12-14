@@ -139,6 +139,8 @@ internal sealed class AgentPullService : IAgentPullService
             return AgentPullRunResult.Fail(AgentPullRunFailure.AgentNotFound, missing, registry);
         if (request.Cluster is { } cluster)
             selected = [.. selected.Where(a => cluster.Brings(ClusterItemKind.Agent, a.Name, a.ProjectId))];
+        if (request.Held.Count > 0)
+            selected = [.. selected.Where(a => !request.Held.Contains((a.Name, a.ProjectId)))];
 
         var pinned = await PinAsync(context, selected, request.Version, cancellationToken);
         if (pinned.Error is { } pinError)
