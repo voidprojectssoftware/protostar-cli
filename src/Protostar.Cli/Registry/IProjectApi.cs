@@ -22,6 +22,13 @@ internal interface IProjectApi
     /// <summary><c>PATCH /v1/projects/{project}</c>: gives <paramref name="project"/>, an id, name or whole origin, the name <paramref name="name"/>.</summary>
     /// <remarks>A name another project has is refused with the registry's message, which names that project.</remarks>
     Task<ApiResult<ProjectRename>> RenameProjectAsync(Uri registry, string accessToken, string project, string name, CancellationToken cancellationToken);
+
+    /// <summary><c>POST /v1/projects/lookup</c>: the project a typed <paramref name="project"/> names, or the candidates when it names none or several.</summary>
+    /// <param name="project">An id, a short name, or text in a project's name or origin; never <c>.</c>, which only the CLI can resolve.</param>
+    /// <param name="withMemory">Consider only projects with memory, as a memory read does.</param>
+    /// <remarks>Needs the <c>project-lookup</c> capability (registry#133); callers check it first. A read-only token may ask.</remarks>
+    Task<ProjectLookupResult> LookUpProjectAsync(Uri registry, string accessToken, string project, bool withMemory, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This project API does not look projects up.");
 }
 
 /// <summary>Which project the registry says a folder is in.</summary>

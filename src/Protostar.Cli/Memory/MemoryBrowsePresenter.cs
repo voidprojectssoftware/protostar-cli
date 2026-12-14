@@ -15,6 +15,14 @@ internal static class MemoryBrowsePresenter
     /// <remarks>This machine's files are listed either way, followed by why the rest are missing, as <c>sessions list</c> does.</remarks>
     public static int RenderList(MemoryListResult result, MemoryListRequest request, IHarnessCatalog catalog, bool json)
     {
+        // The registry's project lookup refused --project (project-lookup): its candidates, as memories show gives them.
+        if (result.Refused is { } refused)
+        {
+            return refused == NameLookupOutcome.Ambiguous
+                ? ShowError(MemoryJson.AmbiguousProject, $"'{request.Project}' matches more than one project. Give its name or id.", result.Candidates, json)
+                : ShowError(SessionsJson.NotFound, $"No project matches '{request.Project}'. Run `protostar projects list` to see your projects.", result.Candidates, json);
+        }
+
         var failure = SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog);
         if (json)
         {

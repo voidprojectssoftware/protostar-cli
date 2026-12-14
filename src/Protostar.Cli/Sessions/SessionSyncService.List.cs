@@ -47,12 +47,24 @@ internal sealed partial class SessionSyncService
         {
             (failure, detail) = (SessionFailure(lookup.State), lookup.Problem);
         }
-        else if (await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Sessions) is { Ok: false } check)
+        else if (await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Sessions) is var check && !check.Ok)
         {
             (failure, detail) = (CheckFailure(check), check.Detail);
         }
         else
         {
+            // Resolved once by the registry when it lists project-lookup (registry#133), and then both the registry's page and this
+            // machine's rows are filtered by that project's id: a whole short name wins, and text several projects share stops.
+            if (ProjectLookup.Applies(check, query.Project))
+            {
+                var found = await _projectApi.LookUpProjectAsync(registry, stored.AccessToken, query.Project!, withMemory: false, cancellationToken);
+                if (found.Outcome is NameLookupOutcome.Ambiguous or NameLookupOutcome.NotFound)
+                    return new SessionListResult(SessionSyncFailure.None, null, registry, []) { Refused = found.Outcome, Candidates = found.Candidates };
+                if (found.Outcome != NameLookupOutcome.Found)
+                    return new SessionListResult(SessionSyncFailure.RegistryUnreachable, found.Error, registry, []);
+                query = query with { Project = found.Project!.Id.ToString() };
+            }
+
             var listed = await _api.ListAsync(registry, stored.AccessToken, query, cancellationToken);
             if (listed.Ok)
                 (remote, token) = (listed.Value!, stored.AccessToken);
@@ -147,7 +159,8 @@ internal sealed partial class SessionSyncService
             : new LocalProject(null, Path.GetFileName(Path.TrimEndingDirectorySeparator(facts.MainWorktree ?? facts.Directory)), subpath, directory);
     }
 
-    // The registry's rule for --project: an id matches exactly, anything else is text in the name, ignoring case.
+    // The registry's rule for --project: an id matches exactly, anything else is text in the name, ignoring case. A registry that
+    // lists project-lookup has made the filter an id by now.
     private static bool Matches(LocalProject project, string? filter) =>
         string.IsNullOrWhiteSpace(filter)
         || (Guid.TryParse(filter, out var id) ? project.Id == id : project.Name?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true);

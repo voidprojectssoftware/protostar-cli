@@ -111,7 +111,8 @@ internal sealed class MemoryReader : IMemoryReader
         else
         {
             var (found, stopped) = await MemoryProjects.FindAsync(
-                _api, _projects, _facts, _machine.Get().Id, registry, stored.AccessToken, request.Project, request.Directory, cancellationToken);
+                _api, _projects, _facts, _machine.Get().Id, registry, stored.AccessToken, request.Project, request.Directory,
+                ProjectLookup.Applies(check, request.Project), cancellationToken);
             if (stopped is not null)
                 return stopped;
             project = found;
@@ -147,16 +148,38 @@ internal static class MemoryProjects
     /// <summary>The project <paramref name="project"/> names, or the result to stop with when there is none, or more than one.</summary>
     /// <param name="project">Its id, or text in its name, matched against the projects that have memory; or <c>.</c>, with <paramref name="directory"/>.</param>
     /// <param name="directory">The folder <c>.</c> stands for; <c>null</c> when the caller has none, and <c>.</c> is then text like any other.</param>
+    /// <param name="lookUp">The registry lists <c>project-lookup</c>, so it decides what a name or id means (<see cref="ProjectLookup"/>).</param>
     /// <remarks>
     /// <c>.</c> resolves the folder's checkout as sessions are filed, so it finds a project that has no memory yet; a name
     /// or id finds only projects with memory.
     /// </remarks>
     public static Task<((Guid Id, string Name) Project, MemoryReadResult? Stopped)> FindAsync(
         IMemoryApi api, IProjectApi projects, IProjectFactsResolver facts, Guid machineId, Uri registry, string token, string project, string? directory,
-        CancellationToken cancellationToken) =>
+        bool lookUp, CancellationToken cancellationToken) =>
         project == "." && directory is not null
             ? FolderProjectAsync(projects, facts, machineId, registry, token, directory, cancellationToken)
+            : lookUp ? LookedUpProjectAsync(projects, registry, token, project, cancellationToken)
             : NamedProjectAsync(api, registry, token, project, cancellationToken);
+
+    // The registry's lookup among projects with memory (registry#133): a refusal carries the candidates the CLI used to find itself.
+    private static async Task<((Guid Id, string Name) Project, MemoryReadResult? Stopped)> LookedUpProjectAsync(
+        IProjectApi projects, Uri registry, string token, string project, CancellationToken cancellationToken)
+    {
+        var found = await projects.LookUpProjectAsync(registry, token, project, withMemory: true, cancellationToken);
+        var candidates = Candidates(found.Candidates);
+        return found.Outcome switch
+        {
+            NameLookupOutcome.Found => ((found.Project!.Id, found.Project.Name), null),
+            NameLookupOutcome.NotFound => (default, MemoryReadResult.NotFound($"No project with memory matches '{project}'.", registry, candidates)),
+            NameLookupOutcome.Ambiguous => (default, new MemoryReadResult(MemoryReadOutcome.Ambiguous, SessionSyncFailure.None, null, registry, null, candidates)),
+            _ => (default, MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, found.Error, registry)),
+        };
+    }
+
+    /// <summary>The registry's lookup candidates as the memory commands list projects.</summary>
+    /// <remarks>The lookup does not count files, so <see cref="RemoteMemoryProject.Files"/> is 0, which no output shows.</remarks>
+    public static IReadOnlyList<RemoteMemoryProject> Candidates(IReadOnlyList<ProjectCandidate> candidates) =>
+        [.. candidates.Select(c => new RemoteMemoryProject { ProjectId = c.Id, ProjectName = c.Name, ProjectOrigin = c.Origin })];
 
     private static async Task<((Guid Id, string Name) Project, MemoryReadResult? Stopped)> FolderProjectAsync(
         IProjectApi projects, IProjectFactsResolver facts, Guid machineId, Uri registry, string token, string directory, CancellationToken cancellationToken)

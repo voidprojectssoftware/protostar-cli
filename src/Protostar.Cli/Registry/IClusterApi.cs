@@ -12,6 +12,11 @@ internal interface IClusterApi
     /// <summary><c>GET /v1/clusters/{name}</c>.</summary>
     Task<ClusterReply<RemoteCluster>> GetClusterAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken);
 
+    /// <summary><c>GET /v1/clusters/{name}/coverage</c>: every skill, agent and project the cluster covers, by id, and its configuration.</summary>
+    /// <remarks>Needs the <c>cluster-coverage</c> capability (registry#133); callers check it first.</remarks>
+    Task<ClusterReply<ClusterCoverage>> GetClusterCoverageAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This cluster API does not answer coverage.");
+
     /// <summary><c>POST /v1/clusters</c>: creates an empty cluster.</summary>
     Task<ClusterReply<RemoteCluster>> CreateClusterAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken);
 
@@ -88,6 +93,33 @@ internal sealed record RemoteCluster
     /// <summary>The configuration it carries, at most one; empty from a registry older than <c>cluster-configurations</c>.</summary>
     [JsonPropertyName("configurations")] public IReadOnlyList<RemoteClusterMember> Configurations { get; init; } = [];
 }
+
+/// <summary>Everything a cluster covers, by id, as the registry answers it (capability <c>cluster-coverage</c>, registry ADR 0005).</summary>
+/// <remarks>A machine's own choices, such as the items it leaves alone, are not in it: those stay in <c>ClusterChoice</c>.</remarks>
+internal sealed record ClusterCoverage
+{
+    [JsonPropertyName("id")] public Guid Id { get; init; }
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+
+    /// <summary>Every skill it covers: its personal members, and every skill of a member project.</summary>
+    [JsonPropertyName("skills")] public IReadOnlyList<ClusterCoveredItem> Skills { get; init; } = [];
+
+    /// <summary>Every agent it covers, as for <see cref="Skills"/>.</summary>
+    [JsonPropertyName("agents")] public IReadOnlyList<ClusterCoveredItem> Agents { get; init; } = [];
+
+    /// <summary>Its member projects, whose memory and sessions it covers too.</summary>
+    [JsonPropertyName("projects")] public IReadOnlyList<RemoteClusterMember> Projects { get; init; } = [];
+
+    /// <summary>The configuration it carries; <c>null</c> when none.</summary>
+    [JsonPropertyName("configuration")] public RemoteClusterMember? Configuration { get; init; }
+}
+
+/// <summary>A skill or agent a cluster covers.</summary>
+/// <param name="ProjectId">Its project; <c>null</c> for a personal one.</param>
+/// <param name="Via"><c>member</c> for a personal item in the cluster itself, <c>project</c> for one of a member project.</param>
+internal sealed record ClusterCoveredItem(
+    [property: JsonPropertyName("id")] Guid Id, [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("projectId")] Guid? ProjectId, [property: JsonPropertyName("via")] string? Via);
 
 /// <summary>A member of a cluster: the skill's, agent's, project's or configuration's id and current name.</summary>
 internal sealed record RemoteClusterMember([property: JsonPropertyName("id")] Guid Id, [property: JsonPropertyName("name")] string Name);

@@ -14,7 +14,7 @@ internal static class MemoryJson
     /// <summary>The <c>projects</c> an error lists to choose from.</summary>
     public static JsonObject Projects(IReadOnlyList<RemoteMemoryProject> projects) => new()
     {
-        ["projects"] = new JsonArray([.. projects.Select(p => (JsonNode)new JsonObject { ["projectId"] = p.ProjectId, ["project"] = p.ProjectName, ["origin"] = p.ProjectOrigin, ["files"] = p.Files })]),
+        ["projects"] = new JsonArray([.. projects.Select(p => (JsonNode)new JsonObject { ["projectId"] = p.ProjectId, ["project"] = p.ProjectName, ["origin"] = p.ProjectOrigin, ["files"] = p.Files > 0 ? (JsonNode)p.Files : null })]),
     };
 
     /// <summary>A <c>memories list</c> record: one file of one project, with each machine's copy.</summary>

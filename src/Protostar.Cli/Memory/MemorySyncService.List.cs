@@ -82,7 +82,17 @@ internal sealed record MemoryListedProject(Guid? ProjectId, string Name, IReadOn
 /// <param name="FolderProject">For <c>--project .</c>, the name of the folder's project.</param>
 internal sealed record MemoryListResult(
     SessionSyncFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<MemoryListedProject> Projects, IReadOnlyList<SkippedMemoryFolder> Skipped,
-    string? FolderProject = null);
+    string? FolderProject = null)
+{
+    /// <summary>
+    /// <see cref="NameLookupOutcome.Ambiguous"/> or <see cref="NameLookupOutcome.NotFound"/> when the registry's project lookup
+    /// (<c>project-lookup</c>) refused <c>--project</c>, so nothing is listed; <c>null</c> otherwise.
+    /// </summary>
+    public NameLookupOutcome? Refused { get; init; }
+
+    /// <summary>For <see cref="Refused"/>, the projects the registry offered.</summary>
+    public IReadOnlyList<RemoteMemoryProject> Candidates { get; init; } = [];
+}
 
 /// <summary>The <c>memories list</c> half of <see cref="MemorySyncService"/>.</summary>
 /// <remarks>
@@ -117,6 +127,8 @@ internal sealed partial class MemorySyncService
         var (failure, reason, answer) = request.LocalOnly
             ? (SessionSyncFailure.None, null, null)
             : await AskAsync(registry, folders, here, request.Project, cancellationToken);
+        if (answer?.Refused is { } refused)
+            return new MemoryListResult(SessionSyncFailure.None, null, registry, [], skipped) { Refused = refused, Candidates = answer.Candidates };
 
         // Asked of the registry only when it was asked anyway: a local list stays offline.
         var limits = answer is null ? RegistryLimits.Fallback : await LimitsAsync(registry, cancellationToken);
@@ -135,7 +147,9 @@ internal sealed partial class MemorySyncService
                 : id is { } standIn && projects.TryGetValue(standIn.ToString(), out var listed) ? listed.Name
                 : FolderName(folder.Directory);
             var isHere = here is not null && (DirectoryOf(here) == folder.Directory || id is not null && id == answer?.Here?.ProjectId);
-            if (here is null ? !Matches(id, name, null, request.Project, whole) : !isHere)
+            // A project the registry looked up is the folder's project or not; otherwise the CLI's own copy of the rule decides.
+            var wanted = answer?.Picked is { } picked ? id == picked : Matches(id, name, null, request.Project, whole);
+            if (here is null ? !wanted : !isHere)
                 continue;
 
             var key = id?.ToString() ?? folder.Directory;
@@ -160,7 +174,16 @@ internal sealed partial class MemorySyncService
     /// <param name="Files">The files of each project with memory that the filter lets through.</param>
     /// <param name="Folders">The project of each local memory folder, by its checkout.</param>
     /// <param name="Here">The project <c>--project .</c> names; <c>null</c> for any other filter.</param>
-    private sealed record RegistryAnswer(IReadOnlyList<RemoteMemoryProjectFiles> Files, IReadOnlyDictionary<string, RemoteProject> Folders, RemoteProject? Here);
+    private sealed record RegistryAnswer(IReadOnlyList<RemoteMemoryProjectFiles> Files, IReadOnlyDictionary<string, RemoteProject> Folders, RemoteProject? Here)
+    {
+        /// <summary>The project the registry's lookup said <c>--project</c> names; <c>null</c> when it was not asked.</summary>
+        public Guid? Picked { get; init; }
+
+        /// <summary>Set when the lookup refused <c>--project</c>: nothing else was asked.</summary>
+        public NameLookupOutcome? Refused { get; init; }
+
+        public IReadOnlyList<RemoteMemoryProject> Candidates { get; init; } = [];
+    }
 
     private async Task<(SessionSyncFailure Failure, string? Detail, RegistryAnswer? Answer)> AskAsync(
         Uri registry, IReadOnlyList<MemoryFolder> folders, ProjectFacts? here, string? filter, CancellationToken cancellationToken)
@@ -168,6 +191,25 @@ internal sealed partial class MemorySyncService
         var connected = await ConnectReadOnlyAsync(registry, cancellationToken);
         if (connected.Session is not { } session)
             return (connected.Failure, connected.Detail, null);
+
+        // Resolved once by the registry when it lists project-lookup (registry#133). Without withMemory, so a project with no
+        // memory lists nothing rather than "no match". Text several projects share stops with them, as the registry's MCP does.
+        Guid? picked = null;
+        if (here is null && ProjectLookup.Applies(await _capabilities.RequireAsync(registry, cancellationToken), filter))
+        {
+            var found = await _projectApi.LookUpProjectAsync(registry, session.AccessToken, filter!, withMemory: false, cancellationToken);
+            if (found.Outcome is NameLookupOutcome.Ambiguous or NameLookupOutcome.NotFound)
+            {
+                return (SessionSyncFailure.None, null, new RegistryAnswer([], new Dictionary<string, RemoteProject>(), null)
+                {
+                    Refused = found.Outcome, Candidates = MemoryProjects.Candidates(found.Candidates),
+                });
+            }
+
+            if (found.Outcome != NameLookupOutcome.Found)
+                return (SessionSyncFailure.RegistryUnreachable, found.Error, null);
+            picked = found.Project!.Id;
+        }
 
         RemoteProject? hereProject = null;
         if (here is not null)
@@ -204,7 +246,8 @@ internal sealed partial class MemorySyncService
 
         var files = new List<RemoteMemoryProjectFiles>();
         var whole = filter is not null && listed.Value!.Any(p => string.Equals(p.ProjectName, filter, StringComparison.OrdinalIgnoreCase));
-        foreach (var project in listed.Value!.Where(p => here is null ? Matches(p.ProjectId, p.ProjectName, p.ProjectOrigin, filter, whole) : p.ProjectId == hereProject!.ProjectId))
+        foreach (var project in listed.Value!.Where(p =>
+            here is not null ? p.ProjectId == hereProject!.ProjectId : picked is { } id ? p.ProjectId == id : Matches(p.ProjectId, p.ProjectName, p.ProjectOrigin, filter, whole)))
         {
             var answered = await _api.ListMemoryFilesAsync(registry, session.AccessToken, project.ProjectId, cancellationToken);
             if (!answered.Ok)
@@ -212,7 +255,7 @@ internal sealed partial class MemorySyncService
             files.Add(answered.Value!);
         }
 
-        return (SessionSyncFailure.None, null, new RegistryAnswer(files, byFolder, hereProject));
+        return (SessionSyncFailure.None, null, new RegistryAnswer(files, byFolder, hereProject) { Picked = picked });
     }
 
     private MemoryListedFile Listed(RemoteMemoryListedFile file)
@@ -258,7 +301,7 @@ internal sealed partial class MemorySyncService
             .Concat(plan.Conflicts.Select(p => (p, MemoryLocalState.ConflictCopy)))
             .Concat(plan.Moved.Select(m => (m.Path, MemoryLocalState.MovedAway)));
 
-    // The registry's rule for --project (registry ADR 0010): an id matches exactly; when some project's whole name is the
+    // The registry's rule for --project (registry ADR 0010), for a registry without project-lookup and for --local: an id matches exactly; when some project's whole name is the
     // filter (whole), only that name matches; anything else is text in the name or origin, ignoring case.
     private static bool Matches(Guid? id, string name, string? origin, string? filter, bool whole) =>
         string.IsNullOrWhiteSpace(filter)

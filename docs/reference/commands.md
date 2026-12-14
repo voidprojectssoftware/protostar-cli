@@ -1958,7 +1958,7 @@ this machine's pending sessions, says why the rest are missing, and exits `1`.
 
 | Option | Description |
 |---|---|
-| `-p, --project <ID\|NAME>` | Only sessions in this project: its id, or text in its name (for example the repo name, `demo-app`). |
+| `-p, --project <ID\|NAME>` | Only sessions in this project: its id, or text in its name (for example the repo name, `demo-app`). A registry that lists `project-lookup` picks the project itself: a whole short name wins, and text several projects share stops with them listed. |
 | `--machine <ID>` | Only sessions from this machine id. |
 | `--since <DATE>` | Only sessions active on or after this date or time (for example `2026-11-12`, read in your local time zone). |
 | `-n, --limit <N>` | How many to show, from 1 to 200. Defaults to 25. |
@@ -2141,7 +2141,7 @@ whatever the filter.
 
 | Option | Description |
 |---|---|
-| `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (which may match several projects), or `.` for the project this folder belongs to. |
+| `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (which may match several projects; a registry that lists `project-lookup` stops with them listed instead), or `.` for the project this folder belongs to. |
 | `--local` | Only the files on this machine, without contacting the registry. Exits `0`. |
 | `--json` | Print one JSON array, a record per file, instead of the table. See [JSON output](json-output.md#memory-list). |
 
@@ -2613,7 +2613,7 @@ No match exits `0`. A registry too old for search says so, and the command exits
 | Option | Description |
 |---|---|
 | `-k, --kind <KIND>` | Only `session` (sessions and their subagents) or `memory`, or `agent` to search your custom agents instead (the registry must list `agent-search`). Sessions and memory by default. |
-| `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (which may match several projects, as in `sessions list`), or `.` for the project this folder belongs to. |
+| `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (which may match several projects; a registry that lists `project-lookup` stops with them listed instead, as in `sessions list`), or `.` for the project this folder belongs to. |
 | `-n, --limit <N>` | How many to show, from 1 to 100. Defaults to 20. |
 | `--json` | Print one JSON array of hits instead of the list. See [JSON output](json-output.md#search). |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |

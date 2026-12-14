@@ -82,13 +82,13 @@ internal sealed class NewItemFinder : INewItemFinder
             var skills = await _skills.CompareAsync(new SkillRemoteRequest(null, scope.HarnessHome, scope.Registry, start), cancellationToken);
             found.AddRange(skills.Skills
                 .Where(c => c is { State: SkillSyncState.NotInstalled, Remote: { } r } && Others(r.Provenance) &&
-                    !skillsSynced.Contains((r.Name, r.ProjectId)) && scope.Cluster?.Brings(ClusterItemKind.Skill, r.Name, r.ProjectId) != false)
+                    !skillsSynced.Contains((r.Name, r.ProjectId)) && scope.Cluster?.Brings(ClusterItemKind.Skill, r.Name, r.ProjectId, r.Id) != false)
                 .Select(c => new NewItem(ClusterItemKind.Skill, c.Remote!.Name, c.Remote.ProjectId, c.Remote.ProjectName, c.Remote.Provenance?.MachineName)));
 
             var agents = await _agents.CompareAsync(new AgentRemoteRequest(null, scope.HarnessHome, scope.Registry, start), cancellationToken);
             found.AddRange(agents.Agents
                 .Where(c => c is { State: AgentSyncState.NotInstalled, Remote: { } r } && Others(r.Provenance) &&
-                    !agentsSynced.Contains((r.Name, r.ProjectId)) && scope.Cluster?.Brings(ClusterItemKind.Agent, r.Name, r.ProjectId) != false)
+                    !agentsSynced.Contains((r.Name, r.ProjectId)) && scope.Cluster?.Brings(ClusterItemKind.Agent, r.Name, r.ProjectId, r.Id) != false)
                 .Select(c => new NewItem(ClusterItemKind.Agent, c.Remote!.Name, c.Remote.ProjectId, c.Remote.ProjectName, c.Remote.Provenance?.MachineName)));
         }
 

@@ -260,6 +260,9 @@ internal static class SessionsPresenter
     /// </remarks>
     public static int RenderList(SessionListResult result, IHarnessCatalog catalog, TranscriptListQuery query, bool json)
     {
+        if (result.Refused is { } refused)
+            return Projects.ProjectLookupPresenter.Render(refused, query.Project!, result.Candidates, json);
+
         var partial = result.Failure is not (SessionSyncFailure.None or SessionSyncFailure.InvalidRegistry or SessionSyncFailure.UnknownHarness);
         if (!partial && Failure(result.Failure, result.Detail, result.Registry, catalog, json) is { } exit)
             return exit;

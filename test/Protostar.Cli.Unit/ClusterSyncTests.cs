@@ -297,6 +297,84 @@ public sealed class ClusterSyncTests : IDisposable
         Assert.True(File.Exists(Path.Combine(Repo, ".claude", "agents", "shared.md")));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task With_or_without_coverage_a_project_outside_the_cluster_is_left_and_one_inside_comes_down_and_coverage_is_asked_once_per_sync(bool covers)
+    {
+        _clusters.Covers = covers;
+        WriteProjectAgent("local");
+        _agents.Publish(RepoProject, "shared.md", "shared", "v1");
+        _clusters.ProjectItems.Add((ClusterItemKind.Agent, "shared", RepoProject));
+
+        var outside = await Sync("laptop", Repo);
+
+        Assert.Empty(_agents.Pushed);
+        Assert.False(File.Exists(Path.Combine(Repo, ".claude", "agents", "shared.md")));
+        Assert.Contains("This folder's project, repo, is not in the cluster", Summary(outside));
+
+        _clusters.All[0] = _clusters.All[0] with { Projects = [new RemoteClusterMember(RepoProject, "repo")] };
+        var inside = await Sync(project: Repo);
+
+        Assert.Null(inside.Cluster!.Outside);
+        Assert.Equal("local.md", Assert.Single(_agents.Pushed).Path);
+        Assert.True(File.Exists(Path.Combine(Repo, ".claude", "agents", "shared.md")));
+        Assert.Equal(covers ? 2 : 0, _clusters.CoverageAsked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_registry_that_answers_coverage_decides_membership_rather_than_the_remembered_record(bool covers)
+    {
+        _clusters.Covers = covers;
+        _agents.Publish(RepoProject, "shared.md", "shared", "v1");
+        _clusters.ProjectItems.Add((ClusterItemKind.Agent, "shared", RepoProject));
+        _clusters.All[0] = _clusters.All[0] with { Projects = [new RemoteClusterMember(RepoProject, "repo")] };
+        // The registry says the project, and the agent reviewer, are not covered, though the cluster lists them.
+        _clusters.Change = c => c with { Projects = [], Agents = [.. c.Agents.Where(a => a.ProjectId is not null && a.ProjectId != RepoProject)] };
+
+        await Sync("laptop", Repo);
+
+        Assert.Equal(!covers, File.Exists(Path.Combine(Repo, ".claude", "agents", "shared.md")));
+        Assert.Equal(!covers, File.Exists(Agent("reviewer")));
+        Assert.True(File.Exists(Path.Combine(Home, "skills", "brew", "SKILL.md")));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_hook_does_not_push_a_member_taken_out_since_the_last_sync_with_or_without_coverage(bool covers)
+    {
+        _clusters.Covers = covers;
+        await Sync("laptop");
+        _clusters.All[0] = _clusters.All[0] with { Agents = [] };
+        File.AppendAllText(Agent("reviewer"), "edited");
+
+        var result = await HookAgents();
+
+        Assert.Equal((AgentPushRunFailure.None, 0), (result.Failure, result.Entries.Count));
+        Assert.Empty(_agents.Pushed);
+    }
+
+    [Fact]
+    public async Task The_configuration_applied_is_the_one_the_coverage_names_when_the_registry_answers_it()
+    {
+        _clusters.Covers = true;
+        _clusters.Add("containers", skills: ["brew"], configuration: "global");
+        _clusters.Change = c => c with { Configuration = new RemoteClusterMember(Guid.NewGuid(), "work") };
+        _configurations.Entries.Add(("settings/model", ApplyStep.Change, false));
+        var asked = new List<string>();
+
+        await Sync("containers", ask: plan =>
+        {
+            asked.Add(plan.Source.Name);
+            return PullAnswer.Write;
+        });
+
+        Assert.Equal(["work"], asked);
+    }
+
     [Fact]
     public async Task A_projects_item_with_a_members_name_is_not_the_member()
     {
@@ -636,6 +714,38 @@ public sealed class ClusterSyncTests : IDisposable
             : All.FirstOrDefault(c => c.Name == name) is { } cluster
                 ? new ClusterRun<RemoteCluster>(cluster, true, SessionSyncFailure.None, null, Registry, null)
                 : new ClusterRun<RemoteCluster>(null, false, SessionSyncFailure.None, null, Registry, new ClusterRefusal(ClusterRefusal.UnknownCluster, "no such cluster")));
+
+        /// <summary>Whether the registry lists <c>cluster-coverage</c>; without it no coverage is asked, as the real service does.</summary>
+        public bool Covers { get; set; }
+
+        public int CoverageAsked { get; private set; }
+
+        /// <summary>The skills and agents of projects, which the coverage of a cluster with that project lists.</summary>
+        public List<(ClusterItemKind Kind, string Name, Guid ProjectId)> ProjectItems { get; } = [];
+
+        /// <summary>Changes the coverage the registry answers, to tell its answer from the remembered record.</summary>
+        public Func<ClusterCoverage, ClusterCoverage>? Change { get; set; }
+
+        // As the registry (registry#133): personal members, every item of a member project, the projects and the configuration.
+        public Task<ClusterRun<ClusterCoverage>> CoverageAsync(string? registry, string name, CancellationToken cancellationToken)
+        {
+            if (!Covers)
+                return Task.FromResult(new ClusterRun<ClusterCoverage>(null, true, SessionSyncFailure.None, null, Registry, null));
+            CoverageAsked++;
+            var cluster = All.Single(c => c.Name == name);
+            var projects = cluster.Projects.Select(p => p.Id).ToHashSet();
+            IEnumerable<ClusterCoveredItem> Of(ClusterItemKind kind, IReadOnlyList<RemoteClusterMember> members) =>
+            [
+                .. members.Select(m => new ClusterCoveredItem(m.Id, m.Name, null, "member")),
+                .. ProjectItems.Where(i => i.Kind == kind && projects.Contains(i.ProjectId)).Select(i => new ClusterCoveredItem(Guid.NewGuid(), i.Name, i.ProjectId, "project")),
+            ];
+            var coverage = new ClusterCoverage
+            {
+                Id = cluster.Id, Name = cluster.Name, Skills = [.. Of(ClusterItemKind.Skill, cluster.Skills)], Agents = [.. Of(ClusterItemKind.Agent, cluster.Agents)],
+                Projects = cluster.Projects, Configuration = cluster.Configurations.FirstOrDefault(),
+            };
+            return Task.FromResult(new ClusterRun<ClusterCoverage>(Change?.Invoke(coverage) ?? coverage, true, SessionSyncFailure.None, null, Registry, null));
+        }
 
         public Task<ClusterRun<RemoteCluster>> CreateAsync(string? registry, string name, CancellationToken cancellationToken) => throw new NotSupportedException();
 
