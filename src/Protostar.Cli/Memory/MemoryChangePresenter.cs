@@ -20,7 +20,8 @@ internal static class MemoryChangePresenter
                 Theme.Line(
                     $"{Theme.Done}" + (result.AlreadyStored
                         ? $"{path} in [{Theme.Accent}]{project}[/]: the registry already had this content, now current as version {result.Version}."
-                        : $"{(create ? "Created" : "Saved")} {path} in [{Theme.Accent}]{project}[/] as version {result.Version}."));
+                        : $"{(create ? "Created" : "Saved")} {path} in [{Theme.Accent}]{project}[/] as version {result.Version}.") +
+                    (result.Id is { } id ? $" [{Theme.Muted}]Its id is {id}.[/]" : ""));
                 foreach (var file in result.Updated)
                     Theme.Line($"  Updated this machine's copy [{Theme.Muted}]{Markup.Escape(file)}[/]");
                 foreach (var (file, reason) in result.NotUpdated)
