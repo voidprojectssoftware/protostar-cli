@@ -10,6 +10,11 @@ using Xunit;
 namespace Protostar.Cli.Unit;
 
 /// <summary>The connections a hook's probe and both exporters share (cli#302): warmed by the probe, closed once.</summary>
+/// <remarks>
+/// Alone, not beside other tests: a session shuts its providers down on the thread pool, and on a loaded Windows runner
+/// other tests blocking pool threads kept the flush from starting within its deadline.
+/// </remarks>
+[Collection(nameof(OtlpConnectionsTests))]
 public sealed class OtlpConnectionsTests
 {
     [Fact]
@@ -126,13 +131,15 @@ public sealed class OtlpConnectionsTests
         }
     }
 
-    // A collector that answers every request 200 and keeps each connection open, recording what came over which.
+    // A collector that answers every request 200 and keeps each connection open, recording what came over which. It runs
+    // on threads of its own, with blocking reads, so a test host whose thread pool is busy (a loaded Windows runner, other
+    // tests in parallel) cannot keep it from answering: the exporter's flush would then wait out its deadline for it.
     private sealed class Receiver : IAsyncDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
-        private readonly CancellationTokenSource _stop = new();
         private readonly ConcurrentQueue<(string Path, int Bytes)> _requests = new();
-        private readonly TaskCompletionSource _probeAnswered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ConcurrentBag<TcpClient> _clients = [];
+        private readonly ManualResetEventSlim _probeAnswered = new();
         private bool _holdTheProbe;
         private int _connections;
 
@@ -147,11 +154,11 @@ public sealed class OtlpConnectionsTests
         {
             var receiver = new Receiver { _holdTheProbe = holdTheProbe };
             receiver._listener.Start();
-            _ = receiver.Accept();
+            new Thread(receiver.Accept) { IsBackground = true, Name = "test OTLP receiver" }.Start();
             return Task.FromResult(receiver);
         }
 
-        public void AnswerTheProbe() => _probeAnswered.TrySetResult();
+        public void AnswerTheProbe() => _probeAnswered.Set();
 
         public async Task WaitFor(Func<(string Path, int Bytes), bool> request)
         {
@@ -165,21 +172,23 @@ public sealed class OtlpConnectionsTests
 
         public ValueTask DisposeAsync()
         {
-            _stop.Cancel();
             _listener.Stop();
-            _stop.Dispose();
+            _probeAnswered.Set();
+            foreach (var client in _clients)
+                client.Dispose();
             return ValueTask.CompletedTask;
         }
 
-        private async Task Accept()
+        private void Accept()
         {
             try
             {
                 while (true)
                 {
-                    var client = await _listener.AcceptTcpClientAsync(_stop.Token);
+                    var client = _listener.AcceptTcpClient();
+                    _clients.Add(client);
                     Interlocked.Increment(ref _connections);
-                    _ = Serve(client);
+                    new Thread(() => Serve(client)) { IsBackground = true, Name = "test OTLP connection" }.Start();
                 }
             }
             catch (Exception)
@@ -188,9 +197,8 @@ public sealed class OtlpConnectionsTests
             }
         }
 
-        private async Task Serve(TcpClient client)
+        private void Serve(TcpClient client)
         {
-            using var _ = client;
             var stream = client.GetStream();
             var buffer = new List<byte>();
             var chunk = new byte[8192];
@@ -201,7 +209,7 @@ public sealed class OtlpConnectionsTests
                     int end;
                     while ((end = HeaderEnd(buffer)) < 0)
                     {
-                        var read = await stream.ReadAsync(chunk, _stop.Token);
+                        var read = stream.Read(chunk);
                         if (read == 0)
                             return;
                         buffer.AddRange(chunk.AsSpan(0, read).ToArray());
@@ -218,7 +226,7 @@ public sealed class OtlpConnectionsTests
                     buffer.RemoveRange(0, end + 4);
                     while (buffer.Count < length)
                     {
-                        var read = await stream.ReadAsync(chunk, _stop.Token);
+                        var read = stream.Read(chunk);
                         if (read == 0)
                             return;
                         buffer.AddRange(chunk.AsSpan(0, read).ToArray());
@@ -226,9 +234,9 @@ public sealed class OtlpConnectionsTests
 
                     buffer.RemoveRange(0, length);
                     if (length == 0 && _holdTheProbe)
-                        await _probeAnswered.Task.WaitAsync(_stop.Token);
+                        _probeAnswered.Wait();
                     _requests.Enqueue((path, length));
-                    await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), _stop.Token);
+                    stream.Write("HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n"u8);
                 }
             }
             catch (Exception)
@@ -249,3 +257,7 @@ public sealed class OtlpConnectionsTests
         }
     }
 }
+
+/// <summary>Runs <see cref="OtlpConnectionsTests"/> with nothing else in parallel.</summary>
+[CollectionDefinition(nameof(OtlpConnectionsTests), DisableParallelization = true)]
+public sealed class OtlpConnectionsCollection;
