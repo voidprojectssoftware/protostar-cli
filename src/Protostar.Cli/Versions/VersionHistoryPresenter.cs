@@ -35,7 +35,7 @@ internal static class VersionHistoryPresenter
             return 0;
         }
 
-        var scope = target.ProjectId is null ? (kind == "skill" ? "global" : "personal") : $"project {target.ProjectName ?? target.ProjectId.ToString()}";
+        var scope = target.ProjectId is null ? "personal" : $"project ({target.ProjectName ?? target.ProjectId.ToString()})";
         AnsiConsole.MarkupLine($"[bold]{Markup.Escape(history.Name)}[/]");
         Theme.Line($"[{Theme.Muted}]{kind} · {Markup.Escape(scope)} · {Markup.Escape(Authority(target.Registry))}[/]");
 
@@ -57,7 +57,7 @@ internal static class VersionHistoryPresenter
         var command = kind == "skill" ? "skills" : "agents";
         if (history.Deleted)
         {
-            AnsiConsole.MarkupLine($"Deleted from the registry with its versions: their numbers and content hashes are kept, not their content.");
+            AnsiConsole.MarkupLine($"Deleted from the registry with its versions. Their numbers and content hashes are kept, not their content.");
             return 0;
         }
 
@@ -65,7 +65,7 @@ internal static class VersionHistoryPresenter
         var show = Paste($"protostar {command} show {history.Name} --version {versions.LastOrDefault()?.Version ?? 1}");
         Theme.Line(versions.Count < 2
             ? $"{count} {show} reads it."
-            : $"{count} {show} reads one; {Paste($"protostar {command} diff {history.Name} {versions[1].Version} {versions[0].Version}")} compares two.");
+            : $"{count} {show} reads one. {Paste($"protostar {command} diff {history.Name} {versions[1].Version} {versions[0].Version}")} compares two.");
         return 0;
     }
 
@@ -151,8 +151,8 @@ internal static class VersionHistoryPresenter
         if (find.TooOld)
         {
             return (SessionsJson.RegistryIncompatible,
-                $"{Authority(find.Registry)} does not keep version lists yet: update the registry to list a {kind}'s versions. " +
-                $"`protostar {kind}s show NAME --version N` reads one version meanwhile.");
+                $"{Authority(find.Registry)} does not keep version lists yet. Update the registry to list a {kind}'s versions. " +
+                $"Until then, `protostar {kind}s show NAME --version N` reads one version.");
         }
 
         if (find.Target is not null)

@@ -752,7 +752,7 @@ deleted skill, the delete. Needs a registry that lists versions (capability
 ```console
 $ protostar skills history rounding
 rounding
-skill · global · https://localhost:7774
+skill · personal · https://localhost:7774
 ╭─────────┬──────────────────┬───────────┬───────────╮
 │ Version │ When             │ Machine   │ Change    │
 ├─────────┼──────────────────┼───────────┼───────────┤
@@ -762,7 +762,7 @@ skill · global · https://localhost:7774
 │ v1      │ 2026-12-14 03:37 │ vm-dev-01 │ created   │
 ╰─────────┴──────────────────┴───────────┴───────────╯
 ¹ from money-math to rounding
-3 versions. `protostar skills show rounding --version 1` reads one; `protostar skills diff rounding 2 3` compares two.
+3 versions. `protostar skills show rounding --version 1` reads one. `protostar skills diff rounding 2 3` compares two.
 ```
 
 A rename keeps every version, so its row shows the version that was current
@@ -856,7 +856,7 @@ Not deleted: confirmation is needed and there is no terminal to ask on. Pass
 After the delete, on a terminal, it asks whether to remove this machine's copies
 too (default no); a copy with changes that were never pushed is not offered.
 With `--yes` it neither shows what it is about to delete nor asks: it prints
-one line, `Deleted the global skill journal and its versions from ...`.
+one line, `Deleted the personal skill journal and its versions from ...`.
 
 Which skill a name means works as for `rename`. The exit code is `0` when the
 skill was deleted or you answered no, and `1` when it was not found, the

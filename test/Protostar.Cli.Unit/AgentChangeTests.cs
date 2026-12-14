@@ -32,7 +32,13 @@ public sealed class AgentChangeTests : IDisposable
         Directory.CreateDirectory(_b.Home);
     }
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose()
+    {
+        // git writes its objects read-only, which Windows will not delete.
+        foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(_root, recursive: true);
+    }
 
     private string Repo => Path.Combine(_root, "repo");
 

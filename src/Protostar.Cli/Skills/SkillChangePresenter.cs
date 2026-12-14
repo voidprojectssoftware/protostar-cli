@@ -75,7 +75,7 @@ internal static class SkillChangePresenter
         if (Offered(result, yes, inputRedirected).Count > 0)
         {
             // The question that follows is about the local copies, so only what the registry does is said here.
-            AnsiConsole.MarkupLine($"[{Theme.Muted}]The registry remembers the delete, so a push or setup here or on another machine does not upload it again.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]The registry remembers the delete. A push or setup, here or on another machine, will not upload it again.[/]");
             return 0;
         }
 

@@ -132,6 +132,7 @@ internal sealed class AgentChangeService : IAgentChangeService
         {
             try
             {
+                File.SetAttributes(copy.Path, File.GetAttributes(copy.Path) & ~FileAttributes.ReadOnly);
                 File.Delete(copy.Path);
                 _ledger.Forget(registry, copy.Path);
                 removed.Add((copy.Path, null));
@@ -244,7 +245,7 @@ internal sealed class AgentChangeService : IAgentChangeService
                 .Any(e => string.Equals(Path.GetFileName(e), $"{newName}.md", StringComparison.OrdinalIgnoreCase)))
                 return (path, $"{newName}.md is already beside it");
             if (ProjectFactsResolver.Tracked(path))
-                return (path, $"git tracks it; `git mv` renames it with its history");
+                return (path, $"git tracks it. `git mv` renames it with its history");
             File.Move(path, destination);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

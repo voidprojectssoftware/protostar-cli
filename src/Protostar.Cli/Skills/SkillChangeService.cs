@@ -119,6 +119,10 @@ internal sealed partial class SkillChangeService : ISkillChangeService
         {
             try
             {
+                // A read-only file (git writes its objects so, should the folder hold a checkout) stops a delete on Windows
+                // halfway; cleared first, the whole folder goes.
+                foreach (var file in Directory.EnumerateFiles(copy.Path, "*", SearchOption.AllDirectories))
+                    File.SetAttributes(file, File.GetAttributes(file) & ~FileAttributes.ReadOnly);
                 Directory.Delete(copy.Path, recursive: true);
                 _ledger.Forget(registry, copy.Path);
                 removed.Add((copy.Path, null));
@@ -294,7 +298,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
             if (Directory.EnumerateFileSystemEntries(parent).Any(e => string.Equals(Path.GetFileName(e), newName, StringComparison.OrdinalIgnoreCase)))
                 return (path, manifestRenamed, Join(note, $"a folder named '{newName}' is already beside it, so the folder kept its name"));
             if (ProjectFactsResolver.Tracked(path))
-                return (path, manifestRenamed, Join(note, $"git tracks its folder, so it kept its name; `git mv` renames it with its history"));
+                return (path, manifestRenamed, Join(note, $"git tracks its folder, so it kept its name. `git mv` renames it with its history"));
             Directory.Move(path, destination);
             return (destination, manifestRenamed, note);
         }
