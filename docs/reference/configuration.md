@@ -22,6 +22,7 @@ behavior.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Turns [telemetry](#telemetry) on: where each command's trace and log records are sent, an absolute `http` or `https` URL such as `http://localhost:4318` | none: nothing is sent |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` or `grpc`, for the endpoint above | `http/protobuf` (not .NET's own default of `grpc`) |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with every export to `OTEL_EXPORTER_OTLP_ENDPOINT`, such as an API key: `key1=value1,key2=value2`. Not sent to the endpoint saved in `config.json`, which has its own | none |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | How long, in milliseconds, a command, a background push or the MCP server waits at exit to send its telemetry. A positive whole number; anything else is ignored. A hook ignores it and keeps its 300 ms | 2000 for a command, 5000 for a background push and the MCP server |
 | `OTEL_SDK_DISABLED` | `true` turns telemetry off, whatever endpoint is configured | off |
 | `TRACEPARENT`, `TRACESTATE` | A W3C trace context the command's trace continues, as a CI step or a harness may set it. An invalid value is ignored | none |
 
@@ -99,7 +100,9 @@ says which of these applies and why, and `protostar status` has a line for it.
   memory, search text, tokens, your user name or host name, or paths under your home folder.
 - **What it costs:** with no endpoint, nothing: no OpenTelemetry code is loaded. With one, each command waits at most
   2 seconds at exit to send what is left (a hook, 300 ms; a background push and the MCP server, 5 seconds), and what does not make it in time is dropped, never retried
-  and never printed. `OTEL_EXPORTER_OTLP_TIMEOUT` is ignored for that reason. With `http/protobuf`, a hook also
+  and never printed. `OTEL_EXPORTER_OTLP_TIMEOUT` changes the wait for a command, a background push and the MCP server
+  (milliseconds, as the OpenTelemetry specification defines it), but never a hook's 300 ms, which is a promise about
+  your harness session. With `http/protobuf`, a hook also
   sends the collector an empty trace export as it starts, to learn whether it is there. A collector that has not
   answered by the time the hook ends is waited for only until that deadline counted from start-up, or half of it
   from the end, whichever is later, and one that cannot be reached is not waited for at all: a collector that is down

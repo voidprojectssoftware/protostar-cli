@@ -24,7 +24,11 @@ public sealed partial class CliSteps
         File.WriteAllText(ConfigFile, SubstituteText(text));
 
     [Given("an OTLP receiver that no variable names")]
-    public void GivenAReceiverNoVariableNames() => _otlp.Start();
+    public void GivenAReceiverNoVariableNames()
+    {
+        _otlp.Start();
+        AllowALongExportDeadline();
+    }
 
     [When("I time protostar with {string}")]
     public async Task WhenITimeProtostarWith(string argLine)
@@ -66,6 +70,15 @@ public sealed partial class CliSteps
     // systems by the command scenario beside this one, which reads it the same way with a 2 s deadline. With cli#302's
     // warmed connection it passed 9 of 11 Windows CI runs, not all: once the receiver got nothing at all, once only the
     // start-up probe, before the loaded runner's hook ended.
+    // cli#282: the scenario that proves a command still drops an export at its default deadline. On Linux, where start-up
+    // does not eat into what is timed; a loaded Windows runner proves nothing about the deadline either way.
+    [Given("a command's 2 s flush deadline can be timed on this machine")]
+    public void GivenTheCommandDeadlineCanBeTimed()
+    {
+        if (OperatingSystem.IsWindows())
+            _runtime.TestIgnore("A loaded Windows runner's start-up times nothing about the deadline; Linux proves it (cli#282).");
+    }
+
     [Given("a hook's 300 ms flush deadline can be met on this machine")]
     public void GivenTheHookDeadlineCanBeMet()
     {

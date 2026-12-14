@@ -135,7 +135,29 @@ public sealed class CliTelemetryTests
     {
         var args = commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
-        Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), CliTelemetry.Deadline(args));
+        Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), CliTelemetry.Deadline(args, _ => null));
+    }
+
+    // cli#282: the standard variable sets the exit deadline of every process but a hook, whose 300 ms is a promise.
+    [Theory]
+    [InlineData("sessions push", "15000", 15000)]
+    [InlineData("mcp", "750", 750)]
+    [InlineData("sessions push --session /t.jsonl --throttle 30", " 8000 ", 8000)]
+    [InlineData("agents push --from-hook --personal-only", "12000", 12000)]
+    [InlineData("capture --hook Stop", "15000", 300)]
+    [InlineData("sessions push", "0", 2000)]
+    [InlineData("sessions push", "-5", 2000)]
+    [InlineData("sessions push", "1.5", 2000)]
+    [InlineData("sessions push", "10s", 2000)]
+    [InlineData("mcp", "", 5000)]
+    [InlineData("mcp", "99999999999", 5000)]
+    public void The_otlp_timeout_variable_sets_the_deadline_of_every_process_but_a_hook(string commandLine, string value, int milliseconds)
+    {
+        var args = commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        var deadline = CliTelemetry.Deadline(args, name => name == "OTEL_EXPORTER_OTLP_TIMEOUT" ? value : null);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), deadline);
     }
 
     [Fact]

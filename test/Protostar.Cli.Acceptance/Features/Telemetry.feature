@@ -68,6 +68,16 @@ Feature: Each command is one trace, and costs nothing when telemetry is off
     And it finished within 3 seconds
     And the output and exit code are the same as with telemetry off
 
+  # cli#282: with no OTEL_EXPORTER_OTLP_TIMEOUT a command waits its default 2 s for a collector that never answers, then
+  # drops the export: not the 15 s the scenarios with a receiver allow, nor the SDK's own 10 s.
+  Scenario: A command gives up on a collector that never answers at its default deadline
+    Given a command's 2 s flush deadline can be timed on this machine
+    And an OTLP endpoint that never answers
+    When I time protostar with "memory list --local --harness-home {harnessHome}"
+    Then the exit code is 0
+    And it ran for at least 2 seconds
+    And it finished within 6 seconds
+
   # cli#296. A hook's background push exits 0 whatever happened, so a harness session is never failed over a backup,
   # and its standard output goes nowhere; its root span and a warning log record are where the failure shows.
   Scenario: A hook's session push that the registry answers 500 exits 0, prints nothing, and its trace says it failed

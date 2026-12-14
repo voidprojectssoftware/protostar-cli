@@ -117,7 +117,7 @@ Feature: protostar telemetry shows, saves and tests where telemetry goes
       And the receiver was sent the header "x-api-key" with "SETTING-CANARY"
       And the receiver was never sent the header "x-from-variable"
 
-    Scenario: A hook with no OTEL variables sends its span to the saved endpoint
+    Scenario: A hook with no OTEL endpoint variable sends its span to the saved endpoint
       Given a hook's 300 ms flush deadline can be met on this machine
       And an OTLP receiver that no variable names
       And its config file holds '{ "telemetry": { "endpoint": "{otlp}" } }'
