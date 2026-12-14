@@ -86,7 +86,10 @@ internal static class TelemetryPipeline
     /// answer, so once it is answered the connection is back in the pool, open, for the flush at exit.
     /// </para>
     /// <para>
-    /// False when the connection is refused, unreachable or reset, or nothing comes back within the deadline (the clients' timeout).
+    /// False when the connection is refused, unreachable or reset. A collector that has not answered yet leaves it
+    /// pending, with no timeout of its own, so the exit waits for it as the session's <c>Dispose</c> says:
+    /// on a loaded Windows runner the connection alone was made 300 to 650 ms after it was asked, and a probe that gave up at the
+    /// deadline made the hook drop a span the collector was about to take (cli#302). The process's exit ends it.
     /// Only for a hook, and only with <c>http/protobuf</c>; otherwise there is no question, and the process waits its whole
     /// deadline at exit.
     /// </para>
@@ -97,6 +100,7 @@ internal static class TelemetryPipeline
         {
             Diag302.Mark("probe-running");
             using var http = connections.Client();
+            http.Timeout = Timeout.InfiniteTimeSpan;
             using var request = new HttpRequestMessage(HttpMethod.Post, SignalEndpoint(endpoint.Endpoint, OtlpExportProtocol.HttpProtobuf, "v1/traces"))
             {
                 Content = new ByteArrayContent([]),

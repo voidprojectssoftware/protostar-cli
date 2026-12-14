@@ -89,6 +89,26 @@ public sealed class OtlpConnectionsTests
         Assert.Equal(1, pool.Disposed);
     }
 
+    [Fact]
+    public async Task A_collector_slow_to_answer_the_probe_still_gets_the_span_when_it_answers_within_half_a_deadline_of_exit()
+    {
+        // cli#302: on a loaded Windows runner the probe's connection was made 300 to 650 ms after it was asked. A probe
+        // that gave up at the deadline counted the collector as gone, and the hook dropped its span at exit.
+        var deadline = TimeSpan.FromSeconds(1);
+        await using var receiver = await Receiver.Start(answerTheProbeAfter: TimeSpan.FromMilliseconds(1300));
+        var started = Stopwatch.StartNew();
+        var session = TelemetryPipeline.Start(new TelemetryEndpoint(receiver.Url, false), deadline, hasRoot: true, isHook: true,
+            OtlpExportProtocol.HttpProtobuf, new OtlpConnections(deadline));
+        session.Begin();
+        session.Ended(0);
+
+        // Exit after the deadline from start-up, before the probe is answered: half a deadline from here is still left.
+        await Task.Delay(TimeSpan.FromMilliseconds(1100) - started.Elapsed);
+        session.Dispose();
+
+        Assert.Contains(receiver.Requests, r => r.Path == "/v1/traces" && r.Bytes > 0);
+    }
+
     // Counts how many times it is disposed, passing requests on to a real pool when it has one.
     private sealed class CountingHandler : DelegatingHandler
     {
@@ -115,6 +135,7 @@ public sealed class OtlpConnectionsTests
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _stop = new();
         private readonly ConcurrentQueue<(string Path, int Bytes)> _requests = new();
+        private TimeSpan _answerTheProbeAfter;
         private int _connections;
 
         public Uri Url => new($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
@@ -123,9 +144,10 @@ public sealed class OtlpConnectionsTests
 
         public IReadOnlyCollection<(string Path, int Bytes)> Requests => _requests.ToArray();
 
-        public static Task<Receiver> Start()
+        /// <param name="answerTheProbeAfter">How long to hold the answer to an empty export (the probe).</param>
+        public static Task<Receiver> Start(TimeSpan answerTheProbeAfter = default)
         {
-            var receiver = new Receiver();
+            var receiver = new Receiver { _answerTheProbeAfter = answerTheProbeAfter };
             receiver._listener.Start();
             _ = receiver.Accept();
             return Task.FromResult(receiver);
@@ -203,6 +225,8 @@ public sealed class OtlpConnectionsTests
                     }
 
                     buffer.RemoveRange(0, length);
+                    if (length == 0 && _answerTheProbeAfter > TimeSpan.Zero)
+                        await Task.Delay(_answerTheProbeAfter, _stop.Token);
                     _requests.Enqueue((path, length));
                     await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), _stop.Token);
                 }
