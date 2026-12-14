@@ -1,5 +1,6 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -45,6 +46,16 @@ internal interface ISyncSteps
 
     /// <summary>Pushes this machine's memory, then pulls the registry's, as <c>memories push</c> and <c>memories pull</c> do.</summary>
     Task<SetupStepResult> MemoryAsync(SyncScope scope, CancellationToken cancellationToken);
+
+    /// <summary>Applies the configuration the cluster carries, as <c>configs pull NAME</c> does: a preview, then <paramref name="ask"/>, then the writes.</summary>
+    /// <param name="scope">Where to apply it.</param>
+    /// <param name="cluster">The cluster's name, for the report.</param>
+    /// <param name="configuration">The configuration the cluster carries.</param>
+    /// <param name="ask">Shows the plan and answers it; called only when something would be written.</param>
+    /// <param name="cancellationToken">Cancels the planning.</param>
+    /// <remarks>Never with <c>--force</c>: an entry changed here and in the configuration is left for the person.</remarks>
+    Task<SetupStepResult> ConfigurationAsync(
+        SyncScope scope, string cluster, RemoteClusterMember configuration, Func<PullPlan, PullAnswer> ask, CancellationToken cancellationToken);
 }
 
 /// <summary>Production <see cref="ISyncSteps"/>.</summary>
@@ -55,15 +66,17 @@ internal sealed class SyncSteps : ISyncSteps
     private readonly IAgentPushService _agentPush;
     private readonly IAgentPullService _agentPull;
     private readonly IMemorySyncService _memory;
+    private readonly IConfigurationService _configurations;
 
     public SyncSteps(ISkillPushService skillPush, ISkillPullService skillPull, IAgentPushService agentPush, IAgentPullService agentPull,
-        IMemorySyncService memory)
+        IMemorySyncService memory, IConfigurationService configurations)
     {
         _skillPush = skillPush;
         _skillPull = skillPull;
         _agentPush = agentPush;
         _agentPull = agentPull;
         _memory = memory;
+        _configurations = configurations;
     }
 
     // Push before pull, so a skill changed here is backed up before the pull compares it: otherwise the pull would
@@ -174,6 +187,37 @@ internal sealed class SyncSteps : ISyncSteps
 
     private static bool Handled(bool elsewhere, string? project, FoundCheckout checkout) =>
         elsewhere && string.Equals(project, checkout.ProjectName, StringComparison.Ordinal);
+
+    /// <inheritdoc />
+    public async Task<SetupStepResult> ConfigurationAsync(
+        SyncScope scope, string cluster, RemoteClusterMember configuration, Func<PullPlan, PullAnswer> ask, CancellationToken cancellationToken)
+    {
+        var result = new ClusterConfigurationResult(cluster, configuration.Name)
+        {
+            Planned = await _configurations.PlanPullAsync(scope.Registry, scope.HarnessHome, ConfigSide.Named(configuration.Name), cancellationToken),
+        };
+        SetupStepResult Step(SetupOutcome outcome, SetupSkip skip = SetupSkip.None) =>
+            WithDecisions(new SetupStepResult(SetupStep.ClusterConfiguration, outcome, skip) { ClusterConfiguration = result });
+
+        if (result.Planned.Value is not { } plan)
+            return Step(SetupOutcome.Failed);
+        if (plan.Chosen(force: false, flagged: true).Count == 0)
+            return Step(SetupOutcome.AlreadyDone);
+
+        result = result with { Answer = ask(plan) };
+        switch (result.Answer)
+        {
+            case PullAnswer.NoTerminal:
+                return Step(SetupOutcome.NeedsDecision);
+            case PullAnswer.Declined:
+                return Step(SetupOutcome.Skipped, SetupSkip.Declined);
+        }
+
+        result = result with { Pulled = _configurations.ApplyPull(plan, force: false, flagged: result.Answer == PullAnswer.Write) };
+        return Step(result.Pulled.Outcomes.Any(o => !o.Done) ? SetupOutcome.Failed
+            : result.Pulled.Outcomes.Count > 0 ? SetupOutcome.Done
+            : SetupOutcome.AlreadyDone);
+    }
 
     // A choice still open never reads as finished; a failure stays a failure.
     private static SetupStepResult WithDecisions(SetupStepResult step) =>

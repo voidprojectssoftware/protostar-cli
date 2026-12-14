@@ -1,3 +1,6 @@
+| `-y`, `--yes` | Apply the cluster's configuration without asking, after its preview. Needed when input is not a terminal. |
+| The cluster's configuration | Applied last, as [`configs pull NAME`](#protostar-configs) applies it: the preview, then one question. See below. |
+| `configuration:NAME` | A [named configuration](#protostar-configs), by its name or its id. A cluster carries at most one, and `sync` applies it. |
 ---
 sidebar_position: 1
 title: Command reference
@@ -161,6 +164,27 @@ the cluster: from everything, or from another cluster.
   run `protostar sync OTHER` or `protostar sync --all`.
 - The choice is per registry and per machine. Commands you name items to, such as `skills push` and `agents pull`, are
   not limited by it.
+
+#### A cluster's configuration
+
+When the cluster carries a [named configuration](#protostar-configs), `sync` applies it after skills, agents and memory,
+exactly as `protostar configs pull NAME` would: it shows what would change, then asks once. Plain `sync` with no cluster
+never applies a configuration, and the capture hooks never do.
+
+- **Nothing to change:** the step is done, and nothing is asked.
+- **`--yes`:** applied without asking, after the preview. This is how a container syncs.
+- **No terminal and no `--yes`:** nothing is written. The summary names the change as a decision with the commands that
+  settle it, and `sync` exits `1`.
+- **A conflict** (changed here and in the configuration since the last apply) is never forced. It is left as it is here,
+  and the summary gives `protostar configs pull NAME --force`.
+- Secret values stay this machine's. One the configuration names and this machine lacks is listed for
+  `protostar configs secrets`. Protostar's own hooks in `settings.json` are never touched.
+- A configuration renamed in the registry stays in the cluster and is applied under its new name; this machine's record of
+  what it applied follows it, since it is kept by id. One deleted from the registry, or taken out of the cluster, is
+  named once as taken out: what it wrote here stays, and nothing more is applied.
+- With a read-only access token the configuration is still applied: applying only reads the registry.
+
+`setup` does the same on a machine that keeps to a cluster, just before it backs up this machine's setup (so the backup holds what was applied), and its `--yes` also answers this question. With `sync --json` nothing is previewed or asked: `--yes` applies, and without it nothing is written and the summary's `decisions` say so.
 
 | Argument or option | Description |
 |---|---|
@@ -1514,7 +1538,7 @@ $ protostar machines
 
 ## `protostar clusters`
 
-Group some of your skills, agents and projects under a name, so a machine syncs only those: `protostar sync NAME`
+Group some of your skills, agents and projects, and at most one named configuration, under a name, so a machine syncs only those: `protostar sync NAME`
 makes the machine keep to the cluster from then on, and `protostar sync --all` goes back to everything. A cluster holds references: a member that is renamed
 stays in, and one that is deleted from the registry drops out. A new item that takes a deleted one's name does not join,
 and neither does one restored with `push --force`. A cluster cannot contain another cluster.
@@ -1576,6 +1600,20 @@ Run the one you mean:
 
 A project brings its own skills, agents and memory, so one of its skills or agents cannot be added by itself. The command
 says which project to add. Either every item is added or none is. Adding one that is already in the cluster is not an error.
+
+A cluster carries one configuration. Adding a second is refused, naming the one it has, with the two commands that
+replace it:
+
+```console
+$ protostar clusters add containers configuration:work
+The cluster 'containers' carries the configuration 'global', and a cluster carries only one. Remove 'global' from it first to carry 'work' instead. Nothing changed.
+A cluster carries one configuration. To carry work instead of global:
+  protostar clusters remove containers configuration:global
+  protostar clusters add containers configuration:work
+```
+
+It needs a registry that lists the `cluster-configurations` capability; an older one is refused by name before anything
+is sent.
 
 ### `protostar clusters remove <NAME> <ITEM...>`
 

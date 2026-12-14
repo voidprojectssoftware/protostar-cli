@@ -1,5 +1,6 @@
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Setup;
@@ -9,15 +10,18 @@ namespace Protostar.Cli.Sync;
 /// <summary>Brings this machine level with the registry: pushes, then pulls, skills, agents and memory.</summary>
 /// <remarks>
 /// Backs <c>protostar sync</c>. It runs the same <see cref="ISyncSteps"/> as <c>protostar setup</c>, and nothing else: it
-/// does not sign in, install hooks, register the MCP server or back up sessions. Harness configuration joins it once
-/// epic E4 exists, as one more step after memory.
+/// does not sign in, install hooks, register the MCP server or back up sessions. When the cluster it keeps to carries a
+/// configuration, applying it is one more step after memory.
 /// </remarks>
 internal interface ISyncService
 {
     /// <summary>Checks the stored session, settles the cluster, then runs the skills, agents and memory steps in that order, reporting each as it finishes.</summary>
     /// <remarks>Every step runs even when an earlier one failed, so a registry that drops mid-run, or a refusal, is named without hiding the rest.</remarks>
     /// <param name="stepStarted">Told the cluster (<see cref="SetupStep.Cluster"/>) and each step as it begins.</param>
-    Task<SyncResult> RunAsync(SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken, Action<SetupStep>? stepStarted = null);
+    /// <param name="confirmConfiguration">Shows the plan for the cluster's configuration and answers it; <c>null</c> writes nothing, as without a terminal.</param>
+    Task<SyncResult> RunAsync(
+        SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken, Action<SetupStep>? stepStarted = null,
+        Func<PullPlan, PullAnswer>? confirmConfiguration = null);
 }
 
 /// <summary>Why a sync did not run its steps.</summary>
@@ -95,7 +99,9 @@ internal sealed class SyncService : ISyncService
     }
 
     /// <inheritdoc />
-    public async Task<SyncResult> RunAsync(SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken, Action<SetupStep>? stepStarted = null)
+    public async Task<SyncResult> RunAsync(
+        SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken, Action<SetupStep>? stepStarted = null,
+        Func<PullPlan, PullAnswer>? confirmConfiguration = null)
     {
         Uri registry;
         try
@@ -137,6 +143,15 @@ internal sealed class SyncService : ISyncService
             var result = await run(scope, cancellationToken);
             steps.Add(result);
             stepFinished(result);
+        }
+
+        // Last, and only with a cluster that carries one: plain sync never applies a configuration (registry ADR 0004).
+        if (cluster is { Configuration: { } configuration, Report: { } kept })
+        {
+            stepStarted?.Invoke(SetupStep.ClusterConfiguration);
+            var applied = await _steps.ConfigurationAsync(scope, kept.Name, configuration, confirmConfiguration ?? (_ => PullAnswer.NoTerminal), cancellationToken);
+            steps.Add(applied);
+            stepFinished(applied);
         }
         return new SyncResult(registry, SyncStop.None, null, steps)
         {

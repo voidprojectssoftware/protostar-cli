@@ -37,6 +37,8 @@ public sealed class SetupServiceTests
     private readonly FakeClusterChoice _clusters = new();
     private readonly FakeCheckouts _checkouts = new();
     private readonly FakeConfiguration _configuration = new();
+    private readonly FakeConfigurations _configurations = new();
+    private Protostar.Cli.Sync.PullAnswer _configurationAnswer = Protostar.Cli.Sync.PullAnswer.NoTerminal;
     private readonly List<string> _calls = [];
     private readonly List<SetupStepResult> _reported = [];
     private bool _answer;
@@ -563,6 +565,34 @@ public sealed class SetupServiceTests
         Assert.Equal([SetupStep.Memory, SetupStep.Cluster], result.Steps.Skip(4).Take(2).Select(s => s.Step));
         Assert.Contains("keep to the cluster laptop", StepText(SetupStep.Cluster, summaryFollows: false));
         Assert.Contains("`protostar clusters add laptop skill:fresh`", StepText(SetupStep.Cluster, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task Setup_applies_its_clusters_configuration_after_memory_and_without_a_terminal_leaves_it_as_a_decision()
+    {
+        _clusters.Report = new ClusterReport("containers");
+        _clusters.Configuration = new Protostar.Cli.Registry.RemoteClusterMember(Guid.NewGuid(), "global");
+        _configurations.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+
+        var result = await Run(yes: false);
+
+        var step = result.Steps.Single(s => s.Step == SetupStep.ClusterConfiguration);
+        Assert.Equal(SetupOutcome.NeedsDecision, step.Outcome);
+        Assert.Empty(_configurations.Applied);
+        Assert.Equal([SetupStep.ClusterConfiguration, SetupStep.Configuration], result.Steps.Select(s => s.Step).Where(s => s is SetupStep.ClusterConfiguration or SetupStep.Configuration));
+        Assert.Contains("1 configuration choice needs a decision", string.Join('\n', SetupPresenter.Closing(result).Lines));
+        Assert.Contains("protostar configs pull global --yes", StepText(SetupStep.ClusterConfiguration, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task Setup_without_a_clusters_configuration_applies_none()
+    {
+        _configurations.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+
+        var result = await Run(yes: true);
+
+        Assert.Empty(_configurations.Planned);
+        Assert.DoesNotContain(result.Steps, s => s.Step == SetupStep.ClusterConfiguration);
     }
 
     // ── protostar sync: the same steps, without sign-in, hooks, MCP or sessions ───────
@@ -1132,6 +1162,27 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
+    public async Task The_configuration_the_cluster_carries_is_applied_and_not_left_to_choose()
+    {
+        _clusters.Report = new ClusterReport("containers");
+        _clusters.Configuration = new Protostar.Cli.Registry.RemoteClusterMember(Guid.NewGuid(), "global");
+        _configurations.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+        _configuration.Named!.Add(new RemoteConfiguration(Guid.NewGuid(), "global", "claude-code", 2, 1, "h", 9, 80, DateTimeOffset.UtcNow));
+        _configuration.Named!.Add(new RemoteConfiguration(Guid.NewGuid(), "work", "claude-code", 1, 1, "h", 9, 80, DateTimeOffset.UtcNow));
+        _configurationAnswer = Protostar.Cli.Sync.PullAnswer.Write;
+
+        var result = await Run(yes: true);
+
+        Assert.Equal(SetupOutcome.Done, result.Steps.Single(s => s.Step == SetupStep.ClusterConfiguration).Outcome);
+        var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.Contains("In the registry: the configuration work.", text);
+        Assert.Contains("Setup applies only the configuration your cluster carries (global)", text);
+        var closing = Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result));
+        Assert.Contains("the configuration global from the registry.", closing);
+        Assert.Contains("1 configuration in the registry, which setup never applies for you", closing);
+    }
+
+    [Fact]
     public async Task A_named_configuration_is_named_first_and_is_the_example_to_pull()
     {
         _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "vm-dev-01", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
@@ -1245,7 +1296,7 @@ public sealed class SetupServiceTests
         return await service.RunAsync(request, Interaction(), CancellationToken.None);
     }
 
-    private SyncSteps Steps() => new(_push, _skills, _agentPush, _agentPull, _memory);
+    private SyncSteps Steps() => new(_push, _skills, _agentPush, _agentPull, _memory, _configurations);
 
     private SetupInteraction Interaction() => new(
         _reported.Add,
@@ -1254,7 +1305,10 @@ public sealed class SetupServiceTests
             _asked++;
             return _answer;
         },
-        (_, sync) => sync(null));
+        (_, sync) => sync(null))
+    {
+        ConfirmConfiguration = _ => _configurationAnswer,
+    };
 
     // ── fakes ─────────────────────────────────────────────────────────────────────
 

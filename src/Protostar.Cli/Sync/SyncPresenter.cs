@@ -69,7 +69,8 @@ internal static class SyncPresenter
         var down = Items(
             steps.Sum(s => s.Skills?.Entries.Count(e => e.Status is SkillPullStatus.Installed or SkillPullStatus.Updated or SkillPullStatus.FollowedRename) ?? 0),
             steps.Sum(s => s.AgentPull?.Entries.Count(e => e.Status is AgentPullStatus.Installed or AgentPullStatus.Updated or AgentPullStatus.FollowedRename) ?? 0),
-            steps.Sum(s => (s.MemoryPull?.Written ?? 0) + (s.MemoryPull?.Updated ?? 0)));
+            steps.Sum(s => (s.MemoryPull?.Written ?? 0) + (s.MemoryPull?.Updated ?? 0)),
+            steps.Sum(s => s.ClusterConfiguration?.Pulled?.Outcomes.Count(o => o.Done) ?? 0));
         var failed = steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => s.Step.ToString()).ToList();
         var decisionCount = steps.Sum(s => s.Decisions);
         var notBackedUp = result.NotBackedUp;
@@ -151,9 +152,12 @@ internal static class SyncPresenter
         var lines = new List<string>();
         foreach (var step in steps.Where(s => s.Outcome == SetupOutcome.Skipped))
         {
-            lines.Add($"{step.Step}: " + (step.Skip == SetupSkip.RegistryTooOld
-                ? "the registry does not support them yet."
-                : "no supported harness was found on this machine."));
+            lines.Add($"{(step.Step == SetupStep.ClusterConfiguration ? "Configuration" : step.Step)}: " + step.Skip switch
+            {
+                SetupSkip.RegistryTooOld => "the registry does not support them yet.",
+                SetupSkip.Declined => $"you chose not to apply {Markup.Escape(step.ClusterConfiguration?.Configuration ?? "the configuration")}, so it was not written.",
+                _ => "no supported harness was found on this machine.",
+            });
         }
 
         foreach (var push in steps.Select(s => s.MemoryPush).OfType<MemoryPushResult>())
@@ -180,11 +184,11 @@ internal static class SyncPresenter
     private static string Them(string items) => items.StartsWith("1 ", StringComparison.Ordinal) && !items.Contains(" and ", StringComparison.Ordinal) ? "it" : "them";
 
     // "1 skill, 2 agents and 3 memory files", or null when all are zero.
-    private static string? Items(int skills, int agents, int memoryFiles)
+    private static string? Items(int skills, int agents, int memoryFiles, int configurationEntries = 0)
     {
-        var parts = new[] { (skills, "skill"), (agents, "agent"), (memoryFiles, "memory file") }
+        var parts = new[] { (skills, "skill", "skills"), (agents, "agent", "agents"), (memoryFiles, "memory file", "memory files"), (configurationEntries, "configuration entry", "configuration entries") }
             .Where(p => p.Item1 > 0)
-            .Select(p => p.Item1 == 1 ? $"1 {p.Item2}" : $"{p.Item1} {p.Item2}s")
+            .Select(p => p.Item1 == 1 ? $"1 {p.Item2}" : $"{p.Item1} {p.Item3}")
             .ToList();
         return parts.Count switch
         {

@@ -13,6 +13,7 @@ using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Skills;
+using Protostar.Cli.Sync;
 using Spectre.Console;
 
 namespace Protostar.Cli.Setup;
@@ -59,6 +60,7 @@ internal static class SetupPresenter
         SetupStep.Skills => $"Syncing skills with {registry} (1 of 3)",
         SetupStep.Agents => $"Syncing agents with {registry} (2 of 3)",
         SetupStep.Memory => $"Syncing memory with {registry} (3 of 3)",
+        SetupStep.ClusterConfiguration => $"Comparing this machine with its cluster's configuration on {registry}",
         SetupStep.Configuration => $"Backing up this machine's setup to {registry}",
         SetupStep.Mcp => "Registering the MCP server with Claude Code",
         _ => "Looking for sessions to back up",
@@ -98,8 +100,8 @@ internal static class SetupPresenter
     {
         var failed = result.Steps.Count(s => s.Outcome == SetupOutcome.Failed);
         var skipped = result.Steps.Count(s => s.Outcome == SetupOutcome.Skipped && !Expected(s.Skip));
-        var decisions = result.SkillDecisions + result.AgentDecisions + result.MemoryDecisions;
-        var (needDecision, where, says) = Decisions(result.SkillDecisions, result.AgentDecisions, result.MemoryDecisions);
+        var decisions = result.SkillDecisions + result.AgentDecisions + result.MemoryDecisions + result.ConfigurationDecisions;
+        var (needDecision, where, says) = Decisions(result.SkillDecisions, result.AgentDecisions, result.MemoryDecisions, result.ConfigurationDecisions);
         var alsoDecisions = decisions > 0 ? $" [{Theme.Warn}]{needDecision}[/]; the {where} {says} how to settle {(decisions == 1 ? "it" : "each")}." : "";
         string[] after = [.. Untracked(result), NowAndLeft(result)];
         if (failed + skipped + decisions == 0)
@@ -155,6 +157,8 @@ internal static class SetupPresenter
             have.Add(Count(agents, "agent"));
         if (memory.Count > 0)
             have.Add($"the memory of {JoinAnd(memory.Select(m => $"[{Theme.Accent}]{Markup.Escape(m)}[/]"))}");
+        if (result.Steps.FirstOrDefault(s => s.Step == SetupStep.ClusterConfiguration && s.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone)?.ClusterConfiguration is { } applied)
+            have.Add($"the configuration [{Theme.Accent}]{Markup.Escape(applied.Configuration)}[/]");
         var now = have.Count == 0 ? "Nothing from the registry is on this machine yet." : $"On this machine now: {JoinAnd(have)} from the registry.";
 
         var left = new List<string>();
@@ -169,8 +173,9 @@ internal static class SetupPresenter
             left.Add("nothing was backed up from here (the access token is read-only)");
         if (result.Steps.SelectMany(s => s.MemoryPull?.NotHere ?? []).Count() is var absent and > 0)
             left.Add($"the memory of {Count(absent, "project")} with no checkout here");
+        var carried = result.Steps.Select(s => s.CarriedConfiguration).FirstOrDefault(c => c is not null);
         if (result.Steps.Select(s => s.OtherSetups?.Value).OfType<ConfigListing>().FirstOrDefault() is { } listing &&
-            Theme.Counts((Named(listing).Count, Named(listing).Count == 1 ? "configuration" : "configurations", null),
+            Theme.Counts((Named(listing, carried).Count, Named(listing, carried).Count == 1 ? "configuration" : "configurations", null),
                 (listing.Snapshots.Count, listing.Snapshots.Count == 1 ? "other machine's setup" : "other machines' setups", null)) is { } setups)
             left.Add($"{setups} in the registry, which setup never applies for you");
         return left.Count == 0 ? $"{now} Nothing was left." : $"{now} Left: {string.Join("; ", left)}.";
@@ -186,6 +191,7 @@ internal static class SetupPresenter
         SetupStep.Skills => "skills",
         SetupStep.Agents => "agents",
         SetupStep.Memory => "memory",
+        SetupStep.ClusterConfiguration => "the cluster's configuration",
         SetupStep.Configuration => "the backup of this machine's setup",
         SetupStep.Mcp => "the MCP server",
         _ => "the session backup",
@@ -205,7 +211,9 @@ internal static class SetupPresenter
         _ => null,
     };
 
-    private static IReadOnlyList<RemoteConfiguration> Named(ConfigListing listing) => listing.Configurations?.Configurations ?? [];
+    // The configurations left for the person to choose: all but the one the cluster carries, which setup applies itself.
+    private static IReadOnlyList<RemoteConfiguration> Named(ConfigListing listing, string? carried = null) =>
+        [.. (listing.Configurations?.Configurations ?? []).Where(c => !string.Equals(c.Name, carried, StringComparison.Ordinal))];
 
     private static string JoinAnd(IEnumerable<string> items)
     {
@@ -225,9 +233,12 @@ internal static class SetupPresenter
     private static bool Expected(SetupSkip skip) => skip is SetupSkip.ReadOnlyToken or SetupSkip.NoCheckouts;
 
     // "1 skill needs a decision" / "2 agents need a decision" / "1 skill and 1 memory file need a decision", and which steps say how.
-    internal static (string Need, string Where, string Says) Decisions(int skills, int agents, int memory)
+    internal static (string Need, string Where, string Says) Decisions(int skills, int agents, int memory, int configuration = 0)
     {
-        var parts = new List<(int N, string Noun, string Step)> { (skills, "skill", "Skills"), (agents, "agent", "Agents"), (memory, "memory file", "Memory") }
+        var parts = new List<(int N, string Noun, string Step)>
+            {
+                (skills, "skill", "Skills"), (agents, "agent", "Agents"), (memory, "memory file", "Memory"), (configuration, "configuration choice", "Configuration"),
+            }
             .Where(p => p.N > 0).ToList();
         var total = parts.Sum(p => p.N);
         string Join(IEnumerable<string> items)
@@ -286,6 +297,7 @@ internal static class SetupPresenter
             SetupStep.Memory => Memory(step, catalog, summaryFollows),
             SetupStep.Checkouts => Checkouts(step),
             SetupStep.Configuration => Configuration(step, catalog),
+            SetupStep.ClusterConfiguration => ClusterConfiguration(step, catalog, summaryFollows),
             SetupStep.Mcp => Mcp(step),
             _ => Sessions(step, catalog, pushCommand),
         };
@@ -304,6 +316,7 @@ internal static class SetupPresenter
         SetupStep.Skills => "Skills",
         SetupStep.Agents => "Agents",
         SetupStep.Memory => "Memory",
+        SetupStep.ClusterConfiguration => "Cluster configuration",
         SetupStep.Configuration => "Configuration",
         SetupStep.Mcp => "MCP server",
         _ => "Sessions",
@@ -348,10 +361,12 @@ internal static class SetupPresenter
             var p => $"This machine's Claude Code setup is backed up (version {p.Version}).",
         };
         var listing = others!.Value!;
-        var named = Named(listing);
+        var named = Named(listing, step.CarriedConfiguration);
         var machines = listing.Snapshots;
         if (named.Count + machines.Count == 0)
-            return [$"{backedUp} No configuration and no other machine's setup is in the registry yet."];
+            return [step.CarriedConfiguration is null
+                ? $"{backedUp} No configuration and no other machine's setup is in the registry yet."
+                : $"{backedUp} No other configuration and no other machine's setup is in the registry."];
 
         string Names(IEnumerable<string> names) => JoinAnd(names.Select(n => $"[{Theme.Accent}]{Markup.Escape(n)}[/]"));
         var found = new List<string>();
@@ -368,7 +383,9 @@ internal static class SetupPresenter
         return
         [
             $"{backedUp} In the registry: {string.Join("; ", found)}.",
-            $"Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:",
+            step.CarriedConfiguration is { } carried
+                ? $"Setup applies only the configuration your cluster carries ([{Theme.Accent}]{Markup.Escape(carried)}[/]); another is yours to choose. To see what one would change here, then apply it:"
+                : $"Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:",
             $"  [{Theme.Accent}]{Markup.Escape(example)}[/]",
         ];
     }
@@ -380,6 +397,7 @@ internal static class SetupPresenter
         .. step.SkillDecisions.SelectMany(d => SkillDecision(d, showHarness: false, step.SkillPush is not null).Select((l, i) => i == 0 ? $"Skill {l}" : l)),
         .. step.AgentDecisions.SelectMany(d => AgentDecision(d, step.AgentPush is not null).Select((l, i) => i == 0 ? $"Agent {l}" : l)),
         .. step.MemoryDecisions.SelectMany(MemoryDecision),
+        .. ConfigurationDecision(step.ClusterConfiguration),
     ];
 
     private static IEnumerable<string> MemoryDecision(MemoryConflict conflict) =>
@@ -477,6 +495,86 @@ internal static class SetupPresenter
         SetupSkip.NoCluster => "Needs the cluster.",
         _ => null,
     };
+
+    // What the run did with the cluster's configuration. Without one (setup on a machine that keeps to no cluster, or to one
+    // that carries none) there is nothing to say yet.
+    private static List<string> ClusterConfiguration(SetupStepResult step, IHarnessCatalog catalog, bool summaryFollows)
+    {
+        if (step.ClusterConfiguration is not { } applied)
+            return ["No cluster's configuration to apply."];
+
+        var name = $"[{Theme.Accent}]{Markup.Escape(applied.Configuration)}[/]";
+        var of = $"the configuration {name} of the cluster {ClusterPresenter.Name(applied.Cluster)}";
+        if (applied.Planned is not { Value: { } plan } planned)
+        {
+            var run = applied.Planned!;
+            var message = run.Refusal?.Title ?? SessionsPresenter.FailureMessage(run.Failure, run.Detail, run.Registry, catalog) ?? "The registry could not be asked.";
+            return [$"[{Theme.Fail}]{Markup.Escape(message)}[/] Nothing of {of} was written."];
+        }
+
+        var lines = new List<string>();
+        if (applied.Pulled is { } pulled)
+        {
+            var steps = plan.Items.ToDictionary(i => i.Key, i => i.Step, StringComparer.Ordinal);
+            var done = pulled.Outcomes.Where(o => o.Done).ToList();
+            var counts = Theme.Counts(
+                (done.Count(o => steps[o.Key] == ApplyStep.Add), "added", null),
+                (done.Count(o => steps[o.Key] is ApplyStep.Change or ApplyStep.Conflict), "changed", null),
+                (done.Count(o => steps[o.Key] == ApplyStep.Remove), "removed", null));
+            lines.Add(done.Count > 0 ? $"Applied {of}, version {plan.Version}: {counts}." : $"Nothing of {of} was applied.");
+            lines.AddRange(done.Select(o => $"  {Markup.Escape(o.Key)}"));
+            foreach (var failed in pulled.Outcomes.Where(o => !o.Done))
+            {
+                lines.Add($"[{Theme.Fail}]Not applied: {Markup.Escape(failed.Key)}: {Markup.Escape(failed.Problem ?? "")}[/]");
+                lines.AddRange(failed.Commands.Select(c => $"  To apply it by hand: {Markup.Escape(c)}"));
+            }
+
+            var untied = plan.Items.Count(i => i.Write is not null && i.Flags.Count > 0 && i.Step != ApplyStep.Conflict);
+            if (untied > 0 && !pulled.Flagged)
+                lines.Add($"{Entries(untied)} tied to its machine not written, as you chose.");
+            if (!pulled.LedgerWritten)
+                lines.Add($"[{Theme.Warn}]Could not record this apply in config-ledger.json, so the next one cannot tell what it wrote.[/]");
+        }
+        else
+        {
+            lines.Add(applied.Answer switch
+            {
+                PullAnswer.NoTerminal => $"Nothing was written: {of} would change {Entries(applied.Unasked)} here, and there was no terminal to ask on.",
+                PullAnswer.Declined => $"Nothing of {of} was written, as you chose.",
+                _ => $"This machine already has {of}, version {plan.Version}{(applied.Conflicts > 0 ? ", except where it differs here" : "")}.",
+            });
+        }
+
+        if (applied.Conflicts > 0 && summaryFollows)
+            lines.Add($"{Entries(applied.Conflicts)} changed here and in {name} since the last apply {(applied.Conflicts == 1 ? "is" : "are")} left as {(applied.Conflicts == 1 ? "it is" : "they are")} here.");
+        if (!summaryFollows)
+            lines.AddRange(ConfigurationDecision(applied));
+        if (plan.MissingSecrets.Count > 0)
+            lines.Add($"{Count(plan.MissingSecrets.Count, "secret value")} {name} names {(plan.MissingSecrets.Count == 1 ? "is" : "are")} not set here. Set them with [{Theme.Accent}]`protostar configs secrets`[/].");
+        return lines;
+    }
+
+    // What the cluster's configuration leaves to the person, each with the command that settles it.
+    private static IEnumerable<string> ConfigurationDecision(ClusterConfigurationResult? applied)
+    {
+        if (applied?.Planned?.Value is not { } plan)
+            yield break;
+
+        var name = $"[{Theme.Accent}]{Markup.Escape(applied.Configuration)}[/]";
+        var pull = ShellWord.Line($"protostar configs pull {applied.Configuration}") ?? ShellWord.Words($"protostar configs pull {applied.Configuration}");
+        if (applied.Unasked > 0)
+        {
+            yield return $"Configuration {name}: {Count(applied.Unasked, "change")} to this machine not written, as there was no terminal to ask on.";
+            yield return $"  apply it after a preview:  [{Theme.Accent}]{Markup.Escape(pull)}[/]";
+            yield return $"  apply it without asking:   [{Theme.Accent}]{Markup.Escape(pull)} --yes[/]";
+        }
+
+        if (applied.Conflicts > 0)
+        {
+            yield return $"Configuration {name}: {Entries(applied.Conflicts)} changed here and in it since the last apply.";
+            yield return $"  take the configuration's:  [{Theme.Accent}]{Markup.Escape(plan.Source.Command)}[/] [{Theme.Muted}](overwrites them here)[/]";
+        }
+    }
 
     private static List<string> Cluster(SetupStepResult step) => step.ClusterProblem is { } problem
         ? ClusterPresenter.ProblemLines(problem, "Skills, agents and memory were not synced.")
@@ -717,4 +815,6 @@ internal static class SetupPresenter
     private static string As(string? login) => login is { Length: > 0 } ? $" as [{Theme.Accent}]{Markup.Escape(login)}[/]" : string.Empty;
 
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
+
+    private static string Entries(int n) => n == 1 ? "1 entry" : $"{n} entries";
 }
