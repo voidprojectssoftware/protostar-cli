@@ -24,6 +24,8 @@ public sealed class MemorySyncTests : IDisposable
     private readonly FakeRegistry _registry = new();
     private readonly FakeLedger _ledger = new();
     private readonly FakeProjects _projects = new();
+    // The disk is searched from the fixture root only, so a fixture path such as /src/alpha never meets the real disk.
+    private readonly CountingSearch _disk;
     // Overrides _token when set.
     private SessionLookup? _session;
     private StoredToken? _token = new() { Registry = Registry, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) };
@@ -31,7 +33,11 @@ public sealed class MemorySyncTests : IDisposable
     private readonly string? _configDir = Environment.GetEnvironmentVariable("PROTOSTAR_CONFIG_DIR");
 
     // memory edit keeps the file it opens under protostar's own folder.
-    public MemorySyncTests() => Environment.SetEnvironmentVariable("PROTOSTAR_CONFIG_DIR", Path.Combine(_root, "config"));
+    public MemorySyncTests()
+    {
+        Environment.SetEnvironmentVariable("PROTOSTAR_CONFIG_DIR", Path.Combine(_root, "config"));
+        _disk = new CountingSearch(new EncodedDirectorySearch([_root], Directory.EnumerateDirectories));
+    }
 
     public void Dispose()
     {
@@ -40,7 +46,7 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     private IMemorySyncService Sut() => new MemorySyncService(
-        new FakeCatalog(_harness), new FakeTokens(() => _session ?? SessionLookups.Of(_token)), new RegistryCapabilities(_registry), _registry, _registry, _ledger, new FakeMachine(), _projects, _registry);
+        new FakeCatalog(_harness), new FakeTokens(() => _session ?? SessionLookups.Of(_token)), new RegistryCapabilities(_registry), _registry, _registry, _ledger, new FakeMachine(), _projects, _registry, _disk);
 
     private Task<MemoryPushResult> Push(string? sessionPath = null) =>
         Sut().PushAsync(new MemoryPushRequest(Registry, _root, sessionPath), CancellationToken.None);
@@ -179,7 +185,9 @@ public sealed class MemorySyncTests : IDisposable
         var result = await Push();
 
         Assert.Equal(["MEMORY.md"], Assert.Single(_registry.Pushes).Files);
-        Assert.Equal(Path.GetFileName(worktree), Assert.Single(result.Skipped).Folder);
+        var skipped = Assert.Single(result.Skipped);
+        Assert.Equal(Path.GetFileName(worktree), skipped.Folder);
+        Assert.True(skipped.Shared);
     }
 
     [Fact]
@@ -419,6 +427,155 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Equal(_harness.ProjectFolderName("/src/lost"), Assert.Single(result.Skipped).Folder);
     }
 
+    // ── a memory folder whose transcripts were cleaned up (cli#218) ──────────────────
+
+    [Fact]
+    public async Task A_memory_folder_with_no_transcript_is_backed_up_under_the_one_checkout_on_disk_named_like_it()
+    {
+        var repo = Checkout(Path.Combine("x", "my-repo"));
+        _projects.Worktree(repo, main: repo);
+        Memory(Project(repo, cwd: null), "MEMORY.md", "index");
+
+        var result = await Push();
+
+        Assert.Empty(result.Skipped);
+        Assert.Equal((repo, 1), (Assert.Single(result.Folders).Directory, result.Folders[0].Uploaded));
+        Assert.Equal(repo, Assert.Single(_registry.Pushes).Facts.WorkingDirectory);
+    }
+
+    [Fact]
+    public async Task A_memory_folder_whose_name_fits_two_directories_on_disk_is_skipped_naming_both()
+    {
+        var dashed = Checkout(Path.Combine("x", "my-repo"));
+        var nested = Checkout(Path.Combine("x", "my", "repo"));
+        Memory(Project(dashed, cwd: null), "MEMORY.md", "index");
+
+        var result = await Push();
+
+        Assert.Empty(_registry.Pushes);
+        var skipped = Assert.Single(result.Skipped);
+        Assert.False(skipped.Shared);
+        Assert.Equal($"Its name fits both {dashed} and {nested}, so its project is unknown.", skipped.Reason);
+    }
+
+    [Fact]
+    public async Task A_memory_folder_no_directory_on_disk_is_named_like_keeps_the_reason_it_had()
+    {
+        Memory(Project(Path.Combine(_root, "checkouts", "gone"), cwd: null), "MEMORY.md", "index");
+
+        var result = await Push();
+
+        Assert.Equal("No transcript records the folder it belongs to, so its project is unknown.", Assert.Single(result.Skipped).Reason);
+        Assert.Equal(1, _disk.Searches);
+    }
+
+    [Fact]
+    public async Task A_folder_pushed_once_keeps_resolving_from_the_ledger_after_its_transcripts_are_deleted()
+    {
+        var repo = Checkout("kept");
+        _projects.Worktree(repo, main: repo);
+        var folder = Project(repo, repo);
+        Memory(folder, "MEMORY.md", "index");
+        await Push();
+        Assert.Equal(0, _disk.Searches);
+
+        File.Delete(Transcript(folder));
+        File.WriteAllText(MemoryFile(repo, "MEMORY.md"), "index, edited");
+        var result = await Push();
+
+        Assert.Empty(result.Skipped);
+        Assert.Equal((repo, 1), (Assert.Single(result.Folders).Directory, result.Folders[0].Uploaded));
+        Assert.Equal(2, _registry.Versions(repo, "MEMORY.md"));
+        Assert.Equal(0, _disk.Searches);
+    }
+
+    [Fact]
+    public async Task A_folder_already_up_to_date_records_its_checkout_on_the_next_push()
+    {
+        var repo = Checkout("kept");
+        _projects.Worktree(repo, main: repo);
+        var folder = Project(repo, repo);
+        Memory(folder, "MEMORY.md", "index");
+        await Push();
+        _ledger.ForgetCheckouts();
+
+        await Push();
+        File.Delete(Transcript(folder));
+        var status = Sut().Status(Registry, _root);
+
+        Assert.Equal(repo, Assert.Single(status.Folders).Directory);
+        Assert.Equal(0, _disk.Searches);
+    }
+
+    [Fact]
+    public async Task A_worktrees_own_folder_records_no_checkout_it_could_never_be_found_by()
+    {
+        var main = Checkout("main");
+        var worktree = Checkout("main-wt");
+        _projects.Worktree(worktree, main: main);
+        var folder = Project(worktree, worktree);
+        Memory(folder, "MEMORY.md", "index");
+
+        await Push();
+
+        Assert.Null(_ledger.Checkout(new Uri(Registry), Path.Combine(folder, "memory")));
+    }
+
+    [Fact]
+    public async Task A_hooks_push_never_searches_the_disk()
+    {
+        var repo = Checkout("hooked");
+        _projects.Worktree(repo, main: repo);
+        var folder = Project(repo, repo);
+        Memory(folder, "MEMORY.md", "index");
+        Memory(Project(Checkout("orphan"), cwd: null), "MEMORY.md", "orphan");
+
+        await Push(sessionPath: Transcript(folder));
+
+        Assert.Equal(0, _disk.Searches);
+    }
+
+    [Fact]
+    public async Task Status_text_names_no_worktree_folder_and_counts_them_on_one_line()
+    {
+        _projects.Worktree("/src/beta-wt", main: "/src/beta");
+        _projects.Worktree("/src/beta", main: "/src/beta");
+        Memory(Project("/src/beta", "/src/beta"), "MEMORY.md", "beta");
+        Memory(Project("/src/beta-wt", "/src/beta-wt"), "stray.md", "stray");
+        Memory(Project("/src/lost", cwd: null), "MEMORY.md", "lost");
+        await Push();
+
+        var text = Rendered(() => MemoryPresenter.RenderStatus(Sut().Status(Registry, _root), new FakeCatalog(_harness)));
+
+        Assert.DoesNotContain("-src-beta-wt", text);
+        Assert.DoesNotContain("shares one memory folder", text);
+        Assert.Contains("Memory of 1 worktree is backed up from its main worktree's folder.", text);
+        Assert.Contains("Skipped memory folder -src-lost:", text);
+    }
+
+    private static string Rendered(Action render)
+    {
+        var output = new StringWriter();
+        var previous = Spectre.Console.AnsiConsole.Console;
+        Spectre.Console.AnsiConsole.Console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
+        {
+            Ansi = Spectre.Console.AnsiSupport.No,
+            ColorSystem = Spectre.Console.ColorSystemSupport.NoColors,
+            Out = new Spectre.Console.AnsiConsoleOutput(output),
+            Interactive = Spectre.Console.InteractionSupport.No,
+        });
+        Spectre.Console.AnsiConsole.Console.Profile.Width = 1000;
+        try
+        {
+            render();
+            return output.ToString();
+        }
+        finally
+        {
+            Spectre.Console.AnsiConsole.Console = previous;
+        }
+    }
+
     // ── a memory folder a pull wrote, and the checkout it recorded (cli#180) ──────────
 
     // A fresh checkout's memory, pulled from inside it, as `sync` does in a container: no transcript records it.
@@ -479,7 +636,8 @@ public sealed class MemorySyncTests : IDisposable
 
         Assert.Empty(_registry.Pushes);
         Assert.Empty(push.Folders);
-        Assert.Equal($"It was pulled for {here}, which is no longer that checkout, so its project is unknown.", Assert.Single(push.Skipped).Reason);
+        Assert.Equal($"It was backed up or pulled for {here}, which is no longer that checkout, so its project is unknown.", Assert.Single(push.Skipped).Reason);
+        Assert.Equal(0, _disk.Searches);
         Assert.Empty(pull.Folders);
         Assert.Equal("index, edited", File.ReadAllText(MemoryFile(here, "MEMORY.md")));
     }
@@ -1769,6 +1927,9 @@ public sealed class MemorySyncTests : IDisposable
         }
 
         public IDisposable? TryLock(Uri registry, string memoryFolder) => new MemoryStream();
+
+        /// <summary>Drops every recorded checkout, as a ledger written before cli#218 holds none for a pushed folder.</summary>
+        public void ForgetCheckouts() => _checkouts.Clear();
     }
 
     private sealed class FakeMachine : IMachineIdentity
@@ -1787,6 +1948,17 @@ public sealed class MemorySyncTests : IDisposable
     private sealed class FakeTokens(Func<SessionLookup> session) : IAccessTokenProvider
     {
         public Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken) => Task.FromResult(session());
+    }
+
+    private sealed class CountingSearch(IEncodedDirectorySearch inner) : IEncodedDirectorySearch
+    {
+        public int Searches { get; private set; }
+
+        public EncodedDirectoryMatches Find(string name, Func<string, string> encode)
+        {
+            Searches++;
+            return inner.Find(name, encode);
+        }
     }
 
     private sealed class FakeCatalog(params IHarness[] harnesses) : IHarnessCatalog

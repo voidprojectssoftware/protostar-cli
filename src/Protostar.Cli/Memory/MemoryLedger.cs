@@ -19,11 +19,11 @@ internal interface IMemoryLedger
     /// <summary>The entries recorded for <paramref name="memoryFolder"/>, by path within it; empty when none.</summary>
     IReadOnlyDictionary<string, MemoryLedgerEntry> Get(Uri registry, string memoryFolder);
 
-    /// <summary>The checkout a pull last wrote <paramref name="memoryFolder"/> for; <c>null</c> when none was recorded.</summary>
+    /// <summary>The checkout a pull last wrote, or a push last backed up, <paramref name="memoryFolder"/> for; <c>null</c> when none was recorded.</summary>
     MemoryCheckout? Checkout(Uri registry, string memoryFolder);
 
     /// <summary>Replaces the entries recorded for <paramref name="memoryFolder"/>, and its checkout when one is given. Never throws.</summary>
-    /// <param name="checkout">The checkout a pull wrote the folder for; <c>null</c> keeps the one recorded.</param>
+    /// <param name="checkout">The checkout a pull wrote the folder for or a push backed it up from; <c>null</c> keeps the one recorded.</param>
     void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null);
 
     /// <summary>Takes the folder's push lock, or returns <c>null</c> when another process holds it.</summary>
@@ -49,12 +49,13 @@ internal interface IMemoryLedger
 internal sealed record MemoryLedgerEntry(
     string Sha256, long Size, DateTimeOffset ModifiedAt, int Version, DateTimeOffset RecordedAt, bool Deleted = false, string? Dismissed = null);
 
-/// <summary>The git checkout a pull wrote a memory folder for, as it was then.</summary>
+/// <summary>The git checkout a pull wrote a memory folder for, or a push backed it up from, as it was then.</summary>
 /// <param name="Directory">Its main worktree.</param>
 /// <param name="RootCommit">Its default branch's root commit; <c>null</c> for a shallow clone or a repo with no commits.</param>
 /// <param name="Remotes">Its remotes' URLs as configured.</param>
 /// <remarks>
-/// What lets a push file the folder's memory when no transcript says whose it is (cli#180). It is a claim about the
+/// What lets a push file the folder's memory when no transcript says whose it is (cli#180), including after Claude Code
+/// deleted the transcripts a push once found it by (cli#218). It is a claim about the
 /// past, so <see cref="IsStill"/> checks it against the checkout's facts every time before it is used.
 /// </remarks>
 internal sealed record MemoryCheckout(string Directory, string? RootCommit, IReadOnlyList<string> Remotes)

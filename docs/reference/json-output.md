@@ -224,6 +224,7 @@ folder on this machine that was skipped. `type` tells them apart.
 | `deletedAt` | time | When the file was deleted from the registry for every machine (`memory delete`). Absent while it is not. Such a file is listed only while this machine has a copy. |
 | `erased` | boolean | `true` when every version was erased (`memory delete --all-versions`), else absent. |
 | `copies` | array | One object per machine and checkout: see below. |
+| `kind` | string | Only for `skippedFolder`: `unknown` when the folder's project could not be found, `shared` for a worktree's folder whose checkout's memory is backed up from its main worktree's folder, so nothing in it is lost. |
 | `folder`, `reason` | string | Only for `skippedFolder`: the harness's name for the folder, and why it was skipped. |
 
 Each copy has:

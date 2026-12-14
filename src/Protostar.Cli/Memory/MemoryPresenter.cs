@@ -41,6 +41,8 @@ internal static class MemoryPresenter
 
         foreach (var line in ProblemLines(result))
             AnsiConsole.MarkupLine(line);
+        if (SharedLine(result.Skipped) is { } shared)
+            AnsiConsole.MarkupLine(shared);
 
         var authority = Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority));
         var machine = Markup.Escape(result.Machine ?? "this machine");
@@ -91,6 +93,8 @@ internal static class MemoryPresenter
 
         foreach (var line in ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped))
             AnsiConsole.MarkupLine(line);
+        if (SharedLine(result.Skipped) is { } shared)
+            AnsiConsole.MarkupLine(shared);
 
         var files = result.Folders.Sum(f => f.Pending + f.UpToDate);
         var conflicts = conflicted.Sum(f => f.Conflicts.Count);
@@ -191,7 +195,14 @@ internal static class MemoryPresenter
 
     private static string Machines(MemoryPullNote note) => Markup.Escape(string.Join(", ", note.Machines));
 
-    /// <summary>One line per memory file or folder the push left out, and why. Shared with the Memory step of <c>setup</c> and <c>sync</c>.</summary>
+    /// <summary>One muted line counting the worktree memory folders not sent because their checkout's memory is backed up from its main worktree's; <c>null</c> when none were.</summary>
+    /// <remarks>Only <c>memory push</c> and <c>memory status</c> print it: nothing is lost, so <c>setup</c> and <c>sync</c> say nothing.</remarks>
+    public static string? SharedLine(IReadOnlyList<SkippedMemoryFolder> skipped) =>
+        skipped.Count(s => s.Shared) is var shared and > 0
+            ? $"[{Theme.Muted}]Memory of {SessionsPresenter.Count(shared, "worktree")} is backed up from {(shared == 1 ? "its" : "their")} main worktree's folder.[/]"
+            : null;
+
+    /// <summary>One line per memory file or folder the push left out, and why, except worktree folders that lose nothing (<see cref="SkippedMemoryFolder.Shared"/>). Shared with the Memory step of <c>setup</c> and <c>sync</c>.</summary>
     public static IEnumerable<string> ProblemLines(MemoryPushResult result) =>
         ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped)
             .Concat(result.Folders.SelectMany(f => f.Erased.Select(path =>
@@ -207,7 +218,7 @@ internal static class MemoryPresenter
                 $"over the {MemorySyncService.MaxFileBytes / 1024} KiB limit for a memory file.";
         }
 
-        foreach (var s in skipped)
+        foreach (var s in skipped.Where(s => !s.Shared))
             yield return $"[{Theme.Warn}]Skipped[/] memory folder {Markup.Escape(s.Folder)}: {Markup.Escape(s.Reason)}";
     }
 }
