@@ -29,6 +29,8 @@ internal sealed class CaptureCommand : AsyncCommand<CaptureCommand.Settings>
         public string? Hook { get; init; }
     }
 
+    // Its one line goes to standard output for the transcript: the only hook mode that writes there.
+    [HookMode("--hook")]
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var hook = settings.Hook ?? "unknown";

@@ -88,21 +88,7 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         if (settings.Session is { } session)
-        {
-            BackgroundPush.DetachFromTerminal();
-            LoadedProgram.LoadAll();
-            var throttle = settings.Throttle is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
-            var one = new SessionSyncRequest(settings.Registry, settings.Harness, settings.HarnessHome, session, null, throttle);
-            var pushed = await _sessions.SyncAsync(one, null, cancellation);
-            if (pushed.Throttled)
-                CliActivity.Skipped();
-            var exit = CapturePresenter.RenderBackgroundPush(pushed, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
-            // The session itself went whatever the cluster: history is always backed up.
-            var memory = await _memory.PushAsync(
-                new MemoryPushRequest(settings.Registry, settings.HarnessHome, session) { Cluster = _clusters.ForHook(settings.Registry) }, cancellation);
-            CapturePresenter.RenderBackgroundMemoryPush(memory, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
-            return exit;
-        }
+            return await PushFromHookAsync(settings, session, cancellation);
 
         // Ctrl+C stops between or during chunks, with the ledger and locks left clean, rather than killing the process.
         using var ctrlC = new CtrlCCancellation(cancellation);
@@ -112,6 +98,25 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
             ? await _sessions.SyncAsync(request, null, ctrlC.Token)
             : await SessionsPresenter.WithProgressAsync(settings.Registry, progress => _sessions.SyncAsync(request, progress, ctrlC.Token));
         return SessionsPresenter.RenderSync(result, _catalog, settings.Json);
+    }
+
+    // The background push a capture hook starts: one session and its project's memory, silent, exit 0.
+    [HookMode("--session")]
+    private async Task<int> PushFromHookAsync(Settings settings, string session, CancellationToken cancellation)
+    {
+        BackgroundPush.DetachFromTerminal();
+        LoadedProgram.LoadAll();
+        var throttle = settings.Throttle is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
+        var one = new SessionSyncRequest(settings.Registry, settings.Harness, settings.HarnessHome, session, null, throttle);
+        var pushed = await _sessions.SyncAsync(one, null, cancellation);
+        if (pushed.Throttled)
+            CliActivity.Skipped();
+        var exit = CapturePresenter.RenderBackgroundPush(pushed, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
+        // The session itself went whatever the cluster: history is always backed up.
+        var memory = await _memory.PushAsync(
+            new MemoryPushRequest(settings.Registry, settings.HarnessHome, session) { Cluster = _clusters.ForHook(settings.Registry) }, cancellation);
+        CapturePresenter.RenderBackgroundMemoryPush(memory, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
+        return exit;
     }
 }
 

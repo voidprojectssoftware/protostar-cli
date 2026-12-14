@@ -84,14 +84,19 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
             settings.FromHook ? null : settings.As);
 
         if (settings.FromHook)
-        {
-            BackgroundPush.DetachFromTerminal();
-            request = request with { Cluster = _clusters.ForHook(settings.Registry) };
-            LoadedProgram.LoadAll();
-            return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
-        }
+            return await PushFromHookAsync(request, settings.Registry, cancellation);
 
         return AgentPushPresenter.Render(await Waiting.ForAsync($"Backing up agents to {Waiting.Registry(settings.Registry)}", () => _push.PushAsync(request, cancellation)), _catalog, CaptureRecords.Append, settings.Json);
+    }
+
+    // The background push a capture hook starts when an agent changed: silent, exit 0.
+    [HookMode("--from-hook")]
+    private async Task<int> PushFromHookAsync(AgentPushRequest request, string? registry, CancellationToken cancellation)
+    {
+        BackgroundPush.DetachFromTerminal();
+        request = request with { Cluster = _clusters.ForHook(registry) };
+        LoadedProgram.LoadAll();
+        return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
     }
 }
 

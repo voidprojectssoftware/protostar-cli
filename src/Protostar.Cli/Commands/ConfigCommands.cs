@@ -83,15 +83,20 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         if (settings.FromHook)
-        {
-            BackgroundPush.DetachFromTerminal();
-            LoadedProgram.LoadAll();
-            return CapturePresenter.RenderBackgroundConfigPush(
-                await _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation), _catalog, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
-        }
+            return await PushFromHookAsync(settings, cancellation);
 
         return ConfigurationPresenter.RenderPushed(
             await Waiting.ForAsync($"Backing up this machine's setup to {Waiting.Registry(settings.Registry)}", () => _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation)), _catalog);
+    }
+
+    // The background push a capture hook starts when this machine's setup changed: silent, exit 0.
+    [HookMode("--from-hook")]
+    private async Task<int> PushFromHookAsync(Settings settings, CancellationToken cancellation)
+    {
+        BackgroundPush.DetachFromTerminal();
+        LoadedProgram.LoadAll();
+        return CapturePresenter.RenderBackgroundConfigPush(
+            await _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation), _catalog, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
     }
 }
 
