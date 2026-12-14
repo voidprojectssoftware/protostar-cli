@@ -128,6 +128,9 @@ const scenarios = {
     const { code, output } = await run(it.bin, ['update']);
     assert.equal(code, 0, output);
     assert.match(output, /Updated protostar from 1\.0\.0 to 1\.1\.0/);
+    // What is new comes from the new binary's own changelog, which alone has 1.1.0 (ADR 0005).
+    assert.match(output, /What's new:\s+1\.1\.0 \(2027-01-01\)\s+Features\s+cli: a change only 1\.1\.0 has\s+The full changelog: https:\/\/github\.com\//);
+    assert.doesNotMatch(output, /0\.10\.0|abcdef0/);
     await expectUpdated(it);
     if (!windows) assert.equal(fs.statSync(it.bin).mode & 0o777, 0o750);
     const again = await run(it.bin, ['update']);
@@ -147,6 +150,29 @@ const scenarios = {
     const frames = output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split(/[\r\n]+/).filter(l => /Downloading .*\d%/.test(l));
     assert.ok(frames.length > 3, output);
     return [frames[0], frames.at(-1), output.split('\n').at(-1)].join('\n');
+  },
+
+  async 'the first run after an upgrade by hand says what is new, once'() {
+    if (process.platform !== 'linux') return 'skipped: needs script(1) from Linux';
+    // As the install script leaves it: the new binary in place, and this machine's record of the old version.
+    const it = install(NEW);
+    const record = path.join(it.dir, 'config', 'version-seen.json');
+    fs.mkdirSync(path.dirname(record), { recursive: true });
+    fs.writeFileSync(record, JSON.stringify({ version: OLD }));
+    const env = environment(it.dir, { TERM: 'xterm-256color' });
+    const plain = text => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '');
+    const onTerminal = async () => plain((await run('script', ['-qec', `'${it.bin}' sessions status`, '/dev/null'], { env, dir: it.dir })).output);
+
+    const piped = await run(it.bin, ['sessions', 'status'], { env });
+    assert.doesNotMatch(piped.output, /what's new/);
+    assert.equal(JSON.parse(fs.readFileSync(record, 'utf8')).version, OLD);
+
+    const first = await onTerminal();
+    const second = await onTerminal();
+    assert.match(first, /protostar 1\.1\.0: what's new since 1\.0\.0\s+1\.1\.0 \(2027-01-01\)\s+Features\s+cli: a change only 1\.1\.0 has/);
+    assert.doesNotMatch(second, /what's new/);
+    assert.equal(JSON.parse(fs.readFileSync(record, 'utf8')).version, NEW);
+    return first.split('\n').slice(0, 5).join('\n');
   },
 
   async '--check changes nothing'() {
@@ -457,13 +483,17 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = address();
 let failed = 0;
 try {
+  // The newer binary gets a release of its own in its changelog, as a release build has, so `update` has notes to print.
+  const changelog = path.join(work, 'CHANGELOG-new.md');
+  fs.writeFileSync(changelog, `# Changelog\n\n## [${NEW}](https://example.invalid) (2027-01-01)\n\n\n### Features\n\n` +
+    `* **cli:** a change only ${NEW} has ([#1](https://example.invalid)) ([abcdef0](https://example.invalid))\n\n`);
   for (const v of [OLD, NEW]) {
     const out = path.join(work, `publish-${v}`);
     console.log(`Publishing ${v} for ${platform} ...`);
     execFileSync('dotnet', [
       'publish', path.join(root, 'src', 'Protostar.Cli', 'Protostar.Cli.csproj'), '-c', 'Release', '-r', platform, '--self-contained', 'true',
       '-p:PublishSingleFile=true', '-p:EnableCompressionInSingleFile=true', '-p:ReleaseBuild=true',
-      `-p:MinVerVersionOverride=${v}`, `-p:UpdateTestServer=${origin}`, '-o', out,
+      `-p:MinVerVersionOverride=${v}`, `-p:UpdateTestServer=${origin}`, '-o', out, ...(v === NEW ? [`-p:ChangelogFile=${changelog}`] : []),
     ], { stdio: ['ignore', 'ignore', 'inherit'] });
     files[v] = path.join(out, `protostar${exe}`);
   }

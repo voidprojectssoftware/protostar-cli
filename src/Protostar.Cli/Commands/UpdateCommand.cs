@@ -10,8 +10,13 @@ namespace Protostar.Cli.Commands;
 internal sealed class UpdateCommand : AsyncCommand<UpdateCommand.Settings>
 {
     private readonly IUpdateService _update;
+    private readonly WhatsNewNotice _whatsNew;
 
-    public UpdateCommand(IUpdateService update) => _update = update;
+    public UpdateCommand(IUpdateService update, WhatsNewNotice whatsNew)
+    {
+        _update = update;
+        _whatsNew = whatsNew;
+    }
 
     public sealed class Settings : CommandSettings
     {
@@ -33,6 +38,11 @@ internal sealed class UpdateCommand : AsyncCommand<UpdateCommand.Settings>
     {
         using var ctrlC = new CtrlCCancellation(cancellation);
         var result = await UpdatePresenter.WithProgressAsync(progress => _update.RunAsync(settings.Track, settings.Check, progress, ctrlC.Token));
-        return UpdatePresenter.Render(result, settings.Track);
+        var exit = UpdatePresenter.Render(result, settings.Track);
+
+        // The notes were just printed, so the first run of the new version need not print them again.
+        if (result is { Outcome: UpdateOutcome.Updated, News: not null, To: { } installed })
+            _whatsNew.Seen(installed);
+        return exit;
     }
 }

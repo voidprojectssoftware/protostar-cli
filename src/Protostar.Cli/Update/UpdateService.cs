@@ -33,8 +33,10 @@ internal enum UpdateOutcome
 /// <param name="Path">The installed binary.</param>
 /// <param name="Problem">Why it was refused or failed, as a sentence.</param>
 /// <param name="OfferInstaller">Whether the install script is the way on.</param>
+/// <param name="News">After an update, the releases it crossed, from the new version's own notes; <c>null</c> when it could not be asked.</param>
 internal sealed record UpdateResult(
-    UpdateOutcome Outcome, ReleaseChannel Channel, string From, ReleaseVersion? To, string? Path = null, string? Problem = null, bool OfferInstaller = false);
+    UpdateOutcome Outcome, ReleaseChannel Channel, string From, ReleaseVersion? To, string? Path = null, string? Problem = null, bool OfferInstaller = false,
+    IReadOnlyList<ReleaseSection>? News = null);
 
 /// <summary>Replaces the running protostar with a published release.</summary>
 internal interface IUpdateService
@@ -86,7 +88,7 @@ internal sealed class UpdateService : IUpdateService
             installed.DeleteOldVersions();
             installed.DeleteStaleDownloads();
             await InstallAsync(installed, release, progress, cancellationToken);
-            return result with { Outcome = UpdateOutcome.Updated };
+            return result with { Outcome = UpdateOutcome.Updated, News = await NewsAsync(installed.Path, current, cancellationToken) };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -126,12 +128,41 @@ internal sealed class UpdateService : IUpdateService
     // A verified file can still be one this system cannot run, or be published under the wrong version.
     private static async Task TryOutAsync(string path, ReleaseVersion expected, CancellationToken cancellationToken)
     {
+        var (exitCode, reported) = await RunAsync(path, ["--version"], cancellationToken);
+        if (exitCode != 0)
+            throw new UpdateException($"The new version does not run here: it exited with code {exitCode}.");
+        if (reported.Trim() != expected.Text)
+            throw new UpdateException($"The downloaded file says it is version \"{reported.Trim()}\", not {expected}.");
+    }
+
+    // The new version's own notes, so this one needs neither its parser nor GitHub (ADR 0005). The update has happened by
+    // now, so anything that goes wrong only loses the notes.
+    private static async Task<IReadOnlyList<ReleaseSection>?> NewsAsync(string path, ReleaseVersion from, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (exitCode, output) = await RunAsync(path, ["changelog", "--since", from.Text, "--json"], cancellationToken);
+            return exitCode == 0 ? ReleaseNotes.FromJson(output) : null;
+        }
+        catch (Exception ex) when (ex is UpdateException or OperationCanceledException or IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Runs the binary at <paramref name="path"/> and returns its exit code and standard output, or stops it after <see cref="TrialTimeout"/>.</summary>
+    /// <exception cref="UpdateException">It would not start, or did not finish in time.</exception>
+    private static async Task<(int ExitCode, string Output)> RunAsync(string path, string[] arguments, CancellationToken cancellationToken)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TrialTimeout);
         Process process;
         try
         {
-            process = Process.Start(new ProcessStartInfo(path, "--version") { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true })!;
+            var start = new ProcessStartInfo(path) { RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+            foreach (var argument in arguments)
+                start.ArgumentList.Add(argument);
+            process = Process.Start(start)!;
         }
         catch (Win32Exception ex)
         {
@@ -143,13 +174,10 @@ internal sealed class UpdateService : IUpdateService
             try
             {
                 var errors = process.StandardError.ReadToEndAsync(timeout.Token);
-                var reported = (await process.StandardOutput.ReadToEndAsync(timeout.Token)).Trim();
+                var output = await process.StandardOutput.ReadToEndAsync(timeout.Token);
                 await errors;
                 await process.WaitForExitAsync(timeout.Token);
-                if (process.ExitCode != 0)
-                    throw new UpdateException($"The new version does not run here: it exited with code {process.ExitCode}.");
-                if (reported != expected.Text)
-                    throw new UpdateException($"The downloaded file says it is version \"{reported}\", not {expected}.");
+                return (process.ExitCode, output);
             }
             catch (OperationCanceledException)
             {

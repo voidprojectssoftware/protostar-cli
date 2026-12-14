@@ -6,7 +6,7 @@ title: JSON output for agents and scripts
 # JSON output for agents and scripts
 
 The `protostar sessions` commands, `protostar skills list` and `show`, `protostar agents list` and `show`, `protostar memory list` and `show`, `protostar cluster list` and `show`,
-`protostar search` and `protostar status` take `--json`. With it
+`protostar search`, `protostar status` and `protostar changelog` take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -29,6 +29,7 @@ codes. The output without `--json` is unchanged.
 | `protostar cluster show` | One JSON object, the [cluster](#cluster-list-and-cluster-show). |
 | `protostar search` | One JSON array of [search hits](#search). |
 | `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status). |
+| `protostar changelog` | One JSON object, the [release notes](#changelog). |
 
 ## The rules
 
@@ -368,6 +369,23 @@ registry's own records, and the title and snippet are redacted by the registry.
 No match is an empty array, `[]`, with exit code `0`. A registry that does not
 offer search (it does not list `search` in its `/v1/meta` capabilities, or answers
 `404`) is `registry_incompatible`.
+
+## `changelog`
+
+One object: the release notes built into this protostar.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `version` | string | The protostar that printed it. Absent when its version is not one a release could have. |
+| `since` | string | The `--since` version, when one was given. |
+| `releases` | array | Newest first: this version's release (for an edge build, the newest it contains), or with `--since` every release after that version up to this one. Empty when there are none. |
+| `releases[].version` | string | The release, such as `0.10.0`. |
+| `releases[].date` | string | The date in its heading, `YYYY-MM-DD`. |
+| `releases[].changes` | array | Objects with `group` (`Features`, `Bug Fixes`, as the changelog groups them), `scope` (the part of protostar, when the change names one) and `text` (the change, without links). |
+| `changelog` | string | The address of the full changelog on GitHub. |
+
+`protostar update` reads this from the version it installed, so these fields are a
+contract between versions.
 
 ## Errors
 

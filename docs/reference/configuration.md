@@ -15,7 +15,7 @@ behavior.
 | `PROTOSTAR_REGISTRY_URL` | The registry every command (hooks included) talks to | the saved default, then `https://localhost:7443` |
 | `PROTOSTAR_TOKEN` | An [access token](#access-tokens) to use instead of any stored sign-in, for a machine without a browser | none |
 | `PROTOSTAR_CONFIG_DIR` | Where your session/credentials are stored. A full path: [a relative one is refused](#the-protostar-folder) | `~/.protostar` |
-| `PROTOSTAR_NO_UPDATE_CHECK` | Set to any value, such as `1`, to turn off the daily notice that a newer protostar exists. `protostar update` still works | off |
+| `PROTOSTAR_NO_UPDATE_CHECK` | Set to any value, such as `1`, to stop protostar telling you about versions unasked: the daily notice that a newer protostar exists, and the [what's new](./commands.md#whats-new) block on the first run after an update. One variable covers both, since both are the same kind of interruption. `protostar update` and `protostar changelog` still work and still print release notes | off |
 | `PROTOSTAR_HARNESS_ROOT` | The harness config root `install-hooks` writes to | the harness default (e.g. `~/.claude`) |
 | `CLAUDE_CONFIG_DIR` | Claude Code's own config root, honored when set | `~/.claude` |
 | `PROTOSTAR_CLAUDE` | The `claude` command: `setup` runs it to register the MCP server, and finding it is [one sign that Claude Code is installed](#when-a-harness-counts-as-installed). A path that does not exist means "no `claude`": setup prints the command instead | the first `claude` on `PATH` |
@@ -108,6 +108,7 @@ it. With none of these, protostar never creates `~/.claude`, and `setup` and `sy
 | `~/.protostar/capture.log` | Problems from the capture hooks and their background pushes that you may need to act on. |
 | `~/.protostar/capture-records.jsonl` | One JSON line per background backup (kind, outcome, counts, error message; never content), read by `protostar status`. Rotated at 256 KiB to `capture-records.1.jsonl`. |
 | `~/.protostar/update-check.json` | When protostar last looked for a newer version, and the newest one it found. |
+| `~/.protostar/version-seen.json` | The newest protostar version this machine has shown the [what's new](./commands.md#whats-new) notes for, or the version that last ran. |
 | `<harness>/settings.json` | Your harness settings. `install-hooks` surgically adds or removes only its own `hooks` entries here and leaves the rest untouched. For Claude Code this is `~/.claude/settings.json`. |
 | The install directory | Where the `protostar` binary lives. Defaults to `%LOCALAPPDATA%\Programs\protostar` on Windows and `~/.local/bin` on Linux/macOS, added to `PATH`; override with `protostar install --dir`. |
 
