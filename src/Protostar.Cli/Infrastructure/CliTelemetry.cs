@@ -57,8 +57,7 @@ internal static class CliTelemetry
     public static ITelemetrySession? Start(string[] args)
     {
         var endpoint = Choose(Environment.GetEnvironmentVariable, Configured);
-        if (endpoint is null) { StartOn(new TelemetryEndpoint(new Uri("http://127.0.0.1:9"), false), args)?.Begin(); return null; } // PLANT (#268): builds the providers when no endpoint is set
-        return StartOn(endpoint, args);
+        return endpoint is null ? null : StartOn(endpoint, args);
     }
 
     /// <summary>The endpoint telemetry goes to now, or <c>null</c> when it is off, for this process's environment and config file.</summary>
