@@ -26,9 +26,50 @@ output and `NO_COLOR` have neither.
 | Skills | Backs up this machine's skills, then installs or updates your skills from the registry | `protostar skills push`, then `protostar skills pull` |
 | Agents | Backs up this machine's custom agents, then installs or updates yours from the registry, by the same rules as skills | `protostar agents push`, then `protostar agents pull` |
 | Memory | Backs up this machine's agent memory, then brings yours to each project checked out here, never losing a change made here | `protostar memories push`, then `protostar memories pull` |
-| Configuration | Names the [named configurations](../reference/commands.md#protostar-configs) and the other machines' setups, with the command that previews one, then backs up this machine's Claude Code setup (not with a read-only access token). On a terminal, when one other machine's setup is the obvious match, it shows what that would change here and asks whether to apply it, no by default; otherwise it never applies one for you | `protostar configs push` |
+| Configuration | Applies the settings `--settings-from` names, then names the [named configurations](../reference/commands.md#protostar-configs) and the other machines' setups, with the command that previews one, then backs up this machine's Claude Code setup (not with a read-only access token). Without `--settings-from`, on a terminal, when one other machine's setup is the obvious match, it shows what that would change here and asks whether to apply it, no by default; otherwise it never applies one for you | `protostar configs push` |
 | MCP server | Registers `protostar mcp` with Claude Code at user scope, once, so your agents get the registry's tools (search, read and change your skills, agents, memory and more; read-only tools against an older registry). Leaves an existing `protostar` server alone; without the `claude` command it prints the command to run | `claude mcp add --scope user protostar -- protostar mcp` |
 | Sessions | Offers to back up the sessions already on this machine | `protostar sessions push` |
+
+## What setup will change, first
+
+Once you are signed in, and before it writes anything, setup shows its plan: what comes down from the registry and
+where it goes, what it writes into each checkout of your projects, the capture hooks, and another machine's settings
+when you ask for them. On a terminal it asks once, yes by default:
+
+```console
+$ protostar setup --projects ~/repos
+✓ Sign-in: done. Signed in to https://localhost:7443 as priya.
+
+✦ Here is what setup will change on this machine.
+│ From the registry
+│   5 skills         ~/.claude/skills
+│   2 agents         ~/.claude/agents
+│ Into your checkout of acme-web
+│   1 project skill  ~/repos/acme-web/.claude/skills
+│   3 memory files   ~/.claude/projects/…/memory
+│ Claude Code
+│   capture hooks    ~/.claude/settings.json
+│ Your Claude Code settings stay as they are. `--settings-from NAME` brings another machine's too.
+? Go ahead? [y/n] (y):
+```
+
+A no writes nothing. With `--yes`, or with no terminal (a script, a pipe), setup does not ask: it prints the same plan,
+without the symbols, ending with "Going ahead", so a log shows what was intended.
+
+## Bring another machine's settings too
+
+Setup never applies another machine's Claude Code settings on its own. To restore them in the same run, name the
+machine:
+
+```console
+$ protostar setup --settings-from old-laptop
+```
+
+The plan then shows what they would change here, entry by entry, as
+[`configs pull --machine old-laptop`](../reference/commands.md#protostar-configs-pull) does, and a yes writes them with
+everything else. With `--yes` they are written without asking; with no terminal and no `--yes` they are shown and not
+written. Secret values never leave the machine they were set on, so the plan names them and
+`protostar configs secrets` sets them here.
 
 Hooks go in before skills are pulled, so a skill you use the moment it arrives
 is already captured, and it is not pushed straight back as a change.
@@ -152,7 +193,8 @@ rest still run, so one run tells you everything that needs attention.
 | Option | Description |
 |---|---|
 | `--registry <URL>` | The registry to use. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. Saved as the default once you are signed in, so hooks use it too. |
-| `-y`, `--yes` | Back up this machine's sessions without asking. |
+| `-y`, `--yes` | Go ahead without asking: the plan is still printed. Also backs up this machine's sessions without asking. Never applies another machine's settings on its own: to bring another machine's settings too, add `--settings-from NAME`. |
+| `--settings-from <MACHINE>` | Also apply another of your machines' Claude Code settings, shown in the plan first. See [Bring another machine's settings too](#bring-another-machines-settings-too). |
 | `--no-browser` | Print the sign-in URL instead of opening a browser (for SSH or headless machines; see [Authenticate](./authenticate.md#headless-machines)). |
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider (for example `github`). |
 | `--token-stdin` | Sign in with an access token read from standard input instead of a browser: `protostar setup --token-stdin -y < token.txt`. See [Remote machines](authenticate.md#remote-machines). |

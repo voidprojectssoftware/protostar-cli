@@ -46,6 +46,13 @@ is on this machine from the registry and what was left, and why. It is safe to r
 On a machine that keeps to a [cluster](#sync-one-cluster), skills, agents and memory keep to it here too, and a
 **Cluster** line says which one.
 
+**The plan first.** Once signed in, and before it writes anything, setup shows what it is about to change on this
+machine: the skills, agents and memory files that come down, with counts and the folder each goes to; the project
+skills, agents and memory it writes for each checkout it found; the capture hooks and the `settings.json` they go into;
+and, with `--settings-from`, the other machine's settings. On a terminal, without `--yes` or `--json`, it asks once,
+"Go ahead?", yes by default; a no writes nothing. With `--yes` or no terminal it does not ask, but still prints the plan,
+so a log shows what was intended. A run with nothing to write shows no plan.
+
 **Checkouts already on the machine.** Setup looks for git checkouts in the folder it runs in and in each
 `--projects` folder, and two levels below each, never deeper and never anywhere else. It asks the registry which
 project each one is in, by its root commit, then its `origin` URL, as a session backup does. Each checkout of one of
@@ -57,16 +64,17 @@ written into a checkout are untracked files to git. You need not commit them: pr
 **Configuration.** Setup names the named configurations and the other machines whose setups are in the registry, then
 backs up this machine's Claude Code setup as its snapshot, unless the access token is read-only (the step then reads
 *skipped*, never *already done*). As `protostar sync` does, it sends nothing when the setup is unchanged since its last
-backup. On a terminal, without `--yes`, when the account has exactly one other machine's
-setup, or one pushed at least 30 days after every other, setup shows what applying it would change here, as
-`configs pull --machine M` does, and asks "Apply old-laptop's settings here?", no by default. A yes writes it before
-the backup, so the backup holds it. With no terminal, with `--yes`, with `--json` or with several setups to choose from,
-it never applies one: it names the command, `configs pull NAME` (or `--machine M`), which shows what would change
-before it writes anything.
+backup. Setup never applies another machine's settings on its own. `--settings-from NAME` brings them in the same
+run: the plan shows what they would change here, as `configs pull --machine NAME` does, and a yes to the plan (or
+`--yes`) writes them before the backup, so the backup holds them. With no terminal and no `--yes` they are shown and
+not written. Without the flag, on a terminal, when the account has exactly one other machine's setup, or one pushed at
+least 30 days after every other, setup offers it after the plan and asks "Apply old-laptop's settings here?", no by
+default. Otherwise it names the commands: `configs pull NAME` (or `--machine M`), which shows what would change before
+it writes anything, and `setup --settings-from M`.
 
-**New from another machine.** As [`sync`](#protostar-sync) does, setup asks before installing what another machine
-added since this machine last synced. On a machine's first sync, setup on a new laptop, everything is new and nothing
-is asked.
+**New from another machine.** What another machine added since this machine last synced is listed in the plan, with
+the machine it came from, and comes down with the rest on a yes. On a machine's first sync, setup on a new laptop,
+everything is new.
 
 **`--json`.** One object at the end instead of the steps, with a record per step: see
 [JSON output](json-output.md#setup). Nothing is asked; `--yes` gives the answers a terminal would.
@@ -81,12 +89,13 @@ that folder as `CLAUDE_CONFIG_DIR`.
 | Option | Description |
 |---|---|
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. Saved as the default once sign-in succeeds. |
-| `-y`, `--yes` | Back up this machine's sessions, apply its cluster's configuration and install what another machine added since the last sync, without asking. Without it, setup asks on a terminal. With no terminal it installs the new items, naming each with its machine, and skips the other two. Never applies another machine's setup. |
+| `-y`, `--yes` | Go ahead without asking: setup still prints its plan first, then backs up this machine's sessions, installs what another machine added since the last sync, and writes the settings a cluster made with `protostar clusters` shares, if this machine keeps to one. Without it, setup shows its plan and asks once on a terminal; with no terminal it goes ahead but leaves the session backup and the cluster's settings. Setup never applies another machine's settings on its own. To bring another machine's settings too, add `--settings-from NAME`. |
+| `--settings-from <MACHINE>` | Also apply this machine's Claude Code settings from another of your machines, by name or id, as `configs pull --machine NAME` does. Setup shows what would change in its plan first, and writes it on a yes, or with `--yes`. |
 | `--no-browser` | Print the sign-in URL instead of opening a browser. |
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider. |
 | `--token <TOKEN>` | Sign in with an access token instead of a browser, as `auth login --token` does. The value stays in your shell history and is shown to other users by `ps`; prefer `--token-stdin`. |
 | `--token-stdin` | Like `--token`, with the token read from standard input: `protostar setup --token-stdin -y < token.txt`. |
-| `--machine-name <NAME>` | Name this machine in the registry, as history, sessions, search and every table show it. Defaults to the host name, or with an access token, the token's name. [`machines rename`](#protostar-machines-rename-new) changes it later. |
+| `--machine-name <NAME>` | Name this machine in the registry, as history, sessions, search and every table show it. Defaults to the host name; with an access token in `PROTOSTAR_TOKEN`, the token's name. [`machines rename`](#protostar-machines-rename-new) changes it later. |
 | `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Override the harness config root. |
 | `--json` | Print one JSON object at the end instead of the steps. See [JSON output](json-output.md#setup). |
@@ -2918,11 +2927,11 @@ Refused while `PROTOSTAR_TOKEN` is set, since that access token would be used in
 | `--timeout <SECONDS>` | How long to wait for the browser sign-in to complete (default `300`). |
 | `--token <TOKEN>` | Sign this machine in with an [access token](configuration.md#access-tokens) instead of a browser. The value stays in your shell history and is shown to other users by `ps`; `--token-stdin` avoids both. |
 | `--token-stdin` | As `--token`, reading the token from standard input, such as a pipe or a file. |
-| `--machine-name <NAME>` | Name this machine in the registry once signed in, as [`machines rename`](#protostar-machines-rename-new) does. Defaults to the host name, or with an access token, the token's name. |
+| `--machine-name <NAME>` | Name this machine in the registry once signed in, as [`machines rename`](#protostar-machines-rename-new) does. Defaults to the host name; with an access token in `PROTOSTAR_TOKEN`, the token's name. |
 
 With `--token` or `--token-stdin` the registry is asked about the token first; a wrong, revoked or expired token, or a
 registry that does not answer, saves nothing and says why. The token is stored in `credentials.json` as a browser
-sign-in is, and this machine is the token's (its name, in the registry, unless `--machine-name` gives it another). When the browser sign-in starts on a machine
+sign-in is, and this machine is the token's, named after this host in the registry unless `--machine-name` gives it another name. When the browser sign-in starts on a machine
 with no display, or in an SSH session, it prints the two commands of this route on one line.
 See [Remote machines](../get-started/authenticate.md#remote-machines).
 

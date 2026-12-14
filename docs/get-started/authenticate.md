@@ -113,15 +113,16 @@ Paste the printed command on the remote machine:
 ```console
 $ protostar auth login --registry https://registry.example --token protostar_pat_...
 ✓ Signed in to https://registry.example as octocat with the access token 'vm-dev-01' (until 2027-03-13 10:00).
-This machine is 'vm-dev-01' in the registry, as is everything else that uses the token.
+This machine is 'vm-dev-01' in the registry. `protostar machines rename` changes it.
 ```
 
 A browser sign-in started on a machine with no display, or in an SSH session, says the same in one line, with the two
 commands to run.
 
 The registry checks the token before anything is saved, and a wrong, revoked or expired token saves nothing. Once
-signed in, every command, `sync` and the capture hooks work as after a browser sign-in, and the machine is the token's:
-it is called `vm-dev-01` in the registry. `auth status` names the token, and `auth logout` removes it from the machine
+signed in, every command, `sync` and the capture hooks work as after a browser sign-in, and the machine is the token's.
+It is named after the host, as a browser sign-in names it (`--machine-name` names it otherwise), so a token called
+`council-2` does not make a machine called `council-2`. `auth status` names the token, and `auth logout` removes it from the machine
 (`auth token revoke vm-dev-01` stops it working anywhere).
 
 A value on the command line stays in your shell history and is shown to other users by `ps`. To keep it out of both,

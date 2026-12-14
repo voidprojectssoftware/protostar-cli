@@ -396,8 +396,9 @@ write no error object, as pending work in `protostar status` does not.
 ## `setup`
 
 One object, printed when setup has run its steps. An invalid registry URL prints the error object `invalid_registry`
-instead, on both outputs. Nothing is asked: `--yes` backs up the sessions and applies the
-cluster's configuration, and without it they are left. Another machine's setup is never applied.
+instead, on both outputs. Nothing is asked: `--yes` backs up the sessions, applies the
+cluster's configuration and writes the settings `--settings-from` names, and without it they are left. Another
+machine's settings are applied only when `--settings-from` names it.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -405,6 +406,7 @@ cluster's configuration, and without it they are left. Another machine's setup i
 | `registry` | string | The registry set up with. |
 | `steps` | array | One record per step, in the order they ran; see below. |
 | `decisions`, `kept`, `new` | array | As in [`sync`](#sync). |
+| `plan` | object | What setup was about to write before it wrote anything, as its plan shows it without `--json`: `writes` (each with `kind`, `skill`, `agent` or `memory`, `directory`, `project` or `null` for personal ones, `new` and `updated`), `hooks` (the settings files the capture hooks go into) and `settingsFrom` (`machine`, `version`, `changes`, and `problem` when the machine's settings could not be compared; `null` without `--settings-from`). `null` when setup stopped before it. |
 
 Every step has `step` (`signIn`, `hooks`, `cluster`, `checkouts`, `skills`, `agents`, `memory`, `clusterConfiguration`,
 `configuration`, `mcp`, `sessions`; `cluster` and `checkouts` only when there is something to say, `clusterConfiguration`
@@ -419,7 +421,7 @@ when it was skipped (`notSignedIn`, `registryUnreachable`, `noHarness`, `registr
 | `hooks` | `harnesses`: `harness`, `change` (`added`, `updated`, `unchanged`), `settings` (the file) and `error`. |
 | `cluster` | `cluster`, its name. |
 | `checkouts` | `found`: `project` and `directory` of each checkout found. |
-| `configuration` | `backedUp` (`version`, `created`, and `unchanged` when it matched its last backup so nothing was sent) when this machine's setup was backed up, `otherMachines` and `configurations` (names). |
+| `configuration` | `backedUp` (`version`, `created`, and `unchanged` when it matched its last backup so nothing was sent) when this machine's setup was backed up, `settingsFrom` (`machine`, `applied`) with `--settings-from`, `otherMachines` and `configurations` (names). |
 | `mcp` | `command`, the command to run yourself, when `claude` was not found or failed. |
 | `sessions` | `pending`: `sessions`, `transcripts` and `bytes` not backed up before the step. |
 
