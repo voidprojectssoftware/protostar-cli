@@ -195,7 +195,8 @@ to a CLI.
   can be dropped, as this section allows; the pushes a hook starts have 5 s and are unaffected. Since cli#302 that takes
   a collector that answers the probe later than half a deadline after exit: on a loaded Windows runner the hooks that
   delivered nothing before (0 of 60 with eight hooks at once on 4 CPUs, 0 of 30 beside a busy loop on every CPU) all
-  delivered.
+  delivered. It still happens: the acceptance scenario for a hook's span passed 7 of 8 runs on the Windows runner, and
+  in the eighth nothing reached the receiver, not even the probe, before the hook ended, so it stays Linux-only.
 
 ### The hook cost budget
 
