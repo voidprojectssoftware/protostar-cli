@@ -77,8 +77,13 @@ internal sealed record SkippedMemoryFolder(string Folder, string Reason)
     public bool Shared { get; init; }
 }
 
-/// <summary>A memory file over <see cref="MemorySyncService.MaxFileBytes"/>, never uploaded.</summary>
-internal sealed record OversizedMemoryFile(string Path, long Size);
+/// <summary>A memory file over the registry's limit for one, never uploaded.</summary>
+internal sealed record OversizedMemoryFile(string Path, long Size)
+{
+    /// <summary>The limit it is over, in bytes: the registry's when it lists <c>meta-limits</c>, else <see cref="MemorySyncService.MaxFileBytes"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Limit { get; init; } = MemorySyncService.MaxFileBytes;
+}
 
 /// <summary>A memory file kept here after it was moved to another project, with changes the registry never got.</summary>
 internal sealed record MovedMemoryFile(string Path, string Project);
@@ -184,11 +189,11 @@ internal sealed record MemoryPushResult(
 /// </remarks>
 internal sealed partial class MemorySyncService : IMemorySyncService
 {
-    /// <summary>The largest memory file backed up, the registry's own limit.</summary>
-    /// <remarks>Memory is short markdown notes; see the registry's <c>MemoryFileSizePolicy</c> for why 256 KiB.</remarks>
+    /// <summary>The largest memory file backed up, the registry's own limit, for a registry that does not list <c>meta-limits</c>.</summary>
+    /// <remarks>Memory is short markdown notes; see the registry's <c>MemoryFileSizePolicy</c> for why 256 KiB. A registry that lists <c>meta-limits</c> says its own (<see cref="RegistryLimits"/>).</remarks>
     internal const int MaxFileBytes = 256 * 1024;
 
-    /// <summary>The most files, sent and deleted together, in one request (the registry's limit).</summary>
+    /// <summary>The most files, sent and deleted together, in one request (the registry's limit), for a registry that does not list <c>meta-limits</c>.</summary>
     internal const int MaxFilesPerRequest = 100;
 
     /// <summary>The most content bytes in one request, before base64; keeps a request well under the registry's size limit.</summary>
@@ -244,7 +249,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 break;
 
             using var held = _ledger.TryLock(registry, folder.Memory.MemoryPath!);
-            var plan = held is null ? null : Plan(registry, folder);
+            var plan = held is null ? null : Plan(registry, folder, RegistryLimits.Fallback);
             // Placed since a push filed it under a stand-in: every file goes, whatever changed, so the registry moves the stand-in.
             var placing = plan is not null && folder.Facts is not null && _ledger.StandIn(registry, folder.Memory.MemoryPath!) is not null;
             if (placing)
@@ -289,6 +294,16 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 session = connected.Session!;
             }
 
+            // Planned offline with the CLI's own limits, so a push with nothing new asks nothing; once the registry is asked
+            // anyway, a file size limit it says is different plans the folder again by it.
+            var limits = await LimitsAsync(registry, cancellationToken);
+            if (limits.MemoryFileBytes != RegistryLimits.Fallback.MemoryFileBytes)
+            {
+                plan = Plan(registry, folder, limits);
+                if (placing)
+                    plan = Everything(plan);
+            }
+
             // A registry that cannot take a stand-in would refuse a push without facts: skip it as before, with the reason it had.
             if (folder.Facts is null && !await TakesStandInsAsync(registry, cancellationToken))
             {
@@ -296,7 +311,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 continue;
             }
 
-            outcomes.Add(await UploadAsync(registry, session, folder, plan, checkout, placing, cancellationToken) with { Conflicts = plan.Conflicts });
+            outcomes.Add(await UploadAsync(registry, session, folder, plan, checkout, placing, limits, cancellationToken) with { Conflicts = plan.Conflicts });
         }
 
         return new MemoryPushResult(SessionSyncFailure.None, null, registry, _machine.Get().Name, outcomes, skipped);
@@ -311,7 +326,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         var (folders, skipped) = Find(registry, harnessHome, null, null);
         var statuses = folders.Select(folder =>
         {
-            var plan = Plan(registry, folder);
+            var plan = Plan(registry, folder, RegistryLimits.Fallback);
             return new MemoryFolderStatus(
                 folder.Memory.Name, folder.Directory,
                 [.. plan.Send.Where(s => s.IsNew).Select(s => s.Path)],
@@ -488,7 +503,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         public int Pending => Send.Count + Delete.Count;
     }
 
-    private UploadPlan Plan(Uri registry, MemoryFolder folder)
+    private UploadPlan Plan(Uri registry, MemoryFolder folder, RegistryLimits limits)
     {
         var root = folder.Memory.MemoryPath!;
         var entries = new Dictionary<string, MemoryLedgerEntry>(_ledger.Get(registry, root), StringComparer.Ordinal);
@@ -512,9 +527,9 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             }
 
             var (size, modified) = Stat(file);
-            if (size > MaxFileBytes)
+            if (size > limits.MemoryFileBytes)
             {
-                oversized.Add(new OversizedMemoryFile(path, size));
+                oversized.Add(new OversizedMemoryFile(path, size) { Limit = limits.MemoryFileBytes });
                 continue;
             }
 
@@ -568,6 +583,10 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         UpToDate = [],
     };
 
+    // The registry's limits when it lists them, else the CLI's own; /v1/meta is read once per process.
+    private async Task<RegistryLimits> LimitsAsync(Uri registry, CancellationToken cancellationToken) =>
+        RegistryLimits.Of((await _capabilities.RequireAsync(registry, cancellationToken)).Meta);
+
     private async Task<bool> TakesStandInsAsync(Uri registry, CancellationToken cancellationToken) =>
         (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryStandIn) == CapabilitySupport.Listed;
 
@@ -580,7 +599,8 @@ internal sealed partial class MemorySyncService : IMemorySyncService
     // A folder nobody can place goes with its harness folder name alone, under its stand-in; the push that places it goes with
     // both, so the registry moves the stand-in's memory, and with no bases, which name the stand-in's version numbers.
     private async Task<MemoryFolderOutcome> UploadAsync(
-        Uri registry, Session session, MemoryFolder folder, UploadPlan plan, MemoryCheckout? checkout, bool placing, CancellationToken cancellationToken)
+        Uri registry, Session session, MemoryFolder folder, UploadPlan plan, MemoryCheckout? checkout, bool placing, RegistryLimits limits,
+        CancellationToken cancellationToken)
     {
         var harnessFolder = folder.Facts is null || placing ? folder.HarnessFolder : null;
         var root = folder.Memory.MemoryPath!;
@@ -592,7 +612,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         var erased = new List<string>();
         string? projectName = null;
 
-        foreach (var batch in Batches(plan))
+        foreach (var batch in Batches(plan, limits))
         {
             if (cancellationToken.IsCancellationRequested)
                 return Outcome(folder, projectName, uploaded, deleted, upToDate, plan.Oversized, "Stopped part way; the rest goes next time.");
@@ -615,7 +635,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 }
 
                 var content = Synced(pending.Path, read);
-                if (content.Length > MaxFileBytes)
+                if (content.Length > limits.MemoryFileBytes)
                     continue;
                 // The size is the file's, for the next plan's stat; the hash is of what was sent.
                 stats[pending.Path] = (read.Length, modified, Convert.ToHexStringLower(SHA256.HashData(content)));
@@ -677,7 +697,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         return Outcome(folder, projectName, uploaded, deleted, upToDate, plan.Oversized, null) with { Erased = erased, Placed = placing };
     }
 
-    private static IEnumerable<(List<Pending> Send, List<string> Delete)> Batches(UploadPlan plan)
+    private static IEnumerable<(List<Pending> Send, List<string> Delete)> Batches(UploadPlan plan, RegistryLimits limits)
     {
         var send = new List<Pending>();
         var delete = new List<string>();
@@ -685,7 +705,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         foreach (var pending in plan.Send)
         {
             var size = Stat(pending.FullPath).Size;
-            if (send.Count > 0 && (send.Count >= MaxFilesPerRequest || bytes + size > MaxBytesPerRequest))
+            if (send.Count > 0 && (send.Count >= limits.MemoryFilesPerRequest || bytes + size > limits.MemoryBytesPerRequest))
             {
                 yield return (send, delete);
                 (send, delete, bytes) = ([], [], 0);
@@ -697,7 +717,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
         foreach (var path in plan.Delete)
         {
-            if (send.Count + delete.Count >= MaxFilesPerRequest)
+            if (send.Count + delete.Count >= limits.MemoryFilesPerRequest)
             {
                 yield return (send, delete);
                 (send, delete) = ([], []);

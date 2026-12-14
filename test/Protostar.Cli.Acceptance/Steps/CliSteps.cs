@@ -173,6 +173,22 @@ public sealed partial class CliSteps : IDisposable
         GivenAStoredSession(_registry.Url, "current");
     }
 
+    // A registry whose /v1/meta lists the given capabilities and these limits, as one that lists meta-limits sends them.
+    [Given("I am signed in to a registry whose capabilities are {string} and whose limits are {string}")]
+    public void GivenARegistryWithCapabilitiesAndLimits(string capabilities, string limits)
+    {
+        var listed = new JsonArray([.. capabilities.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(c => (JsonNode)JsonValue.Create(c.Trim()))]);
+        _registry.Start(new JsonObject
+        {
+            ["service"] = "protostar-registry", ["apiMajors"] = new JsonArray(1), ["capabilities"] = listed, ["limits"] = JsonNode.Parse(limits),
+        }.ToJsonString());
+        GivenAStoredSession(_registry.Url, "current");
+    }
+
+    // A canned 200 for requests whose line starts with the given text, for routes a scenario needs past /v1/meta.
+    [Given("the registry answers {string} with {string}")]
+    public void GivenTheRegistryAnswers(string request, string body) => _registry.Answer(request, _ => new StubAnswer(200, "application/json", body));
+
     [Then("the registry was asked only for its capabilities")]
     public void ThenTheRegistryWasAskedOnlyForMeta() =>
         Assert.All(_registry.Requests, r => Assert.StartsWith("GET /v1/meta ", r, StringComparison.Ordinal));

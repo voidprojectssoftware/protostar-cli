@@ -194,8 +194,10 @@ internal sealed partial class MemorySyncService
         }
 
         // Telling the registry what each checkout took is a write, so a read-only token pulls without it (cli#158).
-        var recordPulls = !session.ReadOnlyToken &&
-            (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryPulledCopies) == CapabilitySupport.Listed;
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
+        var recordPulls = !session.ReadOnlyToken && check.Supports(RegistryCapability.MemoryPulledCopies) == CapabilitySupport.Listed;
+        // How each copy stands against the registry's version is the registry's to say when it lists memory-base-relations (registry#133).
+        var askRelations = check.Supports(RegistryCapability.MemoryBaseRelations) == CapabilitySupport.Listed;
         var folders = new List<MemoryPullFolder>();
         var notHere = new List<MemoryPullAbsent>();
         foreach (var project in remote.OrderBy(p => p.ProjectName, StringComparer.Ordinal))
@@ -222,7 +224,8 @@ internal sealed partial class MemorySyncService
 
                 var movedAway = await LetGoOfMovedAsync(
                     registry, session.AccessToken, project.ProjectId, [.. content.Value!.Files.Select(f => f.Id).OfType<Guid>()], folder, cancellationToken);
-                var (written, taken) = WriteFolder(registry, session.MachineId, project.ProjectName, target, folder, content.Value!, movedAway);
+                var relations = askRelations ? await RelationsAsync(registry, session.AccessToken, project.ProjectId, folder, cancellationToken) : null;
+                var (written, taken) = WriteFolder(registry, session.MachineId, project.ProjectName, target, folder, content.Value!, movedAway, relations);
                 folders.Add(written);
                 if (!recordPulls)
                     continue;
@@ -247,6 +250,35 @@ internal sealed partial class MemorySyncService
         }
 
         return new MemoryPullResult(SessionSyncFailure.None, null, registry, remote.Count, folders, notHere);
+    }
+
+    // ── how copies stand against the registry ─────────────────────────────────────
+
+    /// <summary>Asks the registry how each copy this folder's ledger records stands against its file's current version.</summary>
+    /// <returns>The answers by path, each with the question it answers; <c>null</c> when the request failed, so the CLI's own rules decide.</returns>
+    /// <remarks>
+    /// The ledger is read again under its lock when the folder is written, so an answer is used only while the entry still
+    /// records the base and id it was asked with (<see cref="FolderWrite"/>). A copy the ledger has no entry for has no base
+    /// and needs no asking: it is parallel either way.
+    /// </remarks>
+    private async Task<Dictionary<string, (MemoryRelationQuestion Question, MemoryRelationAnswer Answer)>?> RelationsAsync(
+        Uri registry, string accessToken, Guid projectId, string root, CancellationToken cancellationToken)
+    {
+        var questions = _ledger.Get(registry, root)
+            .OrderBy(e => e.Key, StringComparer.Ordinal)
+            .Select(e => new MemoryRelationQuestion(e.Key, e.Value.Version, e.Value.Id))
+            .ToList();
+        var answers = new Dictionary<string, (MemoryRelationQuestion, MemoryRelationAnswer)>(StringComparer.Ordinal);
+        foreach (var chunk in questions.Chunk(IMemoryApi.MaxRelationFiles))
+        {
+            var answered = await _api.GetMemoryRelationsAsync(registry, accessToken, projectId, chunk, cancellationToken);
+            if (answered.Value is not { } list)
+                return null;
+            for (var i = 0; i < chunk.Length; i++)
+                answers[chunk[i].Path] = (chunk[i], list[i]);
+        }
+
+        return answers;
     }
 
     // ── files moved to another project ────────────────────────────────────────────
@@ -371,7 +403,8 @@ internal sealed partial class MemorySyncService
 
     // Also returns the files the folder now holds at the registry's version, for the registry to record (registry#101).
     private (MemoryPullFolder Folder, IReadOnlyList<PulledMemoryFile> Taken) WriteFolder(
-        Uri registry, Guid machineId, string projectName, Checkout checkout, string root, RemoteMemoryContent content, IReadOnlyList<MemoryPullNote> movedAway)
+        Uri registry, Guid machineId, string projectName, Checkout checkout, string root, RemoteMemoryContent content, IReadOnlyList<MemoryPullNote> movedAway,
+        Dictionary<string, (MemoryRelationQuestion Question, MemoryRelationAnswer Answer)>? relations)
     {
         var directory = checkout.Directory;
         // The memory folder and the project folder above it must be real folders: writing through a link could land anywhere.
@@ -382,7 +415,7 @@ internal sealed partial class MemorySyncService
         if (held is null)
             return (new FolderWrite(root, machineId, directory, []).Result(projectName, "Another protostar process is using this memory folder."), []);
 
-        var write = new FolderWrite(root, machineId, directory, new Dictionary<string, MemoryLedgerEntry>(_ledger.Get(registry, root), StringComparer.Ordinal));
+        var write = new FolderWrite(root, machineId, directory, new Dictionary<string, MemoryLedgerEntry>(_ledger.Get(registry, root), StringComparer.Ordinal), relations);
         foreach (var note in movedAway)
             write.Note(note.Path, note.Kind, null, note.Detail);
         string? error = null;
@@ -437,15 +470,19 @@ internal sealed partial class MemorySyncService
         private readonly string _root;
         private readonly Guid _machineId;
         private readonly string _directory;
+        private readonly Dictionary<string, (MemoryRelationQuestion Question, MemoryRelationAnswer Answer)>? _relations;
         private readonly List<MemoryPullNote> _notes = [];
         private readonly List<PulledMemoryFile> _taken = [];
         private int _written;
         private int _updated;
         private int _upToDate;
 
-        public FolderWrite(string root, Guid machineId, string directory, Dictionary<string, MemoryLedgerEntry> entries)
+        public FolderWrite(
+            string root, Guid machineId, string directory, Dictionary<string, MemoryLedgerEntry> entries,
+            Dictionary<string, (MemoryRelationQuestion Question, MemoryRelationAnswer Answer)>? relations = null)
         {
             _root = root;
+            _relations = relations;
             _machineId = machineId;
             _directory = directory;
             Entries = entries;
@@ -505,7 +542,7 @@ internal sealed partial class MemorySyncService
 
             if (entry is not null)
             {
-                if (Since(file, entry) is (Remote.BuildsOnIt or Remote.Parallel) && !file.DeletedEverywhere)
+                if (Since(file, entry) is (Remote.BuildsOnIt or Remote.Parallel) && !DeletedEverywhere(file, entry))
                 {
                     Write(target, file.Content, overwrite: false);
                     _written++;
@@ -520,7 +557,7 @@ internal sealed partial class MemorySyncService
                 return;
             }
 
-            if (file.DeletedEverywhere)
+            if (DeletedEverywhere(file, entry))
             {
                 Note(file.Path, MemoryPullNoteKind.DeletedEverywhere);
                 return;
@@ -583,7 +620,7 @@ internal sealed partial class MemorySyncService
                 }
                 else if (entry is not null)
                 {
-                    if (Since(file, entry) is (Remote.BuildsOnIt or Remote.Parallel) && !file.DeletedEverywhere)
+                    if (Since(file, entry) is (Remote.BuildsOnIt or Remote.Parallel) && !DeletedEverywhere(file, entry))
                     {
                         body = remote;
                         _written++;
@@ -595,7 +632,7 @@ internal sealed partial class MemorySyncService
                         Note(MemoryIndex.FileName, MemoryPullNoteKind.DeletedHere);
                     }
                 }
-                else if (file.DeletedEverywhere)
+                else if (DeletedEverywhere(file, entry))
                 {
                     Note(MemoryIndex.FileName, MemoryPullNoteKind.DeletedEverywhere);
                 }
@@ -645,12 +682,36 @@ internal sealed partial class MemorySyncService
             Parallel,
         }
 
+        // The registry's answer for the copy, while the ledger still records the base and id it was asked with and the download is of
+        // the version it answered about; otherwise (a push landed between) the CLI's own rule decides.
+        private MemoryRelationAnswer? Answer(RemoteMemoryFile file, MemoryLedgerEntry? entry) =>
+            entry is not null && _relations is not null && _relations.TryGetValue(file.Path, out var asked)
+            && asked.Question.BaseVersion == entry.Version && asked.Question.Id == entry.Id && asked.Answer.CurrentVersion == file.Version
+            && asked.Answer.Relation is not (MemoryRelation.NotInRegistry or MemoryRelation.Erased)
+                ? asked.Answer
+                : null;
+
+        // Whether the file is deleted for every machine: the registry's answer for the copy when it gave one, else the download's.
+        private bool DeletedEverywhere(RemoteMemoryFile file, MemoryLedgerEntry? entry) =>
+            Answer(file, entry)?.DeletedEverywhere ?? file.DeletedEverywhere;
+
+        // How the registry's version stands against the copy's base: the registry's answer when it gave one (memory-base-relations),
+        // else the CLI's own copy of the rule, for an older registry.
+        private Remote Since(RemoteMemoryFile file, MemoryLedgerEntry? entry) => Answer(file, entry)?.Relation switch
+        {
+            MemoryRelation.Unchanged => Remote.Unchanged,
+            MemoryRelation.BuildsOn => Remote.BuildsOnIt,
+            MemoryRelation.Older => Remote.Older,
+            MemoryRelation.Parallel => Remote.Parallel,
+            _ => LocalSince(file, entry),
+        };
+
         // Follows each version's base back from the registry's version, and from the base. The number alone would take
         // a parallel edit for a newer one: a machine that never saw version 1 still sends version 2. A registry from
         // before protostar-cli#47 sends no history, so then a higher number is all there is to go on. A base recorded for another
         // file (one merged into this since, or the path's file in the project the folder was in before a link, registry#160) numbers
         // nothing here, so it is no base.
-        private static Remote Since(RemoteMemoryFile file, MemoryLedgerEntry? entry)
+        private static Remote LocalSince(RemoteMemoryFile file, MemoryLedgerEntry? entry)
         {
             if (entry is null || (entry.Id is { } synced && file.Id is { } id && synced != id))
                 return Remote.Parallel;

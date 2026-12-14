@@ -1889,6 +1889,235 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     /// <summary>An editor that replaces the file the way many do: writes a new file and renames it over the old one.</summary>
+    // ── registry answers (cli#311) ──────────────────────────────────────────────
+
+    private void AnswersRelations(bool listed) => _registry.Capabilities = listed
+        ? [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryBaseRelations]
+        : [RegistryCapability.Memory, RegistryCapability.MemoryContent];
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_registry_that_answers_relations_decides_how_a_copy_stands_and_an_older_one_leaves_it_to_the_cli(bool listed)
+    {
+        AnswersRelations(listed);
+        var here = Checkout("alpha");
+        Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        _registry.GiveIds(project);
+        await Pull();
+        _registry.Change(project, "port.md", "port 5678", "laptop");
+        // The registry says the laptop's version was made without this machine's base, which the CLI's own rule would not.
+        _registry.RelationOverrides["port.md"] = a => a with { Relation = MemoryRelation.Parallel };
+
+        var result = await Pull();
+
+        if (listed)
+        {
+            Assert.Equal("port 1234", File.ReadAllText(MemoryFile(here, "port.md")));
+            Assert.Equal("port 5678", File.ReadAllText(MemoryFile(here, "port.from-laptop.md")));
+            Assert.Equal(MemoryPullNoteKind.Conflicted, Assert.Single(Assert.Single(result.Folders).Notes).Kind);
+            // The first pull had no ledger, so it asked nothing; the second asks once, about the copy the first took.
+            var (asked, files) = Assert.Single(_registry.RelationsAsked);
+            Assert.Equal(project, asked);
+            Assert.Equal(new MemoryRelationQuestion("port.md", 1, _registry.IdOf(project, "port.md")), Assert.Single(files));
+        }
+        else
+        {
+            Assert.Equal("port 5678", File.ReadAllText(MemoryFile(here, "port.md")));
+            Assert.Equal(1, Assert.Single(result.Folders).Updated);
+            Assert.Empty(_registry.RelationsAsked);
+        }
+    }
+
+    [Fact]
+    public async Task With_relations_answered_a_parallel_version_conflicts_and_a_newer_one_fast_forwards_as_before()
+    {
+        AnswersRelations(listed: true);
+        var here = Checkout("alpha");
+        Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "mine, pushed"), ("deploy.md", "deploy v1"));
+        await Pull();
+        _registry.Change(project, "port.md", "the laptop's, never having seen mine", "laptop", parallel: true);
+        _registry.Change(project, "deploy.md", "deploy v2", "laptop");
+
+        var result = await Pull();
+
+        Assert.Equal("mine, pushed", File.ReadAllText(MemoryFile(here, "port.md")));
+        Assert.Equal("the laptop's, never having seen mine", File.ReadAllText(MemoryFile(here, "port.from-laptop.md")));
+        Assert.Equal("deploy v2", File.ReadAllText(MemoryFile(here, "deploy.md")));
+        Assert.Equal(1, Assert.Single(result.Folders).Updated);
+        Assert.Equal(["deploy.md", "port.md"], Assert.Single(_registry.RelationsAsked).Files.Select(f => f.Path));
+    }
+
+    [Fact]
+    public async Task A_relations_request_that_fails_leaves_the_decision_to_the_cli()
+    {
+        AnswersRelations(listed: true);
+        var here = Checkout("alpha");
+        Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        await Pull();
+        _registry.Change(project, "port.md", "port 5678", "laptop");
+        _registry.RelationsFail = true;
+
+        var result = await Pull();
+
+        Assert.Equal("port 5678", File.ReadAllText(MemoryFile(here, "port.md")));
+        Assert.Equal(1, Assert.Single(result.Folders).Updated);
+        Assert.Single(_registry.RelationsAsked);
+    }
+
+    [Fact]
+    public async Task An_answer_about_another_version_than_the_one_downloaded_is_not_used()
+    {
+        AnswersRelations(listed: true);
+        var here = Checkout("alpha");
+        Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        await Pull();
+        _registry.Change(project, "port.md", "port 5678", "laptop");
+        // As if a push landed between the download and the question: the answer is about version 3.
+        _registry.RelationOverrides["port.md"] = a => a with { Relation = MemoryRelation.Parallel, CurrentVersion = 3 };
+
+        var result = await Pull();
+
+        Assert.Equal("port 5678", File.ReadAllText(MemoryFile(here, "port.md")));
+        Assert.Equal(1, Assert.Single(result.Folders).Updated);
+    }
+
+    [Fact]
+    public async Task A_copy_deleted_here_is_not_brought_back_when_the_registry_answers_it_deleted_everywhere()
+    {
+        AnswersRelations(listed: true);
+        var here = Checkout("alpha");
+        Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "v1"));
+        await Pull();
+        File.Delete(MemoryFile(here, "port.md"));
+        _registry.Change(project, "port.md", "v2 from the laptop", "laptop");
+        _registry.RelationOverrides["port.md"] = a => a with { DeletedEverywhere = true };
+
+        var result = await Pull();
+
+        Assert.False(File.Exists(MemoryFile(here, "port.md")));
+        Assert.Equal(MemoryPullNoteKind.DeletedHere, Assert.Single(Assert.Single(result.Folders).Notes).Kind);
+    }
+
+    [Fact]
+    public async Task A_ledger_of_more_than_a_thousand_copies_is_asked_about_in_requests_of_a_thousand()
+    {
+        AnswersRelations(listed: true);
+        var here = Checkout("alpha");
+        var folder = Project(here, here);
+        _registry.RemoteProject("alpha", here, ("port.md", "v1"));
+        await Pull();
+        var root = Path.Combine(folder, "memory");
+        var entries = new Dictionary<string, MemoryLedgerEntry>(_ledger.Get(new Uri(Registry), root), StringComparer.Ordinal);
+        for (var i = 0; i < 1000; i++)
+            entries[$"gone/{i:D4}.md"] = new MemoryLedgerEntry("00", 1, DateTimeOffset.UnixEpoch, 1, DateTimeOffset.UnixEpoch, Deleted: true);
+        _ledger.Save(new Uri(Registry), root, entries);
+
+        await Pull();
+
+        Assert.Equal([1000, 1], _registry.RelationsAsked.Select(r => r.Files.Count));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Create_starts_from_the_registrys_template_when_it_lists_one_and_from_an_empty_file_otherwise(bool listed)
+    {
+        _registry.Capabilities = listed
+            ? [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite, RegistryCapability.MemoryTemplate]
+            : [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite];
+        _registry.TemplateText = "# A new note\n";
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("MEMORY.md", "index"));
+        await Pull();
+
+        string? started = null;
+        var result = await Change("notes/deploy.md", here, create: true, editor: new FakeEditor(text =>
+        {
+            started = text;
+            return text + "deploy on fridays";
+        }));
+
+        Assert.Equal(MemoryChangeOutcome.Written, result.Outcome);
+        Assert.Equal(listed ? "# A new note\n" : "", started);
+        Assert.Equal(listed ? ["notes/deploy.md"] : [], _registry.TemplatesAsked);
+    }
+
+    [Fact]
+    public async Task Create_stops_with_the_registrys_words_when_it_refuses_the_path_for_a_template()
+    {
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite, RegistryCapability.MemoryTemplate];
+        _registry.TemplateText = null;
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("MEMORY.md", "index"));
+
+        var result = await Change("notes/deploy.md", here, create: true, from: "never written");
+
+        Assert.Equal(MemoryChangeOutcome.Failed, result.Outcome);
+        Assert.Equal(SessionSyncFailure.None, result.Failure);
+        Assert.StartsWith("path is required", result.Detail);
+        Assert.Empty(_registry.Writes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_push_sizes_its_requests_by_the_registrys_limits_when_it_lists_them(bool listed)
+    {
+        _registry.Capabilities = listed ? [RegistryCapability.Memory, RegistryCapability.MetaLimits] : [RegistryCapability.Memory];
+        _registry.Limits = new RegistryMetaLimits { MemoryFileBytes = 1024, MemoryFilesPerRequest = 2, MemoryRequestBytes = 36_001_109 };
+        var alpha = Project("/src/alpha", "/src/alpha");
+        Memory(alpha, "a.md", "a");
+        Memory(alpha, "b.md", "b");
+        Memory(alpha, "c.md", "c");
+        Memory(alpha, "big.md", new string('x', 2000));
+
+        var result = await Push();
+
+        var folder = Assert.Single(result.Folders);
+        if (listed)
+        {
+            Assert.Equal([2, 1], _registry.Pushes.Select(p => p.Files.Count));
+            var oversized = Assert.Single(folder.Oversized);
+            Assert.Equal(("big.md", 1024), (oversized.Path, oversized.Limit));
+        }
+        else
+        {
+            Assert.Equal([4], _registry.Pushes.Select(p => p.Files.Count));
+            Assert.Empty(folder.Oversized);
+        }
+    }
+
+    [Fact]
+    public void Limits_come_from_meta_only_when_it_lists_them_and_the_batch_budget_fits_the_registrys_largest_body()
+    {
+        var limits = new RegistryMetaLimits
+        {
+            MemoryFileBytes = 1024, MemoryFilesPerRequest = 7, MemoryRequestBytes = 4L * 1024 * 1024, TranscriptKeyPrefixMinLength = 6,
+        };
+
+        Assert.Equal(RegistryLimits.Fallback, RegistryLimits.Of(new RegistryMeta { ApiMajors = [1], Capabilities = [], Limits = limits }));
+        Assert.Equal(RegistryLimits.Fallback, RegistryLimits.Of(new RegistryMeta { ApiMajors = [1], Capabilities = [RegistryCapability.MetaLimits] }));
+        Assert.Equal(
+            new RegistryLimits(1024, 7, 2L * 1024 * 1024, 6),
+            RegistryLimits.Of(new RegistryMeta { ApiMajors = [1], Capabilities = [RegistryCapability.MetaLimits], Limits = limits }));
+        Assert.Equal(
+            RegistryLimits.BatchBudget,
+            RegistryLimits.Of(new RegistryMeta
+            {
+                ApiMajors = [1], Capabilities = [RegistryCapability.MetaLimits], Limits = new RegistryMetaLimits { MemoryRequestBytes = 36_001_109 },
+            }).MemoryBytesPerRequest);
+        Assert.Equal((256 * 1024, 100, 8L * 1024 * 1024, 4), (RegistryLimits.Fallback.MemoryFileBytes, RegistryLimits.Fallback.MemoryFilesPerRequest,
+            RegistryLimits.Fallback.MemoryBytesPerRequest, RegistryLimits.Fallback.TranscriptKeyPrefixMinLength));
+    }
+
     private sealed class FakeEditor(Func<string, string> edit) : ITextEditor
     {
         public string? Opened { get; private set; }
@@ -2023,6 +2252,72 @@ public sealed class MemorySyncTests : IDisposable
             var (name, files) = _remote[projectId];
             return Task.FromResult(ApiResult<RemoteMemoryContent>.Success(new RemoteMemoryContent { ProjectId = projectId, ProjectName = name, Files = files }));
         }
+
+        /// <summary>Each relations request: the project and the copies asked about.</summary>
+        public List<(Guid Project, List<MemoryRelationQuestion> Files)> RelationsAsked { get; } = [];
+
+        /// <summary>Changes to the answer for a path, to tell the registry's answer from the CLI's own rule.</summary>
+        public Dictionary<string, Func<MemoryRelationAnswer, MemoryRelationAnswer>> RelationOverrides { get; } = new(StringComparer.Ordinal);
+
+        public bool RelationsFail { get; set; }
+
+        public string? TemplateText { get; set; } = "";
+
+        public List<string> TemplatesAsked { get; } = [];
+
+        // As the registry (registry#133): each copy's base followed back against the current version's, in the order asked.
+        public Task<ApiResult<IReadOnlyList<MemoryRelationAnswer>>> GetMemoryRelationsAsync(
+            Uri registry, string accessToken, Guid projectId, IReadOnlyList<MemoryRelationQuestion> files, CancellationToken cancellationToken)
+        {
+            Calls++;
+            RelationsAsked.Add((projectId, [.. files]));
+            if (RelationsFail)
+                return Task.FromResult(ApiResult<IReadOnlyList<MemoryRelationAnswer>>.Fail("The registry is down."));
+            var remote = _remote[projectId].Files;
+            return Task.FromResult(ApiResult<IReadOnlyList<MemoryRelationAnswer>>.Success([.. files.Select(q =>
+            {
+                var answer = RelationOf(remote.FirstOrDefault(f => f.Path == q.Path), q);
+                return RelationOverrides.TryGetValue(q.Path, out var change) ? change(answer) : answer;
+            })]));
+        }
+
+        private static MemoryRelationAnswer RelationOf(RemoteMemoryFile? file, MemoryRelationQuestion copy)
+        {
+            if (file is null)
+                return new MemoryRelationAnswer { Path = copy.Path, Relation = MemoryRelation.NotInRegistry };
+            var bases = file.History.ToDictionary(h => h.Version, h => h.Base);
+            var relation = copy.Id is { } synced && file.Id is { } id && synced != id ? MemoryRelation.Parallel
+                : copy.BaseVersion == 0 ? MemoryRelation.Parallel
+                : file.Version == copy.BaseVersion ? MemoryRelation.Unchanged
+                : file.History.Count == 0 ? (file.Version > copy.BaseVersion ? MemoryRelation.BuildsOn : MemoryRelation.Older)
+                : Ancestors(file.Version).Contains(copy.BaseVersion) ? MemoryRelation.BuildsOn
+                : Ancestors(copy.BaseVersion).Contains(file.Version) ? MemoryRelation.Older
+                : MemoryRelation.Parallel;
+            return new MemoryRelationAnswer
+            {
+                Path = copy.Path, Id = file.Id, Relation = relation, CurrentVersion = file.Version, DeletedEverywhere = file.DeletedEverywhere,
+            };
+
+            HashSet<int> Ancestors(int version)
+            {
+                var found = new HashSet<int>();
+                while (bases.GetValueOrDefault(version) is { } parent && found.Add(parent))
+                    version = parent;
+                return found;
+            }
+        }
+
+        public Task<ApiResult<string>> GetMemoryTemplateAsync(Uri registry, string accessToken, string path, CancellationToken cancellationToken)
+        {
+            Calls++;
+            TemplatesAsked.Add(path);
+            return Task.FromResult(TemplateText is { } text
+                ? ApiResult<string>.Success(text)
+                : ApiResult<string>.RefusedRequest("path is required: a relative path of at most 500 characters, with / separators."));
+        }
+
+        /// <summary>The <c>limits</c> <c>/v1/meta</c> sends; <c>null</c> for none.</summary>
+        public RegistryMetaLimits? Limits { get; set; }
 
         // A pull never reads redacted memory; only protostar mcp and memories show do.
         public Task<ApiResult<RemoteMemoryContent>> GetRedactedMemoryContentAsync(
@@ -2307,7 +2602,7 @@ public sealed class MemorySyncTests : IDisposable
         public Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken)
         {
             Calls++;
-            return Task.FromResult<RegistryMeta?>(new RegistryMeta { ApiMajors = [1], Capabilities = Capabilities });
+            return Task.FromResult<RegistryMeta?>(new RegistryMeta { ApiMajors = [1], Capabilities = Capabilities, Limits = Limits });
         }
 
         public Task<ApiResult<IReadOnlyList<RemoteMachine>>> ListMachinesAsync(Uri registry, string accessToken, CancellationToken cancellationToken) =>

@@ -187,6 +187,26 @@ public sealed class SessionReaderTests
         Assert.Equal(0, _api.Lists);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_prefix_shorter_than_the_registrys_advertised_minimum_is_matched_by_paging_and_the_cli_minimum_holds_otherwise(bool listed)
+    {
+        string[] capabilities = [RegistryCapability.Sessions, RegistryCapability.RedactedRead, RegistryCapability.TranscriptPrefixLookup];
+        _meta.Meta = new RegistryMeta
+        {
+            ApiMajors = [1],
+            Capabilities = listed ? [.. capabilities, RegistryCapability.MetaLimits] : capabilities,
+            Limits = new RegistryMetaLimits { TranscriptKeyPrefixMinLength = 6 },
+        };
+        _api.Add(Session(SessionId), Conversation);
+
+        var opened = await Open(SessionId[..5]);
+
+        Assert.Equal(SessionOpenOutcome.Found, opened.Outcome);
+        Assert.Equal(listed ? [] : [SessionId[..5]], _api.Prefixes);
+    }
+
     [Fact]
     public async Task A_whole_id_is_one_prefix_lookup_on_a_registry_that_has_it()
     {

@@ -80,6 +80,67 @@ internal interface IMemoryApi
     /// </remarks>
     Task<ApiResult<MemoryMoveAnswer>> MoveMemoryFileAsync(
         Uri registry, string accessToken, Guid id, string project, string? path, bool merge, CancellationToken cancellationToken);
+
+    /// <summary>The most files one <see cref="GetMemoryRelationsAsync"/> request may ask about (the registry's limit).</summary>
+    const int MaxRelationFiles = 1000;
+
+    /// <summary><c>POST /v1/memories/relations</c>: how each copy's base stands against the registry's current version of its file.</summary>
+    /// <param name="files">At most <see cref="MaxRelationFiles"/> copies, each a path, the version it last synced (0 for none) and the file id it synced as.</param>
+    /// <returns>One answer per copy, in the order asked.</returns>
+    /// <remarks>Needs the <c>memory-base-relations</c> capability (registry#133). A read-only token may ask.</remarks>
+    Task<ApiResult<IReadOnlyList<MemoryRelationAnswer>>> GetMemoryRelationsAsync(
+        Uri registry, string accessToken, Guid projectId, IReadOnlyList<MemoryRelationQuestion> files, CancellationToken cancellationToken);
+
+    /// <summary><c>GET /v1/memories/template?path=</c>: the text a new memory note at <paramref name="path"/> starts from.</summary>
+    /// <remarks>
+    /// Needs the <c>memory-template</c> capability (registry#133). A path that cannot name a memory file comes back with
+    /// <see cref="ApiResult{T}.Refused"/> set and the registry's title as the error.
+    /// </remarks>
+    Task<ApiResult<string>> GetMemoryTemplateAsync(Uri registry, string accessToken, string path, CancellationToken cancellationToken);
+}
+
+/// <summary>One copy a memory relations request asks about.</summary>
+/// <param name="Path">Its path in the memory folder.</param>
+/// <param name="BaseVersion">The version it last synced; 0 when it has none.</param>
+/// <param name="Id">The file it synced as; <c>null</c> when the ledger does not say.</param>
+internal sealed record MemoryRelationQuestion(string Path, int BaseVersion, Guid? Id);
+
+/// <summary>How the registry's current version of a file stands against a copy's base (capability <c>memory-base-relations</c>).</summary>
+internal enum MemoryRelation
+{
+    /// <summary>The current version is the base.</summary>
+    Unchanged,
+
+    /// <summary>It was edited from the base, directly or through later versions.</summary>
+    BuildsOn,
+
+    /// <summary>The base was edited from it.</summary>
+    Older,
+
+    /// <summary>Made without the base, there is no base, or the base was synced as another file.</summary>
+    Parallel,
+
+    /// <summary>The project has no file at the path.</summary>
+    NotInRegistry,
+
+    /// <summary>The file was erased with every version.</summary>
+    Erased,
+}
+
+/// <summary>The registry's answer for one copy of a memory relations request.</summary>
+internal sealed record MemoryRelationAnswer
+{
+    [JsonPropertyName("path")] public string Path { get; init; } = "";
+
+    /// <summary>The file's id; <c>null</c> when the registry has none at the path.</summary>
+    [JsonPropertyName("id")] public Guid? Id { get; init; }
+
+    [JsonPropertyName("relation")] public MemoryRelation Relation { get; init; }
+
+    [JsonPropertyName("currentVersion")] public int? CurrentVersion { get; init; }
+
+    /// <summary>Whether the file is deleted for every machine.</summary>
+    [JsonPropertyName("deletedEverywhere")] public bool DeletedEverywhere { get; init; }
 }
 
 /// <summary>What the registry answered to a memories move.</summary>

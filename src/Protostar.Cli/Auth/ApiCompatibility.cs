@@ -115,6 +115,21 @@ internal static class RegistryCapability
     /// <summary>A browser sign-in may ask for a token for <c>/mcp</c> with <c>resource</c> (registry#128).</summary>
     public const string McpBrowserSignIn = "mcp-browser-sign-in";
 
+    /// <summary>The registry says how a local copy of a memory file stands against its base (registry#133).</summary>
+    public const string MemoryBaseRelations = "memory-base-relations";
+
+    /// <summary>The registry resolves a typed project argument, refusing text that means more than one (registry#133).</summary>
+    public const string ProjectLookup = "project-lookup";
+
+    /// <summary><c>/v1/meta</c> carries the registry's limits (registry#133).</summary>
+    public const string MetaLimits = "meta-limits";
+
+    /// <summary>The registry serves the text a new memory note starts from (registry#133).</summary>
+    public const string MemoryTemplate = "memory-template";
+
+    /// <summary>The registry answers every item a cluster covers, by id (registry#133).</summary>
+    public const string ClusterCoverage = "cluster-coverage";
+
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
     {
@@ -164,6 +179,11 @@ internal static class RegistryCapability
         CreateTemplates => "create templates",
         McpEndpoint => "the registry's MCP endpoint",
         McpBrowserSignIn => "signing in to the registry's MCP endpoint",
+        MemoryBaseRelations => "comparing memory with its base",
+        ProjectLookup => "looking projects up",
+        MetaLimits => "advertising its limits",
+        MemoryTemplate => "memory note templates",
+        ClusterCoverage => "cluster coverage",
         _ => capability,
     };
 }
