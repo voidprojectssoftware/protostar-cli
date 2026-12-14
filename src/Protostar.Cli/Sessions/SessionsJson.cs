@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 
@@ -31,6 +32,9 @@ internal static class SessionsJson
 
     /// <summary>The stored sign-in expired and could not be refreshed, or the access token in <c>PROTOSTAR_TOKEN</c> cannot be used; the message says why.</summary>
     public const string SessionExpired = "session_expired";
+
+    /// <summary><c>PROTOSTAR_TOKEN</c> holds something that is not a protostar access token at all, such as a mistyped or truncated value.</summary>
+    public const string InvalidToken = "invalid_token";
 
     /// <summary>The registry could not be reached, or refused or failed the request.</summary>
     public const string RegistryUnreachable = "registry_unreachable";
@@ -90,8 +94,15 @@ internal static class SessionsJson
     }
 
     /// <summary>The error object, <c>{"error":{"code":...,"message":...}}</c>, with <paramref name="extra"/>'s fields added to <c>error</c>.</summary>
+    /// <remarks>
+    /// A sign-in that cannot be used is <see cref="SessionExpired"/> wherever it is found, but when <c>PROTOSTAR_TOKEN</c> holds
+    /// no access token at all, nothing was ever signed in: it is <see cref="InvalidToken"/>, decided here once rather than in
+    /// every service that looks a sign-in up.
+    /// </remarks>
     public static JsonObject ErrorObject(string code, string message, JsonObject? extra = null)
     {
+        if (code == SessionExpired && EnvironmentToken.HoldsNoToken)
+            code = InvalidToken;
         var error = new JsonObject { ["code"] = code, ["message"] = message };
         foreach (var (name, value) in extra ?? [])
             error[name] = value?.DeepClone();
