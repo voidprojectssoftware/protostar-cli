@@ -52,11 +52,13 @@ internal sealed class SkillPushService : ISkillPushService
     private readonly IProjectFactsResolver _facts;
     private readonly IMachineIdentity _machine;
     private readonly IProjectApi _projects;
+    private readonly ICheckoutBranches _branches;
 
     public SkillPushService(
         ISkillService skills, IAccessTokenProvider tokens, IRegistryApi registry, IRegistryCapabilities capabilities, ISkillLedger ledger,
-        IProjectFactsResolver facts, IMachineIdentity machine, IProjectApi projects)
+        IProjectFactsResolver facts, IMachineIdentity machine, IProjectApi projects, ICheckoutBranches branches)
     {
+        _branches = branches;
         _skills = skills;
         _tokens = tokens;
         _registry = registry;
@@ -215,6 +217,10 @@ internal sealed class SkillPushService : ISkillPushService
             }
         }
 
+        // Project skills sync only from a checkout on the default branch (cli#78). Settled here, before any request, so a
+        // feature-branch edit costs the hook nothing. Unchanged copies still go on to be confirmed: that only reads.
+        var unknownBranch = HoldOffBranch(selected, pending, entries);
+
         // A copy no sync record vouches for may still be a byte-identical copy of a skill since deleted or renamed (cli#128).
         // Checked, by the command and the hook alike, only for such a copy, which was about to be uploaded anyway, and only
         // when the registry sends the hashes: an unchanged or ledgered skill still costs the hook nothing, and an older
@@ -351,6 +357,8 @@ internal sealed class SkillPushService : ISkillPushService
             }
         }
 
+        // A copy the list settled as this folder's project's (disowned, above) joined the uploads after the first check.
+        unknownBranch ??= HoldOffBranch(selected, pending, entries);
         string? warning = null;
         if (pending.Count > 0)
         {
@@ -376,7 +384,34 @@ internal sealed class SkillPushService : ISkillPushService
             }
         }
 
+        warning = string.Join(" ", new[] { warning, unknownBranch }.OfType<string>()) is { Length: > 0 } both ? both : null;
         return new SkillPushRunResult(SkillPushRunFailure.None, null, registry, entries.OfType<SkillPushEntry>().ToList(), warning);
+    }
+
+    // Takes every pending project skill whose checkout is off its default branch out of the uploads, as a row that says why
+    // (cli#78). Returns the note a run gives once when a pending project skill's checkout has no default branch to tell,
+    // which is then pushed as before; null when there is none.
+    private string? HoldOffBranch(List<DiscoveredSkill> selected, List<(int Index, IReadOnlyList<SkillUploadFile> Files, string Hash)> pending, SkillPushEntry?[] entries)
+    {
+        string? unknown = null;
+        foreach (var (index, _, _) in pending.ToList())
+        {
+            var skill = selected[index];
+            if (skill.Scope != SkillScope.Project)
+                continue;
+            var branch = _branches.Of(skill.ProjectRoot ?? skill.Path);
+            if (branch.Holds("project skills") is { } held)
+            {
+                pending.RemoveAll(p => p.Index == index);
+                entries[index] = new SkillPushEntry(skill, new SkillPushOutcome(SkillPushStatus.OffDefaultBranch, null, held));
+            }
+            else
+            {
+                unknown ??= branch.Unknown("project skills");
+            }
+        }
+
+        return unknown;
     }
 
     private static SkillPushRunFailure Failure(SessionSyncFailure failure) => failure switch

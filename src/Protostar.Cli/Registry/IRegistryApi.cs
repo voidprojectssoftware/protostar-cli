@@ -236,6 +236,12 @@ internal enum SkillPushStatus
     /// </summary>
     Removed,
 
+    /// <summary>
+    /// Not uploaded because its checkout is not on the repo's default branch, the only branch project skills sync from
+    /// (cli#78). Nothing was sent; the message names both branches.
+    /// </summary>
+    OffDefaultBranch,
+
     /// <summary>The upload could not complete (unreachable registry, unreadable files, server error).</summary>
     Failed,
 }

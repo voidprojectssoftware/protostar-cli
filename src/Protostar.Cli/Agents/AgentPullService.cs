@@ -48,10 +48,11 @@ internal sealed class AgentPullService : IAgentPullService
     private readonly IProjectFactsResolver _facts;
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
+    private readonly ICheckoutBranches _branches;
 
     public AgentPullService(
         IHarnessCatalog catalog, IAccessTokenProvider tokens, IAgentApi api, IRegistryCapabilities capabilities, IAgentLedger ledger,
-        IProjectFactsResolver facts, IProjectApi projects, IMachineIdentity machine)
+        IProjectFactsResolver facts, IProjectApi projects, IMachineIdentity machine, ICheckoutBranches branches)
     {
         _catalog = catalog;
         _tokens = tokens;
@@ -61,6 +62,7 @@ internal sealed class AgentPullService : IAgentPullService
         _facts = facts;
         _projects = projects;
         _machine = machine;
+        _branches = branches;
     }
 
     /// <inheritdoc />
@@ -192,7 +194,10 @@ internal sealed class AgentPullService : IAgentPullService
             .ThenBy(e => e.Project, StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        return new AgentPullRunResult(AgentPullRunFailure.None, null, registry, entries, request.Version);
+        // Said once, and only when the pull wrote into a checkout whose default branch could not be told.
+        var unknown = context.Targets.Where(t => entries.Any(e => e.Path.StartsWith(t.AgentsDirectory, StringComparison.Ordinal) && e.Status is AgentPullStatus.Installed or AgentPullStatus.Updated or AgentPullStatus.FollowedRename))
+            .Select(t => t.Branch?.Unknown("project agents")).OfType<string>().FirstOrDefault();
+        return new AgentPullRunResult(AgentPullRunFailure.None, null, registry, entries, request.Version) { Warning = unknown };
     }
 
     /// <inheritdoc />
@@ -292,6 +297,11 @@ internal sealed class AgentPullService : IAgentPullService
         var project = comparison.Project;
         AgentPullEntry Entry(AgentPullStatus status, string path, string? message = null, int? version = null) =>
             new(harness, remote.Name, status, version ?? remote.Version, path, message, project);
+
+        // A checkout off its default branch gets nothing written for its project agents, and has nothing to decide about them
+        // either: what pull would write, or keep as a decision, waits for the default branch (cli#78).
+        if (comparison.State != AgentSyncState.UpToDate && target.Branch?.Holds("project agents") is { } held)
+            return Entry(AgentPullStatus.OffDefaultBranch, comparison.LocalPath ?? target.AgentsDirectory, held);
 
         switch (comparison.State)
         {
@@ -477,6 +487,10 @@ internal sealed class AgentPullService : IAgentPullService
         var (local, recorded, removal, edited, _) = removed;
         AgentPullEntry Kept(string note) =>
             new(target.Harness, local.Name!, AgentPullStatus.RemovedInRegistry, recorded.Version, local.Path, note, target.ProjectName, removed.Dismissed);
+
+        // A copy in a checkout off its default branch is neither renamed nor a decision until the default branch (cli#78).
+        if (!removed.Dismissed && target.Branch?.Holds("project agents") is { } held)
+            return (new AgentPullEntry(target.Harness, local.Name!, AgentPullStatus.OffDefaultBranch, recorded.Version, local.Path, held, target.ProjectName), null);
 
         if (removal.RenamedTo is not { } newName || edited || removed.Dismissed)
             return (Kept(RemovalNote(removed, pulling: true)), null);
@@ -712,8 +726,9 @@ internal sealed class AgentPullService : IAgentPullService
             here = await ResolveHereAsync(registry, session.AccessToken, projectStart, cancellationToken);
             if (here.Root is { } root)
             {
+                var branch = _branches.Of(root);
                 foreach (var personal in targets.ToList())
-                    AddProjectTarget(personal, here, root, targets, registry, agents);
+                    AddProjectTarget(personal, here, root, targets, registry, agents, branch);
             }
         }
 
@@ -748,7 +763,7 @@ internal sealed class AgentPullService : IAgentPullService
     // The folder's project agents in one harness. Discovery walks up to the nearest project config, which may be above the
     // checkout (a fresh clone has none of its own yet), so only agents found under this root count. A root whose project
     // agents folder is the personal one (the home folder) is not a project.
-    private void AddProjectTarget(Target personal, Here here, string root, List<Target> targets, Uri registry, IReadOnlyList<RegistryAgent> agents)
+    private void AddProjectTarget(Target personal, Here here, string root, List<Target> targets, Uri registry, IReadOnlyList<RegistryAgent> agents, CheckoutBranch branch)
     {
         var directory = personal.Capability.ProjectAgentsDirectory(root);
         if (SamePath(directory, personal.AgentsDirectory))
@@ -759,7 +774,7 @@ internal sealed class AgentPullService : IAgentPullService
             .ToList();
         targets.Add(personal with
         {
-            AgentsDirectory = directory, Scope = AgentScope.Project, ProjectId = here.ProjectId, ProjectName = here.Name, Local = local,
+            AgentsDirectory = directory, Scope = AgentScope.Project, ProjectId = here.ProjectId, ProjectName = here.Name, Local = local, Branch = branch,
             Held = Held(local, here.ProjectId, registry, agents),
         });
     }
@@ -802,6 +817,9 @@ internal sealed class AgentPullService : IAgentPullService
     {
         /// <summary>For a project target, the other projects' agents its copies still belong to (<see cref="LinkedAgentCopy"/>).</summary>
         public IReadOnlyList<RegistryAgent> Held { get; init; } = [];
+
+        /// <summary>For a project target, where its checkout stands against the default branch; <c>null</c> for a personal target.</summary>
+        public CheckoutBranch? Branch { get; init; }
     }
 
     // The project the command's folder is in. Root is null when the registry could not say; Problem says why.

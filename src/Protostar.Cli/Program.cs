@@ -50,6 +50,7 @@ services.AddSingleton<ISessionLedger, SessionLedger>();
 services.AddSingleton<IMachineIdentity, MachineIdentity>();
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<IProjectFactsResolver, ProjectFactsResolver>();
+services.AddSingleton<ICheckoutBranches, CheckoutBranches>();
 services.AddSingleton<ISessionSyncService, SessionSyncService>();
 services.AddSingleton<ISessionReader, SessionReader>();
 services.AddSingleton<ISessionSkills, SessionSkills>();

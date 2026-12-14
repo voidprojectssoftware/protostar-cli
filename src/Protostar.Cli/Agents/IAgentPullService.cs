@@ -218,6 +218,13 @@ internal enum AgentPullStatus
 
     /// <summary>A copy of an agent deleted or renamed in the registry, kept as it is; the message says why and the ways out.</summary>
     RemovedInRegistry,
+
+    /// <summary>
+    /// Not written: a project agent whose checkout is not on its repo's default branch, the only branch project agents sync
+    /// from (cli#78). Anything but an up-to-date copy is reported this way, so nothing here is written or left as a decision;
+    /// the message names both branches.
+    /// </summary>
+    OffDefaultBranch,
 }
 
 /// <summary>One agent a pull handled.</summary>
@@ -239,6 +246,9 @@ internal sealed record AgentPullEntry(
 /// <param name="Version">The version asked for with <c>--version</c>; <c>null</c> for current versions.</param>
 internal sealed record AgentPullRunResult(AgentPullRunFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<AgentPullEntry> Entries, int? Version = null)
 {
+    /// <summary>Something said once about the run: a checkout whose default branch could not be told was pulled into as before (cli#78).</summary>
+    public string? Warning { get; init; }
+
     /// <summary>True when the run went ahead and no agent failed or conflicted; copies kept for local changes are not failures.</summary>
     public bool Succeeded => Failure == AgentPullRunFailure.None && Entries.All(e => e.Status is not (AgentPullStatus.Failed or AgentPullStatus.Conflict));
 

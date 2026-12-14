@@ -196,6 +196,9 @@ internal enum AgentPushStatus
     /// <summary>Not backed up because the agent this copy synced as was deleted or renamed in the registry since. Version is its last one.</summary>
     Removed,
 
+    /// <summary>Not uploaded: its checkout is not on the repo's default branch, the only branch project agents sync from (cli#78).</summary>
+    OffDefaultBranch,
+
     /// <summary>The upload could not complete (unreachable registry, unreadable file, server error).</summary>
     Failed,
 }
