@@ -44,7 +44,7 @@ internal static class TelemetryPipeline
     {
         var asked = Stopwatch.GetTimestamp();
         var protocol = Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable));
-        var probe = isHook && protocol == OtlpExportProtocol.HttpProtobuf ? Task.Run(() => Probe(endpoint, deadline)) : null;
+        var probe = isHook && protocol == OtlpExportProtocol.HttpProtobuf ? Ask(endpoint) : null;
 
         // mcp has no root: the MCP SDK's server span for each request is the root of its own trace (ADR 0006).
         string[] sources = hasRoot ? [CliActivity.SourceName] : [CliActivity.SourceName, McpSourceName];
@@ -74,16 +74,18 @@ internal static class TelemetryPipeline
     /// URL and the configured headers), over <see cref="UntracedHttp"/>, so it makes no span and carries no trace context.
     /// </para>
     /// <para>
-    /// False when the connection is refused, unreachable or reset, or nothing comes back within <paramref name="deadline"/>.
+    /// False when the connection is refused, unreachable or reset; it waits as long as the process lives for an answer.
     /// Only for a hook, and only with <c>http/protobuf</c>; otherwise there is no question, and the process waits its whole
     /// deadline at exit.
     /// </para>
     /// </remarks>
-    internal static async Task<bool> Probe(TelemetryEndpoint endpoint, TimeSpan deadline)
+    internal static bool Probe(TelemetryEndpoint endpoint)
     {
         try
         {
-            using var http = new HttpClient(UntracedHttp.Handler()) { Timeout = deadline };
+            // No timeout of its own: an answer that comes late still says the collector is there, and the thread ends
+            // with the process. Only a refused, unreachable or reset connection is a no.
+            using var http = new HttpClient(UntracedHttp.Handler()) { Timeout = Timeout.InfiniteTimeSpan };
             using var request = new HttpRequestMessage(HttpMethod.Post, SignalEndpoint(endpoint.Endpoint, OtlpExportProtocol.HttpProtobuf, "v1/traces"))
             {
                 Content = new ByteArrayContent([]),
@@ -92,7 +94,7 @@ internal static class TelemetryPipeline
             foreach (var (name, value) in HeaderPairs(ProbeHeaders(endpoint)))
                 request.Headers.TryAddWithoutValidation(name, value);
 
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            using var response = http.Send(request, HttpCompletionOption.ResponseHeadersRead);
             return true;
         }
         catch (Exception)
@@ -100,6 +102,20 @@ internal static class TelemetryPipeline
             // Not there, or not answering: the process will not wait for it at exit.
             return false;
         }
+    }
+
+    /// <summary>Runs <see cref="Probe"/> on a thread of its own and returns at once with what it will say.</summary>
+    /// <remarks>
+    /// Not on the thread pool, and not asynchronous: at start-up the pool's few threads are building the providers, and at
+    /// exit they are blocked shutting them down, so a pool-bound probe on a busy machine with two cores did not even
+    /// connect before the hook gave up on it, and the hook's real span was dropped with it (0 of 60 hooks delivered,
+    /// against 60 of 60 before the probe; cli#268's follow-up). A thread of its own needs nothing from the pool.
+    /// </remarks>
+    private static Task<bool> Ask(TelemetryEndpoint endpoint)
+    {
+        var answer = new TaskCompletionSource<bool>();
+        new Thread(() => answer.SetResult(Probe(endpoint))) { IsBackground = true, Name = "protostar telemetry probe" }.Start();
+        return answer.Task;
     }
 
     // The headers the trace exporter sends: from the variables with the variable's endpoint, from config.json with the setting's.
@@ -351,12 +367,18 @@ internal static class TelemetryPipeline
             var sent = Task.WhenAll(traces, logs);
             try
             {
-                // A collector that has not answered the probe yet is waited for until the deadline counted from when it
-                // was asked, at start-up, or half the deadline from here if that is later (a cold first request on a
-                // slow machine can take most of the deadline by itself), and one that could not be reached is not
-                // waited for. Waiting the whole deadline from here as well is what cost a hook its build time plus
-                // 300 ms against a dead collector (cli#268). Once it answers, the flush gets the rest of the deadline.
-                if (_probe is not null && !Answered(_probe))
+                // A collector that refused or reset the probe is not waited for. One that has not answered it yet is
+                // waited for until the deadline counted from when it was asked, at start-up, or half the deadline from
+                // here if that is later (a cold first request on a slow machine can take most of the deadline by
+                // itself). Waiting the whole deadline from here as well is what cost a hook its build time plus 300 ms
+                // against a dead collector (cli#268). Once it answers, the flush gets the rest of the deadline.
+                //
+                // Unless this process itself ran slowly (more than twice the deadline since start-up): then the machine
+                // is busy, the probe's silence says nothing about the collector, and the flush gets the whole deadline
+                // from here, as it would with no probe. Giving up early there dropped every hook's span on a busy
+                // runner (cli#268's follow-up: 0 of 24 hooks delivered on two cores with eight at once, 24 of 24 before).
+                var ranSlowly = Stopwatch.GetElapsedTime(_asked) > _deadline * 2;
+                if (_probe is not null && (_probe.IsCompleted || !ranSlowly) && !Answered(_probe))
                 {
                     var fromStartUp = _deadline - Stopwatch.GetElapsedTime(_asked);
                     var halfFromHere = (_deadline / 2) - started.Elapsed;

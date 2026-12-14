@@ -1323,9 +1323,11 @@ What a snapshot holds, from Claude Code's files:
 | `mcp/NAME` | the `mcpServers` object of `~/.claude.json` | Every `env` and `headers` value is held back, by name. The server that runs `protostar mcp` is left out. Nothing else in that file is read, and it is never written. |
 | `mcp/PROJECT/NAME` | `projects.FOLDER.mcpServers` in `~/.claude.json`: servers added with `--scope local`, for one folder | Keyed by the folder's registry project id (the one `protostar projects` shows), never by its path, so the same checkout on another machine gets the same key. The folder path is not sent. A folder the registry has no project for yet, or that is gone from disk, is skipped and listed; backing up a session from it gives it a project. When two folders of one project (worktrees) set a server differently, the main worktree's is kept and a note says so. Held back as for `mcp/NAME`. |
 | `file/PATH` | under `~/.claude/` | `CLAUDE.md`, `keybindings.json`, `commands/**/*.md`, `output-styles/**/*.md`, and any file under `~/.claude/` that a hook or the status line names. A command naming a file outside `~/.claude/` is kept as a command; that file is not taken. A file over 1 MiB is left out, with a note. |
+| `marketplace/NAME` | `~/.claude/plugins/known_marketplaces.json` | The marketplace's `source` only, such as `{"source": "github", "repo": "owner/repo"}`. Where it was cloned to and when are this machine's and are not sent. A `headers` value of a URL source is held back. |
+| `plugin/NAME@MARKETPLACE` | `~/.claude/plugins/installed_plugins.json` | User-scope installs only, with their `version`, for information. The install path and the plugin cache are not sent. Project-scope installs belong to their repo. Which plugins are on is `settings/enabledPlugins`. |
 
 Never taken: `settings.local.json`, `.credentials.json`, `skills/` and `agents/` (they have their own commands),
-`projects/`, `plugins/`, history, sessions and caches. Of `~/.claude.json`, only `mcpServers` and each
+`projects/`, the rest of `plugins/` (its caches and clones), history, sessions and caches. Of `~/.claude.json`, only `mcpServers` and each
 `projects.FOLDER.mcpServers` are read. A project's own `.mcp.json` stays in its repo, where git already has it.
 `~/.claude/mcp.json` is not read either: Claude Code does not read that file (it reads `~/.claude.json`, a project's
 `.mcp.json` and the managed `managed-mcp.json`), so a server there is not one Claude Code runs.
@@ -1494,8 +1496,12 @@ written to the registry.
   every other missing value for `protostar configs secrets`. A file the other machine held back whole, or a value the
   registry redacted, is not written.
 - **Tied to the other machine:** an absolute path outside the home folder, a Windows drive path on Linux or macOS, a `.sh`
-  script on Windows or a `.ps1` one elsewhere. These are marked, and in a terminal a second question asks about them
-  (default no). `--yes` writes them too.
+  script on Windows or a `.ps1` one elsewhere, a marketplace whose source is a local folder, and a plugin from such a
+  marketplace. These are marked, and in a terminal a second question asks about them (default no). `--yes` writes them too.
+- **Plugins and marketplaces** are only ever added, through Claude Code's own CLI. A plugin is installed at the version
+  its marketplace offers now, not the one recorded, and the preview says so. A plugin this machine has at another version
+  is left alone. A marketplace this machine has from another source is listed as not written, since Claude Code keeps
+  one per name. A pull never uninstalls either.
 - **Protostar's own hooks and MCP server** are never written or removed: `setup` manages them on each machine.
 
 How it writes: `settings.json` is read, changed key by key, and written through a temporary file, keeping every key the
@@ -1508,8 +1514,13 @@ and the like), since Claude Code refuses JSON on standard input inside a session
 `claude` that will not read standard input gets the JSON as an argument only for a server with no secret value in it;
 any other is listed as not written, with the command to run yourself. A local-scope server (`mcp/PROJECT/NAME`) is
 written with `--scope local`, run in this machine's checkout of the project: a folder Claude Code has been used in that the
-registry places in that project, the main worktree first. With no such checkout it is listed as not written. Without a
-`claude` command, MCP servers are listed with the commands to run, secret values shown as placeholders.
+registry places in that project, the main worktree first. With no such checkout it is listed as not written.
+Marketplaces are added first, with `claude plugin marketplace add SOURCE --scope user` (SOURCE is `owner/repo#ref`, a git
+URL, a `marketplace.json` URL or a folder, with `--sparse` for a sparse checkout), then plugins are installed with
+`claude plugin install NAME@MARKETPLACE --scope user`. A plugin whose marketplace could not be added is not tried. A
+marketplace source the CLI cannot take (an npm package, a folder inside a repository, a URL fetched with headers) is listed
+as not written. Without a `claude` command, MCP servers, marketplaces and plugins are listed with the commands to run,
+secret values shown as placeholders.
 
 ```console
 $ protostar configs pull --machine laptop
@@ -1539,7 +1550,7 @@ Also write the 1 entry tied to laptop (marked above)? [y/n] (n): n
 ```
 
 Without a terminal and without `--yes`, it shows the preview, writes nothing and exits `1`. It also exits `1` when a
-conflict is left unwritten or an MCP server could not be written. What each pull wrote is recorded in
+conflict is left unwritten or an MCP server, marketplace or plugin could not be written. What each pull wrote is recorded in
 `~/.protostar/config-ledger.json`.
 
 | Option | |

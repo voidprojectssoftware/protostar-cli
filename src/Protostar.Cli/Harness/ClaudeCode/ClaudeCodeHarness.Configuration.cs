@@ -14,11 +14,12 @@ namespace Protostar.Cli.Harness.ClaudeCode;
 /// test <c>install-hooks</c> uses). From the <c>mcpServers</c> object of <c>~/.claude.json</c>: one <c>mcp/NAME</c> entry
 /// per server, without the one that runs <c>protostar mcp</c>; nothing else in that file is read. Files under the folder:
 /// <c>CLAUDE.md</c>, <c>keybindings.json</c>, <c>commands/**/*.md</c>, <c>output-styles/**/*.md</c>, and any file under it a
-/// hook or the status line names.
+/// hook or the status line names. From <c>plugins/</c>: one <c>marketplace/NAME</c> entry per known marketplace, its source
+/// only, and one <c>plugin/NAME@MARKETPLACE</c> entry per user-scope install, its version only (protostar-cli#217).
 /// </para>
 /// <para>
 /// Never read: <c>settings.local.json</c>, <c>.credentials.json</c>, <c>skills/</c>, <c>agents/</c>, <c>projects/</c>,
-/// <c>plugins/</c> (4.11), history, sessions and caches. <c>~/.claude.json</c> is rewritten by a running Claude Code, so it
+/// the rest of <c>plugins/</c> (its caches, clones and install paths), history, sessions and caches. <c>~/.claude.json</c> is rewritten by a running Claude Code, so it
 /// is read shared and tolerantly: a file caught mid-write gives no MCP entries and a note, and is never written.
 /// </para>
 /// </remarks>
@@ -70,6 +71,8 @@ internal sealed partial class ClaudeCodeHarness : IConfigurationCapability
             }
         }
 
+        entries.AddRange(ReadPlugins(location.ConfigDir, notes));
+
         var files = new SortedSet<string>(StringComparer.Ordinal) { "CLAUDE.md", "keybindings.json" };
         foreach (var folder in new[] { "commands", "output-styles" })
         {
@@ -107,6 +110,42 @@ internal sealed partial class ClaudeCodeHarness : IConfigurationCapability
         }
 
         return new HarnessConfiguration(_home, entries, notes) { LocalMcpServers = local, Folders = folders };
+    }
+
+    // marketplace/NAME from plugins/known_marketplaces.json, its source only; plugin/NAME@MARKETPLACE from
+    // plugins/installed_plugins.json, user-scope installs only, with the version. Install paths, clone folders and dates are
+    // this machine's and never read into an entry. installed_plugins.json has held one install per plugin (an object with no
+    // scope, all of them user scope) and, since its version 2, a list of installs each with its scope.
+    private static IEnumerable<HarnessConfigurationEntry> ReadPlugins(string configDir, List<string> notes)
+    {
+        var plugins = Path.Combine(configDir, "plugins");
+        if (ReadJson(Path.Combine(plugins, "known_marketplaces.json"), notes) is { } marketplaces)
+        {
+            foreach (var (name, marketplace) in marketplaces)
+            {
+                if (marketplace?["source"] is JsonObject source)
+                    yield return new HarnessConfigurationEntry($"marketplace/{name}", Configurations.PluginEntries.MarketplaceKind, source.DeepClone());
+            }
+        }
+
+        if (ReadJson(Path.Combine(plugins, "installed_plugins.json"), notes)?["plugins"] is not JsonObject installed)
+            yield break;
+        foreach (var (id, installs) in installed)
+        {
+            var user = installs switch
+            {
+                JsonArray list => list.OfType<JsonObject>().FirstOrDefault(i => i["scope"] is JsonValue s && s.TryGetValue<string>(out var scope) && scope == "user"),
+                JsonObject one when one["scope"] is null || (one["scope"] is JsonValue s && s.TryGetValue<string>(out var scope) && scope == "user") => one,
+                _ => null,
+            };
+            if (user is null || Configurations.PluginEntries.MarketplaceOf(id) is null)
+                continue;
+
+            var value = new JsonObject();
+            if (user["version"] is JsonValue v && v.TryGetValue<string>(out var version) && version.Length > 0)
+                value["version"] = version;
+            yield return new HarnessConfigurationEntry($"plugin/{id}", Configurations.PluginEntries.PluginKind, value);
+        }
     }
 
     /// <summary>The file holding Claude Code's user state, <c>mcpServers</c> among it.</summary>
