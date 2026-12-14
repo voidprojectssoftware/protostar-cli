@@ -85,6 +85,7 @@ that folder as `CLAUDE_CONFIG_DIR`.
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider. |
 | `--token <TOKEN>` | Sign in with an access token instead of a browser, as `auth login --token` does. The value stays in your shell history and is shown to other users by `ps`; prefer `--token-stdin`. |
 | `--token-stdin` | Like `--token`, with the token read from standard input: `protostar setup --token-stdin -y < token.txt`. |
+| `--machine-name <NAME>` | Name this machine in the registry, as history, sessions, search and every table show it. Defaults to the host name, or with an access token, the token's name. [`machines rename`](#protostar-machines-rename-new) changes it later. |
 | `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Override the harness config root. |
 | `--json` | Print one JSON object at the end instead of the steps. See [JSON output](json-output.md#setup). |
@@ -917,14 +918,17 @@ skill · personal · https://localhost:7774
 ```
 
 A rename keeps every version, so its row shows the version that was current
-then. The machine is named as it was when the version was pushed, with the
+then. The machine is named as the registry has it now, so a
+[`machines rename`](#protostar-machines-rename-new) shows here too, with the
 system it ran (`ubuntu 24.04`, `windows 11 26100`) from a registry that records
 where each version came from (capability `version-provenance`); a version pushed
-before that shows the machine alone. A machine the registry knows only by id
-shows the id's first characters, and `-` means the pushing client did not say. A skill deleted from the registry
+before that shows the machine alone. Two machines that share a name are followed
+by the start of their id. A machine no longer registered shows as
+`unregistered machine 1a2b3c4d`, and `-` means the pushing client did not say. A skill deleted from the registry
 still has a history: the delete, then each version's number with no time,
 machine or content, which the delete removed. Which skill a name means works as
-for `rename`. `--json` prints the registry's answer as one object.
+for `rename`, and `--id <ID>` names the skill by its id instead, as for `skills show`. `--json` prints the registry's answer
+as one object.
 
 ### `protostar skills diff <NAME> [V1] [V2]`
 
@@ -951,6 +955,29 @@ v1 against v2 of money-math, secrets redacted.
 The exit code is `0` whether or not the versions differ, and `1` when the skill
 or a version is not found. `--json` prints `from`, `to` and `files`, each with
 `path`, `change` and, for `SKILL.md`, the diff's lines.
+
+`--id <ID>` names the skill by its id instead of NAME; the versions then come
+straight after it: `protostar skills diff --id ID 1 3`.
+
+`--local` compares this machine's copy (found as `skills show --local` finds it)
+with the registry's current version, and sends nothing. Neither side is redacted,
+since the copy is yours as it is on disk. It ends with what to do next: pull, when
+the copy is unedited since it synced, otherwise push or `pull --force`.
+
+```console
+$ protostar skills diff money-math --local
+--- SKILL.md (v3 in the registry)
++++ SKILL.md (this machine)
+@@ -3,3 +3,4 @@
+ description: Rounding rules.
+ ---
+ Round half away from zero.
++Show two places.
+v3 in the registry against this machine's copy, ~/.claude/skills/money-math.
+`protostar skills push money-math` backs it up. `protostar skills pull money-math --force` takes the registry's.
+```
+
+With `--json`, `to` is `"local"` and `localPath` names the copy.
 
 ### `protostar skills rename [OLD] [NEW]`
 
@@ -991,8 +1018,9 @@ registry by that id.
 ### `protostar skills delete [NAME]`
 
 Delete a skill and every one of its versions from the registry. It cannot be
-undone. The delete never removes a local copy: the command lists them, and afterwards
-`protostar skills list` shows them as **gone from the registry**. The registry
+undone. The command lists this machine's copies. On a terminal it asks whether they
+go too; `--local` removes them and `--keep-local` keeps them, without asking. A copy
+that stays shows in `protostar skills list` as **gone from the registry**. The registry
 remembers the delete, so neither `protostar skills push` nor `protostar setup`, on
 this machine or another, uploads a copy of it again. Remove a copy you no longer
 want; `protostar skills push NAME --force` restores the skill on purpose, as a new
@@ -1012,9 +1040,10 @@ Not deleted: confirmation is needed and there is no terminal to ask on. Pass
 ```
 
 After the delete, on a terminal, it asks whether to remove this machine's copies
-too (default no); a copy with changes that were never pushed is not offered.
-With `--yes` it neither shows what it is about to delete nor asks: it prints
-one line, `Deleted the personal skill journal and its versions from ...`.
+too (default no); a copy with changes that were never pushed is not offered, and
+`--local` keeps it too, saying so. With `--yes` it neither shows what it is about
+to delete nor asks: it prints one line, `Deleted the personal skill journal and its
+versions from ...`, and keeps the copies unless `--local` is given.
 
 Which skill a name means works as for `rename`. The exit code is `0` when the
 skill was deleted or you answered no, and `1` when it was not found, the
@@ -1031,6 +1060,8 @@ The same goes for `agents delete`, `rename` and `edit`.
 | `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
+| `--local` | Also remove this machine's copies, without asking. A copy with changes never pushed is kept. |
+| `--keep-local` | Keep this machine's copies, without asking. |
 | `--id <ID>` | The skill's id instead of NAME, as for `skills show`. Found wherever it is filed. |
 
 ### `protostar skills dismiss <NAME>`
@@ -1200,13 +1231,14 @@ Exit code 1 when an agent failed or conflicted.
 
 List an agent's versions, newest first, as [`skills history`](#protostar-skills-history-name)
 does for a skill (capability `agent-versions`). Which agent a name means works as
-for `rename`.
+for `rename`; `--id <ID>` names it by its id instead.
 
 ### `protostar agents diff <NAME> [V1] [V2]`
 
 Compare two versions of an agent's file, as [`skills diff`](#protostar-skills-diff-name-v1-v2)
 does for `SKILL.md`. When the file was pushed from another path in the newer
-version, the diff says where it moved from.
+version, the diff says where it moved from. `--id <ID>` and `--local` work as for
+`skills diff`.
 
 ### `protostar agents rename [OLD] [NEW]`
 
@@ -1264,9 +1296,10 @@ agent keeps its id.
 ### `protostar agents delete [NAME]`
 
 Delete an agent and every one of its versions from the registry. It cannot be
-undone. **The delete removes no local file**, on this machine or any other: the command
-lists this machine's copies, and afterwards `protostar agents list` shows them
-as **gone from the registry**. The registry remembers the delete, so neither
+undone. It removes no file on any other machine. The command lists this machine's
+copies; on a terminal it asks whether they go too, and `--local` removes them or
+`--keep-local` keeps them without asking. A copy that stays shows in
+`protostar agents list` as **gone from the registry**. The registry remembers the delete, so neither
 `protostar agents push`, the capture hook, nor `protostar setup`, on this machine
 or another, uploads a copy of it again, edited or not. Remove a copy you no
 longer want; `protostar agents push NAME --force` restores the agent on purpose,
@@ -1286,9 +1319,9 @@ Not deleted: confirmation is needed and there is no terminal to ask on. Pass
 ```
 
 After the delete, on a terminal, it asks whether to remove this machine's files
-too (default no); a file with changes that were never pushed is not offered.
-With `--yes` it neither shows what it is about to delete nor asks: it prints one
-line.
+too (default no); a file with changes that were never pushed is not offered, and
+`--local` keeps it too, saying so. With `--yes` it neither shows what it is about
+to delete nor asks: it prints one line, and keeps the files unless `--local` is given.
 
 Which agent a name means works as for `rename`. The exit code is `0` when the
 agent was deleted or you answered no, and `1` when it was not found or
@@ -1300,6 +1333,8 @@ ambiguous, the registry refused, or confirmation was needed and not possible.
 | `--personal-only` | Only the personal agent of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
+| `--local` | Also remove this machine's files, without asking. A file with changes never pushed is kept. |
+| `--keep-local` | Keep this machine's files, without asking. |
 | `--id <ID>` | The agent's id instead of NAME, as for `agents rename`. |
 
 ### `protostar agents dismiss <NAME>`
@@ -1658,18 +1693,21 @@ it. `protostar machines list` is the same command, and `machine` works too.
 
 ```console
 $ protostar machines
-╭────────────────────────┬─────────┬───────────┬──────────┬───────┬─────────╮
-│ Machine                │ System  │ Last seen │ Sessions │ Setup │ Memory  │
-├────────────────────────┼─────────┼───────────┼──────────┼───────┼─────────┤
-│ laptop (this machine)  │ linux   │ just now  │ 12       │ v3    │ 8 files │
-│ desktop                │ windows │ 2 d ago   │ none     │ none  │ 1 file  │
-╰────────────────────────┴─────────┴───────────┴──────────┴───────┴─────────╯
+╭───────────────────────┬─────────┬───────────┬──────────┬───────┬─────────┬───────────────╮
+│ Machine               │ System  │ Last seen │ Sessions │ Setup │ Memory  │ Memory pulled │
+├───────────────────────┼─────────┼───────────┼──────────┼───────┼─────────┼───────────────┤
+│ laptop (this machine) │ linux   │ just now  │ 12       │ v3    │ 8 files │ none          │
+│ desktop               │ windows │ 2 d ago   │ none     │ none  │ none    │ 8 files       │
+╰───────────────────────┴─────────┴───────────┴──────────┴───────┴─────────┴───────────────╯
 2 machines on https://registry.example. `protostar machines --json` gives their ids, for `protostar sessions list --machine ID`.
 ```
 
+- **Machine** is the name the registry has for it now. Two machines that share a name are followed by the start of
+  their id, `laptop (1a2b3c4d)`, and only then.
 - **Sessions** counts up to 200 per machine; `200+` means at least that many.
 - **Setup** is the version of the machine's snapshot from [`configs push`](#protostar-configs).
-- **Memory** is the memory files the machine holds a copy of, deleted ones left out.
+- **Memory** is the memory files the machine backed up (sent a version of) and still holds, deleted ones left out.
+  **Memory pulled** is the files it holds only because it pulled them, so a pull is never counted as a backup.
 - `--json` adds the times (the newest session, when the snapshot was pushed) and how many projects the memory is in.
 - `?` means the registry does not offer that part (an older registry) or did not answer for it. Only the list of
   machines is needed; it needs a registry with `sessions`.
@@ -1678,6 +1716,30 @@ $ protostar machines
 |---|---|
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
 | `--json` | Print one JSON array of [machine records](json-output.md#machines), each with its id. |
+
+### `protostar machines rename <NEW>`
+
+Rename this machine in the registry, or another with `--machine`. History, sessions, search, `memories list` and every
+table show the new name, for what the machine pushed before the rename too. The machine keeps its id, so nothing it
+backed up moves.
+
+```console
+$ protostar machines rename work-laptop
+This machine is now work-laptop in the registry, not vm-dev-01.
+History, sessions and search show the new name. `protostar machines` lists them all.
+```
+
+This machine also keeps the name in `~/.protostar/machine.json`, so its next registration sends it. A machine signed in
+with an access token is the token's machine, shared by everything that uses the token: renaming it renames that one
+machine, and this machine keeps the name for the token. Name a machine as you sign it in with `--machine-name` on
+[`setup`](#protostar-setup) or [`auth login`](#protostar-auth-login).
+
+| Option | Description |
+|---|---|
+| `--machine <ID>` | Rename another machine: its id, the start of it (four characters or more), or its name, ignoring case. A name two machines share is refused, with their ids. |
+| `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
+
+It needs a token that may write; a read-only access token is refused before anything is sent.
 
 ## `protostar clusters`
 
@@ -1693,7 +1755,7 @@ Clusters live in the registry, so these commands change nothing on this machine.
 
 ### `protostar clusters list`
 
-List your clusters and how many skills, agents and projects each holds. `--json` prints
+List your clusters and how many skills, agents and projects each holds. Bare `protostar clusters` does the same. `--json` prints
 [one record per cluster](json-output.md#cluster-list-and-cluster-show), with its members.
 
 ### `protostar clusters show <NAME>`
@@ -2035,22 +2097,23 @@ what to do about it is up to you.
 
 ```console
 $ protostar memories list
-╭──────────────────────────┬───────────┬──────────┬────────────────────────────╮
-│ Project                  │ File      │ Versions │ Machines                   │
-├──────────────────────────┼───────────┼──────────┼────────────────────────────┤
-│ github.com/example/alpha │ MEMORY.md │        1 │ laptop (this machine) v1   │
-│                          │ dns.md    │        2 │ desktop v2                 │
-│                          │           │          │ laptop (this machine) v1   │
-│                          │           │          │ changed since, not backed  │
-│                          │           │          │ up                         │
-│ github.com/example/beta  │ MEMORY.md │        1 │ desktop v1                 │
-╰──────────────────────────┴───────────┴──────────┴────────────────────────────╯
+╭──────────┬───────────┬──────────────────────────────────────┬──────────┬───────────────────────────────────────────────────╮
+│ Project  │ File      │ Id                                   │ Versions │ Copies                                            │
+├──────────┼───────────┼──────────────────────────────────────┼──────────┼───────────────────────────────────────────────────┤
+│ alpha    │ MEMORY.md │ 1e573111-9282-45ce-8dc8-9ffbd6bc501f │        1 │ laptop (this machine) v1                          │
+│          │ dns.md    │ e0043b15-c57f-4b7c-92fa-0cd79cc7dd5b │        2 │ 2 machines (this one v1) changed since, not backed up │
+│ beta     │ MEMORY.md │ 5b0f6c2e-6a43-4f43-9d0c-2a1f7f3e8d11 │        1 │ desktop v1                                        │
+╰──────────┴───────────┴──────────────────────────────────────┴──────────┴───────────────────────────────────────────────────╯
+`protostar memories list --json` lists each machine's copy.
 ```
+
+One row per file. **Copies** names the one machine that holds a file; for several it counts them, with this machine's
+version and state when it has a copy. `--json` lists every copy with its machine and version.
 
 **Versions** is how many versions the registry keeps, numbered from 1 (a file created again after
 [`memories delete --all-versions`](#protostar-memories-delete-path) is numbered after the erased ones). Read any of
-them with [`memories show --version`](#protostar-memories-show-path). **Machines** shows
-the version each machine last sent or pulled. A pull tells the registry which files it
+them with [`memories show --version`](#protostar-memories-show-path). Each copy is at
+the version its machine last sent or pulled. A pull tells the registry which files it
 took, when the registry supports it (and not with a read-only access token); a machine that pulled with
 an older protostar or registry is shown only once it sends the file. Other machines that
 share a name are followed by the start of their id. On a terminal a project is named on its
@@ -2059,8 +2122,8 @@ machine the files on disk are used, pulled ones included, with a note when one i
 backed up, changed since it was synced, deleted, too large, a conflict copy from a
 pull, or missing from the registry. A file deleted from the registry with `memories delete` is listed only
 while this machine still has it, marked "deleted from the registry" or "erased from the registry".
-Each file the registry has is followed by its id (registry ADR 0009), which `memories show`, `edit` and
-`delete` take with `--id` instead of the path and project.
+The **Id** column is each file's id (registry ADR 0009), which `memories show`, `edit` and
+`delete` take with `--id` instead of the path and project. It is left out first on a narrow terminal.
 
 When the registry cannot be reached, or you are not signed in, it lists the files on
 this machine under their folder's name, says why the rest are missing, and exits `1`.
@@ -2352,11 +2415,12 @@ List files and summarise README
 github.com/example/demo-app · vm-dev-01 · claude-code · 2026-11-19 04:00 to 2026-11-19 04:01
 id 92ce5737-9b3f-4180-9bbb-09e6c3759562 · key 7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d
 Skills used
-  code-review                   2 uses  v3?
+  code-review                   2 uses  v3?  installed here
   user-stories                   1 use  v1?  not installed here
   old-helper                     1 use       deleted from the registry, not installed here
   b-fac:orchestrated-delivery    1 use       plugin
   ? the version in use then, inferred from when the skill's versions were pushed
+  protostar skills pull user-stories installs it here.
 
 You 04:00
   List the files here, then ask a helper to summarise README.md. My token is [redacted:github-token]
@@ -2381,6 +2445,7 @@ minutes after (protostar backs a skill up just after it is used, and names the
 machine it pushes from, so another machine's push in those minutes is not counted).
 Each one is also marked when it applies:
 
+- **installed here**: this machine has the skill where the session would load it.
 - **not installed here**: this machine has no skill of that name where the
   session would load it. Your personal skills count (`~/.claude/skills`, or under
   `--harness-home`), and so do the project skills of the folder you run the command
@@ -2392,6 +2457,9 @@ Each one is also marked when it applies:
 - **not in the registry**: it was never pushed, so it has no version.
 - **plugin**: a plugin's skill (`plugin:skill`). Plugins are not checked, so
   these are never marked "not installed here".
+
+When a skill the registry still has is not installed here, the list ends with the
+`protostar skills pull` command that installs them all.
 
 A skill renamed since the session is shown by its name now, followed by the name
 the session used: `lint-js (was lint)`. "Installed here" looks for the name it
@@ -2492,22 +2560,26 @@ Find a session or a memory file by what it says, across everything backed up fro
 every machine: "the session where we decided X", or "what did we learn about DNS
 in any project". The registry does the searching. Each hit shows its kind, its
 title (or the memory file's path), its project, machine and date, a session's
-short id, and the text around the match with the matched words highlighted:
+short id, the text around the match with the matched words highlighted, and the
+command that opens it:
 
 ```console
 $ protostar search '"parentUuid ordering"'
 memory   replay.md
          github.com/example/demo-app · vm-dev-01 · 2026-11-20 01:08
          Replay Transcripts replay in parentUuid ordering, not file order
+         protostar memories show --id 1e573111-9282-45ce-8dc8-9ffbd6bc501f
 
 session  Fix transcript replay order
          github.com/example/demo-app · vm-dev-01 · 2026-11-19 04:03 · 7d3c9a52
          token [redacted:github-token] to fetch the branch, then fix it. We
          decided on parentUuid ordering: each line follows the line its
          parentUui...
+         protostar sessions show 7d3c9a52
 ```
 
-Open a session it finds with `protostar sessions show <id>`. Hits come best match
+A session opens with `protostar sessions show` and its short id, a memory file with
+`memories show --id`, and an agent with `agents show --id`. Hits come best match
 first, then most recent; a session and its subagents each count once.
 
 The query uses web search syntax: every word is required, `"quoted words"` must
@@ -2792,10 +2864,11 @@ Refused while `PROTOSTAR_TOKEN` is set, since that access token would be used in
 | `--timeout <SECONDS>` | How long to wait for the browser sign-in to complete (default `300`). |
 | `--token <TOKEN>` | Sign this machine in with an [access token](configuration.md#access-tokens) instead of a browser. The value stays in your shell history and is shown to other users by `ps`; `--token-stdin` avoids both. |
 | `--token-stdin` | As `--token`, reading the token from standard input, such as a pipe or a file. |
+| `--machine-name <NAME>` | Name this machine in the registry once signed in, as [`machines rename`](#protostar-machines-rename-new) does. Defaults to the host name, or with an access token, the token's name. |
 
 With `--token` or `--token-stdin` the registry is asked about the token first; a wrong, revoked or expired token, or a
 registry that does not answer, saves nothing and says why. The token is stored in `credentials.json` as a browser
-sign-in is, and this machine is the token's (its name, in the registry). When the browser sign-in starts on a machine
+sign-in is, and this machine is the token's (its name, in the registry, unless `--machine-name` gives it another). When the browser sign-in starts on a machine
 with no display, or in an SSH session, it prints the two commands of this route on one line.
 See [Remote machines](../get-started/authenticate.md#remote-machines).
 

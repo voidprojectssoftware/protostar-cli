@@ -9,6 +9,14 @@ Feature: Grouping skills, agents and projects into clusters
     And the output contains "create"
     And the output contains "remove"
 
+  Scenario: Bare clusters lists them, as bare projects does
+    When I run protostar with "clusters --registry https://unused.invalid"
+    Then the exit code is 1
+    And the output contains "Not signed in"
+    When I run protostar with "clusters --json --registry https://unused.invalid"
+    Then the exit code is 1
+    And the output contains "not_signed_in"
+
   Scenario: A registry without clusters is refused by name
     Given I am signed in to a registry whose capabilities are "skills,projects"
     When I run protostar with "clusters add laptop notes --registry {registry}"

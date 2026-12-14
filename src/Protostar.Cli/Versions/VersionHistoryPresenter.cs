@@ -5,6 +5,7 @@ using Protostar.Cli.Agents;
 using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Machines;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Skills;
@@ -47,13 +48,14 @@ internal static class VersionHistoryPresenter
 
         // One word for each change, as the version list reads; a rename's names go in a note under the table.
         var table = new CliTable().Column("Version").Column("When").Column("Machine", CellFit.Text, drop: 1, max: 40).Column("Change");
+        var label = MachineLabels.For(history.Versions.Where(e => MachineId(e) is not null).Select(e => (MachineId(e)!.Value, MachineName(e))));
         foreach (var entry in history.Versions)
         {
             table.AddRow(
                 // A rename or delete is not a version: its number, the version current then, is muted.
                 entry.IsVersion ? $"v{entry.Version}" : $"[{Theme.Muted}]v{entry.Version}[/]",
                 entry.At is { } at ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : $"[{Theme.Muted}]not kept[/]",
-                Machine(entry),
+                Machine(entry, label),
                 Change(entry, table));
         }
 
@@ -93,7 +95,8 @@ internal static class VersionHistoryPresenter
                 ["name"] = target.Name,
                 ["projectId"] = target.ProjectId?.ToString(),
                 ["from"] = result.From,
-                ["to"] = result.To,
+                ["to"] = result.LocalPath is null ? result.To : "local",
+                ["localPath"] = result.LocalPath,
                 ["files"] = new JsonArray(result.Files.Select(f => (JsonNode)new JsonObject
                 {
                     ["path"] = f.Path,
@@ -105,17 +108,21 @@ internal static class VersionHistoryPresenter
             return 0;
         }
 
+        var local = result.LocalPath is not null;
+        var command = Kind(result.Find) == "skill" ? "skills" : "agents";
         if (result.Files.Count == 0)
         {
-            AnsiConsole.MarkupLine($"{Theme.Done}v{result.From} and v{result.To} of [bold]{Markup.Escape(target.Name)}[/] are the same.");
+            AnsiConsole.MarkupLine(local
+                ? $"{Theme.Done}This machine's copy of [bold]{Markup.Escape(target.Name)}[/] is the same as v{result.From} in the registry."
+                : $"{Theme.Done}v{result.From} and v{result.To} of [bold]{Markup.Escape(target.Name)}[/] are the same.");
             return 0;
         }
 
         var main = result.Files[0];
         if (main.Lines is { } lines)
         {
-            Theme.Line(ConfigurationPresenter.DiffLine($"--- {main.OldPath ?? main.Path} (v{result.From})"));
-            Theme.Line(ConfigurationPresenter.DiffLine($"+++ {main.Path} (v{result.To})"));
+            Theme.Line(ConfigurationPresenter.DiffLine($"--- {main.OldPath ?? main.Path} (v{result.From}{(local ? " in the registry" : "")})"));
+            Theme.Line(ConfigurationPresenter.DiffLine($"+++ {main.Path} ({(local ? "this machine" : $"v{result.To}")})"));
             foreach (var line in lines)
                 Theme.Line(ConfigurationPresenter.DiffLine(line));
         }
@@ -130,19 +137,26 @@ internal static class VersionHistoryPresenter
 
         if (main.OldPath is { } moved)
             Theme.Line($"[{Theme.Muted}]The file moved from {Markup.Escape(moved)} to {Markup.Escape(main.Path)}.[/]");
+        if (local)
+        {
+            Theme.Line($"[{Theme.Muted}]v{result.From} in the registry against this machine's copy, {Markup.Escape(CliTable.FromHome(result.LocalPath!))}.[/]");
+            Theme.Line(result.LocalUnedited
+                ? $"This machine's copy is unedited since it synced. {Paste($"protostar {command} pull {target.Name}")} brings it to v{result.From}."
+                : $"{Paste($"protostar {command} push {target.Name}")} backs it up. {Paste($"protostar {command} pull {target.Name} --force")} takes the registry's.");
+            return 0;
+        }
+
         AnsiConsole.MarkupLine($"[{Theme.Muted}]v{result.From} against v{result.To} of {Markup.Escape(target.Name)}, secrets redacted.[/]");
         return 0;
     }
 
-    // The machine's name as it was when the version was pushed, else as it is now, then the system it ran, where the registry kept it.
-    private static string Machine(RegistryHistoryEntry entry)
+    // The machine's name as the registry has it now, so a rename shows everywhere (cli#309), else as it was when the version
+    // was pushed, then the system it ran, where the registry kept it.
+    private static string Machine(RegistryHistoryEntry entry, Func<Guid, string?, string> label)
     {
-        var machine = (entry.Provenance?.MachineName ?? entry.Machine?.Name, entry.Machine?.Id ?? entry.Provenance?.MachineId) switch
-        {
-            ({ } name, _) => $"[{Theme.Accent}]{Markup.Escape(name)}[/]",
-            (null, { } id) => $"[{Theme.Muted}]{id.ToString()[..8]}[/]",
-            _ => null,
-        };
+        var machine = MachineId(entry) is { } id ? $"[{Theme.Accent}]{Markup.Escape(label(id, MachineName(entry)))}[/]"
+            : MachineName(entry) is { } name ? $"[{Theme.Accent}]{Markup.Escape(name)}[/]"
+            : null;
         var system = entry.Provenance?.System is { } known ? $"[{Theme.Muted}]{Markup.Escape(known)}[/]" : null;
         return (machine, system) switch
         {
@@ -152,6 +166,10 @@ internal static class VersionHistoryPresenter
             _ => $"[{Theme.Muted}]-[/]",
         };
     }
+
+    private static Guid? MachineId(RegistryHistoryEntry entry) => entry.Machine?.Id ?? entry.Provenance?.MachineId;
+
+    private static string? MachineName(RegistryHistoryEntry entry) => entry.Machine?.Name ?? entry.Provenance?.MachineName;
 
     private static string Change(RegistryHistoryEntry entry, CliTable table) => entry.Change switch
     {

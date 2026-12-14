@@ -38,6 +38,7 @@ public sealed class SetupServiceTests
     private readonly FakeCheckouts _checkouts = new();
     private readonly FakeConfiguration _configuration = new();
     private readonly FakeConfigurations _configurations = new();
+    private readonly FakeMachine _machine = new();
     private Protostar.Cli.Sync.PullAnswer _configurationAnswer = Protostar.Cli.Sync.PullAnswer.NoTerminal;
     private Protostar.Cli.Sync.PullAnswer _offerAnswer = Protostar.Cli.Sync.PullAnswer.Declined;
     private readonly List<string> _offered = [];
@@ -71,6 +72,32 @@ public sealed class SetupServiceTests
         Assert.True(result.Succeeded);
         Assert.False(result.NothingChanged);
         Assert.Equal(0, _asked);
+    }
+
+    [Fact]
+    public async Task Machine_name_names_this_machine_once_signed_in()
+    {
+        await Run(yes: true, machineName: "work-laptop");
+
+        Assert.Equal(["work-laptop"], _machine.Renames);
+    }
+
+    [Fact]
+    public async Task Machine_name_names_nothing_when_the_sign_in_failed()
+    {
+        _signIn.Failure = SignInFailure.Rejected;
+
+        await Run(yes: true, machineName: "work-laptop");
+
+        Assert.Empty(_machine.Renames);
+    }
+
+    [Fact]
+    public async Task Without_machine_name_the_machine_keeps_its_name()
+    {
+        await Run(yes: true);
+
+        Assert.Empty(_machine.Renames);
     }
 
     [Fact]
@@ -532,7 +559,7 @@ public sealed class SetupServiceTests
     [Fact]
     public async Task An_invalid_registry_stops_before_any_step()
     {
-        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration, _newItems);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration, _machine, _newItems);
         var request = new SetupRequest("not a url", null, new SignInOptions(null, false, TimeSpan.FromMinutes(5)), true, false, null);
 
         var result = await service.RunAsync(request, Interaction(), CancellationToken.None);
@@ -1489,15 +1516,17 @@ public sealed class SetupServiceTests
         return await service.RunAsync(new SyncScope(Registry, "/harness", projectStart), _reported.Add, CancellationToken.None, confirmNew: confirmNew);
     }
 
-    private async Task<SetupResult> Run(bool yes, bool canAsk = false, string? projectStart = null, string? token = null, string[]? projects = null)
+    private async Task<SetupResult> Run(
+        bool yes, bool canAsk = false, string? projectStart = null, string? token = null, string[]? projects = null, string? machineName = null)
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration, _newItems);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration, _machine, _newItems);
         var request = new SetupRequest(Registry, "/harness", new SignInOptions("dev", true, TimeSpan.FromMinutes(5)), yes, canAsk, projectStart)
         {
             Token = token,
             Projects = projects ?? [],
+            MachineName = machineName,
         };
         return await service.RunAsync(request, Interaction(), CancellationToken.None);
     }
@@ -1883,5 +1912,20 @@ public sealed class SetupServiceTests
         public Task<ConfigRun<bool>> RenameAsync(string? registry, string name, string newName, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigRun<bool>> DeleteConfigurationAsync(string? registry, string name, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeMachine : IMachineIdentity
+    {
+        public List<string> Renames { get; } = [];
+
+        public MachineInfo Get() => new(Guid.Parse("11111111-2222-3333-4444-555555555555"), "host", "linux");
+
+        public bool IsRegisteredWith(Uri registry) => true;
+
+        public void MarkRegistered(Uri registry)
+        {
+        }
+
+        public void Rename(string name) => Renames.Add(name);
     }
 }

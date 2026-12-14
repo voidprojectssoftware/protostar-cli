@@ -12,7 +12,7 @@ internal static class ResourceId
     /// <param name="lister">The command that prints the ids.</param>
     public static ValidationResult Validate(string? id, string name, string kind, string lister) =>
         id is not null
-            ? !Guid.TryParse(id, out _) ? ValidationResult.Error($"--id needs a {kind}'s full id, such as {Guid.Empty}; `{lister}` prints them.")
+            ? !Guid.TryParse(id, out _) ? ValidationResult.Error($"--id needs {(kind[0] is 'a' or 'e' or 'i' or 'o' or 'u' ? "an" : "a")} {kind}'s full id, such as {Guid.Empty}; `{lister}` prints them.")
             : !string.IsNullOrWhiteSpace(name) ? ValidationResult.Error($"--id names the {kind} on its own: give it without a name.")
             : ValidationResult.Success()
         : string.IsNullOrWhiteSpace(name) ? ValidationResult.Error($"Give the {kind}'s name, or its --id. `{lister}` lists them.")
