@@ -609,7 +609,7 @@ has it). With a read-only access token nothing is sent: the error is
 When a command fails, standard error holds one object:
 
 ```json
-{"error":{"code":"not_signed_in","message":"Not signed in to https://registry.example. Run `protostar auth login` first."}}
+{"error":{"code":"not_signed_in","message":"Not signed in to https://registry.example. Run `protostar setup` to sign in and set this machine up."}}
 ```
 
 `code` is stable: branch on it. `message` is for people and may change. Some

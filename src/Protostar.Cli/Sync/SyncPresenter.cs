@@ -42,7 +42,7 @@ internal static class SyncPresenter
                 Theme.Line($"[{Theme.Fail}]{Markup.Escape(problem)}[/] Nothing was synced.");
                 return 1;
             case SyncStop.NotSignedIn:
-                AnsiConsole.MarkupLine($"[{Theme.Fail}]Not signed in to[/] [{Theme.Muted}]{authority}[/]. Run [{Theme.Accent}]`protostar setup`[/] to sign in and set this machine up, then sync.");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]Not signed in to[/] [{Theme.Muted}]{authority}[/]. Run [{Theme.Accent}]`protostar setup`[/] to sign in and set this machine up.");
                 return 1;
             case SyncStop.NoCluster:
                 ClusterPresenter.ProblemLines(result.ClusterProblem!, "Nothing was synced.").ForEach(Theme.Line);

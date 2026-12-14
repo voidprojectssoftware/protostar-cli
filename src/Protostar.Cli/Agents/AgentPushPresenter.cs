@@ -1,3 +1,4 @@
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Skills;
@@ -85,7 +86,7 @@ internal static class AgentPushPresenter
             AgentPushRunFailure.UnknownHarness => $"Unknown harness '{result.Detail}'. Known: {catalog?.KnownIds}",
             AgentPushRunFailure.Unsupported => $"Harness '{result.Detail}' has no custom agents.",
             AgentPushRunFailure.AgentNotFound => $"No agent named '{result.Detail}' was found. Agents are named by the 'name' in their front matter, not their file name.",
-            AgentPushRunFailure.NotLoggedIn => $"Not signed in to {authority}. Run `protostar auth login` first.",
+            AgentPushRunFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             AgentPushRunFailure.SessionExpired => result.Detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             AgentPushRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             AgentPushRunFailure.ListFailed => $"Could not list the agents in {authority} to confirm what is backed up: {result.Detail}",

@@ -89,7 +89,7 @@ text is the same object `--json` writes, with the same codes, so an agent can
 branch on `code`:
 
 ```json
-{"error":{"code":"not_signed_in","message":"Not signed in to https://registry.example. Run `protostar auth login` first."}}
+{"error":{"code":"not_signed_in","message":"Not signed in to https://registry.example. Run `protostar setup` to sign in and set this machine up."}}
 ```
 
 The codes are listed in [JSON output](../reference/json-output.md#errors). The

@@ -21,7 +21,7 @@ Feature: Backing up skills to the registry
     When I run protostar with "skills push --harness claude-code --harness-home {harnessHome} --global-only --registry https://unused.invalid"
     Then the exit code is 1
     And the output contains "Not signed in"
-    And the output contains "auth login"
+    And the output contains "protostar setup"
 
   Scenario: Pushing a skill that is not on this machine names it
     Given a fake claude-code harness

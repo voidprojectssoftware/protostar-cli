@@ -11,6 +11,10 @@ namespace Protostar.Cli.Auth;
 /// <summary>The console face of <see cref="ISignInService"/> for <c>auth login</c> and <c>auth status</c>.</summary>
 internal static class SignInPresenter
 {
+    /// <summary>What every command that needs the registry says when this machine is not signed in to it, as plain text.</summary>
+    /// <remarks>It points at <c>setup</c>, the one command that signs in and sets the machine up, as bare <c>protostar</c> does.</remarks>
+    public static string NotSignedIn(string authority) => $"Not signed in to {authority}. Run `protostar setup` to sign in and set this machine up.";
+
     /// <summary>Renders a sign-in and returns the exit code (0 when signed in, otherwise 1).</summary>
     public static int RenderSignIn(SignInResult result)
     {

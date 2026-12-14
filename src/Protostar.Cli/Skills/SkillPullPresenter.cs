@@ -1,3 +1,4 @@
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Spectre.Console;
@@ -310,7 +311,7 @@ internal static class SkillPullPresenter
             SkillPullRunFailure.UnknownHarness => $"Unknown harness '{detail}'. Known: {catalog.KnownIds}",
             SkillPullRunFailure.Unsupported => $"Harness '{detail}' does not support skills.",
             SkillPullRunFailure.NoHarness => "No harness that supports skills was found on this machine.",
-            SkillPullRunFailure.NotLoggedIn => $"Not signed in to {authority}. Run `protostar auth login` first.",
+            SkillPullRunFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             SkillPullRunFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             SkillPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             SkillPullRunFailure.Incompatible => detail,

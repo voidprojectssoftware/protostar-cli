@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
@@ -81,7 +82,7 @@ internal static class SkillPushPresenter
             SkillPushRunFailure.UnknownHarness => $"Unknown harness '{result.Detail}'. Known: {catalog.KnownIds}",
             SkillPushRunFailure.Unsupported => $"Harness '{result.Detail}' does not support skill discovery.",
             SkillPushRunFailure.SkillNotFound => $"No skill named '{result.Detail}' was found. Run `protostar skills` to see what is on this machine.",
-            SkillPushRunFailure.NotLoggedIn => $"Not signed in to {authority}. Run `protostar auth login` first.",
+            SkillPushRunFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             SkillPushRunFailure.SessionExpired => result.Detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             SkillPushRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             SkillPushRunFailure.ListFailed => $"Could not list the skills in {authority} to confirm what is backed up: {result.Detail}",

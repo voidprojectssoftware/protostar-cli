@@ -1,3 +1,4 @@
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Spectre.Console;
@@ -295,7 +296,7 @@ internal static class AgentPullPresenter
             AgentPullRunFailure.UnknownHarness => $"Unknown harness '{detail}'. Known: {catalog.KnownIds}",
             AgentPullRunFailure.Unsupported => $"Harness '{detail}' has no custom agents.",
             AgentPullRunFailure.NoHarness => "No harness with custom agents was found on this machine.",
-            AgentPullRunFailure.NotLoggedIn => $"Not signed in to {authority}. Run `protostar auth login` first.",
+            AgentPullRunFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             AgentPullRunFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             AgentPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             AgentPullRunFailure.ListFailed => $"Could not list agents in {authority}: {detail}",
