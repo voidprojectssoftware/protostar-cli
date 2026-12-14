@@ -165,6 +165,8 @@ internal sealed class SkillPullService : ISkillPullService
             return SkillPullRunResult.Fail(SkillPullRunFailure.SkillNotFound, missing, registry);
         if (request.Cluster is { } cluster)
             selected = [.. selected.Where(s => cluster.Brings(ClusterItemKind.Skill, s.Name, s.ProjectId))];
+        if (request.Held.Count > 0)
+            selected = [.. selected.Where(s => !request.Held.Contains((s.Name, s.ProjectId)))];
 
         var pinned = await PinAsync(context, selected, request.Version, cancellationToken);
         if (pinned.Error is { } pinError)

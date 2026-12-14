@@ -19,9 +19,13 @@ internal interface ISyncService
     /// <remarks>Every step runs even when an earlier one failed, so a registry that drops mid-run, or a refusal, is named without hiding the rest.</remarks>
     /// <param name="stepStarted">Told the cluster (<see cref="SetupStep.Cluster"/>) and each step as it begins.</param>
     /// <param name="confirmConfiguration">Shows the plan for the cluster's configuration and answers it; <c>null</c> writes nothing, as without a terminal.</param>
+    /// <param name="confirmNew">
+    /// Asks once, before any step, whether to install what another machine added since this machine last synced (cli#307);
+    /// called only when there is something. <c>null</c> installs them, as <c>--yes</c> and a run with no terminal do.
+    /// </param>
     Task<SyncResult> RunAsync(
         SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken, Action<SetupStep>? stepStarted = null,
-        Func<PullPlan, PullAnswer>? confirmConfiguration = null);
+        Func<PullPlan, PullAnswer>? confirmConfiguration = null, Func<IReadOnlyList<NewItem>, bool>? confirmNew = null);
 }
 
 /// <summary>Why a sync did not run its steps.</summary>
@@ -61,6 +65,12 @@ internal sealed record SyncResult(Uri? Registry, SyncStop Stop, string? Detail, 
     /// <summary>The cluster <c>--all</c> made this machine forget.</summary>
     public string? ForgotCluster { get; init; }
 
+    /// <summary>What another machine added since this machine last synced; empty on its first sync.</summary>
+    public IReadOnlyList<NewItem> New { get; init; } = [];
+
+    /// <summary>Whether <see cref="New"/> was left in the registry, because the person answered no.</summary>
+    public bool HeldNew { get; init; }
+
     /// <summary>Why nothing was synced, for <see cref="SyncStop.NoCluster"/>.</summary>
     public ClusterProblem? ClusterProblem { get; init; }
 
@@ -89,9 +99,11 @@ internal sealed class SyncService : ISyncService
     private readonly ISyncSteps _steps;
     private readonly IHarnessCatalog _catalog;
     private readonly IClusterChoice _clusters;
+    private readonly INewItemFinder _newItems;
 
-    public SyncService(ISignInService signIn, ISyncSteps steps, IHarnessCatalog catalog, IClusterChoice clusters)
+    public SyncService(ISignInService signIn, ISyncSteps steps, IHarnessCatalog catalog, IClusterChoice clusters, INewItemFinder? newItems = null)
     {
+        _newItems = newItems ?? NoNewItems.Instance;
         _signIn = signIn;
         _steps = steps;
         _catalog = catalog;
@@ -101,7 +113,7 @@ internal sealed class SyncService : ISyncService
     /// <inheritdoc />
     public async Task<SyncResult> RunAsync(
         SyncScope scope, Action<SetupStepResult> stepFinished, CancellationToken cancellationToken, Action<SetupStep>? stepStarted = null,
-        Func<PullPlan, PullAnswer>? confirmConfiguration = null)
+        Func<PullPlan, PullAnswer>? confirmConfiguration = null, Func<IReadOnlyList<NewItem>, bool>? confirmNew = null)
     {
         Uri registry;
         try
@@ -134,6 +146,7 @@ internal sealed class SyncService : ISyncService
 
         scope = scope with { PullOnly = pullOnly, Cluster = cluster.Filter };
         await _steps.PrimeAsync(scope, cancellationToken);
+        scope = await NewItemsAsync(_newItems, scope, confirmNew, cancellationToken);
         var steps = new List<SetupStepResult>();
         foreach (var (step, run) in new (SetupStep, Func<SyncScope, CancellationToken, Task<SetupStepResult>>)[]
         {
@@ -159,6 +172,16 @@ internal sealed class SyncService : ISyncService
             PullOnly = pullOnly,
             Cluster = _clusters.Finish(cluster, steps),
             ForgotCluster = cluster.Forgot,
+            New = scope.New,
+            HeldNew = scope.HoldNew,
         };
+    }
+
+    /// <summary>Finds what another machine added since this machine last synced, and asks once whether to install it; <c>setup</c> uses it too.</summary>
+    internal static async Task<SyncScope> NewItemsAsync(
+        INewItemFinder finder, SyncScope scope, Func<IReadOnlyList<NewItem>, bool>? confirm, CancellationToken cancellationToken)
+    {
+        var found = await finder.FindAsync(scope, cancellationToken);
+        return found.Count == 0 ? scope : scope with { New = found, HoldNew = confirm?.Invoke(found) == false };
     }
 }

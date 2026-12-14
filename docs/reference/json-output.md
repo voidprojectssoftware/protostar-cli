@@ -6,7 +6,7 @@ title: JSON output for agents and scripts
 # JSON output for agents and scripts
 
 The `protostar sessions` commands, `protostar skills list`, `show` and `push`, `protostar agents list`, `show` and `push`, `protostar memories list`, `show` and `push`, `protostar clusters list` and `show`, `protostar machines`,
-`protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
+`protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -34,6 +34,7 @@ codes. The output without `--json` is unchanged.
 | `protostar skills push` | One JSON array of [skill push records](#skills-push-and-agents-push). |
 | `protostar agents push` | One JSON array of [agent push records](#skills-push-and-agents-push). |
 | `protostar memories push` | One JSON array of [memory folder records](#memories-push). |
+| `protostar setup` | One JSON object, the [setup](#setup). |
 | `protostar sync` | One JSON object, the [sync](#sync). |
 | `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status). |
 | `protostar auth status` | One JSON object, the [sign-in](#auth-status). |
@@ -357,6 +358,7 @@ nothing on standard output and the error object on standard error.
 | `decisions` | array | What only you can settle: a pull record of each skill and agent (`changedBoth`, `localChanges`, `removedInRegistry`, `conflict`), and for memory `{"type":"memoryConflict","directory":...,"copy":...}`, the copy to merge and delete. For the cluster's configuration, `{"type":"configurationNotApplied","configuration":...,"changes":N}` when it would change this machine and `--yes` was not given, and `{"type":"configurationConflict","configuration":...,"entries":N}` for entries changed both here and in it (`protostar configs pull NAME --force` settles them). |
 | `kept` | array | With a read-only access token: a pull record of each skill and agent with local changes, kept as they are. Not a decision. |
 | `notBackedUp` | array | Skills and agents the push refused, one sentence each. |
+| `new` | array | The skills and agents another machine added since this machine last synced (empty on its first sync): `type` (`skill`, `agent`), `name`, `project` (`null` for a personal one), `machine` (the one that pushed it; `null` when the registry does not say) and `declined` (always `false` here: with `--json` nothing is asked, so they are installed; their `pulled` records say how that went). |
 
 The `clusterConfiguration` step has `step`, `outcome`, `skip` (`declined` never appears with `--json`, which asks nothing), `configuration` (its name), `version` (the one planned), `written` (the keys applied here) and `problems` when it could not be planned. With `--json` nothing is previewed or asked: `--yes` applies, and without it nothing is written.
 
@@ -375,6 +377,39 @@ agent has `type`, `name`, `harness`, `project`, `result` (`installed`, `updated`
 The exit code is `0` when `ok`, otherwise `1`. When a step failed or something was not
 backed up, the error object `incomplete` follows on standard error. Decisions alone
 write no error object, as pending work in `protostar status` does not.
+
+## `setup`
+
+One object, printed when setup has run its steps. An invalid registry URL prints nothing on standard output and the
+error object `invalid_registry` on standard error. Nothing is asked: `--yes` backs up the sessions and applies the
+cluster's configuration, and without it they are left. Another machine's setup is never applied.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ok` | boolean | No step failed and there was a harness to set up: exit code `0`. |
+| `registry` | string | The registry set up with. |
+| `steps` | array | One record per step, in the order they ran; see below. |
+| `decisions`, `kept`, `new` | array | As in [`sync`](#sync). |
+
+Every step has `step` (`signIn`, `hooks`, `cluster`, `checkouts`, `skills`, `agents`, `memory`, `clusterConfiguration`,
+`configuration`, `mcp`, `sessions`; `cluster` and `checkouts` only when there is something to say, `clusterConfiguration`
+only with a cluster that carries one), `outcome` (`done`, `alreadyDone`, `needsDecision`, `skipped`, `failed`), `skip`
+when it was skipped (`notSignedIn`, `registryUnreachable`, `noHarness`, `registryTooOld`, `noTerminal`, `noClaudeCommand`,
+`readOnlyToken`, `noCluster`, `noCheckouts`) and `message`, what the step says without `--json`, in plain words. The
+`skills`, `agents`, `memory` and `clusterConfiguration` steps have the fields they have in [`sync`](#sync). The others add:
+
+| Step | Fields |
+|---|---|
+| `signIn` | `login`, and `accessToken` (`name`, `readOnly`) when an access token is in use. |
+| `hooks` | `harnesses`: `harness`, `change` (`added`, `updated`, `unchanged`), `settings` (the file) and `error`. |
+| `cluster` | `cluster`, its name. |
+| `checkouts` | `found`: `project` and `directory` of each checkout found. |
+| `configuration` | `backedUp` (`version`, `created`) when this machine's setup was backed up, `otherMachines` and `configurations` (names). |
+| `mcp` | `command`, the command to run yourself, when `claude` was not found or failed. |
+| `sessions` | `pending`: `sessions`, `transcripts` and `bytes` not backed up before the step. |
+
+The exit code is the one without `--json`: `1` when a step failed (the error object `incomplete` follows on standard
+error) or there is no harness (`unknown_harness`), otherwise `0`.
 
 ## `auth status` {#auth-status}
 

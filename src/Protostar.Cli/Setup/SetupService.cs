@@ -5,6 +5,7 @@ using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Projects;
+using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Sync;
 
@@ -29,10 +30,13 @@ internal sealed class SetupService : ISetupService
     private readonly IClusterChoice _clusters;
     private readonly ICheckoutFinder _checkouts;
     private readonly IConfigurationService _configuration;
+    private readonly INewItemFinder _newItems;
 
     public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
-        IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration)
+        IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration,
+        INewItemFinder? newItems = null)
     {
+        _newItems = newItems ?? NoNewItems.Instance;
         _checkouts = checkouts;
         _configuration = configuration;
         _signIn = signIn;
@@ -111,8 +115,12 @@ internal sealed class SetupService : ISetupService
         }
 
         // One sync-state request for both steps and every checkout, as in sync.
+        // Then what another machine added since this machine last synced: asked about once, on a terminal without --yes (cli#307).
         if (whyNoSync == SetupSkip.None)
+        {
             await _sync.PrimeAsync(scope, cancellationToken);
+            scope = await SyncService.NewItemsAsync(_newItems, scope, request.CanAsk && !request.Yes ? interaction.ConfirmNew : null, cancellationToken);
+        }
 
         interaction.StepStarted(SetupStep.Skills);
         // The found checkouts go with the steps, so a decision in one can say where to settle it.
@@ -144,7 +152,7 @@ internal sealed class SetupService : ISetupService
         }
 
         interaction.StepStarted(SetupStep.Configuration);
-        Finish(await ConfigurationAsync(request, whyNotSignedIn, pullOnly, cancellationToken) with { CarriedConfiguration = carried });
+        Finish(await ConfigurationAsync(request, whyNotSignedIn, pullOnly, interaction, cancellationToken) with { CarriedConfiguration = carried });
 
         interaction.StepStarted(SetupStep.Mcp);
         Finish(RegisterMcp(request.HarnessHome));
@@ -218,9 +226,11 @@ internal sealed class SetupService : ISetupService
     }
 
 
-    // Backs up this machine's setup (not with a read-only access token, which backs nothing up), then names the other machines'
-    // setups. Applying one is left to `configs pull`: it needs the user to pick the machine and to see what would change.
-    private async Task<SetupStepResult> ConfigurationAsync(SetupRequest request, SetupSkip whyNot, bool pullOnly, CancellationToken cancellationToken)
+    // Names the other machines' setups, offers to apply the one that is the obvious match on a terminal (cli#307), then backs up
+    // this machine's setup (not with a read-only access token, which backs nothing up), so the backup records what was applied.
+    // Choosing among several is left to `configs pull`: it needs the user to pick the machine.
+    private async Task<SetupStepResult> ConfigurationAsync(
+        SetupRequest request, SetupSkip whyNot, bool pullOnly, SetupInteraction interaction, CancellationToken cancellationToken)
     {
         if (whyNot != SetupSkip.None)
             return new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, whyNot);
@@ -233,19 +243,48 @@ internal sealed class SetupService : ISetupService
             _ => new SetupStepResult(SetupStep.Configuration, SetupOutcome.Failed),
         };
 
+        var others = await _configuration.OtherSetupsAsync(request.Registry, cancellationToken);
+        var offer = request.CanAsk && !request.Yes && others.Value is { } listing && SetupOffer.Candidate(listing.Snapshots) is { } candidate
+            ? await OfferAsync(request, candidate, interaction, cancellationToken)
+            : null;
+
         var push = pullOnly ? null : await _configuration.PushAsync(request.Registry, request.HarnessHome, cancellationToken);
         if (push is not null && NotRun(push) is { } pushStopped)
-            return pushStopped with { ConfigPush = push };
-
-        var others = await _configuration.OtherSetupsAsync(request.Registry, cancellationToken);
+            return pushStopped with { ConfigPush = push, OtherSetups = others, Offer = offer };
         if (NotRun(others) is { } listStopped)
             return listStopped with { ConfigPush = push, OtherSetups = others };
 
-        return new SetupStepResult(SetupStep.Configuration, push?.Value is { Created: true } ? SetupOutcome.Done : SetupOutcome.AlreadyDone)
+        // With a read-only access token nothing was backed up, so unless the offer wrote something the step did not run, as
+        // intended: never "already done" (cli#307).
+        var (outcome, skip) = (push, offer) switch
+        {
+            (_, { Failed: true }) => (SetupOutcome.Failed, SetupSkip.None),
+            ({ Value.Created: true }, _) or (_, { Applied: true }) => (SetupOutcome.Done, SetupSkip.None),
+            (null, _) => (SetupOutcome.Skipped, SetupSkip.ReadOnlyToken),
+            _ => (SetupOutcome.AlreadyDone, SetupSkip.None),
+        };
+        return new SetupStepResult(SetupStep.Configuration, outcome, skip)
         {
             ConfigPush = push,
             OtherSetups = others,
+            Offer = offer,
         };
+    }
+
+    // The preview of the other machine's setup, the question, and the writes, as `configs pull --machine NAME` does them.
+    private async Task<SetupOffer> OfferAsync(SetupRequest request, RemoteSnapshot candidate, SetupInteraction interaction, CancellationToken cancellationToken)
+    {
+        var offer = new SetupOffer(candidate.MachineName)
+        {
+            Planned = await _configuration.PlanPullAsync(request.Registry, request.HarnessHome, ConfigSide.OfMachine(candidate.MachineId.ToString()), cancellationToken),
+        };
+        if (offer.Planned.Value is not { } plan || plan.Chosen(force: false, flagged: true).Count == 0)
+            return offer;
+
+        offer = offer with { Answer = interaction.OfferSetup(plan) };
+        return offer.Answer is PullAnswer.Write or PullAnswer.WriteUntied
+            ? offer with { Pulled = _configuration.ApplyPull(plan, force: false, flagged: offer.Answer == PullAnswer.Write) }
+            : offer;
     }
 
     // Needs no registry, so it runs signed in or not. A missing `claude` is a skip, not a failure: the step prints the

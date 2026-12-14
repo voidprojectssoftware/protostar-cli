@@ -97,6 +97,7 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
         var result = settings.Json
             ? await _sessions.SyncAsync(request, null, ctrlC.Token)
             : await SessionsPresenter.WithProgressAsync(settings.Registry, progress => _sessions.SyncAsync(request, progress, ctrlC.Token));
+        CapturePresenter.RecordSettled(result, CaptureRecords.Append);
         return SessionsPresenter.RenderSync(result, _catalog, settings.Json);
     }
 

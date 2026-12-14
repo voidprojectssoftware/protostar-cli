@@ -390,6 +390,19 @@ public sealed class SkillPullServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_held_skill_is_left_in_the_registry_and_the_rest_are_installed()
+    {
+        // cli#307: new from another machine, and the person said no.
+        Publish("alpha", 1, ("SKILL.md", Manifest("alpha")));
+        Publish("beta", 1, ("SKILL.md", Manifest("beta")));
+
+        var result = await Build().PullAsync(Pull() with { Held = [("beta", null)] }, CancellationToken.None);
+
+        Assert.Equal("alpha", Assert.Single(result.Entries).Name);
+        Assert.False(Directory.Exists(Path.Combine(SkillsDir, "beta")));
+    }
+
+    [Fact]
     public async Task Pull_records_the_installed_content_so_a_later_push_sees_it_unchanged()
     {
         Publish("alpha", 3);
