@@ -87,7 +87,7 @@ internal static class SkillPullPresenter
         if (showHarness)
             table.Column("Harness", drop: 1);
         if (showProject)
-            table.Column("Project", CellFit.Path, drop: 3);
+            table.Column("Scope", CellFit.Path, drop: 3);
         table.Column("Name").Column("Registry").Column("This machine").Column("Description", CellFit.Text, drop: 2, max: 60);
         foreach (var skill in result.Skills)
         {
@@ -95,7 +95,7 @@ internal static class SkillPullPresenter
             if (showHarness)
                 cells.Add(Markup.Escape(skill.Harness.Id));
             if (showProject)
-                cells.Add(Project(skill.Project));
+                cells.Add(Scope(skill.Project));
             cells.Add(Markup.Escape(skill.Name));
             cells.Add(skill.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             var (state, note) = Parts(skill, result.Version);
@@ -156,7 +156,7 @@ internal static class SkillPullPresenter
         if (showHarness)
             table.Column("Harness", drop: 1);
         if (showProject)
-            table.Column("Project", CellFit.Path, drop: 3);
+            table.Column("Scope", CellFit.Path, drop: 3);
         table.Column("Name").Column("Result").Column("Path", CellFit.Path, drop: 2, min: 16);
         foreach (var entry in result.Entries)
         {
@@ -164,7 +164,7 @@ internal static class SkillPullPresenter
             if (showHarness)
                 cells.Add(Markup.Escape(entry.Harness.Id));
             if (showProject)
-                cells.Add(Project(entry.Project));
+                cells.Add(Scope(entry.Project));
             cells.Add(Markup.Escape(entry.Name));
             cells.Add(entry.Message is { } message ? Outcome(entry) + table.Note(Markup.Escape(message)) : Outcome(entry));
             cells.Add($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(entry.Path))}[/]");
@@ -259,7 +259,8 @@ internal static class SkillPullPresenter
         _ => $"[{Theme.Muted}]only here (not backed up)[/]",
     };
 
-    private static string Project(string? project) => project is null ? $"[{Theme.Muted}]global[/]" : Markup.Escape(project);
+    // As agents say it: "personal", or "project (name)".
+    private static string Scope(string? project) => project is null ? "personal" : $"project ({Markup.Escape(project)})";
 
     internal static string Describe(SkillPullEntry entry) =>
         entry.Status is SkillPullStatus.Conflict or SkillPullStatus.OtherProject or SkillPullStatus.FollowedRename or SkillPullStatus.RemovedInRegistry or SkillPullStatus.OffDefaultBranch

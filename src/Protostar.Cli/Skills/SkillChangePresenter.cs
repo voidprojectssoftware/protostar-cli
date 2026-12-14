@@ -111,7 +111,7 @@ internal static class SkillChangePresenter
 
     private static string Describe(SkillTarget target) =>
         target.Skill.ProjectId is null
-            ? $"global skill [bold]{Markup.Escape(target.Skill.Name)}[/]"
+            ? $"personal skill [bold]{Markup.Escape(target.Skill.Name)}[/]"
             : $"skill [bold]{Markup.Escape(target.Skill.Name)}[/] of project [bold]{Markup.Escape(target.Skill.ProjectName ?? target.Skill.ProjectId.ToString()!)}[/]";
 
     private static string Versions(int count) => count == 1 ? "with its only version" : $"with all {count} of its versions";

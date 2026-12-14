@@ -88,7 +88,7 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         public string? From { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("Create it as a skill of this folder's project, in the checkout's .claude/skills. Without it the skill is global.")]
+        [Description("Create it as a skill of this folder's project, in the checkout's .claude/skills. Without it the skill is personal.")]
         public string? Project { get; init; }
 
         [CommandOption("--harness-home <DIR>")]

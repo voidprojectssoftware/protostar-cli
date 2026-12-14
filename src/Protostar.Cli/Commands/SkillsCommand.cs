@@ -37,7 +37,7 @@ internal sealed class SkillsCommand : Command<SkillsCommand.Settings>
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
-        [Description("Discover only global skills; skip the project scope.")]
+        [Description("Discover only personal skills; skip project skills.")]
         public bool GlobalOnly { get; init; }
     }
 

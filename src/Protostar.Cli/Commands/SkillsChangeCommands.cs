@@ -10,11 +10,11 @@ namespace Protostar.Cli.Commands;
 internal class SkillChangeSettings : CommandSettings
 {
     [CommandOption("--project <DIR>")]
-    [Description("The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the global skill is meant.")]
+    [Description("The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant.")]
     public string? Project { get; init; }
 
     [CommandOption("--personal-only|--global-only")]
-    [Description("Only the global skill of that name, even when this folder's project has one.")]
+    [Description("Only the personal skill of that name, even when this folder's project has one.")]
     public bool GlobalOnly { get; init; }
 
     [CommandOption("--registry <URL>")]
@@ -125,7 +125,7 @@ internal sealed class SkillsDismissCommand : AsyncCommand<SkillsDismissCommand.S
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
-        [Description("Only global skills.")]
+        [Description("Only personal skills.")]
         public bool GlobalOnly { get; init; }
 
         [CommandOption("--registry <URL>")]

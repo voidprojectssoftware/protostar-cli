@@ -137,7 +137,7 @@ internal sealed class SkillEditService : ISkillEditService
         if (here.Count > 1)
         {
             return new SkillLocalShow(null, null,
-                $"'{name}' is more than one skill here ({string.Join(", ", here.Select(s => s.Path))}). Pass --personal-only for the global one, or --project <DIR>.");
+                $"'{name}' is more than one skill here ({string.Join(", ", here.Select(s => s.Path))}). Pass --personal-only for the personal one, or --project <DIR>.");
         }
 
         try
@@ -252,7 +252,7 @@ internal sealed class SkillEditService : ISkillEditService
         }
 
         var path = Path.Combine(folder, name);
-        var scope = request.ProjectStart is null ? "global" : "this project's";
+        var scope = request.ProjectStart is null ? "personal" : "this project's";
 
         var here = _skills.Discover(harness.Id, request.HarnessHome, request.ProjectStart).Skills
             .Where(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase) && (s.Scope == SkillScope.Global) == (request.ProjectStart is null))

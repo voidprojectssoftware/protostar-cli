@@ -265,7 +265,7 @@ with `--local` or because the registry could not be asked, has neither.
 | `type` | string | `skill` or `agent`. |
 | `name` | string | The skill's or agent's name, which the other commands take. |
 | `harness` | string | The harness the copy here belongs to. Absent when the registry was not asked. |
-| `scope` | string | `global` or `project` for a skill, `personal` or `project` for an agent. |
+| `scope` | string | `global` (a personal skill, as the text output calls it; the value stays for scripts) or `project` for a skill, `personal` or `project` for an agent. |
 | `project` | string | The project's name, for a project item. Absent when the registry was not asked. |
 | `state` | string | `upToDate`, `notInstalled`, `updateAvailable`, `localChanges`, `changedBoth`, `localOnly`, `removedInRegistry`, `conflict` or `otherProject`, as the table's This machine column says them. |
 | `registryVersion` | integer | The registry's current version. Absent when it has none. |
@@ -398,7 +398,7 @@ machine's file as it is.
 |---|---|---|
 | `type` | string | `skill` or `agent`. |
 | `name` | string | The name. |
-| `scope` | string | `global` or `project` for a skill, `personal` or `project` for an agent. |
+| `scope` | string | `global` (a personal skill, as the text output calls it; the value stays for scripts) or `project` for a skill, `personal` or `project` for an agent. |
 | `project` | string | The project's name, for a project item read from the registry. |
 | `version` | integer | The version shown. Absent with `--local`. |
 | `redacted` | boolean | `true` when read from the registry, else absent. |

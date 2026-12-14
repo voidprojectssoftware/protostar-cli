@@ -30,7 +30,7 @@ internal static class SkillEditPresenter
         }
 
         Header(content.Name,
-            $"{(skill.ProjectName is { } p ? $"project {p}" : "global")} · v{content.Version}{(content.Version == skill.Version ? "" : $", not the current v{skill.Version}")} · secrets redacted");
+            $"{(skill.ProjectName is { } p ? $"project {p}" : "personal")} · v{content.Version}{(content.Version == skill.Version ? "" : $", not the current v{skill.Version}")} · secrets redacted");
         Body(files);
         return 0;
     }
@@ -48,7 +48,7 @@ internal static class SkillEditPresenter
             return 0;
         }
 
-        Header(skill.Name, $"{(skill.Scope == SkillScope.Global ? "global" : "project")} · this machine · {skill.Path}");
+        Header(skill.Name, $"{SkillsPresenter.ScopeWord(skill.Scope)} · this machine · {skill.Path}");
         Body(files);
         return 0;
     }

@@ -403,7 +403,7 @@ See [Connect your harness](../get-started/connect-your-harness.md).
 
 ## `protostar skills`
 
-List the skills protostar finds on this machine, in global scope (for example
+List the skills protostar finds on this machine, in personal scope (for example
 `~/.claude/skills`) and project scope (walking up from the current directory),
 across every supported harness.
 
@@ -412,7 +412,7 @@ across every supported harness.
 | `-H, --harness <ID>` | Only discover skills for this harness id. |
 | `--harness-home <DIR>` | Override the harness config root (testing or a non-default location). |
 | `--project <DIR>` | Where to start looking for project-scoped skills. Defaults to the current directory. |
-| `--personal-only`, `--global-only` | Discover only global skills; skip the project scope. |
+| `--personal-only`, `--global-only` | Discover only personal skills; skip the project scope. |
 
 ### `protostar skills push [NAME...]`
 
@@ -430,7 +430,7 @@ each skill you see one of:
 - **skipped**: another skill with the same name and identical content was already
   pushed in this run, so the registry already has it.
 - **conflict**: another skill of the same scope with the same name but different
-  content was pushed in this run (two harnesses' global skills, say). The registry
+  content was pushed in this run (two harnesses' personal skills, say). The registry
   holds one skill per name in each scope, so this copy is not backed up; rename one
   of them to back up both.
 - **failed**: the upload did not complete (for example, the registry was
@@ -444,7 +444,7 @@ each skill you see one of:
 A project skill (one in a project's `.claude/skills`) is backed up as that
 project's skill: protostar works out the project from the folder the skill's
 `.claude` is in, the same way it files sessions (see `protostar projects`). So a
-global `deploy` and a project's `deploy`, or two projects' `deploy`, are separate
+personal `deploy` and a project's `deploy`, or two projects' `deploy`, are separate
 skills in the registry with separate versions. The scope column shows which
 project the registry filed it under.
 
@@ -461,7 +461,7 @@ Takes the same options as `protostar skills`, plus:
 |---|---|
 | `--registry <URL>` | Registry to back up to. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--force` | Upload every selected skill even if it has not changed since its last backup. When the registry has a newer version than the one this copy was based on, replace it (keep yours): the output names the version replaced, which stays in the registry's history. Also needed to push to a registry that cannot detect overwrites (it lists capabilities without `stale-skill-push`); the push then warns. See [Troubleshooting](troubleshooting.md#registry-too-old). |
-| `--as <NEW-NAME>` | Push the one named skill as a new registry skill called `NEW-NAME`, and rename the copy here to match (its `SKILL.md` name, and its folder when the folder has the old name). Refused before anything is pushed or changed when `NEW-NAME` is already taken in the skill's scope (global, or its project): by another skill here (its folder or its `SKILL.md` name, in any harness), by any folder of that name beside it, or by a registry skill, or one deleted or renamed away from the registry. The refusal names what holds the name and suggests a free one. |
+| `--as <NEW-NAME>` | Push the one named skill as a new registry skill called `NEW-NAME`, and rename the copy here to match (its `SKILL.md` name, and its folder when the folder has the old name). Refused before anything is pushed or changed when `NEW-NAME` is already taken in the skill's scope (personal, or its project): by another skill here (its folder or its `SKILL.md` name, in any harness), by any folder of that name beside it, or by a registry skill, or one deleted or renamed away from the registry. The refusal names what holds the name and suggests a free one. |
 | `--json` | Print one JSON array, a record per skill and what the push did with it, instead of the table. See [JSON output](json-output.md#skills-push-and-agents-push). |
 
 protostar remembers what it last backed up to each registry in
@@ -476,8 +476,8 @@ delete or rename. The registry remembers every name it deleted or renamed away, 
 its row says what happened and the ways out:
 
 ```console
-│ global │ tidy       │ deleted in the registry: 'tidy' was deleted from the registry (at v1) after this copy last synced, so it was not uploaded again. Remove this copy if you no longer want it, or run `protostar skills push tidy --force` to restore it. │
-│ global │ greet-user │ renamed to hello in the registry: 'greet-user' was renamed to 'hello' in the registry (at v1) after this copy last synced, so it was not uploaded again under the old name. `protostar skills pull` renames this copy to 'hello'. │
+│ personal │ tidy       │ deleted in the registry: 'tidy' was deleted from the registry (at v1) after this copy last synced, so it was not uploaded again. Remove this copy if you no longer want it, or run `protostar skills push tidy --force` to restore it. │
+│ personal │ greet-user │ renamed to hello in the registry: 'greet-user' was renamed to 'hello' in the registry (at v1) after this copy last synced, so it was not uploaded again under the old name. `protostar skills pull` renames this copy to 'hello'. │
 ```
 
 A copy edited here since it synced is refused the same way, like a
@@ -515,7 +515,7 @@ keeps are compared (it lists each removed name's version hashes when it serves
 such a never-synced copy, which they were about to upload anyway:
 
 ```console
-│ global │ greet-user │ renamed to hello in the registry: This copy has no sync record here, but it is identical to v1 of 'greet-user', which was renamed to 'hello' in the registry (at v1). It was not uploaded under the old name. `protostar skills pull` renames this copy to 'hello'. │
+│ personal │ greet-user │ renamed to hello in the registry: This copy has no sync record here, but it is identical to v1 of 'greet-user', which was renamed to 'hello' in the registry (at v1). It was not uploaded under the old name. `protostar skills pull` renames this copy to 'hello'. │
 ```
 
 A copy with other content that only reuses the name is a new skill and is backed up
@@ -588,7 +588,7 @@ exits 0. The old name, `protostar skills remote`, still works and is left out of
   folder is in. It is never compared or pulled here; the note says which project it
   belongs to and where a pull from a checkout of that project would put it.
 
-Global skills are compared with each harness's global skills folder (for Claude
+Personal skills are compared with each harness's personal skills folder (for Claude
 Code, `~/.claude/skills`). Project skills are compared only when the current folder
 is in their project, and then with that checkout's own project skills folder
 (`<repo top level>/.claude/skills`; in a git worktree, the worktree's own top
@@ -616,7 +616,7 @@ leave alone.
 Print a skill's `SKILL.md` from the registry, with secrets replaced by markers such
 as `[redacted:github-token]`, and name its other files (a file that is not text is
 named and left out). The skill is found as `rename` finds it: this folder's
-project's skill of that name, else the global one. `--local` prints this machine's
+project's skill of that name, else the personal one. `--local` prints this machine's
 copy instead, unredacted, without contacting the registry. Use `pull` to get the
 stored bytes.
 
@@ -639,13 +639,13 @@ it up in the same step. Without `--from`, a text editor opens on the smallest va
 used on a terminal. Create never overwrites anything, and refuses a name already used
 here or in the registry, or deleted or renamed away there, as `push --as` does. A
 `SKILL.md` whose `name:` is not NAME, or that has no description, is refused and
-your file is kept. On a machine that keeps to a cluster, a new global skill is backed
+your file is kept. On a machine that keeps to a cluster, a new personal skill is backed
 up but not added to it; the command to add it is printed.
 
 | Option | Description |
 |---|---|
 | `--from <FILE>` | Take the `SKILL.md` from FILE, or from standard input with `--from=-` (one word: a separate `-` is not read as its value). No editor opens. |
-| `--project <DIR>` | Create a skill of this folder's project, in the checkout's `.claude/skills`. Without it the skill is global. |
+| `--project <DIR>` | Create a skill of this folder's project, in the checkout's `.claude/skills`. Without it the skill is personal. |
 | `--harness-home`, `--registry` | As for `skills push`. |
 
 ### `protostar skills edit NAME`
@@ -674,7 +674,7 @@ Install or update skills from your registry on this machine. With no names, ever
 skill in the registry is pulled, which is the quick way to set up a new machine;
 otherwise only the named ones (an exact match first, then ignoring case).
 
-A global skill that is not installed is written to the harness's global skills
+A personal skill that is not installed is written to the harness's personal skills
 folder (`~/.claude/skills/<name>` for Claude Code). A project skill is pulled only in
 a checkout of its project, into that checkout's `.claude/skills/<name>`, and never
 into any other repo; other projects' skills are reported as **not here** with the
@@ -730,7 +730,7 @@ make it the latest instead.
 | `-H, --harness <ID>` | Only install into this harness. |
 | `--harness-home <DIR>` | Override the harness config root. |
 | `--project <DIR>` | The folder whose project skills to install. Defaults to the current directory. |
-| `--personal-only`, `--global-only` | Only pull global skills. |
+| `--personal-only`, `--global-only` | Only pull personal skills. |
 | `--registry <URL>` | Registry to pull from. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--force` | Overwrite skills that have local changes, including ones changed here and in the registry. Never overrides a conflict. |
 | `--version <N>` | Install version N of the one named skill instead of its latest. |
@@ -744,7 +744,7 @@ name, and that change is pushed as a new version. You must be
 
 ```console
 $ protostar skills rename notes journal
-Renamed the global skill notes to journal in https://localhost:7579. Its version
+Renamed the personal skill notes to journal in https://localhost:7579. Its version
 history came with it.
 Its SKILL.md now names it journal: pushed as v2.
 Local copy renamed here: ~/.claude/skills/notes -> ~/.claude/skills/journal
@@ -755,13 +755,13 @@ edited there is kept and reported.
 
 `<OLD>` must be the registry skill's exact current name. When the current folder
 is in a project with a project skill of that name, that skill is meant;
-otherwise the global skill is. A name the registry does not have is an error
+otherwise the personal skill is. A name the registry does not have is an error
 (exit `1`).
 
 | Option | Description |
 |---|---|
-| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the global skill is meant. |
-| `--personal-only`, `--global-only` | Only the global skill of that name, even when this folder's project has one. |
+| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. |
+| `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
 ### `protostar skills delete <NAME>`
@@ -779,7 +779,7 @@ ask on (a script, a pipe) it refuses unless you pass `--yes`:
 
 ```console
 $ protostar skills delete journal < /dev/null
-This deletes the global skill journal from https://localhost:7579, with all 2 of
+This deletes the personal skill journal from https://localhost:7579, with all 2 of
 its versions. It cannot be undone.
 This machine has a copy at ~/.claude/skills/journal.
 Local copies are not deleted: only the registry's copy goes.
@@ -798,8 +798,8 @@ The same goes for `agents delete`, `rename` and `edit`.
 
 | Option | Description |
 |---|---|
-| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the global skill is meant. |
-| `--personal-only`, `--global-only` | Only the global skill of that name, even when this folder's project has one. |
+| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. |
+| `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
 
@@ -825,7 +825,7 @@ still backs a dismissed copy up as a separate skill.
 | `-H, --harness <ID>` | Only this harness's copies. |
 | `--harness-home <DIR>` | Override the harness config root (testing or a non-default location). |
 | `--project <DIR>` | The folder whose project skills count too. Defaults to the current directory. |
-| `--personal-only`, `--global-only` | Only global skills. |
+| `--personal-only`, `--global-only` | Only personal skills. |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
 ## `protostar agents`

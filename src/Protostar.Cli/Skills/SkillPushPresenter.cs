@@ -133,9 +133,9 @@ internal static class SkillPushPresenter
         _ => $"[{Theme.Fail}]failed[/]",
     };
 
-    // "global", or "project" with the registry project it was filed under when the registry said.
+    // "personal", or "project" with the registry project it was filed under when the registry said.
     private static string Scope(SkillPushEntry entry) =>
-        entry.Outcome.ProjectName is { } project ? $"project ({project})" : entry.Skill.Scope.ToString().ToLowerInvariant();
+        entry.Outcome.ProjectName is { } project ? $"project ({project})" : SkillsPresenter.ScopeWord(entry.Skill.Scope);
 
     private static int Error(string message)
     {
