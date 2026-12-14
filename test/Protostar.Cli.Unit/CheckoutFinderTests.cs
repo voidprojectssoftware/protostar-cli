@@ -123,7 +123,7 @@ public sealed class CheckoutFinderTests : IDisposable
         if (!OperatingSystem.IsWindows())
             return;
 
-        Assert.True(CheckoutScan.Holds(@"C:\Reposcme-web", "c:/repos/ACME-WEB/.claude/skills/deploy"));
+        Assert.True(CheckoutScan.Holds(@"C:\Repos\acme-web", "c:/repos/ACME-WEB/.claude/skills/deploy"));
     }
 
     // A folder with .git is a checkout whose top folder is itself.
