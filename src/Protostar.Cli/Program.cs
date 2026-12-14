@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Protostar.Cli;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
@@ -29,6 +31,26 @@ using Spectre.Console.Cli;
 // This keeps commands thin and lets unit tests substitute fakes for the file- and network-touching
 // services instead of reaching for real disk or registries.
 var services = new ServiceCollection();
+
+// Each hidden top-level alias and the command it stands for, filled in as the commands are registered below.
+var commandAliases = new Dictionary<string, string>();
+
+// Telemetry is on only when an OTLP endpoint is configured (ADR 0006). Off, this is all it costs: no OpenTelemetry
+// assembly is loaded, no span is made, loggers are NullLogger and requests carry no traceparent. On, the root span
+// started here is the current activity for the whole command, and disposing it sends what is left within one deadline.
+using var telemetry = CliTelemetry.Start(args);
+if (telemetry is null)
+{
+    services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+}
+else
+{
+    services.AddSingleton(telemetry.Loggers);
+    services.AddSingleton(typeof(ILogger<>), typeof(Logger<>));
+    CaptureLog.Logger = telemetry.Loggers.CreateLogger(CliLog.Category);
+    services.AddSingleton<ICommandInterceptor>(new TelemetryInterceptor(telemetry, commandAliases));
+}
+
 services.AddSingleton<ISkillService, SkillService>();
 services.AddSingleton<IHookInstallService, HookInstallService>();
 services.AddSingleton<ITokenStore, TokenStore>();
@@ -124,6 +146,13 @@ string Named(string name)
     return name;
 }
 
+// The hidden aliases and the command each stands for, so a trace names `protostar skill push` as `protostar skills push`.
+string Alias(string alias, string of)
+{
+    commandAliases[alias] = of;
+    return Named(alias);
+}
+
 app.Configure(config =>
 {
     config.SetApplicationName("protostar");
@@ -158,8 +187,13 @@ app.Configure(config =>
     // the closest real one, instead of either being silently dropped. See OptionGuard.
     config.SetInterceptor(new OptionGuard());
 
-    // A refused command line goes to standard error, as JSON with --json, and exits 2. See UsageErrors.
-    config.SetExceptionHandler((exception, _) => UsageErrors.Handle(exception, args));
+    // A refused command line goes to standard error, as JSON with --json, and exits 2. See UsageErrors. With telemetry on,
+    // the exception is first recorded on the root span and logged; what is printed is the same either way.
+    config.SetExceptionHandler((exception, _) =>
+    {
+        telemetry?.Failed(exception);
+        return UsageErrors.Handle(exception, args);
+    });
 
     config.AddCommand<SetupCommand>(Named("setup"))
         .WithDescription("Set up this machine in one step: sign in, install hooks, push and pull skills, agents and memory, register the MCP server with Claude Code, and back up sessions. Safe to run again.");
@@ -206,7 +240,7 @@ app.Configure(config =>
             .WithDescription("Delete a skill and all its versions from the registry. Local copies are never deleted.");
         skills.AddCommand<SkillsDismissCommand>("dismiss")
             .WithDescription("Keep a local copy of a skill deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
-    }).WithAlias(Named("skill"));
+    }).WithAlias(Alias("skill", "skills"));
 
     config.AddBranch(Named("agents"), agents =>
     {
@@ -232,7 +266,7 @@ app.Configure(config =>
             .WithDescription("Delete an agent and all its versions from the registry. Local files are never deleted.");
         agents.AddCommand<AgentsDismissCommand>("dismiss")
             .WithDescription("Keep a local copy of an agent deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
-    }).WithAlias(Named("agent"));
+    }).WithAlias(Alias("agent", "agents"));
 
     config.AddBranch(Named("clusters"), cluster =>
     {
@@ -252,7 +286,7 @@ app.Configure(config =>
             .WithExample("clusters", "add", "laptop", "code-review", "agent:planner", "project:.");
         cluster.AddCommand<ClusterRemoveCommand>("remove")
             .WithDescription("Take items out of a cluster. They are not deleted.");
-    }).WithAlias(Named("cluster"));
+    }).WithAlias(Alias("cluster", "clusters"));
 
     config.AddBranch(Named("configs"), configuration =>
     {
@@ -290,7 +324,7 @@ app.Configure(config =>
             .WithDescription("Delete a named configuration, or a machine's snapshot and its history with --machine. No machine's own files are touched.")
             .WithExample("configs", "delete", "global")
             .WithExample("configs", "delete", "--machine", "laptop");
-    }).WithAlias(Named("config"));
+    }).WithAlias(Alias("config", "configs"));
 
     config.AddBranch(Named("sessions"), sessions =>
     {
@@ -305,7 +339,7 @@ app.Configure(config =>
             .WithDescription("Read a backed-up session as a conversation: prompts and replies, with tool calls and subagents on one line each.");
         sessions.AddCommand<SessionsDeleteCommand>("delete")
             .WithDescription("Delete one backed-up session from the registry for good, with its subagents. Asks first; the transcript on this machine stays.");
-    }).WithAlias(Named("session"));
+    }).WithAlias(Alias("session", "sessions"));
 
     config.AddCommand<SearchCommand>(Named("search"))
         .WithDescription("Search your backed-up sessions and memory, from every machine. Secrets are redacted by the registry.")
@@ -338,7 +372,7 @@ app.Configure(config =>
             .WithExample("memories", "delete", "notes/token.md", "--all-versions");
         memory.AddCommand<MemoryPullCommand>("pull")
             .WithDescription("Bring the registry's memory to the checkouts of each project on this machine, never over a local file.");
-    }).WithAlias(Named("memory"));
+    }).WithAlias(Alias("memory", "memories"));
 
     // Not AddBranch<ProjectSettings>: branch settings bind only before the subcommand, so `projects link x --dir y`
     // silently acted on the current folder. Like the other branches, each command's settings carry the options.
@@ -352,7 +386,7 @@ app.Configure(config =>
             .WithDescription("Link this folder to a project, by id or name. Its sessions move with it.");
         project.AddCommand<ProjectUnlinkCommand>("unlink")
             .WithDescription("Unlink this folder; a fork's folder with no link gets a project of its own.");
-    }).WithAlias(Named("project"));
+    }).WithAlias(Alias("project", "projects"));
 
     config.AddBranch(Named("auth"), auth =>
     {
@@ -383,12 +417,17 @@ AnsiConsole.Profile.Width = CliTable.OutputWidth(
 
 // Spectre fails on an option before the first command, and on a lone `-` value, while parsing, before the interceptor could run.
 if ((OptionGuard.CheckRoot(args, commandNames) ?? OptionGuard.CheckLoneDash(args)) is { } misplaced)
-    return UsageErrors.Refuse(args, misplaced);
+{
+    var refused = UsageErrors.Refuse(args, misplaced);
+    telemetry?.Ended(refused);
+    return refused;
+}
 
 // On a terminal the version comes with the mark. Anywhere else the framework prints the bare version, which scripts read.
 if (Theme.Decorated && args is ["--version" or "-v"])
 {
     Mark.Print($"[{Theme.Accent}]protostar[/] {CliInfo.Version}");
+    telemetry?.Ended(0);
     return 0;
 }
 
@@ -398,4 +437,5 @@ if (OperatingSystem.IsWindows() && RunningBuild.Current() is { IsRelease: true }
 
 var exit = app.Run(args);
 Waiting.PrintNextStep();
+telemetry?.Ended(exit);
 return exit;
