@@ -37,8 +37,9 @@ internal interface IAgentHistoryService
 
     /// <summary>A project's memory files, or the one at <paramref name="path"/>, with secrets redacted by the registry.</summary>
     /// <param name="project">The project's id, or text in its name, matched against the projects that have memory.</param>
+    /// <param name="id">One file by its id (registry ADR 0009), wherever it is filed now, instead of <paramref name="project"/> and <paramref name="path"/>; it needs <c>memory-file-ids</c> too.</param>
     /// <remarks>Refused on a registry that does not list <c>memory-redacted-read</c>, for the same reason as <see cref="OpenSessionAsync"/>.</remarks>
-    Task<MemoryReadResult> GetMemoryAsync(string? registry, string project, string? path, CancellationToken cancellationToken);
+    Task<MemoryReadResult> GetMemoryAsync(string? registry, string project, string? path, Guid? id, CancellationToken cancellationToken);
 
     /// <summary>One of the user's custom agents, its file with secrets redacted by the registry.</summary>
     /// <param name="name">The agent's exact name, as search shows it.</param>
@@ -185,8 +186,8 @@ internal sealed class AgentHistoryService : IAgentHistoryService
     }
 
     /// <inheritdoc />
-    public Task<MemoryReadResult> GetMemoryAsync(string? registry, string project, string? path, CancellationToken cancellationToken) =>
-        _memory.ReadAsync(new MemoryReadRequest(registry, project, path), cancellationToken);
+    public Task<MemoryReadResult> GetMemoryAsync(string? registry, string project, string? path, Guid? id, CancellationToken cancellationToken) =>
+        _memory.ReadAsync(new MemoryReadRequest(registry, project, path, Id: id), cancellationToken);
 
     /// <inheritdoc />
     public async Task<AgentReadResult> GetAgentAsync(string? registry, string name, string? project, bool personal, int? version, CancellationToken cancellationToken)

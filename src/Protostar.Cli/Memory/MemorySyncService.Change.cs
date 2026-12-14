@@ -79,6 +79,9 @@ internal sealed record MemoryChangeResult(MemoryChangeOutcome Outcome, SessionSy
 
     public string Path { get; init; } = "";
 
+    /// <summary>The file's own id (registry ADR 0009) once written; <c>null</c> otherwise, or from a registry that does not say.</summary>
+    public Guid? Id { get; init; }
+
     /// <summary>The file's version now: the one written, or the registry's current one when the write was refused.</summary>
     public int? Version { get; init; }
 
@@ -263,7 +266,7 @@ internal sealed partial class MemorySyncService
 
         Draft.Discard(draft.Path);
         var (updated, notUpdated) = UpdateCopies(registry, draft.Copies, path, draft.RemoteSha, content, written.Version);
-        return result with { Version = written.Version, AlreadyStored = written.Change == "unchanged", Updated = updated, NotUpdated = notUpdated };
+        return result with { Id = written.Id, Version = written.Version, AlreadyStored = written.Change == "unchanged", Updated = updated, NotUpdated = notUpdated };
     }
 
     // ── this machine's copies ─────────────────────────────────────────────────────

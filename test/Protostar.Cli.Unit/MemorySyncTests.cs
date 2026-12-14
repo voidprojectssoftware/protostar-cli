@@ -1711,6 +1711,22 @@ public sealed class MemorySyncTests : IDisposable
     private string? _draft;
 
     [Fact]
+    public void A_stored_create_or_edit_ends_its_line_with_the_file_s_id()
+    {
+        var id = Guid.Parse("5d0e2a71-3c4b-4f6e-8a9d-1b2c3d4e5f60");
+        var written = new MemoryChangeResult(MemoryChangeOutcome.Written, SessionSyncFailure.None, null, new Uri(Registry))
+        {
+            Path = "MEMORY.md", ProjectName = "github.com/example/alpha", Version = 3, Id = id,
+        };
+
+        var text = Rendered(() => MemoryChangePresenter.Render(written, create: false, new FakeCatalog(_harness)));
+        var older = Rendered(() => MemoryChangePresenter.Render(written with { Id = null }, create: false, new FakeCatalog(_harness)));
+
+        Assert.Contains($"Saved MEMORY.md in github.com/example/alpha as version 3. Its id is {id}.", text);
+        Assert.Contains("as version 3." + Environment.NewLine, older);
+    }
+
+    [Fact]
     public async Task Edit_opens_the_stored_bytes_saves_the_change_on_its_base_and_brings_this_machines_copy_level()
     {
         var here = Checkout("alpha");
@@ -1805,6 +1821,7 @@ public sealed class MemorySyncTests : IDisposable
 
         Assert.Equal(MemoryChangeOutcome.Written, result.Outcome);
         Assert.Equal(("notes/deploy.md", "deploy on fridays", (int?)null), Assert.Single(_registry.Writes));
+        Assert.Equal(_registry.FileIds["notes/deploy.md"], result.Id);
         Assert.Equal("deploy on fridays", File.ReadAllText(MemoryFile(here, "notes/deploy.md")));
         Assert.Empty(_registry.Pushes);
     }
@@ -2250,6 +2267,9 @@ public sealed class MemorySyncTests : IDisposable
         /// <summary>Every write a create or edit sent: path, content and base.</summary>
         public List<(string Path, string Text, int? Base)> Writes { get; } = [];
 
+        /// <summary>The id the registry gives each path it has written, kept across versions as the registry keeps it.</summary>
+        public Dictionary<string, Guid> FileIds { get; } = [];
+
         public Task<ApiResult<RemoteMemoryFile>> GetMemoryFileAsync(Uri registry, string accessToken, Guid projectId, string path, CancellationToken cancellationToken)
         {
             Calls++;
@@ -2287,7 +2307,8 @@ public sealed class MemorySyncTests : IDisposable
                 files.Add(written);
             else
                 files[index] = written;
-            return Task.FromResult(ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(MemoryWriteRefusal.None, version, index < 0 ? "created" : "versioned")));
+            return Task.FromResult(ApiResult<MemoryWriteAnswer>.Success(new MemoryWriteAnswer(MemoryWriteRefusal.None, version, index < 0 ? "created" : "versioned",
+                Id: FileIds.TryGetValue(path, out var fileId) ? fileId : FileIds[path] = Guid.NewGuid())));
         }
 
         public Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken)

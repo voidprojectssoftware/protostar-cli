@@ -23,6 +23,7 @@ public sealed class McpServerTests
     private const string Registry = "https://registry.test";
     private const string SessionId = "7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d";
     private static readonly Guid ProjectId = Guid.Parse("c508803e-edf0-4ec8-ae08-234abf9f3748");
+    private static readonly Guid MemoryFileId = Guid.Parse("5d0e2a71-3c4b-4f6e-8a9d-1b2c3d4e5f60");
 
     private readonly FakeRegistry _registry = new();
     private StoredToken? _token = new() { Registry = Registry, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) };
@@ -373,6 +374,37 @@ public sealed class McpServerTests
     }
 
     [Fact]
+    public async Task get_memory_by_id_reads_the_one_file_it_names_wherever_it_is_filed()
+    {
+        var result = await Sut().GetMemoryAsync(id: MemoryFileId.ToString());
+
+        Assert.NotEqual(true, result.IsError);
+        Assert.Contains(_registry.Asked, u => u.AbsolutePath == $"/v1/memories/{MemoryFileId}");
+        var content = Assert.Single(_registry.Asked, u => u.AbsolutePath == $"/v1/memory/{ProjectId}/content");
+        Assert.Equal("?redacted=true&path=MEMORY.md", content.Query);
+        Assert.Equal("MEMORY.md", Assert.Single(Body(result)["files"]!.AsArray())!["path"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task get_memory_by_an_id_the_registry_has_no_file_by_is_not_found()
+    {
+        Assert.Equal(SessionsJson.NotFound, ErrorCode(await Sut().GetMemoryAsync(id: Guid.NewGuid().ToString())));
+    }
+
+    [Theory]
+    [InlineData("5d0e2a71", null, null)]
+    [InlineData("5d0e2a71-3c4b-4f6e-8a9d-1b2c3d4e5f60", "demo", null)]
+    [InlineData("5d0e2a71-3c4b-4f6e-8a9d-1b2c3d4e5f60", null, "MEMORY.md")]
+    [InlineData(null, null, null)]
+    public async Task get_memory_with_a_partial_id_an_id_beside_project_or_path_or_nothing_is_refused_before_anything_is_read(string? id, string? project, string? path)
+    {
+        var result = await Sut().GetMemoryAsync(project, path, id);
+
+        Assert.Equal(true, result.IsError);
+        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.StartsWith("/v1/memor", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task get_memory_for_a_path_the_project_does_not_have_is_not_found()
     {
         Assert.Equal(SessionsJson.NotFound, ErrorCode(await Sut().GetMemoryAsync("demo", "missing.md")));
@@ -454,7 +486,7 @@ public sealed class McpServerTests
     {
         public List<Uri> Asked { get; } = [];
         public string[]? Capabilities { get; set; } =
-            ["sessions", "session-skills", "redacted-read", "memory", "memory-content", "search", "memory-redacted-read", "agents", "agent-content", "session-agents", "agent-search"];
+            ["sessions", "session-skills", "redacted-read", "memory", "memory-content", "search", "memory-redacted-read", "agents", "agent-content", "session-agents", "agent-search", "memory-file-ids"];
         public bool Down { get; set; }
 
         /// <summary>The session's content lines; a prompt and a reply when not set.</summary>
@@ -536,6 +568,13 @@ public sealed class McpServerTests
                     ["contentHash"] = "AB", ["pushedAt"] = "2026-11-19T10:00:00Z", ["redacted"] = true,
                     ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes("---\nname: migrator\n---\nUse [redacted:github-token].\n")),
                 }),
+                var path when path == $"/v1/memories/{MemoryFileId}" => Json(new JsonObject
+                {
+                    ["id"] = MemoryFileId, ["projectId"] = ProjectId, ["projectName"] = "github.com/example/demo", ["path"] = "MEMORY.md",
+                }),
+                var path when path.StartsWith("/v1/memories/", StringComparison.Ordinal) => Json(
+                    new JsonObject { ["type"] = "https://protostar.dev/problems/unknown-memory-file", ["title"] = "You have no memory file by that id.", ["status"] = 404 },
+                    HttpStatusCode.NotFound, "application/problem+json"),
                 "/v1/memory" => Json(new JsonArray(
                     new JsonObject { ["projectId"] = ProjectId, ["projectName"] = "github.com/example/demo", ["files"] = 1 },
                     new JsonObject { ["projectId"] = Guid.NewGuid(), ["projectName"] = "github.com/example/homelab", ["files"] = 2 })),

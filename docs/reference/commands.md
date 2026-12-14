@@ -466,6 +466,10 @@ Exits `0` when it was accepted and `1` when it was refused, nothing answered wit
 (`telemetry_off` with `--json`, and nothing is sent). With `--json`, one object: `accepted`, `outcome` (`accepted`,
 `refused` or `timedOut`), `endpoint`, `source`, `protocol`, `elapsedMs` and `deadlineMs`.
 
+A port that nothing listens on is reported as `refused` at once on Linux. Windows retries a connection that
+was refused for about 2 seconds before giving up, so there `refused` takes that long, and on a busy machine the retries
+can outlast the deadline and be reported as `timedOut`. Either way the span was not accepted and the exit code is `1`.
+
 ## `protostar uninstall`
 
 Remove protostar's capture hooks and its own files from the install folder: the
@@ -2053,10 +2057,11 @@ open; it is removed once the edit is stored or nothing changed.
 
 ```console
 $ protostar memories edit notes/deploy.md
-✓ Saved notes/deploy.md in github.com/example/alpha as version 4.
+✓ Saved notes/deploy.md in github.com/example/alpha as version 4. Its id is 4b1e7c52-0f3a-4d8e-9a61-2c5d7e8f9b10.
   Updated this machine's copy /home/me/.claude/projects/-home-me-src-alpha/memory/notes/deploy.md
 ```
 
+- The file's id ends the line, from a registry that lists `memory-file-ids`: `memories show --id`, `edit --id`, `move` and `delete --id` take it, and it does not change when the file moves.
 - Close the editor without a change and nothing is sent. A new note left empty is not
   created.
 - If the file changed in the registry while you edited it, nothing is stored. Your edit
