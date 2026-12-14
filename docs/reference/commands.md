@@ -2062,12 +2062,12 @@ out (`-`) and put in (`+`) instead of its input as JSON:
 ```console
 $ protostar sessions show 27df036a --full
 ...
-  ▸ Edit .../repos/acme-web/src/cart/total.ts
-      /home/me/repos/acme-web/src/cart/total.ts
+  ▸ Edit .../repos/clients/acme/checkout-service/acme-web/src/cart/total.ts
+      /home/me/source/repos/clients/acme/checkout-service/acme-web/src/cart/total.ts
       -   return lines.reduce((sum, l) => sum + l.cents, 0);
       +   return lines.reduce((sum, l) => sum + Math.round(l.cents), 0);
     ◂ result
-      The file /home/me/repos/acme-web/src/cart/total.ts has been updated.
+      The file /home/me/source/repos/clients/acme/checkout-service/acme-web/src/cart/total.ts has been updated.
 ```
 
 Any other tool's input is shown as JSON:
