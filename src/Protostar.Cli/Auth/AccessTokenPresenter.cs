@@ -37,7 +37,9 @@ internal static class AccessTokenPresenter
             Console.Error.WriteLine($"  {login}");
         }
 
-        Console.Error.WriteLine($"In a container, set {AuthConstants.TokenEnvVar} to it instead.");
+        Console.Error.WriteLine($"In a container or CI, set these instead; nothing is stored, and `protostar --help` lists the other variables:");
+        Console.Error.WriteLine($"  {AuthConstants.TokenEnvVar}=<the value above>");
+        Console.Error.WriteLine($"  {AuthConstants.RegistryEnvVar}={registry}");
         return 0;
     }
 

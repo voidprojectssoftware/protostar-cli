@@ -141,6 +141,16 @@ app.Configure(config =>
         new("Your resources", ["skills", "agents", "memories", "sessions", "configs", "projects", "clusters"]),
         new("Find", ["search", "mcp"]),
         new("This install", ["install", "update", "changelog", "install-hooks", "uninstall"]),
+    ],
+    [
+        new(AuthConstants.TokenEnvVar, "An access token to use instead of any stored sign-in, for a container or CI. `protostar auth token create` makes one."),
+        new(AuthConstants.RegistryEnvVar, "The registry, when --registry is not given. Before the one setup or auth login saved."),
+        new(ProtostarPaths.ConfigDirEnvVar, "The folder for the sign-in, ledgers and logs, as a full path. Defaults to ~/.protostar."),
+        new(UpdateNotice.OptOutVariable, "Set to any value to stop the notice of a newer version and the what's-new notes."),
+        new("CLAUDE_CONFIG_DIR", "Claude Code's config folder, when not ~/.claude. --harness-home overrides it."),
+        new("PROTOSTAR_HARNESS_ROOT", "Any harness's config folder, before CLAUDE_CONFIG_DIR."),
+        new("PROTOSTAR_CLAUDE", "The claude command to run, when not the first on PATH."),
+        new("NO_COLOR", "Set to any value for output without colour."),
     ]));
 
     // Every option belongs to a subcommand; one typed before it (`skills --global-only push`) is refused with the
