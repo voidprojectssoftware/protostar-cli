@@ -31,11 +31,13 @@ internal sealed class SetupService : ISetupService
     private readonly ICheckoutFinder _checkouts;
     private readonly IConfigurationService _configuration;
     private readonly INewItemFinder _newItems;
+    private readonly IMachineIdentity _machine;
 
     public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
         IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration,
-        INewItemFinder? newItems = null)
+        IMachineIdentity machine, INewItemFinder? newItems = null)
     {
+        _machine = machine;
         _newItems = newItems ?? NoNewItems.Instance;
         _checkouts = checkouts;
         _configuration = configuration;
@@ -75,6 +77,9 @@ internal sealed class SetupService : ISetupService
             : signIn.SessionCheck?.Verification == SessionVerification.Unreachable || signIn.SignIn?.Failure == SignInFailure.RegistryUnreachable
                 ? SetupSkip.RegistryUnreachable
                 : SetupSkip.NotSignedIn;
+        // After the sign-in, since a token's machine is known only once the registry has described the token.
+        if (whyNotSignedIn == SetupSkip.None && request.MachineName is { } name && name != _machine.Get().Name)
+            _machine.Rename(name);
 
         interaction.StepStarted(SetupStep.Hooks);
         var hooks = InstallHooks(request.HarnessHome);

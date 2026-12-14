@@ -65,6 +65,10 @@ internal sealed record SetupRequest(
 
     /// <summary>More folders to look for checkouts in, from <c>--projects</c>, besides <see cref="ProjectStart"/>.</summary>
     public IReadOnlyList<string> Projects { get; init; } = [];
+
+    /// <summary>The name to give this machine once signed in, from <c>--machine-name</c>; <c>null</c> keeps the one it has.</summary>
+    /// <remarks>The steps after sign-in register the machine under it.</remarks>
+    public string? MachineName { get; init; }
 }
 
 /// <summary>The presentation side of a setup run, injected so the service never touches the console.</summary>

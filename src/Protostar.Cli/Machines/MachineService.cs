@@ -221,9 +221,9 @@ internal sealed class MachineService : IMachineService
             : [];
     }
 
-    // What each machine holds of the live memory files: those it backed up (sent a version of), in how many projects, and those
-    // it holds only because it pulled them. Null when any project could not be read, since a count missing one project would be
-    // wrong without saying so.
+    // Each machine's live copies of the live memory files, split by whether it backed the file up (sent a version of it) or
+    // holds it only because it pulled it, with how many projects the backed-up ones are in. Null when any project could not
+    // be read, since a count missing one project would be wrong without saying so.
     private async Task<Dictionary<Guid, MemoryHeld>?> MemoryByMachineAsync(Uri registry, string token, CancellationToken cancellationToken)
     {
         var projects = await _memory.ListMemoryProjectsAsync(registry, token, cancellationToken);
@@ -233,22 +233,17 @@ internal sealed class MachineService : IMachineService
         if (files.Any(f => !f.Ok))
             return null;
 
-        var live = files.SelectMany(f => f.Value!.Files.Where(file => file.DeletedAt is null).Select(file => (Project: f.Value.ProjectId, File: file))).ToList();
-        var sent = live
-            .SelectMany(l => l.File.Versions.Where(v => v.MachineId is not null).Select(v => (MachineId: v.MachineId!.Value, l.Project, l.File.Path)))
-            .Distinct()
+        var held = files
+            .SelectMany(f => f.Value!.Files
+                .Where(file => file.DeletedAt is null)
+                .SelectMany(file => file.Copies
+                    .Where(c => c.DeletedAt is null)
+                    .Select(c => (c.MachineId, Project: f.Value.ProjectId, file.Path, Sent: file.Versions.Any(v => v.MachineId == c.MachineId))))
+                .Distinct())
             .ToList();
-        var pulled = live
-            .SelectMany(l => l.File.Copies.Where(c => c.DeletedAt is null).Select(c => (c.MachineId, l.Project, l.File.Path)))
-            .Distinct()
-            .Except(sent)
-            .ToList();
-        return sent.Select(s => s.MachineId).Concat(pulled.Select(p => p.MachineId)).Distinct().ToDictionary(
-            m => m,
-            m => new MemoryHeld(
-                sent.Count(s => s.MachineId == m),
-                sent.Where(s => s.MachineId == m).Select(s => s.Project).Distinct().Count(),
-                pulled.Count(p => p.MachineId == m)));
+        return held.GroupBy(c => c.MachineId).ToDictionary(
+            g => g.Key,
+            g => new MemoryHeld(g.Count(c => c.Sent), g.Where(c => c.Sent).Select(c => c.Project).Distinct().Count(), g.Count(c => !c.Sent)));
     }
 
     private sealed record MemoryHeld(int Files, int Projects, int Pulled);
