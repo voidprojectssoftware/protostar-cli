@@ -16,12 +16,11 @@ internal static class SyncPresenter
 {
     private const string ReadOnlyToken = "because the access token in use is read-only.";
 
-    /// <summary>Prints each step as it finishes, as setup does, and records a settled agent push as <c>agents push</c> does.</summary>
+    /// <summary>Prints each step as it finishes, as setup does, and records each settled backup as the push commands do.</summary>
     /// <param name="json">With <c>--json</c> nothing is printed until the end, when <see cref="SyncJson"/> prints every step at once.</param>
     public static Action<SetupStepResult> StepFinished(IHarnessCatalog catalog, Action<CaptureRecord> record, bool json = false) => step =>
     {
-        if (step.AgentPush is { } agentPush)
-            CapturePresenter.RecordSettled(agentPush, record);
+        SetupPresenter.RecordSettled(step, record);
         if (!json)
             SetupPresenter.Step(step, catalog, summaryFollows: true);
     };

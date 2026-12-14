@@ -39,16 +39,34 @@ internal static class SetupPresenter
     /// <param name="catalog">Names harnesses in failure messages.</param>
     /// <param name="pushCommand">The exact command that backs up sessions later, printed when the backup is skipped.</param>
     /// <param name="registry">The <c>--registry</c> option, to name the registry while the backup waits for it.</param>
-    /// <param name="record">Takes the agent push's capture record when it left nothing failed, as <c>agents push</c> does.</param>
+    /// <param name="record">Takes the capture record of each backup a step ran that left nothing failed (<see cref="RecordSettled"/>).</param>
     public static SetupInteraction Interaction(IHarnessCatalog catalog, FormattableString pushCommand, string? registry, Action<CaptureRecord> record) => new(
         step =>
         {
-            if (step.AgentPush is { } agentPush)
-                CapturePresenter.RecordSettled(agentPush, record);
+            RecordSettled(step, record);
             Step(step, catalog, pushCommand);
         },
         ConfirmBackup,
         RunBackupAsync(catalog, registry));
+
+    /// <summary>Records each backup <paramref name="step"/> ran that left nothing failed, as the push commands do, so <c>status</c> sees it.</summary>
+    /// <remarks>
+    /// Skills, agents, memory, this machine's setup and sessions: without it <c>status</c> said "no backup recorded yet" just
+    /// after setup said it backed them up (cli#307). Also how <c>sync</c> records its steps.
+    /// </remarks>
+    internal static void RecordSettled(SetupStepResult step, Action<CaptureRecord> record)
+    {
+        if (step.SkillPush is { } skills)
+            CapturePresenter.RecordSettled(skills, record);
+        if (step.AgentPush is { } agents)
+            CapturePresenter.RecordSettled(agents, record);
+        if (step.MemoryPush is { } memory)
+            CapturePresenter.RecordSettled(memory, record);
+        if (step.ConfigPush is { } setup)
+            CapturePresenter.RecordSettled(setup, record);
+        if (step.Backup is { } sessions)
+            CapturePresenter.RecordSettled(sessions, record);
+    }
 
     /// <summary>What a running step is doing, for the waiting line; also used by <c>protostar sync</c>, whose steps these are.</summary>
     internal static string Doing(SetupStep step, string registry) => step switch
