@@ -16,8 +16,8 @@
 //
 // The base: comparing against `--version` from the same binary cannot see a change that slows every command alike,
 // such as building the providers when no endpoint is set (both get slower, the difference does not move). So when a
-// base is given, its off `--version` and ignored hook are measured in the same rounds, and the ignored hook may not be
-// more than BUDGET.offAgainstBase slower than the base's: off costs nothing (ADR 0006), and the allowance is noise.
+// base is given, its off `--version` and ignored hook are measured in the same rounds, and neither may be more than
+// BUDGET.offAgainstBase slower than the base's: off costs nothing (ADR 0006), and the allowance is noise.
 //
 // Isolation: when `unshare -rn` is allowed, the measurements run in a network namespace of their own with only a
 // loopback, so the only thing a run can reach is this script's receivers. Where it is not (some hosted runners), the
@@ -165,7 +165,9 @@ async function measure(binary, baseline, isolation) {
     { name: 'On, receiver black-holed: any black-holed hook max minus the off hook p50', value: blackHoleMax - off.p50, limit: BUDGET.blackHole },
   ];
   if (based.length)
-    checks.push({ name: "Off, against the base: ignored hook p50 minus the base's", value: off.p50 - stats.get(based[1]).p50, limit: BUDGET.offAgainstBase });
+    checks.push(
+      { name: "Off, against the base: --version p50 minus the base's", value: version.p50 - stats.get(based[0]).p50, limit: BUDGET.offAgainstBase },
+      { name: "Off, against the base: ignored hook p50 minus the base's", value: off.p50 - stats.get(based[1]).p50, limit: BUDGET.offAgainstBase });
   const problems = [];
   // A receiver that heard nothing means telemetry never turned on, and the numbers measure nothing.
   // The hook's span may miss its deadline now and then on a slow runner, which ADR 0006 allows; most must arrive.

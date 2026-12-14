@@ -182,6 +182,9 @@ to a CLI.
   whichever is later (a first request on a slow Windows runner took 150 to 230 ms by itself), and one that could not be
   reached not at all. A collector that answered gets the whole deadline from exit, as before. With `grpc` nothing is asked and
   the whole deadline applies.
+- **A hook on a slow machine may export nothing.** Building the exporter and the first request to the collector come out
+  of the same 300 ms, so where start-up is slow (Windows runners, framework-dependent builds under load) the hook's span
+  can be dropped, as this section allows; the pushes a hook starts have 5 s and are unaffected.
 
 ### The hook cost budget
 
@@ -193,13 +196,13 @@ edge workflow publishes it, 30 runs each, no network but a local receiver where 
 | Off: ignored hook p50 minus `--version` p50, same binary | 56 ms (CI runner, 11.12) | at most 100 ms |
 | On, receiver answering: ignored hook p50 minus the off p50 | 27 ms (CI runner, 11.12) | at most 300 ms |
 | On, receiver black-holed: any hook's max minus the off p50 | 238 ms (CI runner, 11.12; 374 ms before its fix) | at most 450 ms |
-| Off, against the base branch: ignored hook p50 minus the base's, same rounds (added with 11.12) | -1 ms (CI runner, 11.12) | at most 50 ms |
+| Off, against the base branch: `--version` p50 and ignored hook p50, each minus the base's, same rounds (added with 11.12) | 3 ms and -1 ms (CI runner, 11.12) | at most 50 ms each |
 | A hook's own 15 s bound | unchanged | unchanged |
 
 Comparing against `--version` from the same run makes the off budget mostly independent of the runner's speed. It
 cannot see a change that slows every command alike, such as building the providers when no endpoint is set: `--version`
-and the hook both get slower and the difference stays put (11.12's plant moved it by 2 ms while adding about 100 ms to
-both). So the check also publishes the merge base with `main` and measures its off hook in the same rounds; off costs
+and the hook both get slower and the difference stays put (11.12's plant, on the CI runner: `--version` +120 ms, the
+ignored hook +56 ms, the difference 13 ms against 56 ms without it). So the check also publishes the merge base with `main` and measures its off hook in the same rounds; off costs
 nothing, and the 50 ms is room for noise. The black-holed row is measured two ways: a local listener that accepts and
 never answers (a hung collector) and `10.255.255.1`, whose connection is never answered (a host that is gone). If the
 on budget cannot be met, the fallback is in "Options considered": hand the hook's spans to the detached child to send.
