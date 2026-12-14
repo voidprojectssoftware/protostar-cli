@@ -11,7 +11,7 @@ namespace Protostar.Cli.Commands;
 internal class SkillChangeSettings : CommandSettings
 {
     [CommandOption("--project <DIR>")]
-    [Description("The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant.")]
+    [Description("The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. When both exist, a current registry refuses and names them (pick one with --id or --personal-only); an older one takes the project skill.")]
     public string? Project { get; init; }
 
     [CommandOption("--personal-only|--global-only")]
