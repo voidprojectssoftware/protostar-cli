@@ -45,6 +45,15 @@ internal interface ISkillPushService
     /// </para>
     /// </remarks>
     Task<SkillPushRunResult> PushAsync(SkillPushRequest request, CancellationToken cancellationToken);
+
+    /// <summary>What the registry is asked about this machine's skills, so a whole sync asks once: one question per copy.</summary>
+    /// <remarks>
+    /// Discovers and reads the skills <paramref name="request"/> names, as <see cref="PushAsync"/> would, and resolves each
+    /// project folder once. Sync passes the result to <see cref="ISyncStateAnswers.AskAsync"/> with the agents' before
+    /// pushing or pulling either; the push and the pull then find their answers there. Empty for a fake that has none.
+    /// </remarks>
+    Task<IReadOnlyList<SyncStateQuestion>> SyncStateQuestionsAsync(SkillPushRequest request, string accessToken, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<SyncStateQuestion>>([]);
 }
 
 /// <summary>What to push and where.</summary>

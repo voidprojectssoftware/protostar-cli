@@ -40,11 +40,11 @@ public sealed class SkillPullServiceTests : IDisposable
 
     private ISkillPullService Build(StoredToken? session = null) => Build(_api, session);
 
-    private ISkillPullService Build(FakeRegistryApi api, StoredToken? session = null, bool noSession = false, SessionLookup? lookup = null)
+    private ISkillPullService Build(FakeRegistryApi api, StoredToken? session = null, bool noSession = false, SessionLookup? lookup = null, ISyncStateAnswers? answers = null)
     {
         var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
         var catalog = new HarnessCatalog([harness]);
-        return new SkillPullService(catalog, new Tokens(lookup ?? SessionLookups.Of(noSession ? null : session ?? Session())), api, new RegistryCapabilities(api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches());
+        return new SkillPullService(catalog, new Tokens(lookup ?? SessionLookups.Of(noSession ? null : session ?? Session())), api, new RegistryCapabilities(api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches(), answers ?? NoSyncState.Instance);
     }
 
     private static StoredToken Session(bool expired = false) => new()
@@ -99,6 +99,62 @@ public sealed class SkillPullServiceTests : IDisposable
     {
         Publish(to, lastVersion + 1, ("SKILL.md", Manifest(to, body)));
         _api.Removed.Add(new RegistryRemovedSkill(from, null, lastVersion, to));
+    }
+
+    [Fact]
+    public async Task With_a_registry_that_decides_sync_state_its_answer_is_the_copys_state_and_one_request_serves_list_and_pull()
+    {
+        Publish("tidy", 1);
+        var path = Local("tidy", ("SKILL.md", Manifest("tidy")));
+        RecordSynced(path, 1);
+        Publish("tidy", 2, ("SKILL.md", Manifest("tidy", "v2")));
+        var registry = new FakeSyncStateApi
+        {
+            Answer = q => q.Name == "tidy" ? new SyncStateAnswer(RegistrySyncState.Stale, true) : new SyncStateAnswer(RegistrySyncState.NotInRegistry, null),
+        };
+        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+
+        var remote = await Build(_api, answers: answers).CompareAsync(Remote(), CancellationToken.None);
+        var pull = await Build(_api, answers: answers).PullAsync(Pull(), CancellationToken.None);
+
+        // The CLI's own rules would say "update available": the copy is unchanged since v1. The registry's answer wins.
+        Assert.Equal(SkillSyncState.ChangedBoth, remote.Skills.Single(s => s.Name == "tidy").State);
+        Assert.Equal(SkillPullStatus.ChangedBoth, pull.Entries.Single(e => e.Name == "tidy").Status);
+        Assert.Equal(Manifest("tidy"), File.ReadAllText(Path.Combine(path, "SKILL.md")));
+        var asked = Assert.Single(registry.Requests);
+        Assert.Equal(
+            SyncStateQuestion.Of(SyncItemKind.Skill, "tidy", null, 1, SkillFileReader.RegistryHash(SkillFileReader.Read(path))),
+            Assert.Single(asked));
+    }
+
+    [Fact]
+    public async Task With_a_registry_that_decides_sync_state_a_copy_it_says_was_renamed_is_gone_from_the_registry()
+    {
+        // The registry lists no 'tidy' and this fake keeps no tombstone for it: only the answer says where it went.
+        var path = Local("tidy", ("SKILL.md", Manifest("tidy")));
+        RecordSynced(path, 1);
+        var registry = new FakeSyncStateApi { Answer = _ => new SyncStateAnswer(RegistrySyncState.Removed, false, LastVersion: 1, RenamedTo: "neat") };
+
+        var remote = await Build(_api, answers: new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities())).CompareAsync(Remote(), CancellationToken.None);
+
+        var gone = remote.Skills.Single(s => s.Name == "tidy");
+        Assert.Equal(SkillSyncState.RemovedInRegistry, gone.State);
+        Assert.Contains("Renamed to 'neat' in the registry (at v1)", gone.Note);
+    }
+
+    [Fact]
+    public async Task A_registry_without_sync_state_is_not_asked_and_the_clis_own_rules_decide()
+    {
+        Publish("tidy", 1);
+        var path = Local("tidy", ("SKILL.md", Manifest("tidy")));
+        RecordSynced(path, 1);
+        Publish("tidy", 2, ("SKILL.md", Manifest("tidy", "v2")));
+        var registry = new FakeSyncStateApi { Answer = _ => new SyncStateAnswer(RegistrySyncState.Stale, true) };
+
+        var remote = await Build(_api, answers: new SyncStateAnswers(registry, new RegistryCapabilities(_api))).CompareAsync(Remote(), CancellationToken.None);
+
+        Assert.Equal(SkillSyncState.UpdateAvailable, remote.Skills.Single(s => s.Name == "tidy").State);
+        Assert.Empty(registry.Requests);
     }
 
     [Fact]
@@ -1221,7 +1277,7 @@ public sealed class SkillPullServiceTests : IDisposable
         PublishProject(home, "deploy", 1);
 
         var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
-        var sut = new SkillPullService(new HarnessCatalog([harness]), new Tokens(SessionLookups.Of(Session())), _api, new RegistryCapabilities(_api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches());
+        var sut = new SkillPullService(new HarnessCatalog([harness]), new Tokens(SessionLookups.Of(Session())), _api, new RegistryCapabilities(_api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches(), NoSyncState.Instance);
         var pull = await sut.PullAsync(new SkillPullRequest([], null, config, Registry, ProjectStart: home), CancellationToken.None);
 
         var entry = Assert.Single(pull.Entries);

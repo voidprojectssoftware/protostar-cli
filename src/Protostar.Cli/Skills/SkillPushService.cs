@@ -54,13 +54,15 @@ internal sealed class SkillPushService : ISkillPushService
     private readonly IMachineRegistration _registration;
     private readonly IProjectApi _projects;
     private readonly ICheckoutBranches _branches;
+    private readonly ISyncStateAnswers _answers;
 
     public SkillPushService(
         ISkillService skills, IAccessTokenProvider tokens, IRegistryApi registry, IRegistryCapabilities capabilities, ISkillLedger ledger,
-        IProjectFactsResolver facts, IMachineIdentity machine, IProjectApi projects, ICheckoutBranches branches, IMachineRegistration registration)
+        IProjectFactsResolver facts, IMachineIdentity machine, IProjectApi projects, ICheckoutBranches branches, IMachineRegistration registration, ISyncStateAnswers answers)
     {
         _registration = registration;
         _branches = branches;
+        _answers = answers;
         _skills = skills;
         _tokens = tokens;
         _registry = registry;
@@ -69,6 +71,53 @@ internal sealed class SkillPushService : ISkillPushService
         _facts = facts;
         _machine = machine;
         _projects = projects;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SyncStateQuestion>> SyncStateQuestionsAsync(SkillPushRequest request, string accessToken, CancellationToken cancellationToken)
+    {
+        Uri registry;
+        try
+        {
+            registry = RegistryEndpoint.Resolve(request.Registry);
+        }
+        catch (FormatException)
+        {
+            return [];
+        }
+
+        var discovery = _skills.Discover(request.HarnessId, request.HarnessHome, request.ProjectStart);
+        if (discovery.Failure != SkillQueryFailure.None)
+            return [];
+
+        var heres = new Dictionary<string, (bool Known, Guid? Id)>(StringComparer.Ordinal);
+        var questions = new List<SyncStateQuestion>();
+        foreach (var skill in discovery.Skills)
+        {
+            IReadOnlyList<SkillUploadFile> files;
+            try
+            {
+                files = SkillFileReader.Read(skill.Path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var inProject = skill.Scope == SkillScope.Project;
+            Guid? folder = null;
+            if (inProject)
+            {
+                var here = await FolderProjectAsync(registry, accessToken, skill, heres, cancellationToken);
+                if (!here.Known)
+                    continue;
+                folder = here.Id;
+            }
+
+            questions.AddRange(SkillSyncQuestions.AllFor(_ledger.Get(registry, skill.Path), skill.Name, SkillFileReader.RegistryHash(files), inProject, folder));
+        }
+
+        return questions;
     }
 
     /// <inheritdoc />
@@ -272,8 +321,12 @@ internal sealed class SkillPushService : ISkillPushService
                 return SkillPushRunResult.Fail(SkillPushRunFailure.ListFailed, list.Error, registry);
             }
 
+            // From a registry that decides sync state (ADR 0007), one request answers for every copy left to settle; the rules
+            // below then read its answers. From an older registry, none, and the CLI's own copy of the rules decides as before.
+            var answers = await AskAsync(registry, session.AccessToken, selected, pending.Concat(unconfirmed), heres, cancellationToken);
+
             if (match)
-                await MatchUnsyncedAsync(registry, session.AccessToken, selected, pending, entries, gone, list, heres, request.Force, cancellationToken);
+                await MatchUnsyncedAsync(registry, session.AccessToken, selected, pending, entries, gone, list, heres, request.Force, answers, cancellationToken);
 
             // The hook lists only to recognise unsynced copies above; confirming what the ledger says is the command's job.
             if (verify)
@@ -298,12 +351,31 @@ internal sealed class SkillPushService : ISkillPushService
 
                     // A record of a skill a link moved follows it first (to this folder's project, as a rule), so a move is never
                     // mistaken for a copy left behind by an unlink.
-                    await StillInRegistryAsync(registry, session.AccessToken, skill, skills, cancellationToken);
-                    if (Synced(registry, skill) is not { ProjectId: { } syncedIn } recorded || !LinkedSkillCopy.NamesOtherProject(recorded, here.Id) ||
-                        list.RemovalOf(recorded.Name ?? skill.Name, syncedIn, recorded.Version) is not null)
+                    var answer = answers.GetValueOrDefault(index);
+                    await StillInRegistryAsync(registry, session.AccessToken, skill, skills, answer, cancellationToken);
+                    if (Synced(registry, skill) is not { ProjectId: { } syncedIn } recorded || !LinkedSkillCopy.NamesOtherProject(recorded, here.Id))
+                        continue;
+
+                    if (answer?.LeftBehind is { } fate)
                     {
+                        // The registry says whose the copy is now.
+                        if (fate == LeftBehindFate.Removed)
+                            continue;
+                        if (fate == LeftBehindFate.StillLinked && answer.Current is { } still &&
+                            skills.FirstOrDefault(s => s.ProjectId == still.ProjectId && string.Equals(s.Name, still.Name, StringComparison.Ordinal)) is { } linked)
+                        {
+                            held[index] = linked;
+                        }
+                        else
+                        {
+                            disowned[index] = LinkedSkillCopy.WhyNotStill(recorded, hash, skills);
+                        }
+
                         continue;
                     }
+
+                    if (list.RemovalOf(recorded.Name ?? skill.Name, syncedIn, recorded.Version) is not null)
+                        continue;
 
                     if (LinkedSkillCopy.StillOf(recorded, hash, here.Id, skills) is { } owner)
                         held[index] = owner;
@@ -317,10 +389,11 @@ internal sealed class SkillPushService : ISkillPushService
                 foreach (var (index, _, hash) in pending.ToList())
                 {
                     var skill = selected[index];
-                    if (disowned.ContainsKey(index) || await StillInRegistryAsync(registry, session.AccessToken, skill, skills, cancellationToken))
+                    var answer = answers.GetValueOrDefault(index);
+                    if (disowned.ContainsKey(index) || await StillInRegistryAsync(registry, session.AccessToken, skill, skills, answer, cancellationToken))
                         continue;
                     gone.Add(index);
-                    if (Removal(registry, skill, list) is { } removal && !request.Force)
+                    if (Removal(registry, skill, list, answer) is { } removal && !request.Force)
                     {
                         pending.RemoveAll(p => p.Index == index);
                         entries[index] = new SkillPushEntry(skill, RefuseRemoved(registry, skill, hash, removal));
@@ -340,11 +413,11 @@ internal sealed class SkillPushService : ISkillPushService
                         entries[index] = new SkillPushEntry(skill, new SkillPushOutcome(SkillPushStatus.Unchanged, recorded.Version,
                             LinkedSkillCopy.StillNote(owner), owner.ProjectId, owner.ProjectName));
                     }
-                    else if (await StillInRegistryAsync(registry, session.AccessToken, skill, skills, cancellationToken))
+                    else if (await StillInRegistryAsync(registry, session.AccessToken, skill, skills, answers.GetValueOrDefault(index), cancellationToken))
                     {
                         entries[index] = new SkillPushEntry(skill, new SkillPushOutcome(SkillPushStatus.Unchanged, recorded.Version, null, recorded.ProjectId));
                     }
-                    else if (Removal(registry, skill, list) is { } removal)
+                    else if (Removal(registry, skill, list, answers.GetValueOrDefault(index)) is { } removal)
                     {
                         // Unedited since it synced, so there is nothing of this machine's to protect: only report it.
                         entries[index] = new SkillPushEntry(skill, new SkillPushOutcome(SkillPushStatus.Removed, removal.LastVersion,
@@ -469,32 +542,51 @@ internal sealed class SkillPushService : ISkillPushService
     private async Task MatchUnsyncedAsync(
         Uri registry, string accessToken, IReadOnlyList<DiscoveredSkill> selected, List<(int Index, IReadOnlyList<SkillUploadFile> Files, string Hash)> pending,
         SkillPushEntry?[] entries, HashSet<int> gone, RegistrySkillList list, Dictionary<string, (bool Known, Guid? Id)> heres, bool force,
-        CancellationToken cancellationToken)
+        IReadOnlyDictionary<int, SyncStateAnswer> answers, CancellationToken cancellationToken)
     {
         foreach (var (index, files, hash) in pending.ToList())
         {
             var skill = selected[index];
             if (Synced(registry, skill) is not null)
                 continue;
-            var matches = list.CopiesOf(skill.Name, SkillFileReader.RegistryHash(files)).ToList();
-            if (matches.Count == 0)
-                continue;
 
-            Guid? scope = null;
-            if (skill.Scope == SkillScope.Project)
+            RegistryRemovedSkill removal;
+            int version;
+            if (answers.TryGetValue(index, out var answer))
             {
-                if (!matches.Any(m => m.Removal.ProjectId is not null))
+                // The registry recognised the copy (or not); its scope is the folder's project the question named.
+                if (answer is not { State: RegistrySyncState.CopyOfRemoved, CopyOfVersion: { } of })
                     continue;
-                var here = await FolderProjectAsync(registry, accessToken, skill, heres, cancellationToken);
-                if (here.Id is not { } id)
+                var scope = skill.Scope == SkillScope.Project ? heres[skill.ProjectRoot ?? skill.Path].Id : null;
+                (removal, version) = (new RegistryRemovedSkill(skill.Name, scope, answer.LastVersion ?? of, answer.RenamedTo), of);
+            }
+            else
+            {
+                var matches = list.CopiesOf(skill.Name, SkillFileReader.RegistryHash(files)).ToList();
+                if (matches.Count == 0)
                     continue;
-                scope = id;
+
+                Guid? scope = null;
+                if (skill.Scope == SkillScope.Project)
+                {
+                    if (!matches.Any(m => m.Removal.ProjectId is not null))
+                        continue;
+                    var here = await FolderProjectAsync(registry, accessToken, skill, heres, cancellationToken);
+                    if (here.Id is not { } id)
+                        continue;
+                    scope = id;
+                }
+
+                if (matches.FirstOrDefault(m => m.Removal.ProjectId == scope) is not { Removal: { } found, Version: var at })
+                    continue;
+                (removal, version) = (found, at);
             }
 
-            if (matches.FirstOrDefault(m => m.Removal.ProjectId == scope) is not { Removal: { } removal, Version: var version })
-                continue;
-
             _ledger.Record(registry, skill.Path, new SkillLedgerEntry(hash, version, removal.Name, removal.ProjectId));
+            // What the registry answers for the copy now that it is recorded at that version: removed, and not edited since.
+            _answers.Learned(registry,
+                SkillSyncQuestions.For(removal.Name, removal.ProjectId, version, SkillFileReader.RegistryHash(files), skill.Scope == SkillScope.Project, removal.ProjectId),
+                new SyncStateAnswer(RegistrySyncState.Removed, Edited: false, LastVersion: removal.LastVersion, RenamedTo: removal.RenamedTo));
             if (force)
             {
                 gone.Add(index);
@@ -571,8 +663,58 @@ internal sealed class SkillPushService : ISkillPushService
             "could not be checked against it. Nothing was sent; the next push tries again.");
 
     // The registry's removal of the skill this copy last synced as, when the copy came from it (RegistrySkillList.RemovalOf).
-    private RegistryRemovedSkill? Removal(Uri registry, DiscoveredSkill skill, RegistrySkillList list) =>
-        Synced(registry, skill) is { } recorded ? list.RemovalOf(recorded.Name ?? skill.Name, recorded.ProjectId, recorded.Version) : null;
+    // The registry's answer about the copy says it, when it was asked (SkillSyncQuestions.Removal).
+    private RegistryRemovedSkill? Removal(Uri registry, DiscoveredSkill skill, RegistrySkillList list, SyncStateAnswer? answer) =>
+        Synced(registry, skill) is not { } recorded ? null
+        : answer is not null ? SkillSyncQuestions.Removal(answer, recorded.Name ?? skill.Name, recorded.ProjectId)
+        : list.RemovalOf(recorded.Name ?? skill.Name, recorded.ProjectId, recorded.Version);
+
+    // Asks the registry, in one request, about every copy in `settling` as SkillSyncQuestions describes it, and returns each
+    // copy's answer as its sync record says it synced, or as never synced when no record vouches for it. A project skill's
+    // folder is resolved first (once per folder); a copy whose folder cannot be resolved is not asked about. Empty from a
+    // registry without sync-state, which is not asked anything, so nothing more is resolved for it either.
+    private async Task<IReadOnlyDictionary<int, SyncStateAnswer>> AskAsync(
+        Uri registry, string accessToken, IReadOnlyList<DiscoveredSkill> selected, IEnumerable<(int Index, IReadOnlyList<SkillUploadFile> Files, string Hash)> settling,
+        Dictionary<string, (bool Known, Guid? Id)> heres, CancellationToken cancellationToken)
+    {
+        if (!await _answers.DecidesAsync(registry, cancellationToken))
+            return new Dictionary<int, SyncStateAnswer>();
+
+        var copies = new List<(int Index, SyncStateQuestion Question)>();
+        var questions = new List<SyncStateQuestion>();
+        foreach (var (index, files, _) in settling)
+        {
+            var skill = selected[index];
+            var inProject = skill.Scope == SkillScope.Project;
+            Guid? folder = null;
+            if (inProject)
+            {
+                var here = await FolderProjectAsync(registry, accessToken, skill, heres, cancellationToken);
+                if (!here.Known)
+                    continue;
+                folder = here.Id;
+            }
+
+            var registryHash = SkillFileReader.RegistryHash(files);
+            var recorded = _ledger.Get(registry, skill.Path);
+            questions.AddRange(SkillSyncQuestions.AllFor(recorded, skill.Name, registryHash, inProject, folder));
+            var question = Synced(registry, skill) is { } synced
+                ? SkillSyncQuestions.Recorded(synced, skill.Name, registryHash, inProject, folder)
+                : SkillSyncQuestions.Unsynced(skill.Name, registryHash, inProject, folder);
+            if (question is not null)
+                copies.Add((index, question));
+        }
+
+        var book = await _answers.AskAsync(registry, accessToken, questions, cancellationToken);
+        var answers = new Dictionary<int, SyncStateAnswer>();
+        foreach (var (index, question) in copies)
+        {
+            if (book?.Of(question) is { } answer)
+                answers[index] = answer;
+        }
+
+        return answers;
+    }
 
     // An edited copy of a removed skill: nothing is uploaded, and the refusal is recorded like a stale one, so the hook does
     // not send the same content again and a new skill that later takes the name shows as changed here and in the registry.
@@ -591,11 +733,19 @@ internal sealed class SkillPushService : ISkillPushService
     // list. A copy that never synced has nothing to lose, so it counts as present. The list holds every project's
     // skills, so a skill of another project is never mistaken for this one, and a skill that a link moved to another
     // project is followed there (MovedSkillLedger) rather than treated as deleted.
+    // The registry's answer about the copy, when it was asked, says so instead, and names where a link moved it.
     private async Task<bool> StillInRegistryAsync(
-        Uri registry, string accessToken, DiscoveredSkill skill, IReadOnlyList<RegistrySkill> skills, CancellationToken cancellationToken)
+        Uri registry, string accessToken, DiscoveredSkill skill, IReadOnlyList<RegistrySkill> skills, SyncStateAnswer? answer, CancellationToken cancellationToken)
     {
         if (Synced(registry, skill) is not { } recorded)
             return true;
+
+        if (answer is not null)
+        {
+            if (answer is { State: RegistrySyncState.MovedToProject, Current: { } moved } && recorded.ProjectId != moved.ProjectId)
+                _ledger.Record(registry, skill.Path, recorded with { ProjectId = moved.ProjectId });
+            return SkillSyncQuestions.StillThere(answer);
+        }
 
         // A skill of that name whose versions start after this copy's is a new skill that reused the name, not this one.
         var name = recorded.Name ?? skill.Name;
@@ -672,6 +822,9 @@ internal sealed class SkillPushService : ISkillPushService
             if (syncedIn is { } left && outcome.ProjectId is { } filed && left != filed)
                 outcome = outcome with { LeftProject = left };
             _ledger.Record(registry, skill.Path, new SkillLedgerEntry(hash, outcome.Version, skill.Name, outcome.ProjectId));
+            if (outcome.Version is { } pushed)
+                _answers.Learned(registry, SkillSyncQuestions.For(skill.Name, outcome.ProjectId, pushed, SkillFileReader.RegistryHash(files), inProject: false, null),
+                    new SyncStateAnswer(RegistrySyncState.UpToDate, Edited: false));
         }
         else if (outcome.Status == SkillPushStatus.Stale)
         {

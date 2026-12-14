@@ -46,11 +46,11 @@ public sealed class SkillPushServiceTests : IDisposable
     private readonly FakeMachineRegistration _registration = new();
 
     private (ISkillPushService Sut, FakeRegistryApi Api) Build(
-        IEnumerable<DiscoveredSkill> skills, StoredToken? session = null, FakeRegistryApi? api = null, SessionLookup? lookup = null)
+        IEnumerable<DiscoveredSkill> skills, StoredToken? session = null, FakeRegistryApi? api = null, SessionLookup? lookup = null, ISyncStateAnswers? answers = null)
     {
         api ??= new FakeRegistryApi();
         api.Skills.AddRange(_inRegistry.Where(r => !api.Skills.Contains(r)));
-        var sut = new SkillPushService(new FakeSkillService(skills.ToList()), new FakeTokens(lookup ?? SessionLookups.Of(session)), api, new RegistryCapabilities(api), _ledger, _facts, new FakeMachine(), _projects, _branches, _registration);
+        var sut = new SkillPushService(new FakeSkillService(skills.ToList()), new FakeTokens(lookup ?? SessionLookups.Of(session)), api, new RegistryCapabilities(api), _ledger, _facts, new FakeMachine(), _projects, _branches, _registration, answers ?? NoSyncState.Instance);
         _registration.Before = () => api.Pushed.Count;
         return (sut, api);
     }
@@ -205,6 +205,53 @@ public sealed class SkillPushServiceTests : IDisposable
 
         Assert.Contains("renamed or deleted", Assert.Single(result.Entries).Outcome.Message);
         Assert.Equal([0], api.Bases);
+    }
+
+    [Fact]
+    public async Task With_a_registry_that_decides_sync_state_its_answer_holds_a_copy_it_says_was_renamed()
+    {
+        var skill = Skill("tidy");
+        var (seed, api) = Build([skill], Session());
+        await seed.PushAsync(Request(), CancellationToken.None);
+        Edit(skill, "edited");
+        api.Pushed.Clear();
+        var registry = new FakeSyncStateApi { Answer = _ => new SyncStateAnswer(RegistrySyncState.Removed, true, LastVersion: 1, RenamedTo: "neat") };
+        var (sut, _) = Build([skill], Session(), api, answers: new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities()));
+
+        var result = await sut.PushAsync(Request(), CancellationToken.None);
+
+        // The fake registry still lists 'tidy', so the CLI's own rules would upload the edit as v2.
+        var outcome = Assert.Single(result.Entries).Outcome;
+        Assert.Equal((SkillPushStatus.Removed, "neat", 1), (outcome.Status, outcome.RenamedTo, outcome.Version));
+        Assert.Empty(api.Pushed);
+        Assert.Single(registry.Requests);
+    }
+
+    [Fact]
+    public async Task With_a_registry_that_decides_sync_state_a_copy_recognised_as_a_removed_version_is_known_as_removed_without_asking_again()
+    {
+        var skill = Skill("orphan");
+        var registry = new FakeSyncStateApi
+        {
+            Answer = q => q.BaseVersion == 0
+                ? new SyncStateAnswer(RegistrySyncState.CopyOfRemoved, null, LastVersion: 1, CopyOfVersion: 1)
+                : new SyncStateAnswer(RegistrySyncState.NotInRegistry, null),
+        };
+        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+        var api = new FakeRegistryApi { Meta = new RegistryMeta { ApiMajors = [1], Capabilities = [.. MetaOnlyRegistry.Current.Capabilities!, RegistryCapability.SkillTombstoneHashes] } };
+        var (sut, _) = Build([skill], Session(), api, answers: answers);
+
+        var result = await sut.PushAsync(Request(), CancellationToken.None);
+        var recorded = _ledger.Get(RegistryUri, skill.Path)!;
+        var book = await answers.AskAsync(RegistryUri, "token-1",
+            [SkillSyncQuestions.Recorded(recorded, "orphan", SkillFileReader.RegistryHash(SkillFileReader.Read(skill.Path)), inProject: false, null)],
+            CancellationToken.None);
+
+        Assert.Equal(SkillPushStatus.Removed, Assert.Single(result.Entries).Outcome.Status);
+        Assert.Equal(1, recorded.Version);
+        Assert.Single(registry.Requests);
+        Assert.Equal(RegistrySyncState.Removed, book!.Of(SkillSyncQuestions.Recorded(recorded, "orphan", SkillFileReader.RegistryHash(SkillFileReader.Read(skill.Path)), false, null))!.State);
+        Assert.Empty(api.Pushed);
     }
 
     [Fact]
