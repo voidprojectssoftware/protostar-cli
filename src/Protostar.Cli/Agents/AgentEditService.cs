@@ -330,6 +330,18 @@ internal sealed class AgentEditService : IAgentEditService
                 : AgentPullRunFailure.Incompatible, check.Detail, registry);
         }
 
+        // The registry's draft (create-templates, registry#181): the same bytes for a plain name, the name quoted where YAML needs it.
+        // NameProblem above stays: a name is a file name here too, which is stricter than the registry's rule.
+        if (check.Supports(RegistryCapability.CreateTemplates) == CapabilitySupport.Listed)
+        {
+            var drafted = await _api.GetAgentTemplateAsync(registry, session.AccessToken, name, cancellationToken);
+            if (drafted.Refused)
+                return Fail(AgentPullRunFailure.NameRefused, drafted.Error, registry);
+            if (drafted.Value is not { } text)
+                return Fail(AgentPullRunFailure.ListFailed, $"the template a new agent starts from could not be read ({drafted.Error})", registry);
+            template = Encoding.UTF8.GetBytes(text);
+        }
+
         var list = await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
         if (list.Agents is not { } agents)
             return Fail(AgentPullRunFailure.ListFailed, list.Error, registry);

@@ -140,6 +140,9 @@ internal enum SkillPullRunFailure
 
     /// <summary>The access token in use is read-only, so a rename, delete or edit is refused before anything is looked up or asked.</summary>
     ReadOnlyToken,
+
+    /// <summary>The name means more than one skill (both global and this folder's project's), and the registry picks none; the detail lists them.</summary>
+    Ambiguous,
 }
 
 /// <summary>How a skill on this machine compares with the registry.</summary>

@@ -67,6 +67,34 @@ internal interface IAgentApi
     /// <remarks>The stored files keep the <c>name</c> they were pushed with; the registry remembers the old name for other machines.</remarks>
     Task<ApiResult<string>> RenameAgentAsync(Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken);
 
+    /// <summary>Renames the caller's agent and has the registry set its file's <c>name:</c> line in the same step (capability <c>rename-rewrites-name</c>).</summary>
+    /// <remarks>
+    /// <c>POST /v1/agents/{id}/rename</c> with <c>rewriteName: true</c>: the stored file says the new name at <see cref="RegistryRename.Version"/>.
+    /// A push landing during it is refused with nothing changed (<see cref="RegistryRename.Stale"/>); a 413 means the longer name
+    /// takes the file over the size limit.
+    /// </remarks>
+    /// <inheritdoc cref="RenameAgentAsync" path="/param"/>
+    Task<RegistryRename> RenameAgentSettingNameAsync(
+        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken) =>
+        Task.FromResult(new RegistryRename(null, null, false, "This registry client cannot rename agents that way."));
+
+    /// <summary>Asks the registry which of the caller's agents <paramref name="name"/> means (<c>GET /v1/agents/lookup</c>, capability <c>name-lookup</c>).</summary>
+    /// <param name="registry">The registry base URL.</param>
+    /// <param name="accessToken">A current bearer token for that registry.</param>
+    /// <param name="name">The exact name.</param>
+    /// <param name="personal">Consider the personal agent of that name.</param>
+    /// <param name="projectId">Consider that project's agent of that name; <c>null</c> for none.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <remarks>As <see cref="IRegistryApi.LookupSkillAsync"/>: ask with at least one scope, since none means every scope.</remarks>
+    Task<NameLookupResult<RegistryAgent>> LookupAgentAsync(
+        Uri registry, string accessToken, string name, bool personal, Guid? projectId, CancellationToken cancellationToken) =>
+        Task.FromResult(NameLookupResult<RegistryAgent>.Failed("This registry client cannot look agents up by name."));
+
+    /// <summary>The file a new agent named <paramref name="name"/> starts from (<c>GET /v1/agents/template</c>, capability <c>create-templates</c>).</summary>
+    /// <returns>The text, or why not; <see cref="ApiResult{T}.Refused"/> when the registry refuses the name.</returns>
+    Task<ApiResult<string>> GetAgentTemplateAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken) =>
+        Task.FromResult(ApiResult<string>.Fail("This registry client cannot read templates."));
+
     /// <summary>Deletes the caller's agent with every version (<c>DELETE /v1/agents/{name}</c>); the registry remembers the name.</summary>
     /// <param name="registry">The registry base URL.</param>
     /// <param name="accessToken">A current bearer token for that registry.</param>
