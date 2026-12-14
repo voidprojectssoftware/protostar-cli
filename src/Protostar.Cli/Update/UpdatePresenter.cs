@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
 using Spectre.Console;
 
 namespace Protostar.Cli.Update;
@@ -52,7 +55,7 @@ internal static class UpdatePresenter
     /// <summary>Prints <c>update --json</c>: one object on standard output and, when it did not update or check, the error object on standard error.</summary>
     public static int RenderJson(UpdateResult result)
     {
-        Sessions.SessionsJson.WriteObject(System.Text.Json.JsonSerializer.SerializeToNode(new
+        SessionsJson.WriteObject(JsonSerializer.SerializeToNode(new
         {
             outcome = result.Outcome,
             channel = ReleaseFeed.Name(result.Channel),
@@ -61,13 +64,13 @@ internal static class UpdatePresenter
             path = result.Path,
             problem = result.Problem,
             installer = result.OfferInstaller ? Installer(result.Channel, OperatingSystem.IsWindows()) : null,
-        }, Registry.TranscriptJson.Options)!);
+        }, TranscriptJson.Options)!);
         var exit = ExitCode(result);
         return result.Outcome switch
         {
-            UpdateOutcome.Refused => Sessions.SessionsJson.Error("cannot_update", result.Problem!, exit),
-            UpdateOutcome.Failed => Sessions.SessionsJson.Error("update_failed", result.Problem!, exit),
-            UpdateOutcome.Stopped => Sessions.SessionsJson.Error(Sessions.SessionsJson.Interrupted, $"Stopped. protostar {result.From} is still installed.", exit),
+            UpdateOutcome.Refused => SessionsJson.Error("cannot_update", result.Problem!, exit),
+            UpdateOutcome.Failed => SessionsJson.Error("update_failed", result.Problem!, exit),
+            UpdateOutcome.Stopped => SessionsJson.Error(SessionsJson.Interrupted, $"Stopped. protostar {result.From} is still installed.", exit),
             _ => exit,
         };
     }
