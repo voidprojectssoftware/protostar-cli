@@ -46,6 +46,29 @@ public sealed class SetupBackupTests : IDisposable
     }
 
     [Fact]
+    public async Task The_backup_is_one_span_with_its_outcome_and_version()
+    {
+        WriteSettings("""{"model":"opus"}""");
+        var ledger = new ConfigLedger();
+        ledger.RecordPushed(new Uri(Registry), Claude, Fingerprint(), 4);
+        var spans = new List<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = s => s.Name == Protostar.Cli.Infrastructure.CliActivity.SourceName,
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) => System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = spans.Add,
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+
+        await Service(ledger, new NoRequests()).BackUpAsync(Registry, Claude, CancellationToken.None);
+
+        var span = Assert.Single(spans, s => s.OperationName == "ConfigurationService.BackUp");
+        Assert.Equal("snapshot", span.GetTagItem("protostar.resource.kind"));
+        Assert.Equal("unchanged", span.GetTagItem("protostar.outcome"));
+        Assert.Equal(4, span.GetTagItem("protostar.resource.version"));
+    }
+
+    [Fact]
     public async Task A_changed_or_never_backed_up_setup_goes_to_the_push()
     {
         WriteSettings("""{"model":"opus"}""");
