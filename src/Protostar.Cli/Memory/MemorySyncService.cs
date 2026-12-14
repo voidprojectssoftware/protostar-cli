@@ -348,7 +348,8 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 continue;
             }
 
-            // A record of another repo at that path says the directory there is not this memory's, so the disk is not asked.
+            // The record names a checkout that moved, went or was replaced: whatever the disk holds at that name now is not
+            // the checkout this memory was for, so the disk is not asked.
             if (recorded.Gone is { } gone)
             {
                 skipped.Add(new SkippedMemoryFolder(folder.Name, $"It was backed up or pulled for {gone}, which is no longer that checkout, so its project is unknown."));
