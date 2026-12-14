@@ -86,6 +86,7 @@ internal static class RegistryCapability
     public const string MemoryDelete = "memory-delete";
     public const string ConfigSnapshots = "config-snapshots";
     public const string MemoryStandIn = "memory-stand-in";
+    public const string ConfigDiff = "config-diff";
 
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
@@ -119,6 +120,7 @@ internal static class RegistryCapability
         MemoryDelete => "deleting memory",
         ConfigSnapshots => "backing up harness setups",
         MemoryStandIn => "backing up memory nobody can place",
+        ConfigDiff => "comparing harness setups",
         _ => capability,
     };
 }

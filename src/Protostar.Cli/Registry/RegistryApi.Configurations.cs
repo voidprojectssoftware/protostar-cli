@@ -34,6 +34,19 @@ internal sealed partial class RegistryApi : IConfigurationApi
     }
 
     /// <inheritdoc />
+    public async Task<ConfigReply<ConfigDiff>> DiffAsync(Uri registry, string accessToken, JsonObject left, JsonObject right, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Post, registry, "/v1/snapshots/diff", accessToken);
+        request.Content = JsonContent.Create(new JsonObject { ["harness"] = ClaudeCode, ["left"] = left, ["right"] = right });
+        return await SendConfigAsync(request, async (response, cancel) =>
+        {
+            var json = await ReadConfigAsync<JsonObject>(response, cancel);
+            var diff = json.Deserialize<ConfigDiff>(TranscriptJson.Options) ?? throw new JsonException("Empty diff.");
+            return diff with { Json = json };
+        }, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<ConfigReply<bool>> DeleteSnapshotAsync(Uri registry, string accessToken, Guid machineId, CancellationToken cancellationToken)
     {
         using var request = Request(HttpMethod.Delete, registry, $"/v1/snapshots/{machineId}?harness={ClaudeCode}", accessToken);
