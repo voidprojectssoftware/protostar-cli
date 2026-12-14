@@ -29,6 +29,16 @@ internal sealed record SyncScope(string? Registry, string? HarnessHome, string? 
     /// <summary>Other checkouts of the registry's projects that setup found on this machine, besides the one <see cref="ProjectStart"/> is in.</summary>
     /// <remarks>Each gets its project's skills, agents and memory pulled into it. Nothing is pushed from them: only <see cref="ProjectStart"/>'s checkout is pushed, as before.</remarks>
     public IReadOnlyList<FoundCheckout> Checkouts { get; init; } = [];
+
+    /// <summary>What another machine added since this machine last synced (<see cref="INewItemFinder"/>), which the steps report.</summary>
+    public IReadOnlyList<NewItem> New { get; init; } = [];
+
+    /// <summary>Whether to leave <see cref="New"/> in the registry: the person answered no to installing them here.</summary>
+    public bool HoldNew { get; init; }
+
+    /// <summary>The items of <paramref name="kind"/> a pull leaves alone, as the pull requests take them.</summary>
+    internal IReadOnlyList<(string Name, Guid? ProjectId)> Held(ClusterItemKind kind) =>
+        HoldNew ? [.. New.Where(i => i.Kind == kind).Select(i => (i.Name, i.ProjectId))] : [];
 }
 
 /// <summary>Pushes then pulls skills, agents and memory, one module at a time, for <c>setup</c> and <c>sync</c>.</summary>
@@ -138,11 +148,11 @@ internal sealed class SyncSteps : ISyncSteps
         var push = scope.PullOnly ? null : await _skillPush.PushAsync(
             new SkillPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry) { Cluster = scope.Cluster }, cancellationToken);
         var pull = await _skillPull.PullAsync(
-            new SkillPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
+            new SkillPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart) { Cluster = scope.Cluster, Held = scope.Held(ClusterItemKind.Skill) }, cancellationToken);
         foreach (var checkout in pull.Failure == SkillPullRunFailure.None ? scope.Checkouts : [])
         {
             var there = await _skillPull.PullAsync(
-                new SkillPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, checkout.Directory) { Cluster = scope.Cluster }, cancellationToken);
+                new SkillPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, checkout.Directory) { Cluster = scope.Cluster, Held = scope.Held(ClusterItemKind.Skill) }, cancellationToken);
             pull = there.Failure != SkillPullRunFailure.None
                 ? there with { Entries = pull.Entries }
                 : pull with { Entries = [.. pull.Entries.Where(e => !Handled(e.Status == SkillPullStatus.OtherProject, e.Project, checkout)), .. there.Entries.Where(e => e.Status != SkillPullStatus.OtherProject && In(e.Path, e.Project, checkout))], Warning = pull.Warning ?? there.Warning };
@@ -161,6 +171,8 @@ internal sealed class SyncSteps : ISyncSteps
         {
             SkillPush = push,
             Skills = pull,
+            New = [.. scope.New.Where(i => i.Kind == ClusterItemKind.Skill)],
+            HeldNew = scope.HoldNew,
         };
         return WithDecisions(step);
     }
@@ -174,11 +186,11 @@ internal sealed class SyncSteps : ISyncSteps
         var push = scope.PullOnly ? null : await _agentPush.PushAsync(
             new AgentPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry) { Cluster = scope.Cluster }, cancellationToken);
         var pull = await _agentPull.PullAsync(
-            new AgentPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
+            new AgentPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart) { Cluster = scope.Cluster, Held = scope.Held(ClusterItemKind.Agent) }, cancellationToken);
         foreach (var checkout in pull.Failure == AgentPullRunFailure.None ? scope.Checkouts : [])
         {
             var there = await _agentPull.PullAsync(
-                new AgentPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, checkout.Directory) { Cluster = scope.Cluster }, cancellationToken);
+                new AgentPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, checkout.Directory) { Cluster = scope.Cluster, Held = scope.Held(ClusterItemKind.Agent) }, cancellationToken);
             pull = there.Failure != AgentPullRunFailure.None
                 ? there with { Entries = pull.Entries }
                 : pull with { Entries = [.. pull.Entries.Where(e => !Handled(e.Status == AgentPullStatus.OtherProject, e.Project, checkout)), .. there.Entries.Where(e => e.Status != AgentPullStatus.OtherProject && In(e.Path, e.Project, checkout))], Warning = pull.Warning ?? there.Warning };
@@ -199,7 +211,13 @@ internal sealed class SyncSteps : ISyncSteps
             AgentPullRunFailure.RegistryTooOld => SetupSkip.RegistryTooOld,
             _ => SetupSkip.None,
         };
-        return WithDecisions(new SetupStepResult(SetupStep.Agents, outcome, skip) { AgentPush = push, AgentPull = pull });
+        return WithDecisions(new SetupStepResult(SetupStep.Agents, outcome, skip)
+        {
+            AgentPush = push,
+            AgentPull = pull,
+            New = [.. scope.New.Where(i => i.Kind == ClusterItemKind.Agent)],
+            HeldNew = scope.HoldNew,
+        });
     }
 
     // Push before pull for the same reason as skills: a file changed here reaches the registry first, so the pull sees it

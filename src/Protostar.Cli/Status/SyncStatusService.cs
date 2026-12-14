@@ -57,9 +57,9 @@ internal enum SignInState
 /// <param name="Error">Why the settings could not be read; <c>null</c> when they could.</param>
 internal sealed record HookStatus(string Harness, string SettingsPath, bool Installed, string? Error);
 
-/// <summary>How background backups of one kind have gone, from the capture records.</summary>
+/// <summary>How backups of one kind have gone, from the capture records: the hooks' and those of commands the user ran.</summary>
 /// <param name="Kind">What is backed up.</param>
-/// <param name="LastSuccessAt">The last background backup that left nothing failed; <c>null</c> for never (in the records kept).</param>
+/// <param name="LastSuccessAt">The last backup, by a hook or a command, that left nothing failed; <c>null</c> for never (in the records kept).</param>
 /// <param name="LastFailureAt">The last one that failed; <c>null</c> for none.</param>
 /// <param name="FailuresSinceSuccess">Failures after <paramref name="LastSuccessAt"/>, or in all the records kept when there was none.</param>
 /// <param name="LastReason">Why the last failure happened.</param>
@@ -157,8 +157,8 @@ internal sealed record SyncStatus(
     /// <remarks>
     /// Hooks are a choice (<c>setup</c> or <c>install-hooks</c> makes it), so a machine that never made it, signed in with
     /// <c>auth login</c> alone, is told how to get them but does not need attention for want of them (cli#259). One whose hooks
-    /// have run is one that chose them, so their going missing later is a problem. Only a hook writes a sessions, memory or
-    /// setup record; skill and agent records also come from pushes the user ran.
+    /// have run is one that chose them, so their going missing later is a problem. A sessions, memory or setup record not
+    /// marked <see cref="CaptureRecord.FromCommand"/> is a hook's; skill and agent records also come from pushes the user ran.
     /// </remarks>
     public bool HooksChosen { get; init; }
 
@@ -294,7 +294,7 @@ internal sealed class SyncStatusService : ISyncStatusService
             SignInProblem = unreadable,
             Cluster = cluster,
             Telemetry = TelemetryReport.Current(),
-            HooksChosen = hooks.Any(h => h.Installed) || everyRecord.Any(r => r.Kind is CaptureKind.Sessions or CaptureKind.Memory or CaptureKind.Configuration),
+            HooksChosen = hooks.Any(h => h.Installed) || everyRecord.Any(r => r.FromCommand != true && r.Kind is CaptureKind.Sessions or CaptureKind.Memory or CaptureKind.Configuration),
         };
     }
 

@@ -309,6 +309,21 @@ public sealed partial class CliSteps : IDisposable
         Assert.Equal(expected, node is JsonValue value && value.TryGetValue<string>(out var text) ? text : node.ToJsonString());
     }
 
+    // The "step" of each record in the object's "steps", joined with ", ".
+    [Then("standard output is a JSON object whose steps are {string}")]
+    public void ThenTheJsonStepsAre(string expected)
+    {
+        var steps = JsonNode.Parse(Result.StandardOutput)!["steps"]!.AsArray();
+        Assert.Equal(expected, string.Join(", ", steps.Select(s => s!["step"]!.GetValue<string>())));
+    }
+
+    [Then("standard output is a JSON object whose every step has {string} and {string}")]
+    public void ThenEveryJsonStepHas(string first, string second)
+    {
+        var steps = JsonNode.Parse(Result.StandardOutput)!["steps"]!.AsArray();
+        Assert.All(steps, s => Assert.True(s![first] is not null && s[second] is not null, $"A step lacks {first} or {second}: {s.ToJsonString()}"));
+    }
+
     [Then("standard output is a JSON array whose every record has {string} false")]
     public void ThenEveryRecordHasFalse(string field)
     {

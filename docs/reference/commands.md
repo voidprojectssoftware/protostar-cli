@@ -1,4 +1,3 @@
-| `-y`, `--yes` | Apply the cluster's configuration without asking, after its preview. Needed when input is not a terminal. |
 | The cluster's configuration | Applied last, as [`configs pull NAME`](#protostar-configs) applies it: the preview, then one question. See below. |
 | `configuration:NAME` | A [named configuration](#protostar-configs), by its name or its id. A cluster carries at most one, and `sync` applies it. |
 ---
@@ -55,10 +54,21 @@ overwritten, and project skills are only written on the checkout's default branc
 Nothing is pushed from them; run `protostar sync` in one to back up what changes there. Project skills and agents
 written into a checkout are untracked files to git. You need not commit them: protostar keeps them in step.
 
-**Configuration.** Setup backs up this machine's Claude Code setup as its snapshot, unless the access token is
-read-only, and names the named configurations and the other machines whose setups are in the registry. It never applies
-one: which to copy is your choice, and `configs pull NAME` (or `--machine M`) shows what would change before it writes
-anything.
+**Configuration.** Setup names the named configurations and the other machines whose setups are in the registry, then
+backs up this machine's Claude Code setup as its snapshot, unless the access token is read-only (the step then reads
+*skipped*, never *already done*). On a terminal, without `--yes`, when the account has exactly one other machine's
+setup, or one pushed at least 30 days after every other, setup shows what applying it would change here, as
+`configs pull --machine M` does, and asks "Apply old-laptop's settings here?", no by default. A yes writes it before
+the backup, so the backup holds it. With no terminal, with `--yes`, with `--json` or with several setups to choose from,
+it never applies one: it names the command, `configs pull NAME` (or `--machine M`), which shows what would change
+before it writes anything.
+
+**New from another machine.** As [`sync`](#protostar-sync) does, setup asks before installing what another machine
+added since this machine last synced. On a machine's first sync, setup on a new laptop, everything is new and nothing
+is asked.
+
+**`--json`.** One object at the end instead of the steps, with a record per step: see
+[JSON output](json-output.md#setup). Nothing is asked; `--yes` gives the answers a terminal would.
 
 The MCP step runs `claude mcp add --scope user protostar -- <path to protostar> mcp`
 once, through Claude Code's own command rather than by editing `~/.claude.json`.
@@ -70,13 +80,14 @@ that folder as `CLAUDE_CONFIG_DIR`.
 | Option | Description |
 |---|---|
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. Saved as the default once sign-in succeeds. |
-| `-y`, `--yes` | Back up this machine's sessions without asking. Without it, setup asks on a terminal and skips the backup otherwise. |
+| `-y`, `--yes` | Back up this machine's sessions, apply its cluster's configuration and install what another machine added since the last sync, without asking. Without it, setup asks on a terminal. With no terminal it installs the new items, naming each with its machine, and skips the other two. Never applies another machine's setup. |
 | `--no-browser` | Print the sign-in URL instead of opening a browser. |
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider. |
 | `--token <TOKEN>` | Sign in with an access token instead of a browser, as `auth login --token` does. The value stays in your shell history and is shown to other users by `ps`; prefer `--token-stdin`. |
 | `--token-stdin` | Like `--token`, with the token read from standard input: `protostar setup --token-stdin -y < token.txt`. |
 | `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Override the harness config root. |
+| `--json` | Print one JSON object at the end instead of the steps. See [JSON output](json-output.md#setup). |
 
 See [Set up a machine](../get-started/set-up-a-machine.md).
 
@@ -104,6 +115,14 @@ With a read-only [access token](configuration.md#access-tokens) it only pulls. W
 is a success, and the output says once that nothing was uploaded. A skill or agent you edited here is kept as it is,
 listed under "Kept here", and is not a decision, since a read-only token could never push it: a CI job or image with a
 read-only token and one local edit still exits `0`. One changed here and in the registry is still a decision.
+
+**New from another machine.** Before its steps, `sync` looks for the skills and agents in the registry that another
+machine added since this machine last synced: ones no record of this machine's syncs names, whose newest version
+another machine pushed. On a terminal it lists them, each with the machine that added it, and asks once,
+"Install these 2 here?", yes by default. A no leaves them in the registry, and the summary names each under "Left out"
+with the `skills pull` or `agents pull` command that installs it; the next sync asks again. With `--yes`, with no
+terminal, or with `--json`, they are installed, and each is named with its machine (`new, from old-laptop`, and
+`new` in the JSON). On a machine's first sync, everything is new and nothing is asked.
 
 `sync` does not sign in, install hooks, register the MCP server or back up
 sessions: run [`protostar setup`](#protostar-setup) once on a new machine for
@@ -192,6 +211,7 @@ never applies a configuration, and the capture hooks never do.
 | `--all` | Forget the cluster and sync everything. |
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
 | `--harness-home <DIR>` | Override the harness config root. |
+| `-y`, `--yes` | Install what another machine added since the last sync, and apply the cluster's configuration, without asking. Without a terminal the new items are installed and the configuration is not applied. |
 | `--json` | Print one JSON object at the end instead of the steps and summary. See [JSON output](json-output.md#sync). |
 
 ## `protostar status`

@@ -104,13 +104,24 @@ internal static partial class ConfigurationPresenter
         };
     };
 
+    /// <summary>How <c>setup</c> offers the one other machine's setup: the preview <c>configs pull --machine NAME</c> shows, then one question, no by default (cli#307).</summary>
+    public static Sync.PullAnswer OfferSetup(PullPlan plan)
+    {
+        using var paused = Waiting.Pause();
+        AnsiConsole.WriteLine();
+        RenderPlan(plan, force: false);
+        var (exit, flagged) = ConfirmPull(plan, yes: false, inputRedirected: false, force: false, question: $"Apply {Markup.Escape(plan.Source.Name)}'s settings here?");
+        return exit is null ? flagged ? Sync.PullAnswer.Write : Sync.PullAnswer.WriteUntied : Sync.PullAnswer.Declined;
+    }
+
     /// <summary>Asks whether to write the plan; returns the answers, or the exit code when nothing is to be written.</summary>
     /// <param name="plan">The plan shown.</param>
     /// <param name="yes"><c>--yes</c>: write everything chosen, entries tied to the source's machine included, without asking.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
     /// <param name="force"><c>--force</c>.</param>
     /// <returns><c>Exit</c> to stop with that code; otherwise whether to write the entries tied to the source's machine.</returns>
-    public static (int? Exit, bool Flagged) ConfirmPull(PullPlan plan, bool yes, bool inputRedirected, bool force)
+    /// <param name="question">The first question; <c>null</c> asks whether to write the changes, as <c>configs pull</c> does.</param>
+    public static (int? Exit, bool Flagged) ConfirmPull(PullPlan plan, bool yes, bool inputRedirected, bool force, string? question = null)
     {
         var plain = plan.Chosen(force, flagged: false).Count;
         var flagged = plan.Chosen(force, flagged: true).Count - plain;
@@ -124,7 +135,7 @@ internal static partial class ConfigurationPresenter
         }
 
         var source = Markup.Escape(plan.Source.Name);
-        if (plain > 0 && !AnsiConsole.Confirm(plain == 1 ? "Write this change to this machine?" : $"Write these {plain} changes to this machine?", defaultValue: false))
+        if (plain > 0 && !AnsiConsole.Confirm(question ?? (plain == 1 ? "Write this change to this machine?" : $"Write these {plain} changes to this machine?"), defaultValue: false))
         {
             AnsiConsole.MarkupLine("Nothing was written.");
             return (0, false);
