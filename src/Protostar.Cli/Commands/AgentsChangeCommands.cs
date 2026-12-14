@@ -39,7 +39,7 @@ internal class AgentChangeSettings : CommandSettings
         : ResourceId.Validate(Id, name, "agent", "protostar agents list --json");
 }
 
-/// <summary><c>protostar agents delete &lt;name&gt;</c>: deletes an agent and all its versions from the registry, never a local file.</summary>
+/// <summary><c>protostar agents delete &lt;name&gt;</c>: deletes an agent and all its versions from the registry, and this machine's files when asked to.</summary>
 internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Settings>
 {
     private readonly IAgentChangeService _changes;
@@ -61,7 +61,19 @@ internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Set
         [Description("Delete without asking. Needed when input is not a terminal.")]
         public bool Yes { get; init; }
 
-        public override ValidationResult Validate() => ValidateNamed(Name);
+        [CommandOption("--local")]
+        [Description("Also remove this machine's files, without asking. A file with changes never pushed is kept.")]
+        public bool Local { get; init; }
+
+        [CommandOption("--keep-local")]
+        [Description("Keep this machine's files, without asking. Without --local or this, a terminal is asked and a script keeps them.")]
+        public bool KeepLocal { get; init; }
+
+        /// <summary>What to do with this machine's files: remove (true), keep (false), or ask (<c>null</c>).</summary>
+        public bool? RemoveLocal => Local ? true : KeepLocal ? false : null;
+
+        public override ValidationResult Validate() =>
+            Local && KeepLocal ? ValidationResult.Error("Give --local or --keep-local, not both.") : ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -69,11 +81,11 @@ internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Set
         var found = await Waiting.ForAsync($"Looking for the agent on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name) with { Changes = true }, cancellation));
         if (AgentChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
-        if (AgentChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
+        if (AgentChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal) is { } declined)
             return declined;
         var deleted = await Waiting.ForAsync($"Deleting the agent from {Waiting.Registry(settings.Registry)}", () => _changes.DeleteAsync(found.Target!, cancellation));
-        var code = AgentChangePresenter.RenderDelete(deleted, settings.Yes, Console.IsInputRedirected);
-        var remove = AgentChangePresenter.AskToRemoveCopies(deleted, settings.Yes, Console.IsInputRedirected);
+        var code = AgentChangePresenter.RenderDelete(deleted, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal);
+        var remove = AgentChangePresenter.AskToRemoveCopies(deleted, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal);
         return remove.Count == 0 ? code : SkillChangePresenter.RenderRemovedCopies(_changes.RemoveCopies(deleted.Target.Registry, remove));
     }
 }

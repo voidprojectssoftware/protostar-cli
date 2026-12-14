@@ -33,7 +33,7 @@ internal class SkillChangeSettings : CommandSettings
     protected ValidationResult ValidateNamed(string name) => ResourceId.Validate(Id, name, "skill", "protostar skills list --json");
 }
 
-/// <summary><c>protostar skills delete &lt;name&gt;</c>: deletes a skill and all its versions from the registry, never the local copy.</summary>
+/// <summary><c>protostar skills delete &lt;name&gt;</c>: deletes a skill and all its versions from the registry, and this machine's copies when asked to.</summary>
 internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Settings>
 {
     private readonly ISkillChangeService _changes;
@@ -55,7 +55,19 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
         [Description("Delete without asking. Needed when input is not a terminal.")]
         public bool Yes { get; init; }
 
-        public override ValidationResult Validate() => ValidateNamed(Name);
+        [CommandOption("--local")]
+        [Description("Also remove this machine's copies, without asking. A copy with changes never pushed is kept.")]
+        public bool Local { get; init; }
+
+        [CommandOption("--keep-local")]
+        [Description("Keep this machine's copies, without asking. Without --local or this, a terminal is asked and a script keeps them.")]
+        public bool KeepLocal { get; init; }
+
+        /// <summary>What to do with this machine's copies: remove (true), keep (false), or ask (<c>null</c>).</summary>
+        public bool? RemoveLocal => Local ? true : KeepLocal ? false : null;
+
+        public override ValidationResult Validate() =>
+            Local && KeepLocal ? ValidationResult.Error("Give --local or --keep-local, not both.") : ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -63,11 +75,11 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
         var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name, RegistryCapability.SkillDelete) with { Changes = true }, cancellation));
         if (SkillChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
-        if (SkillChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
+        if (SkillChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal) is { } declined)
             return declined;
         var deleted = await Waiting.ForAsync($"Deleting the skill from {Waiting.Registry(settings.Registry)}", () => _changes.DeleteAsync(found.Target!, cancellation));
-        var code = SkillChangePresenter.RenderDelete(deleted, settings.Yes, Console.IsInputRedirected);
-        var remove = SkillChangePresenter.AskToRemoveCopies(deleted, settings.Yes, Console.IsInputRedirected);
+        var code = SkillChangePresenter.RenderDelete(deleted, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal);
+        var remove = SkillChangePresenter.AskToRemoveCopies(deleted, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal);
         return remove.Count == 0 ? code : SkillChangePresenter.RenderRemovedCopies(_changes.RemoveCopies(deleted.Target.Registry, remove));
     }
 }
