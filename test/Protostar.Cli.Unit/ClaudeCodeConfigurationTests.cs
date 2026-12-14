@@ -93,7 +93,11 @@ public sealed class ClaudeCodeConfigurationTests : IDisposable
             {
               "numStartups": 3,
               "oauthAccount": { "emailAddress": "never@example.com" },
-              "projects": { "/somewhere": { "mcpServers": { "local": { "command": "never" } } } },
+              "projects": {
+                "/somewhere": { "allowedTools": [], "mcpServers": { "local": { "command": "never", "env": { "LOCAL_KEY": "never" } } } },
+                "/elsewhere": { "lastCost": 1.5, "mcpServers": {} },
+                "/third": { "mcpServers": { "mine": { "command": "protostar", "args": ["mcp"] } } }
+              },
               "mcpServers": {
                 "github": { "type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": { "GITHUB_TOKEN": "plain-value" } },
                 "api": { "type": "http", "url": "https://api.example/mcp", "headers": { "Authorization": "Basic abc123" } },
@@ -136,6 +140,17 @@ public sealed class ClaudeCodeConfigurationTests : IDisposable
         }
 
         Assert.Contains(new HeldBackValue("file/hooks/deploy.sh", "github-token"), document.HeldBack);
+    }
+
+    [Fact]
+    public void Local_scope_mcp_servers_are_read_with_their_folder_and_are_not_entries_until_placed()
+    {
+        var (read, document) = Read(Home("linux", windows: false));
+
+        var local = Assert.Single(read.LocalMcpServers);
+        Assert.Equal(("/somewhere", "local"), (local.Folder, local.Name));
+        Assert.Equal("never", local.Definition["command"]!.GetValue<string>());
+        Assert.DoesNotContain("/somewhere", document.Json);
     }
 
     [Fact]
