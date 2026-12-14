@@ -50,6 +50,12 @@ internal static class ConfigurationPresenter
             Theme.Line($"  Kept on this machine, sent by name only: {Markup.Escape(string.Join(", ", named))}{rest}.");
         }
 
+        foreach (var folder in push.Skipped)
+        {
+            var servers = string.Join(", ", folder.Servers);
+            Theme.Line($"{Theme.Warning}[{Theme.Warn}]Not backed up: the MCP servers of {Markup.Escape(folder.Folder)} ({Markup.Escape(servers)}), because {Markup.Escape(folder.Reason)}.[/]");
+        }
+
         return 0;
     }
 
