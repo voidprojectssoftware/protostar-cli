@@ -6,7 +6,7 @@ title: JSON output for agents and scripts
 # JSON output for agents and scripts
 
 The `protostar sessions` commands, `protostar skills list`, `show` and `push`, `protostar agents list`, `show` and `push`, `protostar memories list`, `show` and `push`, `protostar clusters list` and `show`, `protostar machines`,
-`protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update` and `protostar changelog` take `--json`. With it
+`protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -39,6 +39,8 @@ codes. The output without `--json` is unchanged.
 | `protostar auth status` | One JSON object, the [sign-in](#auth-status). |
 | `protostar update` | One JSON object, the [update](#update). |
 | `protostar changelog` | One JSON object, the [release notes](#changelog). |
+| `protostar telemetry`, `telemetry endpoint` | One JSON object; see [`protostar telemetry`](commands.md#protostar-telemetry). |
+| `protostar telemetry test` | One JSON object; see [`protostar telemetry test`](commands.md#protostar-telemetry-test). |
 
 ## The rules
 
@@ -106,6 +108,7 @@ the session, `id` first.
 | `userMessages`, `assistantMessages` | integer | Prompts typed and replies. |
 | `length` | integer | Bytes stored. |
 | `subagentCount` | integer | Subagent transcripts backed up for it. |
+| `provenance` | object | Where it came from, as its latest backup recorded it: a [provenance](#provenance) object, without `source`. Absent from a registry older than `version-provenance`. |
 | `pending` | object | Only for a session on this machine not fully backed up: `bytes` still to send, `inRegistry` (whether the registry holds part of it), `fromFile` (the registry has none of it, so the row was made from the file and has no title or counts), `path`, `changedAt`. |
 
 When the registry cannot be asked (not signed in, unreachable), the array still
@@ -170,7 +173,8 @@ after the result of the call that ran it.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `prompt`, `reply`, `toolCall`, `toolResult`, `subagentStart` or `subagentEnd` (or `session` for the first record). |
-| `transcriptId` | string | The [key](#ids) of the transcript the message is in: the session's, or a subagent's for what ran inside it. |
+| `transcriptId` | string (UUID) | The registry's [id](#ids) for the transcript the message is in: the session's, or a subagent's for what ran inside it. Absent from a registry older than `transcript-ids`. |
+| `transcriptKey` | string | That transcript's [key](#ids). |
 | `harness` | string | The harness. |
 | `at` | time | The message's timestamp. |
 | `text` | string | For `prompt`, `reply` and `toolResult`: the text. |
@@ -200,7 +204,7 @@ with `head -n 1`, or skip it with `select(.type != "session")`.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `session`. |
-| `transcriptId`, `harness` | string | As in the message records. |
+| `transcriptId`, `transcriptKey`, `harness` | string | As in the message records. |
 | `session` | object | The [`sessions list` record](#sessions-list) of the session. |
 | `skills` | array | The skills it used, its subagents' included, earliest first used first. Absent when the registry cannot list them: it does not list `session-skills`, or the request failed. Empty when it used none. |
 | `agents` | array | Your custom agents it delegated to, its subagents' included, earliest first used first. Never a built-in or plugin agent type. Absent when the registry cannot list them: it does not list `session-agents`, or the request failed. Empty when it used none of yours. |
@@ -436,7 +440,7 @@ machine's file as it is.
 ## Provenance {#provenance}
 
 Where one version came from, as the registry recorded it when it was pushed (registry ADR 0012). `skills list`,
-`agents list`, `skills show`, `agents show`, `memories show` and the `history` commands' versions carry it. Every
+`agents list`, `skills show`, `agents show`, `memories show`, `sessions list`, `sessions show`, `configs list`, `configs show` and the `history` commands' versions carry it. Every
 field is `null` when unknown: a version pushed before the registry kept this has only `machineId`, and a push from an
 older protostar has only the machine's name and system as the machine registered itself.
 
@@ -449,7 +453,7 @@ older protostar has only the machine's name and system as the machine registered
 | `architecture` | string | `x64`, `arm64`, and so on. |
 | `cliVersion` | string | The protostar that pushed it. |
 | `harness`, `harnessVersion` | string | The harness the version belongs to (`claude-code`) and its version where protostar could tell it without running it. |
-| `source` | string | The folder or file pushed, home folder as `~`. |
+| `source` | string | The folder or file pushed, home folder as `~`: this user's, and any `/home/<name>`, `/Users/<name>`, `/root`, `<drive>:\Users\<name>` or WSL `/mnt/<drive>/Users/<name>` it starts with. Never on a session, whose path is its own. |
 
 ## `clusters list` and `clusters show` {#cluster-list-and-cluster-show}
 
@@ -496,6 +500,7 @@ not none; a registry without `config-snapshots` leaves `snapshot` out on every m
 | `size` | number | Its size in bytes, files included. |
 | `documentHash` | string | SHA-256 of the canonical document, uppercase hex. The same entries always have the same hash. |
 | `pushedAt` | time | When the current version was pushed. |
+| `provenance` | object | Where the current version came from, a [provenance](#provenance) object. Absent from a registry older than `version-provenance`. |
 | `thisMachine` | boolean | Whether it is this machine's. |
 
 With a registry that has named configurations, `list` adds `"configurations": [...]`, one record per configuration:
@@ -503,7 +508,7 @@ With a registry that has named configurations, `list` adds `"configurations": [.
 is missing when the registry has none to list because it is too old for them.
 
 `show` prints one version: `id` (the snapshot's), `machineId`, `machineName`, `operatingSystem`, `harness`, `version`, `documentHash`,
-`pushedAt`, `redacted` (always `true`) and `document`. The document is the registry's format 1:
+`pushedAt`, `provenance` (where this version came from, a [provenance](#provenance) object; absent from a registry that does not say), `redacted` (always `true`) and `document`. The document is the registry's format 1:
 
 ```json
 {"format":1,"harness":"claude-code","entries":[
@@ -583,9 +588,10 @@ registry's own records, and the title and snippet are redacted by the registry.
 | Field | Type | Meaning |
 |---|---|---|
 | `kind` | string | `session` (a session or a subagent), `memory` or `agent`, as `--kind` takes them. |
-| `id` | string | For a session, its [key](#ids) (not yet the registry's id), which `sessions show` takes. Memory has no `id`: `projectId` and `path` name it. |
+| `id` | string (UUID) | The registry's [id](#ids) for what matched: a session's or subagent's, which `sessions show` takes, a memory file's, or an agent's. Absent from an older registry that does not send it. |
+| `key` | string | For a session, its [key](#ids). |
 | `harness` | string | For a session, the harness. |
-| `parentId` | string | For a subagent, the key of its session. |
+| `parentKey` | string | For a subagent, the key of its session. |
 | `title` | string | For a session, its title or first prompt. |
 | `path` | string | For memory, the file's path in the project's memory folder, for example `dns.md`. |
 | `name` | string | For an agent, its name, which MCP `get_agent` takes. |
@@ -653,6 +659,10 @@ codes add fields of their own, listed below.
 |---|---|---|
 | `invalid_registry` | The registry URL (from `--registry`, the environment or the saved default) is not usable. | all |
 | `unknown_harness` | `--harness` names no harness that keeps sessions. | `sessions` |
+| `invalid_endpoint` | The telemetry endpoint given is not an absolute `http` or `https` URL. Nothing was saved. | `telemetry endpoint` |
+| `invalid_header` | A `--header` is not `NAME=VALUE` with a valid name and a value without line breaks. Nothing was saved. | `telemetry endpoint` |
+| `config_unusable` | `config.json` could not be read as JSON or could not be written. Nothing was saved. | `telemetry endpoint` |
+| `telemetry_off` | No usable endpoint is configured, or `OTEL_SDK_DISABLED` is true, so no test span was sent. | `telemetry test` |
 | `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memories list`, `show`; `clusters list`, `show`; `search` |
 | `session_expired` | The sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the registry refuses the access token in `PROTOSTAR_TOKEN` (expired, revoked, unknown), or the credentials file could not be read; the message says why. | as above |
 | `invalid_token` | `PROTOSTAR_TOKEN` holds something that is not a protostar access token at all (one starts with `protostar_pat_`), such as a truncated or mistyped value. | every command that has `session_expired` |

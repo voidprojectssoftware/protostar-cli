@@ -13,16 +13,18 @@ public sealed class CliTelemetryTests
     private static Func<string, string?> Env(params (string Name, string Value)[] set) =>
         name => set.FirstOrDefault(v => v.Name == name).Value;
 
+    private static Func<ConfiguredTelemetry> Saved(string endpoint) => () => new ConfiguredTelemetry(endpoint, new Dictionary<string, string>());
+
     [Fact]
     public void No_endpoint_anywhere_is_off()
     {
-        Assert.Null(CliTelemetry.Choose(Env(), () => null));
+        Assert.Null(CliTelemetry.Choose(Env(), () => ConfiguredTelemetry.None));
     }
 
     [Fact]
     public void The_variable_turns_it_on()
     {
-        var chosen = CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318")), () => null);
+        var chosen = CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318")), () => ConfiguredTelemetry.None);
 
         Assert.Equal(new TelemetryEndpoint(new Uri("http://collector:4318"), FromEnvironment: true), chosen);
     }
@@ -30,7 +32,7 @@ public sealed class CliTelemetryTests
     [Fact]
     public void The_saved_endpoint_turns_it_on_when_the_variable_is_not_set()
     {
-        var chosen = CliTelemetry.Choose(Env(), () => "https://collector.example/otlp");
+        var chosen = CliTelemetry.Choose(Env(), Saved("https://collector.example/otlp"));
 
         Assert.Equal(new TelemetryEndpoint(new Uri("https://collector.example/otlp"), FromEnvironment: false), chosen);
     }
@@ -38,7 +40,7 @@ public sealed class CliTelemetryTests
     [Fact]
     public void The_variable_wins_over_the_saved_endpoint()
     {
-        var chosen = CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), () => "http://b:4318");
+        var chosen = CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), Saved("http://b:4318"));
 
         Assert.Equal(new Uri("http://a:4318"), chosen?.Endpoint);
     }
@@ -50,7 +52,7 @@ public sealed class CliTelemetryTests
         CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), () =>
         {
             read = true;
-            return null;
+            return ConfiguredTelemetry.None;
         });
 
         Assert.False(read);
@@ -62,13 +64,13 @@ public sealed class CliTelemetryTests
     [InlineData(" true ")]
     public void Sdk_disabled_turns_it_off_whatever_is_configured(string disabled)
     {
-        Assert.Null(CliTelemetry.Choose(Env(("OTEL_SDK_DISABLED", disabled), ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), () => "http://b:4318"));
+        Assert.Null(CliTelemetry.Choose(Env(("OTEL_SDK_DISABLED", disabled), ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), Saved("http://b:4318")));
     }
 
     [Fact]
     public void Sdk_disabled_false_leaves_it_on()
     {
-        Assert.NotNull(CliTelemetry.Choose(Env(("OTEL_SDK_DISABLED", "false"), ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), () => null));
+        Assert.NotNull(CliTelemetry.Choose(Env(("OTEL_SDK_DISABLED", "false"), ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), () => ConfiguredTelemetry.None));
     }
 
     [Theory]
@@ -80,14 +82,14 @@ public sealed class CliTelemetryTests
     [InlineData("not a url")]
     public void An_invalid_endpoint_turns_nothing_on(string endpoint)
     {
-        Assert.Null(CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)), () => null));
-        Assert.Null(CliTelemetry.Choose(Env(), () => endpoint));
+        Assert.Null(CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)), () => ConfiguredTelemetry.None));
+        Assert.Null(CliTelemetry.Choose(Env(), Saved(endpoint)));
     }
 
     [Fact]
     public void An_invalid_variable_does_not_fall_back_to_the_saved_endpoint()
     {
-        Assert.Null(CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "nonsense")), () => "http://b:4318"));
+        Assert.Null(CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "nonsense")), Saved("http://b:4318")));
     }
 
     [Fact]

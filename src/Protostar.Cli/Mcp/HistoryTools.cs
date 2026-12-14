@@ -71,9 +71,10 @@ internal sealed class HistoryTools
 
     [McpServerTool(Name = "search", Title = "Search history and memory", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Search the developer's backed-up sessions and memory, from every project and machine, by what they say. Returns hits best first: " +
-        "kind (session or memory), id (a session's key, for get_session), project, machineName, date and a snippet with each match between « and ». " +
+        "kind (session or memory), id (the registry's id: a session's, for get_session, or a memory file's), key (a session's harness key), " +
+        "project, machineName, date and a snippet with each match between « and ». " +
         "With kind agent, searches the developer's custom agents (Claude Code subagent definitions) by what they do instead: each hit has name, " +
-        "version, description and project, for get_agent. Secrets are redacted by the registry.")]
+        "version, description and project, for get_agent, and its id. Secrets are redacted by the registry.")]
     public async Task<CallToolResult> SearchAsync(
         [Description("The words to find. All are required; \"quoted words\" are a phrase, `or` gives an alternative, -word excludes.")] string query,
         [Description("Only `session` (sessions and their subagents) or `memory`; or `agent` for custom agents, which are searched only then. Sessions and memory when left out.")] string? kind = null,
@@ -135,7 +136,8 @@ internal sealed class HistoryTools
 
     [McpServerTool(Name = "get_session", Title = "Read a session", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read a backed-up session as a conversation, in order, with secrets redacted: prompts, replies and tool calls (with full, also tool " +
-        "inputs and results, and each subagent's conversation nested where it ran). Each message has an index. A long session comes in pages: " +
+        "inputs and results, and each subagent's conversation nested where it ran). Each message has an index, and the transcript it is in as " +
+        "transcriptId (the registry's id: the session's, or a subagent's) and transcriptKey (its harness key). A long session comes in pages: " +
         "when nextOffset is present, call again with offset set to it. A field longer than 4,000 characters is cut, and its message has truncated: true.")]
     public async Task<CallToolResult> GetSessionAsync(
         [Description("The session's id, its key, or enough of its key's start to name one session; an id wins over a key that is the same. A subagent's id or whole key works too.")] string id,

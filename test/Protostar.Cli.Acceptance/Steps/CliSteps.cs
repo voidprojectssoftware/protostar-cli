@@ -91,6 +91,7 @@ public sealed partial class CliSteps : IDisposable
                 "{harnessHome}" => _harness.ConfigDir,
                 "{protostar}" => CliRunner.BinaryPath,
                 "{registry}" => _registry.Url,
+                "{otlp}" or "{closed}" => SubstituteText(token),
                 _ => token,
             })
             .ToList();

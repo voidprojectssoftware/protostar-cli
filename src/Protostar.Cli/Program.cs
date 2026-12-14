@@ -25,6 +25,7 @@ using Protostar.Cli.Skills;
 using Protostar.Cli.Versions;
 using Protostar.Cli.Status;
 using Protostar.Cli.Sync;
+using Protostar.Cli.Telemetry;
 using Protostar.Cli.Update;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -76,6 +77,7 @@ services.AddSingleton<ITranscriptApi>(sp => sp.GetRequiredService<RegistryApi>()
 services.AddSingleton<IRegistryCapabilities, RegistryCapabilities>();
 services.AddSingleton<ISessionLedger, SessionLedger>();
 services.AddSingleton<IMachineIdentity, MachineIdentity>();
+services.AddSingleton<IMachineRegistration, MachineRegistration>();
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<IProjectFactsResolver, ProjectFactsResolver>();
 services.AddSingleton<ICheckoutBranches, CheckoutBranches>();
@@ -128,6 +130,7 @@ services.AddSingleton<ISyncStatusService, SyncStatusService>();
 services.AddSingleton<ISearchApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ISearchService, SearchService>();
 services.AddSingleton<IAgentHistoryService, AgentHistoryService>();
+services.AddSingleton<ITelemetryService, TelemetryService>();
 
 // Harnesses and their collaborators live in the container too: register one IHarness per harness
 // (the extension point) plus the catalog that exposes them and the ClaudeCode skill parser/mapper.
@@ -175,7 +178,7 @@ app.Configure(config =>
         new("Get started", ["setup", "status", "sync", "auth"]),
         new("Your resources", ["skills", "agents", "memories", "sessions", "configs", "projects", "clusters", "machines"]),
         new("Find", ["search", "mcp"]),
-        new("This install", ["install", "update", "changelog", "install-hooks", "uninstall"]),
+        new("This install", ["install", "update", "changelog", "install-hooks", "telemetry", "uninstall"]),
     ],
     [
         new(AuthConstants.TokenEnvVar, "An access token to use instead of any stored sign-in, for a container or CI. `protostar auth token create` makes one."),
@@ -185,6 +188,8 @@ app.Configure(config =>
         new("CLAUDE_CONFIG_DIR", "Claude Code's config folder, when not ~/.claude. --harness-home overrides it."),
         new("PROTOSTAR_HARNESS_ROOT", "Any harness's config folder, before CLAUDE_CONFIG_DIR."),
         new("PROTOSTAR_CLAUDE", "The claude command to run, when not the first on PATH."),
+        new(CliTelemetry.EndpointVariable, "Where to send telemetry (OTLP), before the endpoint `protostar telemetry endpoint` saved. Nothing is sent without one."),
+        new(CliTelemetry.DisabledVariable, "Set to true to send no telemetry, whatever endpoint is configured."),
         new("NO_COLOR", "Set to any value for output without colour."),
     ])
     {
@@ -218,6 +223,17 @@ app.Configure(config =>
     config.AddCommand<ChangelogCommand>(Named("changelog"))
         .WithDescription("Print this version's release notes, from the changelog built into it. --since VERSION prints every release after VERSION.")
         .WithExample("changelog", "--since", "0.9.0");
+    config.AddBranch(Named("telemetry"), telemetry =>
+    {
+        telemetry.SetDescription("Show whether protostar sends telemetry, where to and why; save or clear the endpoint for every command and hook; send a test span.");
+        telemetry.SetDefaultCommand<TelemetryShowCommand>();
+        telemetry.AddCommand<TelemetryEndpointCommand>("endpoint")
+            .WithDescription("Save the OTLP endpoint (and any --header) that every command and hook sends telemetry to, in config.json. OTEL_EXPORTER_OTLP_ENDPOINT still wins where it is set. --clear removes it.")
+            .WithExample("telemetry", "endpoint", "http://localhost:4318")
+            .WithExample("telemetry", "endpoint", "--clear");
+        telemetry.AddCommand<TelemetryTestCommand>("test")
+            .WithDescription("Send one test span where telemetry goes and say whether the collector accepted it, within 5 seconds. Exits 1 when it did not, or when telemetry is off.");
+    });
     config.AddCommand<UninstallCommand>(Named("uninstall"))
         .WithDescription("Remove an installed protostar binary.");
     config.AddCommand<InstallHooksCommand>(Named("install-hooks"))

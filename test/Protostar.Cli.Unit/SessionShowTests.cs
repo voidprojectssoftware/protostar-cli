@@ -371,7 +371,7 @@ public sealed class SessionReaderTests
         var shown = await ReadAll(full: false);
 
         Assert.Equal(["prompt", "reply", "call:Task", "reply"], shown.Select(Describe));
-        Assert.All(shown, s => Assert.Equal(SessionId, s.TranscriptId));
+        Assert.All(shown, s => Assert.Equal(SessionId, s.TranscriptKey));
         Assert.DoesNotContain(SubagentId, _api.Downloads);
     }
 
@@ -386,7 +386,7 @@ public sealed class SessionReaderTests
             ["prompt", "reply", "call:Task", "result", "start:general-purpose", "prompt", "reply", "end", "reply"],
             shown.Select(Describe));
         Assert.Equal([0, 0, 0, 0, 1, 1, 1, 1, 0], shown.Select(s => s.Depth));
-        Assert.Equal(SubagentId, shown[5].TranscriptId);
+        Assert.Equal(SubagentId, shown[5].TranscriptKey);
         Assert.True(((SubagentStartEntry)shown[4].Entry).Linked);
     }
 
@@ -459,7 +459,7 @@ public sealed class SessionReaderTests
 
         var shown = await ReadAll(full: true);
 
-        var result = Assert.Single(shown, s => s.TranscriptId == SubagentId && s.Entry is ToolResultEntry);
+        var result = Assert.Single(shown, s => s.TranscriptKey == SubagentId && s.Entry is ToolResultEntry);
         Assert.Null(((ToolResultEntry)result.Entry).AgentId);
         Assert.False(SessionsJson.ShowRecord(result, "claude-code", full: true).AsObject().ContainsKey("agentId"));
     }

@@ -25,6 +25,7 @@ internal enum HistoryKind
 }
 
 /// <summary>A skill's or agent's history as the registry sends it.</summary>
+/// <param name="Id">The skill's or agent's id (registry ADR 0009), which a deleted one keeps; <c>null</c> from a registry older than that, or for one deleted before it kept it.</param>
 /// <param name="Name">The name asked for.</param>
 /// <param name="ProjectId">Its project; <c>null</c> for a global skill or personal agent.</param>
 /// <param name="Deleted">True when it was deleted under that name, so the entries are what the registry kept: no times, machines or content.</param>
@@ -33,7 +34,8 @@ internal sealed record RegistryHistory(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("projectId")] Guid? ProjectId,
     [property: JsonPropertyName("deleted")] bool Deleted,
-    [property: JsonPropertyName("versions")] IReadOnlyList<RegistryHistoryEntry> Versions);
+    [property: JsonPropertyName("versions")] IReadOnlyList<RegistryHistoryEntry> Versions,
+    [property: JsonPropertyName("id")] Guid? Id = null);
 
 /// <summary>One entry of a <see cref="RegistryHistory"/>.</summary>
 /// <param name="Change"><c>created</c>, <c>edited</c>, <c>renamed</c> or <c>deleted</c>.</param>

@@ -5,6 +5,7 @@ using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
+using Protostar.Cli.Telemetry;
 
 namespace Protostar.Cli.Status;
 
@@ -148,6 +149,10 @@ internal sealed record SyncStatus(
     /// <summary>The cluster this machine keeps to; <c>null</c> when it syncs everything.</summary>
     public ClusterStanding? Cluster { get; init; }
 
+    /// <summary>Whether telemetry is on and where it goes; <c>null</c> when not asked (tests that build a status by hand).</summary>
+    /// <remarks>Never a problem: telemetry is optional, and nothing about it changes the exit code.</remarks>
+    public TelemetryReport? Telemetry { get; init; }
+
     /// <summary>Whether this machine took capture hooks on: they are in a harness now, or a hook has backed something up here.</summary>
     /// <remarks>
     /// Hooks are a choice (<c>setup</c> or <c>install-hooks</c> makes it), so a machine that never made it, signed in with
@@ -288,6 +293,7 @@ internal sealed class SyncStatusService : ISyncStatusService
             TokenProblem = check?.Problem,
             SignInProblem = unreadable,
             Cluster = cluster,
+            Telemetry = TelemetryReport.Current(),
             HooksChosen = hooks.Any(h => h.Installed) || everyRecord.Any(r => r.Kind is CaptureKind.Sessions or CaptureKind.Memory or CaptureKind.Configuration),
         };
     }

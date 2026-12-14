@@ -93,6 +93,7 @@ internal sealed record SnapshotPushed(
     [property: JsonPropertyName("entries")] int Entries);
 
 /// <summary>One machine's snapshot as the registry lists it, by its current version.</summary>
+/// <remarks><c>Provenance</c> is where the current version came from when it was pushed (registry ADR 0012); the machine's name and system are its now.</remarks>
 internal sealed record RemoteSnapshot(
     [property: JsonPropertyName("machineId")] Guid MachineId,
     [property: JsonPropertyName("machineName")] string MachineName,
@@ -103,9 +104,11 @@ internal sealed record RemoteSnapshot(
     [property: JsonPropertyName("entries")] int Entries,
     [property: JsonPropertyName("size")] long Size,
     [property: JsonPropertyName("pushedAt")] DateTimeOffset PushedAt,
-    [property: JsonPropertyName("id")] Guid? Id = null);
+    [property: JsonPropertyName("id")] Guid? Id = null,
+    [property: JsonPropertyName("provenance")] RegistryProvenance? Provenance = null);
 
 /// <summary>One version of a machine's snapshot with its document.</summary>
+/// <remarks><c>Provenance</c> is where this version came from when it was pushed (registry ADR 0012); the machine's name and system are its now.</remarks>
 internal sealed record SnapshotContent(
     [property: JsonPropertyName("machineId")] Guid MachineId,
     [property: JsonPropertyName("machineName")] string MachineName,
@@ -116,7 +119,8 @@ internal sealed record SnapshotContent(
     [property: JsonPropertyName("pushedAt")] DateTimeOffset PushedAt,
     [property: JsonPropertyName("redacted")] bool Redacted,
     [property: JsonPropertyName("document")] JsonObject Document,
-    [property: JsonPropertyName("id")] Guid? Id = null);
+    [property: JsonPropertyName("id")] Guid? Id = null,
+    [property: JsonPropertyName("provenance")] RegistryProvenance? Provenance = null);
 
 /// <summary>The registry's comparison of two configuration documents (<c>POST /v1/snapshots/diff</c>).</summary>
 /// <remarks>The classification is the registry's (ADR 0007); the CLI only shows it. <see cref="Json"/> is the answer as sent, for <c>--json</c>.</remarks>

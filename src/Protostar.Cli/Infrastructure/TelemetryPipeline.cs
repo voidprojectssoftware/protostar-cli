@@ -35,26 +35,20 @@ internal static class TelemetryPipeline
     {
         var protocol = Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable));
 
-        // Not CreateDefault: its detectors read OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES, which another tool's
-        // settings in the same shell would put on protostar's spans.
-        ResourceBuilder Resource() => ResourceBuilder.CreateEmpty()
-            .AddService(ServiceName, serviceVersion: CliInfo.Version, autoGenerateServiceInstanceId: false)
-            .AddTelemetrySdk();
-
         // mcp has no root: the MCP SDK's server span for each request is the root of its own trace (ADR 0006).
         string[] sources = hasRoot ? [CliActivity.SourceName] : [CliActivity.SourceName, McpSourceName];
         var tracer = Task.Run(() => Sdk.CreateTracerProviderBuilder()
             .SetResourceBuilder(Resource())
             .AddSource(sources)
             .AddHttpClientInstrumentation(options => options.FilterHttpRequestMessage = UntracedHttp.IsTraced)
-            .AddOtlpExporter(options => Configure(options, endpoint.Endpoint, protocol, "v1/traces", deadline))
+            .AddOtlpExporter(options => Configure(options, endpoint, protocol, "v1/traces", deadline))
             .Build());
 
         var loggers = Task.Run(() => LoggerFactory.Create(logging => logging.AddOpenTelemetry(options =>
         {
             options.SetResourceBuilder(Resource());
             options.IncludeFormattedMessage = true;
-            options.AddOtlpExporter(exporter => Configure(exporter, endpoint.Endpoint, protocol, "v1/logs", deadline));
+            options.AddOtlpExporter(exporter => Configure(exporter, endpoint, protocol, "v1/logs", deadline));
         })));
 
         return new Session(tracer, loggers, deadline, hasRoot);
@@ -78,11 +72,87 @@ internal static class TelemetryPipeline
         return new Uri(new Uri(baseUrl), signalPath);
     }
 
-    private static void Configure(OtlpExporterOptions options, Uri endpoint, OtlpExportProtocol protocol, string signalPath, TimeSpan deadline)
+    /// <summary>Sends one span, <c>protostar telemetry test</c>, to <paramref name="endpoint"/> and says whether the collector accepted it.</summary>
+    /// <remarks>
+    /// <para>
+    /// The span goes the way every span of the CLI goes (the same protocol, signal path, headers and resource), through an
+    /// exporter of its own whose result is kept: the batch processor that commands use drops a failed export silently, so
+    /// it could not say. The export runs synchronously as the span ends, and the whole of it is bounded by
+    /// <paramref name="deadline"/>, whatever the exporter does.
+    /// </para>
+    /// <para>
+    /// When telemetry is on for this process, the span is a child of its root, so the test is in the command's own trace.
+    /// </para>
+    /// </remarks>
+    public static TelemetryTestResult SendTest(TelemetryEndpoint endpoint, TimeSpan deadline)
+    {
+        var started = Stopwatch.StartNew();
+        var parent = Activity.Current;
+        var sending = Task.Run(() =>
+        {
+            var options = new OtlpExporterOptions();
+            Configure(options, endpoint, Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable)), "v1/traces", deadline);
+            using var exporter = new KeptResultExporter(options);
+            using var source = new ActivitySource(TestSourceName, CliInfo.Version);
+            using var provider = Sdk.CreateTracerProviderBuilder()
+                .SetResourceBuilder(Resource())
+                .AddSource(TestSourceName)
+                .AddProcessor(new SimpleActivityExportProcessor(exporter))
+                .Build();
+
+            var span = source.StartActivity(TestSpanName, ActivityKind.Internal, parent?.Context ?? default);
+            span?.Stop();
+            return exporter.Result == ExportResult.Success;
+        });
+
+        bool accepted;
+        try
+        {
+            accepted = sending.Wait(deadline + TimeSpan.FromMilliseconds(250)) && sending.Result;
+        }
+        catch (AggregateException)
+        {
+            accepted = false;
+        }
+
+        return new TelemetryTestResult(accepted, started.Elapsed);
+    }
+
+    /// <summary>The test span's name.</summary>
+    public const string TestSpanName = "Telemetry.Test";
+
+    // Its own source, so the command's provider, if any, does not send the test span a second time.
+    private const string TestSourceName = "Protostar.Cli.TelemetryTest";
+
+    // Not CreateDefault: its detectors read OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES, which another tool's settings in
+    // the same shell would put on protostar's spans.
+    private static ResourceBuilder Resource() => ResourceBuilder.CreateEmpty()
+        .AddService(ServiceName, serviceVersion: CliInfo.Version, autoGenerateServiceInstanceId: false)
+        .AddTelemetrySdk();
+
+    private static void Configure(OtlpExporterOptions options, TelemetryEndpoint endpoint, OtlpExportProtocol protocol, string signalPath, TimeSpan deadline)
     {
         options.Protocol = protocol;
-        options.Endpoint = SignalEndpoint(endpoint, protocol, signalPath);
+        options.Endpoint = SignalEndpoint(endpoint.Endpoint, protocol, signalPath);
         options.TimeoutMilliseconds = (int)deadline.TotalMilliseconds;
+
+        // Headers go with the endpoint they were configured with. From the variable, the exporter has already read
+        // OTEL_EXPORTER_OTLP_HEADERS. From config.json, telemetry.headers replace them, or none: a key meant for the
+        // variable's collector is never sent to the setting's.
+        if (!endpoint.FromEnvironment)
+            options.Headers = endpoint.Headers ?? string.Empty;
+    }
+
+    /// <summary>The OTLP trace exporter, keeping the result of its last export.</summary>
+    private sealed class KeptResultExporter(OtlpExporterOptions options) : OtlpTraceExporter(options)
+    {
+        public ExportResult Result { get; private set; } = ExportResult.Failure;
+
+        public override ExportResult Export(in Batch<Activity> batch)
+        {
+            Result = base.Export(batch);
+            return Result;
+        }
     }
 
     private static Activity? StartRoot()
