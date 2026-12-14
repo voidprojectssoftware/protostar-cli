@@ -19,7 +19,8 @@ internal interface IMachineIdentity
     /// <summary>Names this machine <paramref name="name"/> from now on, and forgets every registration so the next one sends the name.</summary>
     /// <remarks>
     /// Kept in <c>machine.json</c>. A machine that is an access token's keeps its name there by the token's machine id, so it
-    /// outlives the token's name; without one, a token's machine is named after the token.
+    /// outlives the token's name; without one, a stored token's machine is named after the host, and one in
+    /// <c>PROTOSTAR_TOKEN</c> after the token.
     /// </remarks>
     void Rename(string name);
 }
@@ -33,7 +34,8 @@ internal sealed record MachineInfo(Guid Id, string Name, string OperatingSystem)
 /// <c>machine.json</c> makes the machine register as a new one.
 /// <para>
 /// With an access token in use, from <c>PROTOSTAR_TOKEN</c> or stored by <c>auth login --token</c>, the machine is the token's
-/// instead: its id, under its name, so a container made anew for every run is not a new machine each time. Nothing about it is
+/// instead: its id, so a container made anew for every run is not a new machine each time. A stored token's machine is named
+/// after the host, and one in <c>PROTOSTAR_TOKEN</c> after the token, whose name a container's next run shares (cli#336). Nothing about it is
 /// written to <c>machine.json</c> unless it is given a name of its own (<see cref="Rename"/>).
 /// </para>
 /// </remarks>
@@ -65,12 +67,18 @@ internal sealed class MachineIdentity : IMachineIdentity
         {
             var id = _tokens.Current?.MachineId ?? Guid.Empty;
             var chosen = id == Guid.Empty ? null : Existing()?.TokenMachineNames.GetValueOrDefault(id);
-            return new MachineInfo(id, chosen ?? _tokens.Current?.Name ?? "this machine", OperatingSystemName());
+            return new MachineInfo(id, chosen ?? DefaultTokenName(), OperatingSystemName());
         }
 
         var file = Load();
         return new MachineInfo(file.Id, file.Name, OperatingSystemName());
     }
+
+    // A token signed in here names the machine after its host, as a browser sign-in does: "council-2" read as someone else's
+    // machine (council wave 4). A token in PROTOSTAR_TOKEN keeps the token's name, since a container's host name is new
+    // every run, and the token's machine is the same one each time.
+    private string DefaultTokenName() =>
+        (_environment.IsSet ? _tokens.Current?.Name : Environment.MachineName) is { Length: > 0 } name ? name : _tokens.Current?.Name ?? "this machine";
 
     /// <inheritdoc />
     public bool IsRegisteredWith(Uri registry) => TokenInUse

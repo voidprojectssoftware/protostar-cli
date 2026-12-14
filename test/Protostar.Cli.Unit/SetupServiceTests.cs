@@ -43,8 +43,9 @@ public sealed class SetupServiceTests
     private Protostar.Cli.Sync.PullAnswer _offerAnswer = Protostar.Cli.Sync.PullAnswer.Declined;
     private readonly List<string> _offered = [];
     private readonly FakeNewItems _newItems = new();
-    private bool _newAnswer = true;
-    private int _askedNew;
+    private bool _planAnswer = true;
+    private readonly List<(SetupPlan Plan, bool Ask)> _plans = [];
+    private readonly FakePlanner _planner = new();
     private readonly List<string> _calls = [];
     private readonly List<SetupStepResult> _reported = [];
     private bool _answer;
@@ -52,7 +53,7 @@ public sealed class SetupServiceTests
 
     public SetupServiceTests()
     {
-        _signIn.Calls = _hooks.Calls = _push.Calls = _skills.Calls = _memory.Calls = _sessions.Calls = _agentPush.Calls = _agentPull.Calls = _mcp.Calls = _calls;
+        _planner.Calls = _signIn.Calls = _hooks.Calls = _push.Calls = _skills.Calls = _memory.Calls = _sessions.Calls = _agentPush.Calls = _agentPull.Calls = _mcp.Calls = _calls;
     }
 
     [Fact]
@@ -1275,7 +1276,7 @@ public sealed class SetupServiceTests
         var step = result.Steps.Single(s => s.Step == SetupStep.Configuration);
         Assert.Equal(SetupOutcome.Done, step.Outcome);
         var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
-        Assert.Contains("Applied old-laptop's setup here, version 3: 1 added.", text);
+        Assert.Contains("Applied old-laptop's settings here, version 3: 1 added.", text);
         Assert.DoesNotContain("other machine's setup", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
     }
 
@@ -1310,8 +1311,9 @@ public sealed class SetupServiceTests
         Assert.Equal(["configs others", "configs push"], _configuration.Calls);
         Assert.Empty(_offered);
         var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
-        Assert.Contains("only when you say yes on a terminal", text);
+        Assert.Contains("only when you name it with --settings-from", text);
         Assert.Contains("protostar configs pull --machine old-laptop", text);
+        Assert.Contains("protostar setup --settings-from old-laptop", text);
     }
 
     [Fact]
@@ -1444,19 +1446,178 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
-    public async Task Setup_asks_about_new_items_only_on_a_terminal_without_yes()
+    public async Task Setup_puts_new_items_in_its_plan_and_asks_about_them_with_it()
     {
         _signIn.Verification = SessionVerification.Verified;
         _newItems.Items.Add(new NewItem(ClusterItemKind.Skill, "sofia-sql-style", null, null, "council-5"));
 
-        await Run(yes: false, canAsk: false);
-        await Run(yes: true, canAsk: true);
-        Assert.Equal(0, _askedNew);
+        var result = await Run(yes: false, canAsk: true);
 
-        _newAnswer = false;
-        var asked = await Run(yes: false, canAsk: true);
-        Assert.Equal(1, _askedNew);
-        Assert.Contains("1 new item from other machines, as you chose", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(asked)));
+        Assert.Equal([true], _plans.Select(p => p.Ask));
+        Assert.Equal("sofia-sql-style", Assert.Single(result.Plan!.New).Name);
+        Assert.DoesNotContain("as you chose", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
+    }
+
+    // cli#336: setup shows what it is about to write before it writes anything, and asks once on a terminal without --yes.
+
+    [Fact]
+    public async Task On_a_terminal_setup_shows_its_plan_and_asks_before_it_writes_anything()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+
+        await Run(yes: false, canAsk: true);
+
+        var (plan, ask) = Assert.Single(_plans);
+        Assert.True(ask);
+        Assert.Equal(["/harness/settings.json"], plan.Hooks);
+        Assert.True(_calls.IndexOf("plan") < _calls.IndexOf("hooks"), string.Join(", ", _calls));
+        Assert.True(_calls.IndexOf("hooks dry-run") < _calls.IndexOf("plan"), string.Join(", ", _calls));
+    }
+
+    [Fact]
+    public async Task A_no_to_the_plan_writes_nothing_after_the_sign_in()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _planAnswer = false;
+
+        var result = await Run(yes: false, canAsk: true, settingsFrom: "old-laptop");
+
+        Assert.True(result.Declined);
+        Assert.Equal([SetupStep.SignIn], result.Steps.Select(s => s.Step));
+        Assert.DoesNotContain("hooks", _calls);
+        Assert.DoesNotContain("pull", _calls);
+        Assert.DoesNotContain("memories pull", _calls);
+        Assert.Empty(_configuration.Plans.Applied);
+        Assert.DoesNotContain("configs push", _configuration.Calls);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task With_yes_or_without_a_terminal_the_plan_is_printed_and_not_asked(bool yes, bool canAsk)
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _planAnswer = false;
+
+        var result = await Run(yes, canAsk);
+
+        Assert.Equal([false], _plans.Select(p => p.Ask));
+        Assert.False(result.Declined);
+        Assert.Contains("hooks", _calls);
+    }
+
+    [Fact]
+    public async Task A_plan_that_writes_nothing_is_not_asked_about()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _hooks.Change = HookChange.Unchanged;
+
+        await Run(yes: false, canAsk: true);
+
+        Assert.Equal([false], _plans.Select(p => p.Ask));
+        Assert.True(_plans[0].Plan.IsEmpty);
+    }
+
+    [Fact]
+    public async Task The_plan_counts_what_comes_down_by_folder_from_the_planner()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _planner.Writes.Add(new PlannedWrite(PlannedKind.Skill, "/harness/skills", null, 5, 0));
+        _planner.Writes.Add(new PlannedWrite(PlannedKind.Skill, "/repos/acme-web/.claude/skills", "acme-web", 1, 0));
+
+        var result = await Run(yes: true);
+
+        Assert.Equal(2, result.Plan!.Writes.Count);
+        var text = string.Join('\n', SetupPresenter.PlanView(result.Plan, yes: true).Lines(decorated: false, glyphs: false));
+        Assert.Contains("Here is what setup will change on this machine.", text);
+        Assert.Matches(@"\n  From the registry\n    5 skills +/harness/skills\n", text);
+        Assert.Matches(@"\n  Into your checkout of acme-web\n    1 project skill +/repos/acme-web/.claude/skills\n", text);
+        Assert.Matches(@"\n  Capture hooks\n    added to +/harness/settings.json\n", text);
+        Assert.Contains("--settings-from NAME", text);
+    }
+
+    // cli#336, S1: --settings-from brings another machine's settings in the same run.
+
+    [Fact]
+    public async Task Settings_from_with_yes_and_no_terminal_are_in_the_plan_and_applied()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+        _configuration.Plans.Entries.Add(("env/NOTES", Protostar.Cli.Configurations.ApplyStep.Add, true));
+
+        var result = await Run(yes: true, canAsk: false, settingsFrom: "old-laptop");
+
+        Assert.Equal("old-laptop", result.Plan!.Settings!.Machine);
+        var plan = string.Join('\n', SetupPresenter.PlanView(result.Plan, yes: true).Lines(decorated: false, glyphs: false));
+        Assert.Contains("Settings from old-laptop (configuration, version 3)", plan);
+        Assert.Contains("Settings from old-laptop: To add", plan);
+        Assert.Contains("settings/model", plan);
+        Assert.Contains("tied to old-laptop", plan);
+        var (keys, flagged, force) = Assert.Single(_configuration.Plans.Applied);
+        Assert.Equal(["settings/model", "env/NOTES"], keys);
+        Assert.True(flagged);
+        Assert.False(force);
+        Assert.True(_configuration.Calls.IndexOf("configs apply") < _configuration.Calls.IndexOf("configs push"));
+        Assert.Equal(SetupOutcome.Done, result.Steps.Single(s => s.Step == SetupStep.Configuration).Outcome);
+        Assert.Contains("Applied old-laptop's settings here, version 3: 2 added.", StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.Empty(_offered);
+    }
+
+    [Fact]
+    public async Task Settings_from_on_a_terminal_are_written_on_a_yes_to_the_plan_with_no_second_question()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+
+        var result = await Run(yes: false, canAsk: true, settingsFrom: "old-laptop");
+
+        Assert.Equal([true], _plans.Select(p => p.Ask));
+        Assert.Empty(_offered);
+        Assert.Single(_configuration.Plans.Applied);
+        Assert.Equal(SetupOutcome.Done, result.Steps.Single(s => s.Step == SetupStep.Configuration).Outcome);
+    }
+
+    [Fact]
+    public async Task Settings_from_without_yes_or_a_terminal_are_shown_and_not_written()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+
+        var result = await Run(yes: false, canAsk: false, settingsFrom: "old-laptop");
+
+        Assert.Empty(_configuration.Plans.Applied);
+        Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoTerminal), Outcome(result, SetupStep.Configuration));
+        Assert.Contains("old-laptop's settings were not applied: there is no terminal to ask on, and --yes was not given.", StepText(SetupStep.Configuration, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task Settings_from_a_machine_the_registry_cannot_compare_fail_the_configuration_step()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.Plans.Refusal = new ConfigRefusal("not-found", "There is no machine named old-lapto.");
+
+        var result = await Run(yes: true, settingsFrom: "old-lapto");
+
+        Assert.Equal(SetupOutcome.Failed, result.Steps.Single(s => s.Step == SetupStep.Configuration).Outcome);
+        Assert.Contains("Could not compare old-lapto's settings with this machine: There is no machine named old-lapto.", StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Setup_piped_without_settings_from_applies_no_settings_and_its_last_line_names_the_flag()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+
+        var result = await Run(yes: true, canAsk: false);
+
+        Assert.Empty(_configuration.Plans.Applied);
+        Assert.Null(result.Plan!.Settings);
+        Assert.Contains("1 other machine's setup in the registry, not applied here (`--settings-from NAME` brings a machine's)",
+            Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
     }
 
     [Fact]
@@ -1535,16 +1696,18 @@ public sealed class SetupServiceTests
     }
 
     private async Task<SetupResult> Run(
-        bool yes, bool canAsk = false, string? projectStart = null, string? token = null, string[]? projects = null, string? machineName = null)
+        bool yes, bool canAsk = false, string? projectStart = null, string? token = null, string[]? projects = null, string? machineName = null, string? settingsFrom = null)
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration, _machine, _newItems);
+        _plans.Clear();
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration, _machine, _newItems, planner: _planner);
         var request = new SetupRequest(Registry, "/harness", new SignInOptions("dev", true, TimeSpan.FromMinutes(5)), yes, canAsk, projectStart)
         {
             Token = token,
             Projects = projects ?? [],
             MachineName = machineName,
+            SettingsFrom = settingsFrom,
         };
         return await service.RunAsync(request, Interaction(), CancellationToken.None);
     }
@@ -1566,12 +1729,24 @@ public sealed class SetupServiceTests
             _offered.Add(plan.Source.Name);
             return _offerAnswer;
         },
-        ConfirmNew = _ =>
+        ShowPlan = (plan, ask) =>
         {
-            _askedNew++;
-            return _newAnswer;
+            _plans.Add((plan, ask));
+            return !ask || _planAnswer;
         },
     };
+
+    private sealed class FakePlanner : ISetupPlanner
+    {
+        public List<string> Calls { get; set; } = [];
+        public List<PlannedWrite> Writes { get; } = [];
+
+        public Task<IReadOnlyList<PlannedWrite>> PlanAsync(SyncScope scope, CancellationToken cancellationToken)
+        {
+            Calls.Add("plan");
+            return Task.FromResult<IReadOnlyList<PlannedWrite>>([.. Writes]);
+        }
+    }
 
     private sealed class FakeNewItems : INewItemFinder
     {
@@ -1657,7 +1832,7 @@ public sealed class SetupServiceTests
 
         public HookRunResult Install(HookInstallOptions opts, HarnessSelector? select = null)
         {
-            Calls.Add("hooks");
+            Calls.Add(opts.DryRun ? "hooks dry-run" : "hooks");
             return NoHarness
                 ? HookRunResult.Nothing
                 : new HookRunResult(HookRunFailure.None, null, [new HookApplyResult(Harness, new HookChangeSet(Change, "/harness/settings.json", "hooks"), null)]);

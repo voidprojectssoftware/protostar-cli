@@ -34,7 +34,7 @@ internal static class SignInPresenter
     /// <summary>Renders a sign-in with an access token and returns the exit code (0 when signed in, otherwise 1).</summary>
     /// <remarks>Never prints the token: a refused value is not quoted back, and the problem comes from <see cref="IAccessTokenCheck"/>, which never quotes one.</remarks>
     /// <param name="result">The sign-in.</param>
-    /// <param name="machineName">The name <c>--machine-name</c> gave this machine; <c>null</c> keeps the token's.</param>
+    /// <param name="machineName">This machine's name in the registry: the host's, or the one <c>--machine-name</c> gave it; <c>null</c> names the token's.</param>
     public static int RenderTokenSignIn(SignInResult result, string? machineName = null)
     {
         var authority = Markup.Escape(Authority(result.Registry));
@@ -57,7 +57,7 @@ internal static class SignInPresenter
         var token = result.Token!;
         var who = result.Login is { Length: > 0 } login ? $" as [{Theme.Accent}]{Markup.Escape(login)}[/]" : string.Empty;
         AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed in[/] to [{Theme.Muted}]{authority}[/]{who} with the {Markup.Escape(AccessTokenPresenter.Describe(token))}.");
-        AnsiConsole.MarkupLine($"[{Theme.Muted}]This machine is '{Markup.Escape(machineName ?? token.Name)}' in the registry, as is everything else that uses the token.{(token.ReadOnly ? " " + AccessTokenPresenter.ReadOnly : "")}[/]");
+        AnsiConsole.MarkupLine($"[{Theme.Muted}]This machine is '{Markup.Escape(machineName ?? token.Name)}' in the registry. `protostar machines rename` changes it.{(token.ReadOnly ? " " + AccessTokenPresenter.ReadOnly : "")}[/]");
         return 0;
     }
 

@@ -97,10 +97,6 @@ internal sealed record SetupInteraction(
 
     /// <summary>Shows what another machine's setup would change here and asks whether to apply it, no by default; only called on a terminal without <c>--yes</c>.</summary>
     public Func<PullPlan, PullAnswer> OfferSetup { get; init; } = _ => PullAnswer.Declined;
-
-    /// <summary>Asks once whether to install what another machine added since this machine last synced; only called on a terminal without <c>--yes</c>.</summary>
-    /// <remarks><c>null</c> installs them without asking, as a run with no terminal does (cli#307).</remarks>
-    public Func<IReadOnlyList<NewItem>, bool>? ConfirmNew { get; init; }
 }
 
 /// <summary>What setup did with another machine's setup it offered to apply here (cli#307).</summary>

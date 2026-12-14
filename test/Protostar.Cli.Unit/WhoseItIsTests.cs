@@ -193,7 +193,10 @@ public sealed class WhoseItIsTests
             answer = Sync.SyncPresenter.AskNew([new Sync.NewItem(ClusterItemKind.Skill, "sofia-sql-style", null, null, "sofia-laptop")]);
 
         Assert.False(answer);
-        Assert.Contains("Install skill sofia-sql-style (from sofia-laptop) here?", output.ToString());
+        var text = output.ToString();
+        Assert.Contains("Another machine added 1 item since this machine last synced.", text);
+        Assert.Matches(@"\n    skill sofia-sql-style +from sofia-laptop\n", text);
+        Assert.Contains("Install it here?", text);
     }
 
     [Fact]
@@ -215,35 +218,11 @@ public sealed class WhoseItIsTests
         }
 
         var text = output.ToString();
-        Assert.Contains("skill sofia-sql-style (from sofia-laptop)", text);
-        Assert.Contains("agent money-math (from unregistered machine d6921baa)", text);
+        Assert.Contains("Your other machines added 2 items since this machine last synced.", text);
+        Assert.Matches(@"skill sofia-sql-style +from sofia-laptop", text);
+        Assert.Matches(@"agent money-math +from unregistered machine d6921baa", text);
         Assert.Contains(MachineLabels.UnregisteredNote, text);
         Assert.Contains("Install these 2 here?", text);
-    }
-
-    // A console whose keyboard gives one key, then Enter, so a prompt can be answered in a test.
-    private sealed class Answering : IAnsiConsole, IAnsiConsoleInput
-    {
-        private readonly IAnsiConsole _inner;
-        private readonly Queue<ConsoleKeyInfo> _keys;
-
-        public Answering(IAnsiConsole inner, char key)
-        {
-            _inner = inner;
-            _keys = new Queue<ConsoleKeyInfo>([new ConsoleKeyInfo(key, (ConsoleKey)char.ToUpperInvariant(key), false, false, false), new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false)]);
-        }
-
-        public Profile Profile => _inner.Profile;
-        public IAnsiConsoleCursor Cursor => _inner.Cursor;
-        public IAnsiConsoleInput Input => this;
-        public IExclusivityMode ExclusivityMode => _inner.ExclusivityMode;
-        public Spectre.Console.Rendering.RenderPipeline Pipeline => _inner.Pipeline;
-        public void Clear(bool home) => _inner.Clear(home);
-        public void Write(Spectre.Console.Rendering.IRenderable renderable) => _inner.Write(renderable);
-        public void WriteAnsi(Action<AnsiWriter> action) => _inner.WriteAnsi(action);
-        public bool IsKeyAvailable() => _keys.Count > 0;
-        public ConsoleKeyInfo? ReadKey(bool intercept) => _keys.Count > 0 ? _keys.Dequeue() : null;
-        public Task<ConsoleKeyInfo?> ReadKeyAsync(bool intercept, CancellationToken cancellationToken) => Task.FromResult(ReadKey(intercept));
     }
 
     private static string Render(int width, Func<int> render)
