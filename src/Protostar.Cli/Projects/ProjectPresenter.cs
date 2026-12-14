@@ -144,7 +144,7 @@ internal static class ProjectPresenter
         if (change.MergedMemory.Count > 0)
             RenderMergedMemory(change.MergedMemory, change.Project.Name);
         if (change.Outcome == "unlinked")
-            AnsiConsole.MarkupLine($"[{Theme.Muted}]Memory stays where the link put it: an unlink moves none back. This folder's next memory push goes to {Markup.Escape(change.Project.Name)}.[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Memory stays where the link put it. This folder's next memory push goes to {Markup.Escape(change.Project.Name)}.[/]");
 
         if (result.LeftSkills is { } left)
             RenderLeftSkills(left, result.LeftFrom ?? "the earlier project", change.Project.Name);
@@ -157,11 +157,10 @@ internal static class ProjectPresenter
     private static void RenderMergedMemory(IReadOnlyList<LinkedMemoryFile> merged, string project)
     {
         var (files, them) = merged.Count == 1 ? ("This file was", "it") : ("These files were", "them");
-        AnsiConsole.MarkupLine($"{files} already in {Markup.Escape(project)}, so each now keeps both folders' versions in one file. The live " +
-            "content is the copy changed last; every machine's next pull gets the other as a parallel edit (a conflict copy, or for " +
-            "MEMORY.md a line merge), so nothing is lost.");
-        Theme.Line($"  The text was not merged. Tidy {them} by hand ({Markup.Escape("`protostar memories edit <path>`")}), and move a note that " +
-            $"belongs elsewhere with {Markup.Escape("`protostar memories move <id> --to <project>`")}.");
+        AnsiConsole.MarkupLine($"{files} already in {Markup.Escape(project)}. Each now keeps both folders' versions in one file, so nothing is lost. " +
+            "The copy changed last is the live content. Other machines get the other copy on their next pull, beside the file or merged into MEMORY.md.");
+        Theme.Line($"  The text was not merged. Tidy {them} with {Markup.Escape("`protostar memories edit <path>`")}.");
+        Theme.Line($"  A note that belongs elsewhere moves with {Markup.Escape("`protostar memories move <id> --to <project>`")}.");
         foreach (var file in merged)
             Theme.Line($"  [{Theme.Muted}]{Markup.Escape(file.Path)}  {file.Id}[/]");
     }

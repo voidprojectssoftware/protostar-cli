@@ -2295,11 +2295,12 @@ Linked this folder to protostar. Its sessions moved with it.
 ...
 Memory moved   ports.md
 Memory merged  MEMORY.md
-This file was already in protostar, so each now keeps both folders' versions in
-one file. The live content is the copy changed last; every machine's next pull
-gets the other as a parallel edit (a conflict copy, or for MEMORY.md a line
-merge), so nothing is lost.
-  The text was not merged. Tidy it by hand (`protostar memories edit <path>`), and move a note that belongs elsewhere with `protostar memories move <id> --to <project>`.
+This file was already in protostar. Each now keeps both folders' versions in one
+file, so nothing is lost. The copy changed last is the live content. Other
+machines get the other copy on their next pull, beside the file or merged into
+MEMORY.md.
+  The text was not merged. Tidy it with `protostar memories edit <path>`.
+  A note that belongs elsewhere moves with `protostar memories move <id> --to <project>`.
   MEMORY.md  f4948280-30a0-4716-a614-bcb2140cbdea
 ```
 
