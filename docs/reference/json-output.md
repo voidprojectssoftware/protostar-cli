@@ -5,7 +5,7 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar skills list`, `show` and `push`, `protostar agents list`, `show` and `push`, `protostar memories list`, `show` and `push`, `protostar clusters list` and `show`,
+The `protostar sessions` commands, `protostar skills list`, `show` and `push`, `protostar agents list`, `show` and `push`, `protostar memories list`, `show` and `push`, `protostar clusters list` and `show`, `protostar machines`,
 `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update` and `protostar changelog` take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
@@ -27,6 +27,7 @@ codes. The output without `--json` is unchanged.
 | `protostar memories show` | One JSON object, the [memory file](#memory-show). |
 | `protostar clusters list` | One JSON array of [cluster records](#cluster-list-and-cluster-show). |
 | `protostar clusters show` | One JSON object, the [cluster](#cluster-list-and-cluster-show). |
+| `protostar machines` | One JSON array of [machine records](#machines). |
 | `protostar search` | One JSON array of [search hits](#search). |
 | `protostar skills push` | One JSON array of [skill push records](#skills-push-and-agents-push). |
 | `protostar agents push` | One JSON array of [agent push records](#skills-push-and-agents-push). |
@@ -427,6 +428,23 @@ machine's file as it is.
 | `createdAt` | time | When it was created. |
 | `skills`, `agents` | array | The personal skills and personal agents in it: `id` and current `name` for each. |
 | `projects` | array | The projects in it, in the same form. Each brings its own skills, agents and memory, which are not listed here. |
+
+## `machines`
+
+One record per machine that registered with the registry, most recently seen first:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string (UUID) | The machine, as `sessions list --machine` takes it. |
+| `name`, `operatingSystem` | string | As the machine registered itself. |
+| `registeredAt`, `lastSeenAt` | time | When it first registered, and when it last registered or sent anything. |
+| `thisMachine` | boolean | Whether it is the machine the command ran on. |
+| `sessions` | object | `count`, the sessions the registry holds from it (at most 200), `more` (`true` when there are at least 200) and `lastActivityAt`, the newest one's, when it has any. |
+| `snapshot` | object | Its setup snapshot: `version`, `entries` and `pushedAt`. Left out when it has none. |
+| `memory` | object | `files`, the memory files it holds a copy of, and `projects`, how many projects they are in. |
+
+A part the registry does not offer, or did not answer, is left out, so a missing `sessions` or `memory` means unknown,
+not none; a registry without `config-snapshots` leaves `snapshot` out on every machine.
 
 ## `configs list` and `configs show` {#config-list-and-config-show}
 

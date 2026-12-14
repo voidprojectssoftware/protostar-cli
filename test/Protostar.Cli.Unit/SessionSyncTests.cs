@@ -1411,6 +1411,9 @@ public sealed class SessionSyncServiceTests : IDisposable
         public Task<ApiResult<bool>> DeleteSkillAsync(Uri registry, string accessToken, string name, Guid? projectId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<ApiResult<IReadOnlyList<RemoteMachine>>> ListMachinesAsync(Uri registry, string accessToken, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<ApiResult<bool>> RegisterMachineAsync(Uri registry, string accessToken, Guid id, string name, string operatingSystem, CancellationToken cancellationToken)
         {
             Calls++;

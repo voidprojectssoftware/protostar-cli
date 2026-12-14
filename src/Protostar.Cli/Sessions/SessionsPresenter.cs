@@ -236,11 +236,14 @@ internal static class SessionsPresenter
         var total = result.Transcripts.Count;
         var lastSync = result.Transcripts.Max(t => t.LastSyncedAt);
         var sessions = result.Transcripts.Count(t => t.Transcript.Kind == TranscriptKind.Session);
-        var summary = $"{Count(total, "transcript")} on this machine ({Count(sessions, "session")}, {Count(total - sessions, "subagent")}). " +
-            (pending.Count == 0
-                ? $"[{Theme.Ok}]All backed up.[/]"
-                : $"[{Theme.Warn}]{pending.Count} pending, {Bytes(pending.Sum(t => t.BytesPending))} not uploaded yet.[/]") +
-            (lastSync is { } last ? $" Last backup: {Markup.Escape(Ago(last))}." : " Never backed up.");
+        // "Never backed up" only sits beside something waiting to be: next to "All backed up" it contradicts it.
+        var summary = total == 0
+            ? "Nothing to back up on this machine yet."
+            : $"{Count(total, "transcript")} on this machine ({Count(sessions, "session")}, {Count(total - sessions, "subagent")}). " +
+              (pending.Count == 0
+                  ? $"[{Theme.Ok}]All backed up.[/]"
+                  : $"[{Theme.Warn}]{pending.Count} pending, {Bytes(pending.Sum(t => t.BytesPending))} not uploaded yet.[/]") +
+              (lastSync is { } last ? $" Last backup: {Markup.Escape(Ago(last))}." : pending.Count > 0 ? " Never backed up." : "");
         AnsiConsole.MarkupLine(summary);
         if (VerifySummary(result.Transcripts.Select(t => t.Verified)) is { } verifiedLine)
             AnsiConsole.MarkupLine(verifiedLine);

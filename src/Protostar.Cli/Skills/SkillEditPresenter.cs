@@ -134,7 +134,8 @@ internal static class SkillEditPresenter
     }
 
     /// <summary>Prints what a create did and returns the exit code: 0 when the skill is written and backed up.</summary>
-    public static int RenderCreate(SkillCreateResult result, IHarnessCatalog catalog, string? draft)
+    /// <param name="record">Takes the push's capture record when it worked (<see cref="Capture.CapturePresenter.RecordSettled(SkillPushRunResult, Action{Capture.CaptureRecord})"/>).</param>
+    public static int RenderCreate(SkillCreateResult result, IHarnessCatalog catalog, string? draft, Action<Capture.CaptureRecord> record)
     {
         var name = result.Check.Request.Name;
         if (!result.Written)
@@ -150,6 +151,7 @@ internal static class SkillEditPresenter
 
         Theme.Line($"Wrote [{Theme.Accent}]{Markup.Escape(name)}[/] to [{Theme.Muted}]{Markup.Escape(result.Check.Path!)}[/].");
         var push = result.Push!;
+        Capture.CapturePresenter.RecordSettled(push, record);
         var entry = push.Entries.FirstOrDefault();
         if (SkillPushPresenter.FailureMessage(push, catalog) is { } failure || entry is null || !entry.Outcome.Succeeded)
         {

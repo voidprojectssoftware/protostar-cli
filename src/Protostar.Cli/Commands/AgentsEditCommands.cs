@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
@@ -122,7 +123,7 @@ internal sealed class AgentsCreateCommand : AsyncCommand<AgentsCreateCommand.Set
         }
 
         var result = await Waiting.ForAsync($"Backing up the agent to {Waiting.Registry(settings.Registry)}", () => _edits.CreateAsync(check, content, cancellation));
-        return AgentEditPresenter.RenderCreate(result, _catalog, draft);
+        return AgentEditPresenter.RenderCreate(result, _catalog, draft, CaptureRecords.Append);
     }
 }
 

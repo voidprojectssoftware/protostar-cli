@@ -54,6 +54,8 @@ internal static class SyncStatusPresenter
         {
             AnsiConsole.MarkupLine(Theme.Done + (status.Token is { ReadOnly: true }
                 ? $"[{Theme.Ok}]This machine can pull.[/] Its access token is read-only, so nothing is backed up from here."
+                : WithoutHooks(status)
+                ? $"[{Theme.Ok}]Nothing needs attention.[/] Without capture hooks, this machine backs up when you run `protostar sync`."
                 : $"[{Theme.Ok}]This machine is syncing.[/]"));
             return 0;
         }
@@ -100,6 +102,7 @@ internal static class SyncStatusPresenter
                 : null,
         }),
         ["hooks"] = Node(status.Hooks.Select(h => new { harness = h.Harness, settingsPath = h.SettingsPath, installed = h.Installed, error = h.Error })),
+        ["hooksChosen"] = status.HooksChosen,
         ["backups"] = Node(status.Backups.Select(b => new
         {
             kind = b.Kind,
@@ -164,8 +167,12 @@ internal static class SyncStatusPresenter
             h.Error is not null ? $"{Markup.Escape(h.Harness)}: [{Theme.Fail}]settings unreadable[/] [{Theme.Muted}]({Markup.Escape(h.Error)})[/]"
             : !h.Installed && status.Token is { ReadOnly: true } ? $"{Markup.Escape(h.Harness)}: not installed [{Theme.Muted}](not needed with a read-only access token)[/]"
             : h.Installed ? $"{Markup.Escape(h.Harness)}: [{Theme.Ok}]installed[/] [{Theme.Muted}]({Markup.Escape(h.SettingsPath)})[/]"
+            : !status.HooksChosen ? $"{Markup.Escape(h.Harness)}: not installed [{Theme.Muted}](optional: `protostar install-hooks` backs up as you work)[/]"
             : $"{Markup.Escape(h.Harness)}: [{Theme.Fail}]not installed[/] [{Theme.Muted}]({Markup.Escape(h.SettingsPath)})[/]"));
     }
+
+    // Hooks the user never took on, on a machine that could back up: not a problem, but worth saying where things stand.
+    private static bool WithoutHooks(SyncStatus status) => !status.HooksChosen && status.Hooks.Any(h => !h.Installed);
 
     private static string Name(CaptureKind kind) => kind switch
     {
@@ -181,7 +188,7 @@ internal static class SyncStatusPresenter
         // A note is news, not a problem: it sits under the row whether or not later backups failed.
         var note = backup.LastNoteAt is { } noted ? $"\n[{Theme.Muted}]Note from {When(noted)}:[/] {Markup.Escape(backup.LastNote!)}" : "";
         if (!backup.Failing)
-            return (backup.LastSuccessAt is { } ok ? $"[{Theme.Ok}]last backed up {When(ok)}[/]" : "no background backup recorded yet") + note;
+            return (backup.LastSuccessAt is { } ok ? $"[{Theme.Ok}]last backed up {When(ok)}[/]" : "no backup recorded yet") + note;
         var failures = SessionsPresenter.Count(backup.FailuresSinceSuccess, "failure");
         var since = backup.LastSuccessAt is { } last ? $"since the last backup {When(last)}" : "and no backup recorded";
         return $"[{Theme.Fail}]{failures}[/] {since}; newest {When(backup.LastFailureAt!.Value)}: " +

@@ -2106,6 +2106,9 @@ public sealed class MemorySyncTests : IDisposable
             return Task.FromResult<RegistryMeta?>(new RegistryMeta { ApiMajors = [1], Capabilities = Capabilities });
         }
 
+        public Task<ApiResult<IReadOnlyList<RemoteMachine>>> ListMachinesAsync(Uri registry, string accessToken, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<ApiResult<bool>> RegisterMachineAsync(Uri registry, string accessToken, Guid id, string name, string operatingSystem, CancellationToken cancellationToken)
         {
             Calls++;

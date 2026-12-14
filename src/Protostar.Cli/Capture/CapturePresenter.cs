@@ -66,24 +66,38 @@ internal static class CapturePresenter
             return null;
 
         var registry = push.Registry?.GetLeftPart(UriPartial.Authority);
-        var reason = push.Failure switch
-        {
-            SkillPushRunFailure.None => push.Entries.Any(e => e.Outcome.Status is SkillPushStatus.Failed) ? CaptureFailure.Other
-                : push.Entries.Any(e => e.Outcome.Status is SkillPushStatus.Refused or SkillPushStatus.Conflict or SkillPushStatus.Stale or SkillPushStatus.Removed)
-                    ? CaptureFailure.Refused
-                    : (CaptureFailure?)null,
-            SkillPushRunFailure.NotLoggedIn => CaptureFailure.NotSignedIn,
-            SkillPushRunFailure.SessionExpired => CaptureFailure.SessionExpired,
-            SkillPushRunFailure.RegistryUnreachable => CaptureFailure.RegistryUnreachable,
-            SkillPushRunFailure.Incompatible => CaptureFailure.Incompatible,
-            SkillPushRunFailure.NoCluster => CaptureFailure.NoCluster,
-            _ => CaptureFailure.Other,
-        };
-        return reason is null
-            ? new CaptureRecord(now, CaptureKind.Skills, true, registry, push.Entries.Count,
-                Note: push.Entries.Any(e => e.Outcome is { Status: SkillPushStatus.Created, LeftProject: not null } or { Status: SkillPushStatus.OffDefaultBranch }) ? ErrorText(line) : null)
-            : new CaptureRecord(now, CaptureKind.Skills, false, registry, push.Entries.Count, Reason: reason, Error: ErrorText(line));
+        return FailureOf(push) is { } reason
+            ? new CaptureRecord(now, CaptureKind.Skills, false, registry, push.Entries.Count, Reason: reason, Error: ErrorText(line))
+            : new CaptureRecord(now, CaptureKind.Skills, true, registry, push.Entries.Count,
+                Note: push.Entries.Any(e => e.Outcome is { Status: SkillPushStatus.Created, LeftProject: not null } or { Status: SkillPushStatus.OffDefaultBranch }) ? ErrorText(line) : null);
     }
+
+    /// <summary>Records a skill push the user ran (<c>skills push</c>, <c>skills create</c>) when it left nothing failed, so <c>status</c> sees it.</summary>
+    /// <remarks>
+    /// Without it, <c>status</c> said no skill backup was recorded right after <c>skills create</c> backed one up (cli#259), as
+    /// agents once did (cli#143). As for agents, a run that did not work records nothing: the hook's records report failures.
+    /// What the push said is on the screen, so the record carries no note.
+    /// </remarks>
+    public static void RecordSettled(SkillPushRunResult result, Action<CaptureRecord> record)
+    {
+        if (result.Entries.Count > 0 && FailureOf(result) is null)
+            record(new CaptureRecord(DateTimeOffset.UtcNow, CaptureKind.Skills, true, result.Registry?.GetLeftPart(UriPartial.Authority), result.Entries.Count));
+    }
+
+    // Why a skill push counts as a failed backup; null when it does not.
+    private static CaptureFailure? FailureOf(SkillPushRunResult push) => push.Failure switch
+    {
+        SkillPushRunFailure.None => push.Entries.Any(e => e.Outcome.Status is SkillPushStatus.Failed) ? CaptureFailure.Other
+            : push.Entries.Any(e => e.Outcome.Status is SkillPushStatus.Refused or SkillPushStatus.Conflict or SkillPushStatus.Stale or SkillPushStatus.Removed)
+                ? CaptureFailure.Refused
+                : null,
+        SkillPushRunFailure.NotLoggedIn => CaptureFailure.NotSignedIn,
+        SkillPushRunFailure.SessionExpired => CaptureFailure.SessionExpired,
+        SkillPushRunFailure.RegistryUnreachable => CaptureFailure.RegistryUnreachable,
+        SkillPushRunFailure.Incompatible => CaptureFailure.Incompatible,
+        SkillPushRunFailure.NoCluster => CaptureFailure.NoCluster,
+        _ => CaptureFailure.Other,
+    };
 
     // The human line without its "protostar capture (Event): " prefix, so status can quote it as the error or note.
     private static string ErrorText(string line) => line[(line.IndexOf(": ", StringComparison.Ordinal) + 2)..];

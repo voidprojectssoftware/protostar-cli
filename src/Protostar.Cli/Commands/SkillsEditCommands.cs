@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
@@ -124,7 +125,7 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         }
 
         var result = await Waiting.ForAsync($"Backing up the skill to {Waiting.Registry(settings.Registry)}", () => _edits.CreateAsync(check, manifest, cancellation));
-        return SkillEditPresenter.RenderCreate(result, _catalog, draft);
+        return SkillEditPresenter.RenderCreate(result, _catalog, draft, CaptureRecords.Append);
     }
 }
 

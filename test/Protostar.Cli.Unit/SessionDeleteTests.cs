@@ -168,6 +168,9 @@ public sealed class SessionDeleteTests : IDisposable
             return Task.FromResult(ApiResult<bool>.Success(true));
         }
 
+        public Task<ApiResult<IReadOnlyList<RemoteMachine>>> ListMachinesAsync(Uri registry, string accessToken, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<ApiResult<bool>> RegisterMachineAsync(Uri registry, string accessToken, Guid id, string name, string operatingSystem, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

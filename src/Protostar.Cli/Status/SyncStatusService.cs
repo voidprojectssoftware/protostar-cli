@@ -148,6 +148,15 @@ internal sealed record SyncStatus(
     /// <summary>The cluster this machine keeps to; <c>null</c> when it syncs everything.</summary>
     public ClusterStanding? Cluster { get; init; }
 
+    /// <summary>Whether this machine took capture hooks on: they are in a harness now, or a hook has backed something up here.</summary>
+    /// <remarks>
+    /// Hooks are a choice (<c>setup</c> or <c>install-hooks</c> makes it), so a machine that never made it, signed in with
+    /// <c>auth login</c> alone, is told how to get them but does not need attention for want of them (cli#259). One whose hooks
+    /// have run is one that chose them, so their going missing later is a problem. Only a hook writes a sessions, memory or
+    /// setup record; skill and agent records also come from pushes the user ran.
+    /// </remarks>
+    public bool HooksChosen { get; init; }
+
     /// <summary>What needs attention; empty when this machine is syncing.</summary>
     /// <remarks>Pending bytes alone are not a problem: a live session always has some until its next push.</remarks>
     public IReadOnlyList<SyncProblem> Problems
@@ -171,7 +180,7 @@ internal sealed record SyncStatus(
                 return problems;
             if (Hooks.Count == 0)
                 problems.Add(SyncProblem.NoHarness);
-            else if (Hooks.Any(h => !h.Installed))
+            else if (HooksChosen && Hooks.Any(h => !h.Installed))
                 problems.Add(SyncProblem.HooksMissing);
             // Failures for want of the cluster are that one problem, not one for each kind.
             foreach (var backup in Backups.Where(b => b.Failing && !(b.LastReason == CaptureFailure.NoCluster && Cluster is { Problem: not null })))
@@ -261,7 +270,8 @@ internal sealed class SyncStatusService : ISyncStatusService
 
         var authority = registry.GetLeftPart(UriPartial.Authority);
         var cluster = await ClusterAsync(registry, ask: signIn == SignInState.SignedIn, cancellationToken);
-        var records = _records()
+        var everyRecord = _records();
+        var records = everyRecord
             .Where(r => (r.Registry is null || string.Equals(r.Registry, authority, StringComparison.OrdinalIgnoreCase)) && !Settled(r, cluster))
             .ToList();
         var backups = Enum.GetValues<CaptureKind>().Select(kind => Summarize(kind, records.Where(r => r.Kind == kind).ToList())).ToList();
@@ -278,6 +288,7 @@ internal sealed class SyncStatusService : ISyncStatusService
             TokenProblem = check?.Problem,
             SignInProblem = unreadable,
             Cluster = cluster,
+            HooksChosen = hooks.Any(h => h.Installed) || everyRecord.Any(r => r.Kind is CaptureKind.Sessions or CaptureKind.Memory or CaptureKind.Configuration),
         };
     }
 

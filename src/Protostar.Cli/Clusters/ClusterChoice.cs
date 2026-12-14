@@ -53,6 +53,9 @@ internal sealed record ClusterOpening(ClusterFilter? Filter = null, ClusterRepor
 /// <summary>What there is to say about the cluster after a run. Everything but the name is news, said in the run that finds it.</summary>
 internal sealed record ClusterReport(string Name)
 {
+    /// <summary>Whether this run made it this machine's cluster, in place of everything or of another cluster.</summary>
+    public bool TakenOn { get; init; }
+
     /// <summary>The <c>--registry</c> option to repeat in printed commands.</summary>
     public string? RegistryOption { get; init; }
 
@@ -255,6 +258,7 @@ internal sealed class ClusterChoice : IClusterChoice
             .ToList();
         return new ClusterOpening(Report: new ClusterReport(cluster.Name)
         {
+            TakenOn = true,
             LeftAlone = (leftAlone.Count(i => i.Kind == ClusterItemKind.Skill), leftAlone.Count(i => i.Kind == ClusterItemKind.Agent)),
         })
         {

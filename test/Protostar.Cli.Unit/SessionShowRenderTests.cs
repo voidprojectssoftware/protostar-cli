@@ -136,6 +136,58 @@ public sealed class SessionShowRenderTests
             output.ToString());
     }
 
+    [Fact]
+    public async Task A_long_path_is_cut_from_the_start_and_full_shows_an_edit_as_the_lines_it_changed()
+    {
+        const string path = "/home/someone/source/repos/council/testers/2/home/seed/repos/acme-web/src/cart/total.ts";
+        ShownEntry[] entries =
+        [
+            new("s", 0, new ToolCallEntry(null, false, "t1", "Edit", path,
+                Json($$"""{"file_path":"{{path}}","old_string":"return sum;\n}","new_string":"return Math.round(sum);\n}"}"""), null)),
+            new("s", 0, new ToolCallEntry(null, false, "t2", "Bash", "npm test -- --run src/cart/total.test.ts src/cart/line.test.ts --reporter verbose",
+                Json("""{"command":"npm test -- --run src/cart/total.test.ts src/cart/line.test.ts --reporter verbose"}"""), null)),
+        ];
+
+        var collapsed = await Plain(entries, full: false);
+        var full = await Plain(entries[..1], full: true);
+
+        Assert.Contains("  ▸ Edit .../council/testers/2/home/seed/repos/acme-web/src/cart/total.ts" + Environment.NewLine, collapsed);
+        Assert.Contains("  ▸ Bash npm test -- --run src/cart/total.test.ts src/cart/line.test.ts --..." + Environment.NewLine, collapsed);
+        Assert.EndsWith(
+            Environment.NewLine + "Each tool call is one line. Add --full to see its input and result, an edit as the lines it changed." + Environment.NewLine,
+            collapsed);
+        Assert.Contains(
+            $$"""
+              ▸ Edit .../council/testers/2/home/seed/repos/acme-web/src/cart/total.ts
+                  {{path}}
+                  - return sum;
+                  - }
+                  + return Math.round(sum);
+                  + }
+
+            """.ReplaceLineEndings(),
+            full);
+        Assert.DoesNotContain("old_string", full);
+        Assert.DoesNotContain("--full", full);
+    }
+
+    [Theory]
+    [InlineData("/a/b/c.ts", 20, "/a/b/c.ts")]
+    [InlineData("/home/me/src/cart/total.ts", 21, ".../src/cart/total.ts")]
+    [InlineData("/home/me/src/cart/total.ts", 20, ".../cart/total.ts")]
+    [InlineData("/home/me/averyveryverylongname.ts", 12, "...ngname.ts")]
+    [InlineData(@"C:\Users\me\src\cart\total.ts", 21, @"...\src\cart\total.ts")]
+    public void ShortenPath_keeps_the_end(string path, int max, string expected) =>
+        Assert.Equal(expected, SessionShowPresenter.ShortenPath(path, max));
+
+    private static async Task<string> Plain(ShownEntry[] entries, bool full)
+    {
+        var output = new StringWriter();
+        var writer = new ConversationWriter(Terminal(new StringWriter(), 80), output, plain: true);
+        await SessionShowPresenter.RenderAsync(Session(), entries.ToAsyncEnumerable(), full, json: false, writer);
+        return output.ToString();
+    }
+
     /// <summary>A regression guard for #112: drawing a long session as text costs a small multiple of parsing it.</summary>
     /// <remarks>
     /// The bound is a ratio to the time the harness takes to parse the same lines, measured in the same process, so it

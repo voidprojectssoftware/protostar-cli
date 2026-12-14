@@ -12,6 +12,9 @@ internal interface ITranscriptApi
     /// <summary><c>PUT /v1/machines/{id}</c>.</summary>
     Task<ApiResult<bool>> RegisterMachineAsync(Uri registry, string accessToken, Guid id, string name, string operatingSystem, CancellationToken cancellationToken);
 
+    /// <summary><c>GET /v1/machines</c>: the signed-in user's machines, most recently seen first.</summary>
+    Task<ApiResult<IReadOnlyList<RemoteMachine>>> ListMachinesAsync(Uri registry, string accessToken, CancellationToken cancellationToken);
+
     /// <summary><c>PUT /v1/transcripts/{harness}/{key}</c>: registers the transcript and returns where its stored content ends.</summary>
     /// <remarks>
     /// <paramref name="project"/> files it under the project of its working directory; <c>null</c> when that is not known yet.
@@ -182,6 +185,15 @@ internal sealed record ApiResult<T>(
 
     public static ApiResult<T> UnknownAgent(string error) => new(default, error, AgentUnknown: true);
 }
+
+/// <summary>A machine as the registry lists it.</summary>
+/// <param name="LastSeenAt">When it last registered or sent anything.</param>
+internal sealed record RemoteMachine(
+    [property: JsonPropertyName("id")] Guid Id,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("operatingSystem")] string OperatingSystem,
+    [property: JsonPropertyName("registeredAt")] DateTimeOffset RegisteredAt,
+    [property: JsonPropertyName("lastSeenAt")] DateTimeOffset LastSeenAt);
 
 /// <summary>Where a transcript's stored content ends in the registry.</summary>
 internal sealed record TranscriptPosition(int Revision, long Length);

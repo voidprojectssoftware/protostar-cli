@@ -138,9 +138,14 @@ $ protostar sync laptop
 
 Summary (https://registry.example), cluster laptop
   Down: 1 skill.
+  This machine now keeps to the cluster laptop: this sync and every later sync, setup and hook bring only what is in it. To sync everything again:
+    `protostar sync --all`
   Left alone: 2 skills and 1 agent that were here already and not in the cluster.
 ✓ This machine is level with the cluster laptop.
 ```
+
+The line saying the machine now keeps to the cluster, and how to go back, is printed by every `sync NAME` that changes
+the cluster: from everything, or from another cluster.
 
 | On this machine | What happens |
 |---|---|
@@ -169,7 +174,7 @@ Summary (https://registry.example), cluster laptop
 
 Answer "is this machine syncing?" in one place: the registry in use and where it
 came from, whether you are signed in, whether each harness has the capture hooks,
-when the hooks last backed up skills, sessions and memory in the background, the
+when skills, sessions and memory were last backed up (by the hooks in the background, or by a `sync`, `setup` or push you ran), the
 failures since then with the newest error, the newest note about a backup that
 worked but needs telling (such as a skill filed in a different project after
 `projects unlink`), sessions whose backup failed and wait
@@ -180,10 +185,14 @@ the stored sign-in is still good (and that the cluster, if any, still exists), w
 with `--offline`. With no stored sign-in the registry is not contacted at all.
 
 Exits `0` when the machine is syncing and `1` when something needs attention: not
-signed in, the sign-in refused, the registry not answering, no harness or hooks
-missing, the cluster deleted, the newest background backup of a kind failed, or sessions waiting to be
+signed in, the sign-in refused, the registry not answering, no harness, hooks
+missing on a machine that chose them, the cluster deleted, the newest background backup of a kind failed, or sessions waiting to be
 retried. Pending bytes alone are not a problem, since a live session always has
 some until its next push. With a read-only access token nothing is meant to back up, so only the sign-in counts.
+
+Capture hooks are a choice: `setup` and `install-hooks` make it. On a machine that never had them (signed in with
+`auth login` alone) the Hooks row says how to get them, and their absence is not a problem; the machine backs up when
+you run `protostar sync`. Once hooks have been installed, or have backed something up here, their going missing is.
 
 ```console
 $ protostar status
@@ -209,7 +218,7 @@ Needs attention:
 With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
 (`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`,
-`unreadable` when the credentials file could not be read; `login`; `problem` saying why for `unreadable`; with an access token in use also `accessToken`, with `name`, `readOnly`, `expiresAt`, `problem` and `source`, `environment` for `PROTOSTAR_TOKEN` or `stored` for `auth login --token`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
+`unreadable` when the credentials file could not be read; `login`; `problem` saying why for `unreadable`; with an access token in use also `accessToken`, with `name`, `readOnly`, `expiresAt`, `problem` and `source`, `environment` for `PROTOSTAR_TOKEN` or `stored` for `auth login --token`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `hooksChosen` (whether this machine took hooks on, so their absence is `hooksMissing`), `backups` (one
 per `kind`: `skills`, `sessions`, `memory`, `agents`, `configuration` (the **Setup** row), with `failing`, `lastSuccessAt`,
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
@@ -1369,9 +1378,38 @@ Delete a named configuration and every version of it, or a machine's snapshot an
 of it is refused; creating that name again starts after its last version. A machine stays registered, and its next push
 starts again at version 1.
 
+## `protostar machines`
+
+List every machine that backed something up to the registry: when it was last seen, and what the registry holds from
+it. `protostar machines list` is the same command, and `machine` works too.
+
+```console
+$ protostar machines
+╭────────────────────────┬─────────┬───────────┬──────────┬───────┬─────────╮
+│ Machine                │ System  │ Last seen │ Sessions │ Setup │ Memory  │
+├────────────────────────┼─────────┼───────────┼──────────┼───────┼─────────┤
+│ laptop (this machine)  │ linux   │ just now  │ 12       │ v3    │ 8 files │
+│ desktop                │ windows │ 2 d ago   │ none     │ none  │ 1 file  │
+╰────────────────────────┴─────────┴───────────┴──────────┴───────┴─────────╯
+2 machines on https://registry.example. `protostar machines --json` gives their ids, for `protostar sessions list --machine ID`.
+```
+
+- **Sessions** counts up to 200 per machine; `200+` means at least that many.
+- **Setup** is the version of the machine's snapshot from [`configs push`](#protostar-configs).
+- **Memory** is the memory files the machine holds a copy of, deleted ones left out.
+- `--json` adds the times (the newest session, when the snapshot was pushed) and how many projects the memory is in.
+- `?` means the registry does not offer that part (an older registry) or did not answer for it. Only the list of
+  machines is needed; it needs a registry with `sessions`.
+
+| Option | Description |
+|---|---|
+| `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
+| `--json` | Print one JSON array of [machine records](json-output.md#machines), each with its id. |
+
 ## `protostar clusters`
 
-Group some of your skills, agents and projects under a name. A cluster holds references: a member that is renamed
+Group some of your skills, agents and projects under a name, so a machine syncs only those: `protostar sync NAME`
+makes the machine keep to the cluster from then on, and `protostar sync --all` goes back to everything. A cluster holds references: a member that is renamed
 stays in, and one that is deleted from the registry drops out. A new item that takes a deleted one's name does not join,
 and neither does one restored with `push --force`. A cluster cannot contain another cluster.
 
@@ -2039,8 +2077,28 @@ A registry that does not offer these (it does not list `session-skills`, or
 anyway, and a refusal is ignored the same way. Listing the skills costs one
 request, made while the conversation downloads.
 
+Without `--full`, each tool call is one line: the tool and what it acted on. A
+long path is cut from the start, so the file's name stays
+(`▸ Edit .../src/cart/total.ts`), and anything else from the end. The last line
+says how to see them in full.
+
 With `--full`, each tool call's input and result follow it, and each subagent's
-own conversation is nested, marked with a bar, right after the call that ran it:
+own conversation is nested, marked with a bar, right after the call that ran it.
+An edit, a multi-edit or a write shows the file's whole path and the lines it took
+out (`-`) and put in (`+`) instead of its input as JSON:
+
+```console
+$ protostar sessions show 27df036a --full
+...
+  ▸ Edit .../repos/clients/acme/checkout-service/acme-web/src/cart/total.ts
+      /home/me/source/repos/clients/acme/checkout-service/acme-web/src/cart/total.ts
+      -   return lines.reduce((sum, l) => sum + l.cents, 0);
+      +   return lines.reduce((sum, l) => sum + Math.round(l.cents), 0);
+    ◂ result
+      The file /home/me/source/repos/clients/acme/checkout-service/acme-web/src/cart/total.ts has been updated.
+```
+
+Any other tool's input is shown as JSON:
 
 ```console
 $ protostar sessions show 7d3c9a52 --full
@@ -2075,7 +2133,7 @@ is matched by reading the session list a page at a time.
 |---|---|
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-H, --harness <ID>` | Only look in this harness's sessions. |
-| `--full` | Also show tool call inputs and results, and subagents' conversations where they ran. |
+| `--full` | Also show each tool call in full: its input and result (an edit or write as the lines it changed), and subagents' conversations where they ran. |
 | `--harness-home <DIR>` | Look for this machine's skills under this harness config root instead of the default (`~/.claude`). |
 | `--json` | Print a session record, then one JSON record per message (JSON Lines), instead of the conversation. See [JSON output](json-output.md#sessions-show). |
 
