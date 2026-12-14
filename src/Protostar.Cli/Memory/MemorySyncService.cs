@@ -59,7 +59,12 @@ internal sealed record MemoryPushRequest(string? Registry, string? HarnessHome, 
 /// <summary>A memory folder that was not backed up, and why.</summary>
 /// <param name="Folder">The harness's project folder name, for example <c>-home-me-src-repo</c>.</param>
 /// <param name="Reason">Why.</param>
-internal sealed record SkippedMemoryFolder(string Folder, string Reason);
+internal sealed record SkippedMemoryFolder(string Folder, string Reason)
+{
+    /// <summary>Whether the folder is a second memory folder of a checkout whose memory is backed up from another one.</summary>
+    /// <remarks>Nothing is lost then, so text output leaves these out (cli#218); <c>--json</c> keeps them with this flag as their kind.</remarks>
+    public bool Shared { get; init; }
+}
 
 /// <summary>A memory file over <see cref="MemorySyncService.MaxFileBytes"/>, never uploaded.</summary>
 internal sealed record OversizedMemoryFile(string Path, long Size);
@@ -130,8 +135,10 @@ internal sealed record MemoryPushResult(
 /// folder name is never decoded (ADR 0002). Claude Code keeps a repo's memory in its main worktree's folder, while a
 /// session in a linked worktree or a subfolder writes its transcript to a folder of its own, so a memory folder
 /// whose own transcripts record nothing borrows a transcript from a folder whose name extends its own, but only when
-/// that transcript's checkout encodes forward to exactly this folder's name. A memory folder with neither is skipped
-/// and reported, never guessed.
+/// that transcript's checkout encodes forward to exactly this folder's name. Next come the checkout the folder was
+/// started in, then the checkout a pull or push recorded in the ledger (cli#180, cli#218), and last the disk: an
+/// <see cref="IEncodedDirectorySearch"/> for directories that encode forward to the name, used only when exactly one
+/// exists. A memory folder none of these places is skipped and reported, never guessed.
 /// </para>
 /// <para>
 /// <b>Worktrees.</b> Every memory folder is filed under its checkout's main worktree. When two memory folders
@@ -141,7 +148,7 @@ internal sealed record MemoryPushResult(
 /// <b>Cost.</b> Planning reads only the ledger and a stat of each file; a file whose size and write time match the
 /// ledger is never read. Git runs once per memory folder, for its facts. The registry is contacted only when a
 /// folder has something to send. A hook's push (<see cref="MemoryPushRequest.SessionPath"/>) looks at most at two
-/// folders: the session's own and its main worktree's.
+/// folders: the session's own and its main worktree's, and never searches the disk.
 /// </para>
 /// <para><b>Privacy.</b> Contents go only to the signed-in user's registry, and nothing here logs them: outcomes carry paths and counts.</para>
 /// </remarks>
@@ -174,12 +181,14 @@ internal sealed partial class MemorySyncService : IMemorySyncService
     private readonly IMachineIdentity _machine;
     private readonly IProjectFactsResolver _projects;
     private readonly IProjectApi _projectApi;
+    private readonly IEncodedDirectorySearch _disk;
 
     public MemorySyncService(
         IHarnessCatalog catalog, IAccessTokenProvider tokens, IRegistryCapabilities capabilities, ITranscriptApi machines, IMemoryApi api,
-        IMemoryLedger ledger, IMachineIdentity machine, IProjectFactsResolver projects, IProjectApi projectApi)
+        IMemoryLedger ledger, IMachineIdentity machine, IProjectFactsResolver projects, IProjectApi projectApi, IEncodedDirectorySearch disk)
     {
         _projectApi = projectApi;
+        _disk = disk;
         _catalog = catalog;
         _tokens = tokens;
         _capabilities = capabilities;
@@ -223,11 +232,12 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 continue;
             }
 
+            var checkout = CheckoutToRecord(registry, folder);
             if (plan.Pending == 0)
             {
                 // Refresh write times the ledger had wrong, so the next run need not read these files again.
-                if (plan.Refreshed)
-                    _ledger.Save(registry, folder.Memory.MemoryPath!, plan.Entries);
+                if (plan.Refreshed || checkout is not null)
+                    _ledger.Save(registry, folder.Memory.MemoryPath!, plan.Entries, checkout);
                 outcomes.Add(Outcome(folder, null, 0, 0, plan.UpToDate.Count, plan.Oversized, null) with { Conflicts = plan.Conflicts });
                 continue;
             }
@@ -241,7 +251,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 session = connected.Session!;
             }
 
-            outcomes.Add(await UploadAsync(registry, session, folder, plan, cancellationToken) with { Conflicts = plan.Conflicts });
+            outcomes.Add(await UploadAsync(registry, session, folder, plan, checkout, cancellationToken) with { Conflicts = plan.Conflicts });
         }
 
         return new MemoryPushResult(SessionSyncFailure.None, null, registry, _machine.Get().Name, outcomes, skipped);
@@ -298,7 +308,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 ?? group.OrderBy(f => f.Memory.Name, StringComparer.Ordinal).First();
             chosen.Add(keep);
             skipped.AddRange(group.Where(f => f != keep).Select(f =>
-                new SkippedMemoryFolder(f.Memory.Name, $"{f.Directory} shares one memory folder; it is backed up from {keep.Memory.Name}.")));
+                new SkippedMemoryFolder(f.Memory.Name, $"{f.Directory} shares one memory folder; it is backed up from {keep.Memory.Name}.") { Shared = true }));
         }
 
         return ([.. chosen.OrderBy(f => f.Memory.Name, StringComparer.Ordinal)], skipped);
@@ -330,19 +340,38 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 continue;
             }
 
-            // Last, so any transcript wins: the checkout a pull wrote the folder for, if it is still that checkout.
+            // After any transcript: the checkout a pull or push recorded for the folder, if it is still that checkout.
             var recorded = Recorded(registry, memory, folder);
             if (recorded.Facts is not null)
+            {
                 found.Add(new MemoryFolder(folder, recorded.Facts));
+                continue;
+            }
+
+            // The record names a checkout that moved, went or was replaced: whatever the disk holds at that name now is not
+            // the checkout this memory was for, so the disk is not asked.
+            if (recorded.Gone is { } gone)
+            {
+                skipped.Add(new SkippedMemoryFolder(folder.Name, $"It was backed up or pulled for {gone}, which is no longer that checkout, so its project is unknown."));
+                continue;
+            }
+
+            // Last: the transcripts were cleaned up (Claude Code deletes them, never memory), so look for the directory itself.
+            var disk = _disk.Find(folder.Name, memory.ProjectFolderName);
+            if (disk.Only is { } onDisk)
+                found.Add(new MemoryFolder(folder, _projects.Resolve(onDisk)));
             else
-                skipped.Add(new SkippedMemoryFolder(folder.Name, recorded.Gone is { } gone
-                    ? $"It was pulled for {gone}, which is no longer that checkout, so its project is unknown."
+                skipped.Add(new SkippedMemoryFolder(folder.Name, disk.Directories.Count > 1
+                    ? $"Its name fits {Either(disk.Directories)}, so its project is unknown."
                     : "No transcript records the folder it belongs to, so its project is unknown."));
         }
     }
 
-    // The checkout a pull recorded for the folder, with its facts as they are now; or, when it is no longer there or no
-    // longer the same repo, only its path. Neither when none was recorded (a folder pulled before cli#180, or never).
+    private static string Either(IReadOnlyList<string> directories) =>
+        directories.Count == 2 ? $"both {directories[0]} and {directories[1]}" : $"{string.Join(", ", directories.SkipLast(1))} and {directories[^1]}";
+
+    // The checkout a pull or push recorded for the folder, with its facts as they are now; or, when it is no longer there or
+    // no longer the same repo, only its path. Neither when none was recorded (a folder synced before cli#180 or #218, or never).
     private (ProjectFacts? Facts, string? Gone) Recorded(Uri registry, IMemoryCapability memory, HarnessProjectFolder folder)
     {
         if (_ledger.Checkout(registry, folder.MemoryPath!) is not { } checkout)
@@ -352,6 +381,17 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             return (null, checkout.Directory);
         var facts = _projects.Resolve(checkout.Directory);
         return checkout.IsStill(facts) && memory.ProjectFolderName(checkout.Directory) == folder.Name ? (facts, null) : (null, checkout.Directory);
+    }
+
+    // The checkout to record for a folder a push resolved, by whatever route, so it keeps resolving once its transcripts are
+    // deleted; null when the ledger already holds it, or when Recorded could never use it: outside git, a checkout IsStill
+    // cannot recognise, or one the folder is not named after (a worktree's own folder, which shares its main one's memory).
+    private MemoryCheckout? CheckoutToRecord(Uri registry, MemoryFolder folder)
+    {
+        var memory = (IMemoryCapability)_catalog.ById(folder.Memory.Harness)!;
+        if (MemoryCheckout.Of(folder.Facts) is not { } now || !now.IsStill(folder.Facts) || memory.ProjectFolderName(now.Directory) != folder.Memory.Name)
+            return null;
+        return _ledger.Checkout(registry, folder.Memory.MemoryPath!) is { } had && had.IsStill(folder.Facts) ? null : now;
     }
 
     // The facts of the git checkout containing `start`; null outside git, where a folder is no project's checkout.
@@ -455,7 +495,8 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
     // Sends the folder's pending files in batches; the ledger takes each batch's answer before the next is sent, so a
     // run stopped part way loses nothing and the next run sends only what is left.
-    private async Task<MemoryFolderOutcome> UploadAsync(Uri registry, Session session, MemoryFolder folder, UploadPlan plan, CancellationToken cancellationToken)
+    private async Task<MemoryFolderOutcome> UploadAsync(
+        Uri registry, Session session, MemoryFolder folder, UploadPlan plan, MemoryCheckout? checkout, CancellationToken cancellationToken)
     {
         var root = folder.Memory.MemoryPath!;
         var entries = plan.Entries;
@@ -530,7 +571,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 }
             }
 
-            _ledger.Save(registry, root, entries);
+            _ledger.Save(registry, root, entries, checkout);
         }
 
         return Outcome(folder, projectName, uploaded, deleted, upToDate, plan.Oversized, null);

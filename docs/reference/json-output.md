@@ -222,6 +222,7 @@ folder on this machine that was skipped. `type` tells them apart.
 | `versions` | integer | How many versions the registry keeps, numbered from 1. Absent when it has none of the file or was not asked. |
 | `updatedAt` | time | When the registry last recorded a change to the file on any machine. Absent as for `versions`. |
 | `copies` | array | One object per machine and checkout: see below. |
+| `kind` | string | Only for `skippedFolder`: `unknown` when the folder's project could not be found, `shared` for a worktree's folder whose checkout's memory is backed up from its main worktree's folder, so nothing in it is lost. |
 | `folder`, `reason` | string | Only for `skippedFolder`: the harness's name for the folder, and why it was skipped. |
 
 Each copy has:
