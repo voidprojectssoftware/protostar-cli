@@ -39,11 +39,12 @@ internal static class TelemetryPipeline
     /// collector made 430 to 480 ms at the median and up to 1050 ms against ADR 0006's 450 ms (cli#263, cli#268).
     /// </para>
     /// </remarks>
-    public static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot)
+    /// <param name="isHook">Whether this is a hook, the only kind of process that asks (<see cref="Probe"/>): a hook runs on every tool use, and a command or a background push can afford its whole deadline.</param>
+    public static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot, bool isHook)
     {
         var asked = Stopwatch.GetTimestamp();
         var protocol = Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable));
-        var probe = protocol == OtlpExportProtocol.HttpProtobuf ? Task.Run(() => Probe(endpoint, deadline)) : null;
+        var probe = isHook && protocol == OtlpExportProtocol.HttpProtobuf ? Task.Run(() => Probe(endpoint, deadline)) : null;
 
         // mcp has no root: the MCP SDK's server span for each request is the root of its own trace (ADR 0006).
         string[] sources = hasRoot ? [CliActivity.SourceName] : [CliActivity.SourceName, McpSourceName];
@@ -74,7 +75,8 @@ internal static class TelemetryPipeline
     /// </para>
     /// <para>
     /// False when the connection is refused, unreachable or reset, or nothing comes back within <paramref name="deadline"/>.
-    /// Only for <c>http/protobuf</c>; with <c>grpc</c> there is no question, and the process waits its whole deadline.
+    /// Only for a hook, and only with <c>http/protobuf</c>; otherwise there is no question, and the process waits its whole
+    /// deadline at exit.
     /// </para>
     /// </remarks>
     internal static async Task<bool> Probe(TelemetryEndpoint endpoint, TimeSpan deadline)

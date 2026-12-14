@@ -226,7 +226,7 @@ public sealed class CliTelemetryTests
     {
         // 10.255.255.1 is not routed: the connection neither succeeds nor is refused, as with a black-holed collector.
         var deadline = TimeSpan.FromMilliseconds(300);
-        var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri("http://10.255.255.1:4318"), false), deadline, hasRoot: true);
+        var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri("http://10.255.255.1:4318"), false), deadline, hasRoot: true, isHook: true);
         session.Begin();
         CliLog.CommandExited(session.Loggers.CreateLogger(CliLog.Category), "test", 1);
         session.Ended(1);
@@ -245,7 +245,7 @@ public sealed class CliTelemetryTests
         silent.Start();
         var port = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port;
         var deadline = TimeSpan.FromSeconds(2);
-        var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri($"http://127.0.0.1:{port}"), false), deadline, hasRoot: true);
+        var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri($"http://127.0.0.1:{port}"), false), deadline, hasRoot: true, isHook: true);
         session.Begin();
         session.Ended(0);
         Thread.Sleep(deadline + TimeSpan.FromMilliseconds(200));
@@ -255,6 +255,17 @@ public sealed class CliTelemetryTests
 
         // Half the deadline from exit, since the deadline from start-up has passed; never the whole deadline.
         Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromMilliseconds(1500));
+    }
+
+    [Theory]
+    [InlineData("capture --hook Stop", true)]
+    [InlineData("capture", true)]
+    [InlineData("sessions push --session x", false)]
+    [InlineData("skills push capture", false)]
+    [InlineData("", false)]
+    public void Only_capture_is_a_hook(string commandLine, bool expected)
+    {
+        Assert.Equal(expected, CliTelemetry.IsHook(commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
     }
 
     [Theory]

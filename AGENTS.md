@@ -95,7 +95,7 @@ The rules:
   hook's trace.
 - **Logs go through `[LoggerMessage]` methods** with PascalCase named properties, the exception in its own parameter,
   and never a console provider: standard output belongs to the command or the MCP protocol.
-- **Hooks stay fast.** One flush deadline per process (300 ms for `capture`), and a collector that has not answered the
+- **Hooks stay fast.** One flush deadline per process (300 ms for `capture`), and a collector that has not answered a hook's
   start-up probe is waited for only until that deadline from start-up (or half of it from exit, if later); a failed
   export is dropped, never retried and never printed.
   `scripts/check-hook-cost.mjs` holds the budget in ADR 0006 (CI job `hook cost (ubuntu-latest)`).
