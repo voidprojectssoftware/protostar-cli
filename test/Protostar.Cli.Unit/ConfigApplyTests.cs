@@ -155,6 +155,16 @@ public sealed class ConfigApplyTests
     }
 
     [Fact]
+    public void A_difference_that_is_only_a_secret_this_machine_keeps_writes_nothing()
+    {
+        var theirs = Mcp("mcp/notes", new JsonObject { ["command"] = "notes", ["env"] = new JsonObject() });
+        var mine = Mcp("mcp/notes", new JsonObject { ["command"] = "notes", ["env"] = new JsonObject { ["KEY"] = new JsonObject { ["heldBack"] = true } } });
+        var raw = new HarnessConfigurationEntry("mcp/notes", "mcp-server", new JsonObject { ["command"] = "notes", ["env"] = new JsonObject { ["KEY"] = "mine-1" } });
+
+        Assert.Empty(Plan(Of(Diff("changed", mine, theirs)), [theirs], [mine], null, raw).Items);
+    }
+
+    [Fact]
     public void An_entry_written_without_a_missing_secret_is_not_written_again_while_neither_side_changes()
     {
         var theirs = Mcp("mcp/notes", new JsonObject { ["command"] = "notes", ["env"] = new JsonObject { ["KEY"] = new JsonObject { ["heldBack"] = true } } });

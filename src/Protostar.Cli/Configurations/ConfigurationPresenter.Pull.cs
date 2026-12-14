@@ -124,7 +124,11 @@ internal static partial class ConfigurationPresenter
         var done = pulled.Outcomes.Where(o => o.Done).ToList();
         var failed = pulled.Outcomes.Where(o => !o.Done).ToList();
 
-        if (pulled.Outcomes.Count == 0)
+        if (pulled.Outcomes.Count == 0 && plan.Items.Any(i => i.Write is not null))
+        {
+            AnsiConsole.MarkupLine("Nothing was written.");
+        }
+        else if (pulled.Outcomes.Count == 0)
         {
             AnsiConsole.MarkupLine($"{Theme.Done}Nothing to write: this machine already has [{Theme.Accent}]{Markup.Escape(source)}[/]'s setup, version {plan.Version}, where it can.");
         }
@@ -151,7 +155,7 @@ internal static partial class ConfigurationPresenter
             Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not applied: {Markup.Escape(outcome.Key)}: {Markup.Escape(outcome.Problem ?? "")}[/]");
             if (outcome.Commands.Count > 0)
             {
-                AnsiConsole.MarkupLine("  To apply it by hand, putting this machine's secret values where the placeholders are:");
+                AnsiConsole.MarkupLine("  To apply it by hand, with this machine's secret values in place of any placeholders:");
                 foreach (var command in outcome.Commands)
                     Theme.Line($"    {Markup.Escape(command)}");
             }

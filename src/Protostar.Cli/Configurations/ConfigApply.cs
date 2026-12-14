@@ -160,6 +160,13 @@ internal static partial class ConfigApply
             }
 
             secrets.AddRange(built.Missing);
+
+            // What this machine would hold afterwards is what it holds now: the difference is only a secret the source
+            // lacks and this machine keeps. Nothing to write.
+            if (here.TryGetValue(entry.Key, out var current)
+                && WrittenHashes("claude-code", home, [built.Write!], OperatingSystem.IsWindows())[entry.Key] == EntryHash(current))
+                continue;
+
             items.Add(Item(step, write: built.Write, missing: built.Missing));
         }
 
