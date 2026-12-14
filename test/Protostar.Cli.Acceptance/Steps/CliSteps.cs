@@ -324,12 +324,12 @@ public sealed partial class CliSteps : IDisposable
         Assert.All(steps, s => Assert.True(s![first] is not null && s[second] is not null, $"A step lacks {first} or {second}: {s.ToJsonString()}"));
     }
 
-    [Then("standard output is a JSON array whose every record has {string} false")]
-    public void ThenEveryRecordHasFalse(string field)
+    [Then("standard output is the JSON error {string} with local names {string}")]
+    public void ThenStandardOutputIsTheErrorWithLocal(string code, string names)
     {
-        var records = JsonNode.Parse(Result.StandardOutput)!.AsArray();
-        Assert.NotEmpty(records);
-        Assert.All(records, r => Assert.False(r![field]!.GetValue<bool>()));
+        var failed = JsonNode.Parse(Result.StandardOutput)!.AsObject();
+        Assert.Equal(code, failed["error"]!["code"]!.GetValue<string>());
+        Assert.Equal(names.Split(',', StringSplitOptions.RemoveEmptyEntries), failed["local"]!.AsArray().Select(r => r!["name"]!.GetValue<string>()));
     }
 
     [Then("standard output does not contain {string}")]

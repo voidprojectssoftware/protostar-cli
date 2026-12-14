@@ -89,13 +89,22 @@ Feature: The scripting contract
       | list                  |
       | rename widget gadget  |
 
-  Scenario: a list the registry could not complete marks each record incomplete
+  # cli#308: on failure standard output is never an array a script could take for the whole list.
+  Scenario: a list the registry could not complete prints the error object, with this machine's part inside it
     Given a global skill named "solo" in the harness
     When I run protostar with "skills list --json --registry https://unused.invalid --harness-home {harnessHome}"
     Then the exit code is 1
-    And standard output is a JSON array whose records have names "solo"
-    And standard output is a JSON array whose every record has "complete" false
+    And standard output is the JSON error "not_signed_in" with local names "solo"
     And standard error is a JSON error with code "not_signed_in"
+
+  Scenario: a bad access token makes skills list --json print the error object, never a list
+    Given a global skill named "solo" in the harness
+    And PROTOSTAR_TOKEN is "hunter2"
+    When I run protostar with "skills list --json --registry https://unused.invalid --harness-home {harnessHome}"
+    Then the exit code is 1
+    And standard output is the JSON error "invalid_token" with local names "solo"
+    And standard error is a JSON error with code "invalid_token"
+    And the output does not contain "hunter2"
 
   Scenario: a list from this machine alone, asked for with --local, is not marked
     Given a global skill named "solo" in the harness
