@@ -272,6 +272,36 @@ public sealed partial class CliSteps : IDisposable
     public void ThenStandardOutputIsEmpty() =>
         Assert.Equal(string.Empty, Result.StandardOutput.Trim());
 
+    [Then(@"^standard output is the JSON object (\{.*\})$")]
+    public void ThenStandardOutputIsTheJsonObject(string expected)
+    {
+        var actual = JsonNode.Parse(Result.StandardOutput);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(expected), actual), $"Standard output was {Result.StandardOutput}");
+    }
+
+    // A dotted path into the object, such as "signIn.state"; the value is compared as text.
+    [Then("standard output is a JSON object whose {string} is {string}")]
+    public void ThenStandardOutputIsAJsonObjectWhose(string path, string expected)
+    {
+        var node = JsonNode.Parse(Result.StandardOutput);
+        foreach (var name in path.Split('.'))
+            node = node?[name];
+        Assert.True(node is not null, $"Standard output has no {path}: {Result.StandardOutput}");
+        Assert.Equal(expected, node is JsonValue value && value.TryGetValue<string>(out var text) ? text : node.ToJsonString());
+    }
+
+    [Then("standard output is a JSON array whose every record has {string} false")]
+    public void ThenEveryRecordHasFalse(string field)
+    {
+        var records = JsonNode.Parse(Result.StandardOutput)!.AsArray();
+        Assert.NotEmpty(records);
+        Assert.All(records, r => Assert.False(r![field]!.GetValue<bool>()));
+    }
+
+    [Then("standard output does not contain {string}")]
+    public void ThenStandardOutputDoesNotContain(string text) =>
+        Assert.DoesNotContain(text, Result.StandardOutput);
+
     [Then("standard error is a JSON error with code {string}")]
     public void ThenStandardErrorIsAJsonError(string code)
     {

@@ -39,6 +39,18 @@ public sealed class GroupedHelpTests
         Assert.Contains("COMMANDS:", text);
         Assert.Contains("push", text);
         Assert.DoesNotContain("START:", text);
+        Assert.DoesNotContain("ENVIRONMENT:", text);
+    }
+
+    [Fact]
+    public void Root_help_ends_with_the_environment_variables()
+    {
+        var text = Help([]);
+
+        var environment = text.IndexOf("ENVIRONMENT:", StringComparison.Ordinal);
+        Assert.True(environment > text.IndexOf("OTHER:", StringComparison.Ordinal));
+        Assert.Contains("PROTOSTAR_TOKEN", text[environment..]);
+        Assert.Contains("An access token.", text[environment..]);
     }
 
     private static string Help(string[] args)
@@ -55,7 +67,7 @@ public sealed class GroupedHelpTests
         {
             config.SetApplicationName("protostar");
             config.Settings.Console = console;
-            config.SetHelpProvider(new GroupedHelp(config.Settings, [new("Start", ["setup"]), new("Resources", ["skills"])]));
+            config.SetHelpProvider(new GroupedHelp(config.Settings, [new("Start", ["setup"]), new("Resources", ["skills"])], [new("PROTOSTAR_TOKEN", "An access token.")]));
             config.AddCommand<Nothing>("setup").WithDescription("Set up.");
             config.AddCommand<Nothing>("stray").WithDescription("In no group.");
             config.AddCommand<Nothing>("capture").IsHidden();
