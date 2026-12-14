@@ -28,7 +28,9 @@ installs one by itself.
 After an update, protostar prints what changed in the releases it crossed. However the
 new version got there (`protostar update`, the install script, or a copy by hand), the
 first command you run on it prints a short "what's new since" block once, then never
-again. A first install prints nothing. To read the notes yourself at any time:
+again. A first install prints nothing. Coming from 0.10.0 or older, which kept no
+record of the version last seen, it prints the new version's own notes instead. To read
+the notes yourself at any time:
 
 ```console
 $ protostar changelog                 # this version's release notes

@@ -30,8 +30,8 @@ internal static class ReleaseNotesPresenter
             Write(console, since is null
                 ? "This build has no release notes."
                 : $"Nothing new since {since}{(running is null ? "" : $": this is {running}")}.");
-        else if (since is null && running is not null && releases[0].Parsed.CompareTo(running) != 0)
-            Write(console, $"This is {running}{(running.Channel == ReleaseChannel.Edge ? ", an edge build" : "")}. The newest release in it is {releases[0].Version}:");
+        else if (since is null && running is not null)
+            WriteNewestIn(console, running, releases[0]);
 
         foreach (var release in releases)
             WriteRelease(console, release, int.MaxValue);
@@ -40,12 +40,23 @@ internal static class ReleaseNotesPresenter
     }
 
     /// <summary>Writes the first-run notice to standard error: what is new in <paramref name="news"/>, cut at <see cref="Cap"/>.</summary>
-    public static void RenderNotice(ReleaseVersion from, ReleaseVersion to, IReadOnlyList<ReleaseSection> news)
+    /// <param name="from">The version last seen; <c>null</c> after an upgrade from a version that kept no record, when
+    /// <paramref name="news"/> is the one release <paramref name="to"/> is or contains.</param>
+    public static void RenderNotice(ReleaseVersion? from, ReleaseVersion to, IReadOnlyList<ReleaseSection> news)
     {
         var console = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(Console.Error) });
-        Write(console, $"[{Theme.Accent}]protostar[/] {to}: what's new since {from}");
+        Write(console, $"[{Theme.Accent}]protostar[/] {to}: what's new{(from is null ? "" : $" since {from}")}");
+        if (from is null)
+            WriteNewestIn(console, to, news[0]);
         WriteNews(console, from, news);
         console.WriteLine();
+    }
+
+    /// <summary>Says which release a build's notes are, when it is not the build's own: an edge build's, the newest it contains.</summary>
+    private static void WriteNewestIn(IAnsiConsole console, ReleaseVersion running, ReleaseSection release)
+    {
+        if (release.Parsed.CompareTo(running) != 0)
+            Write(console, $"This is {running}{(running.Channel == ReleaseChannel.Edge ? ", an edge build" : "")}. The newest release in it is {release.Version}:");
     }
 
     /// <summary>Writes what is new after an update: the releases in <paramref name="news"/> cut at <see cref="Cap"/>, or the changelog's address when there are none.</summary>
@@ -65,7 +76,8 @@ internal static class ReleaseNotesPresenter
     }
 
     /// <summary>Writes the releases, at most <see cref="Cap"/> changes, then the command for the rest. Returns whether it cut them short.</summary>
-    internal static bool WriteNews(IAnsiConsole console, ReleaseVersion from, IReadOnlyList<ReleaseSection> news)
+    /// <param name="from"><c>null</c> when <paramref name="news"/> is the running build's own release, which <c>protostar changelog</c> prints whole.</param>
+    internal static bool WriteNews(IAnsiConsole console, ReleaseVersion? from, IReadOnlyList<ReleaseSection> news)
     {
         var left = Cap;
         foreach (var release in news)
@@ -73,7 +85,7 @@ internal static class ReleaseNotesPresenter
         if (left >= 0)
             return false;
 
-        Write(console, $"  {-left} more. To see them all: [{Theme.Accent}]protostar changelog --since {from}[/]");
+        Write(console, $"  {-left} more. To see them all: [{Theme.Accent}]protostar changelog{(from is null ? "" : $" --since {from}")}[/]");
         return true;
     }
 

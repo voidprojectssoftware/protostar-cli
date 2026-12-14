@@ -13,7 +13,7 @@ public sealed class WhatsNewNoticeTests : IDisposable
     private static readonly ReleaseNotes Notes = ReleaseNotes.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "CHANGELOG.md")));
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "protostar-whatsnew-" + Guid.NewGuid().ToString("N"));
-    private readonly List<(string From, string To, string[] Releases)> _shown = [];
+    private readonly List<(string? From, string To, string[] Releases)> _shown = [];
 
     private string RecordFile => Path.Combine(_dir, "version-seen.json");
 
@@ -24,7 +24,7 @@ public sealed class WhatsNewNoticeTests : IDisposable
     }
 
     private WhatsNewNotice Notice(string version, bool watched = true) =>
-        new(ReleaseVersion.Parse(version), Notes, () => watched, (from, to, news) => _shown.Add((from.Text, to.Text, [.. news.Select(r => r.Version)])), () => _dir);
+        new(ReleaseVersion.Parse(version), Notes, () => watched, (from, to, news) => _shown.Add((from?.Text, to.Text, [.. news.Select(r => r.Version)])), () => _dir);
 
     private void Record(string version)
     {
@@ -44,10 +44,83 @@ public sealed class WhatsNewNoticeTests : IDisposable
         notice.InterceptResult(context, settings, ref result);
     }
 
+    // What a version from before the record (0.6.0 to 0.10.0) leaves behind: the update notice's file, and no record.
+    private void RanBefore()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "update-check.json"), """{"checkedAt":"2026-12-13T00:00:00+00:00","channel":"latest","newest":"0.10.0"}""");
+    }
+
     [Fact]
     public void A_fresh_install_records_its_version_and_says_nothing()
     {
         Run(Notice("0.10.0"));
+
+        Assert.Empty(_shown);
+        Assert.Equal("0.10.0", Recorded());
+    }
+
+    [Fact]
+    public void A_fresh_install_signed_in_by_a_script_is_still_a_fresh_install()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "credentials.json"), "{}");
+        File.WriteAllText(Path.Combine(_dir, "config.json"), "{}");
+
+        Run(Notice("0.10.0"));
+
+        Assert.Empty(_shown);
+        Assert.Equal("0.10.0", Recorded());
+    }
+
+    [Fact]
+    public void An_upgrade_from_a_version_that_kept_no_record_shows_this_release_once()
+    {
+        RanBefore();
+
+        Run(Notice("0.10.0"));
+        Run(Notice("0.10.0"));
+
+        var shown = Assert.Single(_shown);
+        Assert.Equal((null, "0.10.0"), (shown.From, shown.To));
+        Assert.Equal(["0.10.0"], shown.Releases);
+        Assert.Equal("0.10.0", Recorded());
+    }
+
+    [Fact]
+    public void An_edge_build_with_no_record_shows_the_newest_release_it_contains()
+    {
+        RanBefore();
+
+        Run(Notice("0.10.1-alpha.0.4"));
+
+        var shown = Assert.Single(_shown);
+        Assert.Null(shown.From);
+        Assert.Equal(["0.10.0"], shown.Releases);
+        Assert.Equal("0.10.1-alpha.0.4", Recorded());
+    }
+
+    [Fact]
+    public void Nobody_watching_an_upgrade_with_no_record_neither_sees_the_notes_nor_uses_them_up()
+    {
+        RanBefore();
+
+        Run(Notice("0.10.0", watched: false));
+
+        Assert.Empty(_shown);
+        Assert.Null(Recorded());
+
+        Run(Notice("0.10.0"));
+
+        Assert.Equal(["0.10.0"], Assert.Single(_shown).Releases);
+    }
+
+    [Fact]
+    public void The_changelog_command_with_no_record_records_without_repeating_itself()
+    {
+        RanBefore();
+
+        Run(Notice("0.10.0"), "changelog", new ChangelogCommand.Settings());
 
         Assert.Empty(_shown);
         Assert.Equal("0.10.0", Recorded());
