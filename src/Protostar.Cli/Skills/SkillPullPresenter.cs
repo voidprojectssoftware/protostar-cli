@@ -27,7 +27,10 @@ internal static class SkillPullPresenter
         {
             if (here.Failure != SkillQueryFailure.None)
                 return Sessions.SessionsJson.Error(Sessions.SessionsJson.UnknownHarness, LocalFailure(here, catalog));
-            Sessions.SessionsJson.WriteArray(skills.Select(SkillJson.LocalRecord));
+            if (problem is null)
+                Sessions.SessionsJson.WriteArray(skills.Select(SkillJson.LocalRecord));
+            else
+                Sessions.SessionsJson.WriteIncompleteArray(skills.Select(SkillJson.LocalRecord));
             return problem is null ? 0 : Sessions.SessionsJson.Error(SkillJson.Code(failure!.Failure)!, problem);
         }
 

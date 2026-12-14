@@ -82,6 +82,19 @@ internal static class SessionsJson
     public static void WriteArray(IEnumerable<JsonNode> records) =>
         Console.Out.WriteLine(Serialize(new JsonArray([.. records])));
 
+    /// <summary>Writes the records of a list the registry could not complete: each gets <c>"complete": false</c>.</summary>
+    /// <remarks>
+    /// A list command that cannot ask the registry still lists what this machine has, so a script that reads only standard
+    /// output would take a partial list for the whole one. The mark is on each record rather than around the array, which
+    /// stays an array as it always was; the error object on standard error and exit code 1 say the same for the list.
+    /// </remarks>
+    public static void WriteIncompleteArray(IEnumerable<JsonNode> records) =>
+        WriteArray(records.Select(record =>
+        {
+            record["complete"] = false;
+            return record;
+        }));
+
     /// <summary>Writes <paramref name="record"/> to standard output as one JSON object on one line, for a command that reports one thing.</summary>
     public static void WriteObject(JsonNode record) => Console.Out.WriteLine(Serialize(record));
 

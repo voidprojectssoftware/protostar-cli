@@ -263,7 +263,10 @@ internal static class SessionsPresenter
 
         if (json)
         {
-            SessionsJson.WriteArray(result.Sessions.Select(SessionsJson.ListRecord));
+            if (partial)
+                SessionsJson.WriteIncompleteArray(result.Sessions.Select(SessionsJson.ListRecord));
+            else
+                SessionsJson.WriteArray(result.Sessions.Select(SessionsJson.ListRecord));
             return partial ? JsonFailure(result.Failure, result.Detail, result.Registry, catalog) : 0;
         }
 
