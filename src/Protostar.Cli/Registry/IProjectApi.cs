@@ -15,6 +15,13 @@ internal interface IProjectApi
 
     /// <summary><c>POST /v1/projects/unlink</c>: unlinks the folder.</summary>
     Task<ApiResult<ProjectLinkChange>> UnlinkFolderAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, CancellationToken cancellationToken);
+
+    /// <summary><c>GET /v1/projects</c>: the caller's projects, by name.</summary>
+    Task<ApiResult<IReadOnlyList<RemoteProjectListing>>> ListProjectsAsync(Uri registry, string accessToken, CancellationToken cancellationToken);
+
+    /// <summary><c>PATCH /v1/projects/{project}</c>: gives <paramref name="project"/>, an id, name or whole origin, the name <paramref name="name"/>.</summary>
+    /// <remarks>A name another project has is refused with the registry's message, which names that project.</remarks>
+    Task<ApiResult<ProjectRename>> RenameProjectAsync(Uri registry, string accessToken, string project, string name, CancellationToken cancellationToken);
 }
 
 /// <summary>Which project the registry says a folder is in.</summary>
@@ -23,7 +30,11 @@ internal sealed record RemoteProject
     /// <summary>The project, or <c>null</c> when none exists yet: the first backup from the folder would create it.</summary>
     [JsonPropertyName("projectId")] public Guid? ProjectId { get; init; }
 
+    /// <summary>Its short name, unique among the owner's projects (registry ADR 0010), or the name it would get.</summary>
     [JsonPropertyName("name")] public string Name { get; init; } = "";
+
+    /// <summary>The remote or folder it was seen from, display only; <c>null</c> from a registry without project names.</summary>
+    [JsonPropertyName("origin")] public string? Origin { get; init; }
 
     /// <summary><c>link</c>, <c>rootCommit</c>, <c>previousRootCommit</c>, <c>remote</c>, <c>folder</c> or <c>new</c>.</summary>
     [JsonPropertyName("recognisedBy")] public string RecognisedBy { get; init; } = "";
@@ -58,4 +69,42 @@ internal sealed record ProjectLinkChange
 
     /// <summary>The names of the project agents that moved with the folder, sorted; empty when none did, or from a registry without agents.</summary>
     [JsonPropertyName("movedAgents")] public IReadOnlyList<string> MovedAgents { get; init; } = [];
+}
+
+/// <summary>One of the caller's projects, as <c>GET /v1/projects</c> lists it.</summary>
+internal sealed record RemoteProjectListing
+{
+    [JsonPropertyName("id")] public Guid Id { get; init; }
+
+    /// <summary>Its short name, unique among the owner's projects.</summary>
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+
+    /// <summary>The remote or folder it was seen from, display only.</summary>
+    [JsonPropertyName("origin")] public string Origin { get; init; } = "";
+
+    [JsonPropertyName("createdAt")] public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>Each folder on each machine whose sessions are filed under it.</summary>
+    [JsonPropertyName("folders")] public IReadOnlyList<RemoteProjectFolder> Folders { get; init; } = [];
+}
+
+/// <summary>A folder on a machine whose sessions are filed under a project.</summary>
+internal sealed record RemoteProjectFolder
+{
+    [JsonPropertyName("machineId")] public Guid MachineId { get; init; }
+    [JsonPropertyName("machine")] public string Machine { get; init; } = "";
+    [JsonPropertyName("folder")] public string Folder { get; init; } = "";
+    [JsonPropertyName("lastBackedUpAt")] public DateTimeOffset LastBackedUpAt { get; init; }
+
+    /// <summary>The folder is linked to the project, rather than matched by its facts.</summary>
+    [JsonPropertyName("linked")] public bool Linked { get; init; }
+}
+
+/// <summary>What a rename did, and the project as it is now.</summary>
+internal sealed record ProjectRename
+{
+    /// <summary><c>renamed</c>, or <c>unchanged</c> when it already had the name.</summary>
+    [JsonPropertyName("outcome")] public string Outcome { get; init; } = "";
+
+    [JsonPropertyName("project")] public RemoteProjectListing Project { get; init; } = new();
 }

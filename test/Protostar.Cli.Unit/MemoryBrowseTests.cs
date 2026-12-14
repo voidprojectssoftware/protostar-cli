@@ -323,6 +323,44 @@ public sealed class MemoryBrowseTests : IDisposable
         Assert.Equal(2, result.Candidates.Count);
     }
 
+    [Fact]
+    public async Task List_with_a_whole_short_name_lists_only_that_project_and_text_in_an_origin_finds_others()
+    {
+        _registry.ShortNames = true;
+        _registry.File(Alpha, "dns.md", versions: 1);
+        _registry.File(Beta, "dns.md", versions: 1);
+
+        Assert.Equal([Alpha], (await List(project: "Web")).Projects.Select(p => p.ProjectId));
+        Assert.Equal([Beta], (await List(project: "example/websi")).Projects.Select(p => p.ProjectId));
+        Assert.Equal(2, (await List(project: "we")).Projects.Count);
+    }
+
+    [Fact]
+    public async Task A_whole_short_name_picks_that_project_though_another_name_contains_it()
+    {
+        _registry.ShortNames = true;
+        _registry.File(Alpha, "dns.md", versions: 1);
+        _registry.File(Beta, "dns.md", versions: 1);
+
+        var result = await Show("dns.md", "WEB");
+
+        Assert.Equal(MemoryReadOutcome.Found, result.Outcome);
+        Assert.Equal(Alpha, result.Content!.ProjectId);
+    }
+
+    [Fact]
+    public async Task Text_in_a_project_origin_finds_it_by_its_origin()
+    {
+        _registry.ShortNames = true;
+        _registry.File(Alpha, "dns.md", versions: 1);
+        _registry.File(Beta, "dns.md", versions: 1);
+
+        var result = await Show("dns.md", "example/websi");
+
+        Assert.Equal(MemoryReadOutcome.Found, result.Outcome);
+        Assert.Equal(Beta, result.Content!.ProjectId);
+    }
+
     // The registry's project and memory routes, answering as it does on the wire; records each request as "GET /path?query".
     private sealed class FakeRegistry : HttpMessageHandler
     {
@@ -383,7 +421,7 @@ public sealed class MemoryBrowseTests : IDisposable
             }
 
             if (url.AbsolutePath == "/v1/memory")
-                return Json(new JsonArray([.. _files.Select(f => (JsonNode)new JsonObject { ["projectId"] = f.Key, ["projectName"] = Name(f.Key), ["files"] = f.Value.Count })]));
+                return Json(new JsonArray([.. _files.Select(f => (JsonNode)new JsonObject { ["projectId"] = f.Key, ["projectName"] = Name(f.Key), ["projectOrigin"] = Origin(f.Key), ["files"] = f.Value.Count })]));
 
             if (url.AbsolutePath.StartsWith("/v1/memories/", StringComparison.Ordinal))
             {
@@ -418,7 +456,14 @@ public sealed class MemoryBrowseTests : IDisposable
             return Json(new JsonObject { ["projectId"] = project, ["projectName"] = Name(project), ["files"] = files });
         }
 
-        private static string Name(Guid project) => project == Alpha ? "example/alpha" : project == StandIn ? "src-orphan (folder not found)" : "example/beta";
+        /// <summary>Answers as a registry with project names (ADR 0010): Alpha is <c>web</c> and Beta <c>website</c>, each with its origin.</summary>
+        public bool ShortNames { get; set; }
+
+        private string Name(Guid project) => ShortNames
+            ? project == Alpha ? "web" : "website"
+            : project == Alpha ? "example/alpha" : project == StandIn ? "src-orphan (folder not found)" : "example/beta";
+
+        private string? Origin(Guid project) => ShortNames ? project == Alpha ? "github.com/example/web" : "github.com/example/website" : null;
 
         private static HttpResponseMessage Json(JsonNode body) =>
             new(HttpStatusCode.OK) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };

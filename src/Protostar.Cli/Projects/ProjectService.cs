@@ -29,6 +29,13 @@ internal interface IProjectService
 
     /// <summary>Unlinks the folder of <paramref name="directory"/> on this machine.</summary>
     Task<ProjectLinkResult> UnlinkAsync(string? registry, string directory, CancellationToken cancellationToken);
+
+    /// <summary>Every project of the signed-in user, by short name.</summary>
+    Task<ProjectListResult> ListAsync(string? registry, CancellationToken cancellationToken);
+
+    /// <summary>Gives <paramref name="project"/> (an id, name or whole origin) the short name <paramref name="name"/>.</summary>
+    /// <remarks>The registry folds the name to lowercase and refuses one another of the user's projects has. The old name is free at once.</remarks>
+    Task<ProjectRenameResult> RenameAsync(string? registry, string project, string name, CancellationToken cancellationToken);
 }
 
 /// <summary>Why the registry's side of a project command is missing.</summary>
@@ -72,6 +79,20 @@ internal sealed record ProjectShowResult(ProjectFacts Facts, Uri? Registry, Remo
 internal sealed record ProjectLinkResult(
     ProjectFacts Facts, Uri? Registry, ProjectLinkChange? Change, ProjectFailure Failure, string? Detail,
     IReadOnlyList<SkillLeftBehind>? LeftSkills = null, string? LeftFrom = null, IReadOnlyList<AgentLeftBehind>? LeftAgents = null);
+
+/// <summary>The user's projects, or why they could not be listed.</summary>
+/// <param name="Registry">The registry asked, when it could be resolved.</param>
+/// <param name="Projects">The projects, sorted by name; <c>null</c> on failure.</param>
+/// <param name="Failure">Why there is no answer.</param>
+/// <param name="Detail">The failure's message.</param>
+internal sealed record ProjectListResult(Uri? Registry, IReadOnlyList<RemoteProjectListing>? Projects, ProjectFailure Failure, string? Detail);
+
+/// <summary>A rename's result.</summary>
+/// <param name="Registry">The registry asked, when it could be resolved.</param>
+/// <param name="Rename">What the registry did; <c>null</c> on failure.</param>
+/// <param name="Failure">Why it did not happen.</param>
+/// <param name="Detail">The failure's message, the registry's own when it refused (a taken name names its holder).</param>
+internal sealed record ProjectRenameResult(Uri? Registry, ProjectRename? Rename, ProjectFailure Failure, string? Detail);
 
 /// <summary>Production <see cref="IProjectService"/>.</summary>
 internal sealed class ProjectService : IProjectService
@@ -127,6 +148,32 @@ internal sealed class ProjectService : IProjectService
     /// <inheritdoc />
     public Task<ProjectLinkResult> UnlinkAsync(string? registry, string directory, CancellationToken cancellationToken) =>
         ChangeAsync(registry, directory, (uri, token, machine, facts) => _api.UnlinkFolderAsync(uri, token, machine, facts, cancellationToken), cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<ProjectListResult> ListAsync(string? registry, CancellationToken cancellationToken)
+    {
+        var (uri, token, failure, detail) = await ConnectAsync(registry, cancellationToken, RegistryCapability.ProjectNames);
+        if (failure != ProjectFailure.None)
+            return new ProjectListResult(uri, null, failure, detail);
+
+        var listed = await _api.ListProjectsAsync(uri!, token!, cancellationToken);
+        return listed.Ok
+            ? new ProjectListResult(uri, listed.Value!.OrderBy(p => p.Name, StringComparer.Ordinal).ToList(), ProjectFailure.None, null)
+            : new ProjectListResult(uri, null, ProjectFailure.Failed, listed.Error);
+    }
+
+    /// <inheritdoc />
+    public async Task<ProjectRenameResult> RenameAsync(string? registry, string project, string name, CancellationToken cancellationToken)
+    {
+        var (uri, token, failure, detail) = await ConnectAsync(registry, cancellationToken, RegistryCapability.ProjectNames);
+        if (failure != ProjectFailure.None)
+            return new ProjectRenameResult(uri, null, failure, detail);
+
+        var renamed = await _api.RenameProjectAsync(uri!, token!, project, name, cancellationToken);
+        return renamed.Ok
+            ? new ProjectRenameResult(uri, renamed.Value, ProjectFailure.None, null)
+            : new ProjectRenameResult(uri, null, ProjectFailure.Failed, renamed.Error);
+    }
 
     private async Task<ProjectLinkResult> ChangeAsync(
         string? registry, string directory, Func<Uri, string, Guid, ProjectFacts, Task<ApiResult<ProjectLinkChange>>> change,
@@ -230,7 +277,9 @@ internal sealed class ProjectService : IProjectService
         }
     }
 
-    private async Task<(Uri? Registry, string? Token, ProjectFailure Failure, string? Detail)> ConnectAsync(string? registry, CancellationToken cancellationToken)
+    // needed: the capabilities beyond projects the command relies on; a registry without one is refused before it is asked.
+    private async Task<(Uri? Registry, string? Token, ProjectFailure Failure, string? Detail)> ConnectAsync(
+        string? registry, CancellationToken cancellationToken, params string[] needed)
     {
         Uri uri;
         try
@@ -254,7 +303,7 @@ internal sealed class ProjectService : IProjectService
             };
         }
 
-        var check = await _capabilities.RequireAsync(uri, cancellationToken, RegistryCapability.Projects);
+        var check = await _capabilities.RequireAsync(uri, cancellationToken, [RegistryCapability.Projects, .. needed]);
         return check.Failure switch
         {
             RegistryCheckFailure.None => (uri, stored.AccessToken, ProjectFailure.None, null),

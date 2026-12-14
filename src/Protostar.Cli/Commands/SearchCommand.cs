@@ -34,7 +34,7 @@ internal sealed class SearchCommand : AsyncCommand<SearchCommand.Settings>
         public string? Kind { get; init; }
 
         [CommandOption("-p|--project <ID|NAME|.>")]
-        [Description("Only this project: its id, text in its name (which may match several), or `.` for this folder's project.")]
+        [Description("Only this project: its name or id, text in its name or origin (which may match several), or `.` for this folder's project.")]
         public string? Project { get; init; }
 
         [CommandOption("-n|--limit <N>")]

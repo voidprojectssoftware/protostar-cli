@@ -77,7 +77,7 @@ internal sealed class HistoryTools
     public async Task<CallToolResult> SearchAsync(
         [Description("The words to find. All are required; \"quoted words\" are a phrase, `or` gives an alternative, -word excludes.")] string query,
         [Description("Only `session` (sessions and their subagents) or `memory`; or `agent` for custom agents, which are searched only then. Sessions and memory when left out.")] string? kind = null,
-        [Description("Only this project: its id, text in its name, or `.` for the project of the folder the server runs in.")] string? project = null,
+        [Description("Only this project: its name or id, text in its name or origin, or `.` for the project of the folder the server runs in.")] string? project = null,
         [Description("How many hits, 1 to 100. Defaults to 20.")] int limit = 20,
         CancellationToken cancellationToken = default)
     {
@@ -103,7 +103,7 @@ internal sealed class HistoryTools
     [Description("List the developer's backed-up sessions from every machine, newest activity first: id (for get_session), title, firstPrompt, " +
         "project, machineName, gitBranch, startedAt, lastActivityAt, message counts and subagentCount.")]
     public async Task<CallToolResult> ListSessionsAsync(
-        [Description("Only sessions in this project: its id, or text in its name (for example the repo name).")] string? project = null,
+        [Description("Only sessions in this project: its name or id, or text in its name.")] string? project = null,
         [Description("Only sessions from this machine id (a UUID, as machineId shows it).")] string? machine = null,
         [Description("Only sessions active on or after this date or time, ISO 8601 (for example 2026-11-01).")] string? since = null,
         [Description("How many sessions, 1 to 100. Defaults to 25.")] int limit = 25,
@@ -226,12 +226,12 @@ internal sealed class HistoryTools
         "file's path, version, the machine that wrote it and its content. Without path, every file of the project; files that do not fit are " +
         "listed under omitted, to read one at a time with path.")]
     public async Task<CallToolResult> GetMemoryAsync(
-        [Description("The project: its id, or text in its name. search and list_sessions show projects.")] string project,
+        [Description("The project: its name or id, or text in its name or origin. search and list_sessions show projects.")] string project,
         [Description("Only this file, by its path in the project's memory folder (for example MEMORY.md).")] string? path = null,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(project))
-            return Invalid("project is required: a project id or text in its name.");
+            return Invalid("project is required: a project name or id, or text in its name or origin.");
 
         var result = await _history.GetMemoryAsync(_registry, project.Trim(), string.IsNullOrWhiteSpace(path) ? null : path, cancellationToken);
         switch (result.Outcome)
@@ -254,7 +254,7 @@ internal sealed class HistoryTools
         "for the personal one, or project for a project one. Read-only: installing an agent is done with the protostar CLI.")]
     public async Task<CallToolResult> GetAgentAsync(
         [Description("The agent's name, as search shows it.")] string name,
-        [Description("The agent's project: its id, or text in its name. Needed only when the name is both a personal and a project agent, or in several projects.")] string? project = null,
+        [Description("The agent's project: its name or id, or text in its name. Needed only when the name is both a personal and a project agent, or in several projects.")] string? project = null,
         [Description("True to read the personal agent of that name (in ~/.claude/agents), never a project one. Not given with project. Defaults to false.")] bool personal = false,
         [Description("The version to read. The current one when left out.")] int? version = null,
         CancellationToken cancellationToken = default)

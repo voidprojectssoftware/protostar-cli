@@ -40,6 +40,72 @@ internal static class ProjectPresenter
         return 0;
     }
 
+    /// <summary>Renders the user's projects, short name first and origin second, and returns the exit code: 0 when listed, 1 on failure.</summary>
+    public static int RenderList(ProjectListResult result, bool json)
+    {
+        if (result.Projects is not { } projects)
+        {
+            if (json)
+            {
+                Console.Out.WriteLine(JsonSerializer.Serialize(new { registryError = Problem(result.Failure, result.Detail, result.Registry) }, TranscriptJson.Options));
+                return 1;
+            }
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
+            return 1;
+        }
+
+        if (json)
+        {
+            Console.Out.WriteLine(JsonSerializer.Serialize(projects, TranscriptJson.Options));
+            return 0;
+        }
+
+        if (projects.Count == 0)
+        {
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]No projects yet. The first backup from a folder creates its project.[/]");
+            return 0;
+        }
+
+        var table = new Table().Border(TableBorder.None).HideHeaders();
+        table.AddColumn(new TableColumn("Name").NoWrap().PadRight(2));
+        table.AddColumn(new TableColumn("Origin"));
+        foreach (var project in projects)
+            table.AddRow($"[bold]{Markup.Escape(project.Name)}[/]", $"[{Theme.Muted}]{Markup.Escape(project.Origin)}[/]");
+        AnsiConsole.Write(table);
+        AnsiConsole.MarkupLine($"[{Theme.Muted}]Name a project by its name or id: `protostar projects link NAME`, `protostar projects rename NAME NEW-NAME`.[/]");
+        return 0;
+    }
+
+    /// <summary>Renders a rename and returns the exit code: 0 when the project has the name, 1 when it was refused or failed.</summary>
+    public static int RenderRename(ProjectRenameResult result, bool json)
+    {
+        if (result.Rename is not { } rename)
+        {
+            var problem = Problem(result.Failure, result.Detail, result.Registry);
+            if (json)
+                Console.Out.WriteLine(JsonSerializer.Serialize(new { registryError = problem }, TranscriptJson.Options));
+            else
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(problem)}[/]");
+            return 1;
+        }
+
+        if (json)
+        {
+            Console.Out.WriteLine(JsonSerializer.Serialize(rename, TranscriptJson.Options));
+            return 0;
+        }
+
+        AnsiConsole.MarkupLine(rename.Outcome == "unchanged"
+            ? $"The project is already named [bold]{Markup.Escape(rename.Project.Name)}[/]. Nothing changed."
+            : $"Renamed the project to [bold]{Markup.Escape(rename.Project.Name)}[/]. Its old name is free now, and nothing redirects from it.");
+        var grid = Grid();
+        grid.AddRow($"[{Theme.Muted}]Project[/]", $"[bold]{Markup.Escape(rename.Project.Name)}[/]");
+        grid.AddRow($"[{Theme.Muted}]Origin[/]", Markup.Escape(rename.Project.Origin));
+        grid.AddRow($"[{Theme.Muted}]Id[/]", rename.Project.Id.ToString());
+        AnsiConsole.Write(grid);
+        return 0;
+    }
+
     /// <summary>Renders a link or unlink and returns the exit code: 0 when it was done, 1 when it failed.</summary>
     public static int RenderChange(ProjectLinkResult result)
     {
@@ -150,6 +216,8 @@ internal static class ProjectPresenter
     private static void AddProject(Grid grid, RemoteProject project, ProjectFacts facts)
     {
         grid.AddRow($"[{Theme.Muted}]Project[/]", $"[bold]{Markup.Escape(project.Name)}[/]");
+        if (project.Origin is { Length: > 0 } origin && !string.Equals(origin, project.Name, StringComparison.Ordinal))
+            grid.AddRow($"[{Theme.Muted}]Origin[/]", Markup.Escape(origin));
         grid.AddRow($"[{Theme.Muted}]Id[/]", project.ProjectId is { } id ? id.ToString() : $"[{Theme.Muted}]none yet: the first backup from here creates it[/]");
         grid.AddRow($"[{Theme.Muted}]Recognised by[/]", Markup.Escape(Recognition(project.RecognisedBy, facts)));
         if (project.Subpath is { Length: > 0 } subpath)

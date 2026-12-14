@@ -115,6 +115,8 @@ internal sealed partial class MemorySyncService
             ? (SessionSyncFailure.None, null, null)
             : await AskAsync(registry, folders, here, request.Project, cancellationToken);
 
+        // A whole name picks only that project (registry ADR 0010), so a local folder must be named it too.
+        var whole = request.Project is { } typed && answer?.Files.Any(p => string.Equals(p.ProjectName, typed, StringComparison.OrdinalIgnoreCase)) == true;
         var projects = new Dictionary<string, (Guid? Id, string Name, Dictionary<string, MemoryListedFile> Files)>(StringComparer.Ordinal);
         foreach (var remote in answer?.Files ?? [])
             projects[remote.ProjectId.ToString()] = (remote.ProjectId, remote.ProjectName, remote.Files.ToDictionary(f => f.Path, Listed, StringComparer.Ordinal));
@@ -128,7 +130,7 @@ internal sealed partial class MemorySyncService
                 : id is { } standIn && projects.TryGetValue(standIn.ToString(), out var listed) ? listed.Name
                 : FolderName(folder.Directory);
             var isHere = here is not null && (DirectoryOf(here) == folder.Directory || id is not null && id == answer?.Here?.ProjectId);
-            if (here is null ? !Matches(id, name, request.Project) : !isHere)
+            if (here is null ? !Matches(id, name, null, request.Project, whole) : !isHere)
                 continue;
 
             var key = id?.ToString() ?? folder.Directory;
@@ -196,7 +198,8 @@ internal sealed partial class MemorySyncService
         }
 
         var files = new List<RemoteMemoryProjectFiles>();
-        foreach (var project in listed.Value!.Where(p => here is null ? Matches(p.ProjectId, p.ProjectName, filter) : p.ProjectId == hereProject!.ProjectId))
+        var whole = filter is not null && listed.Value!.Any(p => string.Equals(p.ProjectName, filter, StringComparison.OrdinalIgnoreCase));
+        foreach (var project in listed.Value!.Where(p => here is null ? Matches(p.ProjectId, p.ProjectName, p.ProjectOrigin, filter, whole) : p.ProjectId == hereProject!.ProjectId))
         {
             var answered = await _api.ListMemoryFilesAsync(registry, session.AccessToken, project.ProjectId, cancellationToken);
             if (!answered.Ok)
@@ -245,10 +248,13 @@ internal sealed partial class MemorySyncService
             .Concat(plan.Oversized.Select(o => (o.Path, MemoryLocalState.TooLarge)))
             .Concat(plan.Conflicts.Select(p => (p, MemoryLocalState.ConflictCopy)));
 
-    // The registry's rule for --project: an id matches exactly, anything else is text in the name, ignoring case.
-    private static bool Matches(Guid? id, string name, string? filter) =>
+    // The registry's rule for --project (registry ADR 0010): an id matches exactly; when some project's whole name is the
+    // filter (whole), only that name matches; anything else is text in the name or origin, ignoring case.
+    private static bool Matches(Guid? id, string name, string? origin, string? filter, bool whole) =>
         string.IsNullOrWhiteSpace(filter)
-        || (Guid.TryParse(filter, out var wanted) ? id == wanted : name.Contains(filter, StringComparison.OrdinalIgnoreCase));
+        || (Guid.TryParse(filter, out var wanted) ? id == wanted
+            : whole ? string.Equals(name, filter, StringComparison.OrdinalIgnoreCase)
+            : name.Contains(filter, StringComparison.OrdinalIgnoreCase) || origin?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true);
 
     private static string DirectoryOf(ProjectFacts facts) => facts.MainWorktree ?? facts.Directory;
 

@@ -393,8 +393,14 @@ app.Configure(config =>
         project.SetDefaultCommand<ProjectShowCommand>();
         project.AddCommand<ProjectShowCommand>("show")
             .WithDescription("Show this folder's project and how it was recognised (the default).");
+        project.AddCommand<ProjectListCommand>("list")
+            .WithDescription("List your projects: each one's short name, then the remote or folder it was seen from.");
         project.AddCommand<ProjectLinkCommand>("link")
-            .WithDescription("Link this folder to a project, by id or name. Its sessions move with it.");
+            .WithDescription("Link this folder to a project, by name or id. Its sessions move with it.")
+            .WithExample("projects", "link", "protostar-cli");
+        project.AddCommand<ProjectRenameCommand>("rename")
+            .WithDescription("Give a project another short name, unique among yours. Pushes never change it.")
+            .WithExample("projects", "rename", "protostar-cli-2", "cli-fork");
         project.AddCommand<ProjectUnlinkCommand>("unlink")
             .WithDescription("Unlink this folder; a fork's folder with no link gets a project of its own.");
     }).WithAlias(Alias("project", "projects"));

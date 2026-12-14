@@ -43,7 +43,7 @@ internal interface IAgentHistoryService
     /// <summary>One of the user's custom agents, its file with secrets redacted by the registry.</summary>
     /// <param name="name">The agent's exact name, as search shows it.</param>
     /// <param name="project">
-    /// The agent's project: its id, or text in its name. <c>null</c> picks the one agent of that name, which must be
+    /// The agent's project: its name or id, or text in its name. <c>null</c> picks the one agent of that name, which must be
     /// unambiguous; when the name is both a personal and a project agent, or in several projects, the candidates come back.
     /// </param>
     /// <param name="personal">Only the personal agent of that name (in <c>~/.claude/agents</c>), never a project one; not given with <paramref name="project"/>.</param>

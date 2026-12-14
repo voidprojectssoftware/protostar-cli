@@ -1455,7 +1455,7 @@ Add items to a cluster. An item is one of your personal skills, one of your pers
 | `NAME` | Whatever has that name, when only one skill, agent or project does. |
 | `skill:NAME` | The personal skill. |
 | `agent:NAME` | The personal agent. |
-| `project:NAME` | The project, by its full name as `protostar projects` shows it, or by its id. |
+| `project:NAME` | The project, by its name or id as `protostar projects list` shows them. |
 | `project:.` | The project of the current folder. |
 
 A name that fits more than one item is never guessed. Nothing is added, and the command to run for each is printed:
@@ -2238,7 +2238,8 @@ Show the folder's project and how it was recognised:
 ```console
 $ protostar projects
 Folder         /home/alice/src/demo-app
-Project        github.com/example/demo-app
+Project        demo-app
+Origin         github.com/example/demo-app
 Id             84ae7ab4-363a-4328-b80c-81c5f6495764
 Recognised by  the repo's root commit 720d3077c24b
 Git            root 720d3077c24b on refs/heads/main, origin
@@ -2260,17 +2261,18 @@ why, and exits `1`. Otherwise it exits `0`.
 
 ### `protostar projects link <PROJECT>`
 
-Link the folder, on this machine, to a project. `<PROJECT>` is the project's id,
-or its full name as `protostar projects` or `protostar sessions list` shows it. The
+Link the folder, on this machine, to a project. `<PROJECT>` is the project's name
+or id, as `protostar projects list` shows them (its whole origin works too). The
 folder's sessions move with it, and any project skills that move too are listed
 under **Skills moved**:
 
 ```console
 $ cd ~/notes
-$ protostar projects link github.com/example/demo-app
-Linked this folder to github.com/example/demo-app. Its sessions moved with it.
+$ protostar projects link demo-app
+Linked this folder to demo-app. Its sessions moved with it.
 Folder         /home/alice/notes
-Project        github.com/example/demo-app
+Project        demo-app
+Origin         github.com/example/demo-app
 Id             84ae7ab4-363a-4328-b80c-81c5f6495764
 Recognised by  a link you made from this folder (`protostar projects unlink`
                removes it)
@@ -2278,6 +2280,55 @@ Skills moved   none
 ```
 
 A project the registry does not know is an error (exit `1`).
+
+### `protostar projects list`
+
+List your projects: each one's short name, then its origin (the remote or folder it
+was seen from):
+
+```console
+$ protostar projects list
+demo-app   github.com/example/demo-app
+demo-fork  github.com/someone/demo-app
+notes      notes
+Name a project by its name or id: `protostar projects link NAME`, `protostar projects rename NAME NEW-NAME`.
+```
+
+| Option | Description |
+|---|---|
+| `--registry <URL>` | Registry to ask. |
+| `--json` | Print the registry's list as JSON: each project's `id`, `name`, `origin`, `createdAt` and `folders`. |
+
+Needs a registry with the `project-names` capability.
+
+### `protostar projects rename <PROJECT> <NEW-NAME>`
+
+Give a project another short name. `<PROJECT>` is its name or id. The new name is
+1 to 64 letters, digits, `.`, `_` or `-`, starting with a letter or digit, and is
+stored in lowercase. Backups never change a project's name, so it stays what you
+chose:
+
+```console
+$ protostar projects rename demo-app-2 demo-fork
+Renamed the project to demo-fork. Its old name is free now, and nothing redirects from it.
+Project  demo-fork
+Origin   github.com/someone/demo-app
+Id       0b6f6c43-8a1d-4f9e-9d55-3c1f1f0e2a71
+```
+
+A name another of your projects has is refused (exit `1`), naming that project:
+
+```console
+$ protostar projects rename demo-fork demo-app
+Another of your projects is named 'demo-app' (84ae7ab4-363a-4328-b80c-81c5f6495764). Rename that one first, or pick another name.
+```
+
+| Option | Description |
+|---|---|
+| `--registry <URL>` | Registry to use. |
+| `--json` | Print the registry's answer as JSON: `outcome` (`renamed` or `unchanged`) and the `project`. |
+
+Needs a registry with the `project-names` capability.
 
 ### `protostar projects unlink`
 
