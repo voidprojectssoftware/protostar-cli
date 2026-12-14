@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using Protostar.Cli.Harness;
@@ -190,8 +191,76 @@ public sealed class RegistryTranscriptApiTests
             Task.FromResult(new HttpResponseMessage(status));
     }
 
-    private static Task<AppendResult> Append(RegistryApi api) =>
-        api.AppendAsync(Registry, "tok", Transcript.Harness, Transcript.Key, 1, 0, MachineId, Encoding.UTF8.GetBytes("{}\n"), CancellationToken.None);
+    private static Task<AppendResult> Append(RegistryApi api, ChunkEncoding encoding = ChunkEncoding.Gzip, bool sessionEnded = false) =>
+        api.AppendAsync(Registry, "tok", Transcript.Harness, Transcript.Key, 1, 0, MachineId, Encoding.UTF8.GetBytes("{}\n"), encoding, sessionEnded, CancellationToken.None);
+
+    [Fact]
+    public async Task An_append_is_gzip_with_no_ended_header_unless_asked()
+    {
+        var handler = new AppendRecorder();
+
+        var result = await Append(new RegistryApi(handler));
+
+        Assert.Equal(AppendStatus.Appended, result.Status);
+        Assert.Equal(["gzip"], handler.ContentEncoding);
+        Assert.Null(handler.Ended);
+        using var gzip = new GZipStream(new MemoryStream(handler.Body!), CompressionMode.Decompress);
+        using var raw = new MemoryStream();
+        gzip.CopyTo(raw);
+        Assert.Equal("{}\n", Encoding.UTF8.GetString(raw.ToArray()));
+    }
+
+    [Fact]
+    public async Task A_zstd_append_says_so_and_decodes_within_the_window_the_registry_allows()
+    {
+        var handler = new AppendRecorder();
+
+        await Append(new RegistryApi(handler), ChunkEncoding.Zstd);
+
+        Assert.Equal(["zstd"], handler.ContentEncoding);
+        // Decoded as the registry's ChunkCodec does, which refuses a frame whose window is past 16 MiB.
+        using var zstd = new ZstdSharp.DecompressionStream(new MemoryStream(handler.Body!));
+        zstd.SetParameter(ZstdSharp.Unsafe.ZSTD_dParameter.ZSTD_d_windowLogMax, 24);
+        using var raw = new MemoryStream();
+        zstd.CopyTo(raw);
+        Assert.Equal("{}\n", Encoding.UTF8.GetString(raw.ToArray()));
+    }
+
+    [Fact]
+    public void Zstd_chunks_are_level_3_with_a_16_mib_window_as_the_registry_stores_them()
+    {
+        // Registry ADR 0014; a larger window would be refused, a smaller one finds less of what transcripts repeat.
+        Assert.Equal((3, 16 * 1024 * 1024), (RegistryApi.ZstdLevel, 1 << RegistryApi.ZstdWindowLog));
+    }
+
+    [Fact]
+    public async Task An_append_that_ends_the_session_sends_the_header_as_true()
+    {
+        var handler = new AppendRecorder();
+
+        await Append(new RegistryApi(handler), ChunkEncoding.Zstd, sessionEnded: true);
+
+        Assert.Equal(["true"], handler.Ended);
+    }
+
+    // Keeps what an append sent and answers as the registry does when it takes the chunk.
+    private sealed class AppendRecorder : HttpMessageHandler
+    {
+        public IReadOnlyList<string>? Ended { get; private set; }
+        public IReadOnlyList<string> ContentEncoding { get; private set; } = [];
+        public byte[]? Body { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Ended = request.Headers.TryGetValues("Protostar-Session-Ended", out var ended) ? [.. ended] : null;
+            ContentEncoding = [.. request.Content!.Headers.ContentEncoding];
+            Body = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"revision":1,"length":3}""", Encoding.UTF8, "application/json"),
+            };
+        }
+    }
 
     private static RegistryApi Api(HttpStatusCode status, string title, string type = GenericType) => new(new ProblemHandler(status, title, type));
 

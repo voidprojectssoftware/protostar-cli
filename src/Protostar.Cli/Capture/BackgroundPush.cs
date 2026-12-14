@@ -16,8 +16,12 @@ internal interface IBackgroundPush
     /// <summary>Starts the detached push of <paramref name="transcriptPath"/> and returns without waiting for it.</summary>
     /// <param name="transcriptPath">The session transcript the hook named.</param>
     /// <param name="throttle">Passed to the child as <c>--throttle</c>; <c>null</c> to push whatever is new.</param>
+    /// <param name="sessionEnded">
+    /// Passes <c>--session-ended</c>: the session ended, so the push's last chunk tells the registry to compact it now. The
+    /// child asks the registry whether it can hear that; the hook never waits on the network to find out.
+    /// </param>
     /// <exception cref="InvalidOperationException">The executable could not be located or started.</exception>
-    void Start(string transcriptPath, TimeSpan? throttle);
+    void Start(string transcriptPath, TimeSpan? throttle, bool sessionEnded);
 
     /// <summary>Starts a detached <c>protostar agents push --from-hook</c> for the agents changed in a session, and returns without waiting.</summary>
     /// <param name="projectStart">The session's working directory, where its project's agents are found; <c>null</c> for personal agents only.</param>
@@ -51,8 +55,8 @@ internal interface IBackgroundPush
 internal sealed class BackgroundPush : IBackgroundPush
 {
     /// <inheritdoc />
-    public void Start(string transcriptPath, TimeSpan? throttle) =>
-        Launch(StartInfo(Executable(), Path.GetFullPath(transcriptPath), throttle, OperatingSystem.IsWindows()));
+    public void Start(string transcriptPath, TimeSpan? throttle, bool sessionEnded) =>
+        Launch(StartInfo(Executable(), Path.GetFullPath(transcriptPath), throttle, OperatingSystem.IsWindows(), sessionEnded));
 
     /// <inheritdoc />
     public void StartAgents(string? projectStart) =>
@@ -142,7 +146,7 @@ internal sealed class BackgroundPush : IBackgroundPush
     }
 
     /// <summary>How the session push child is started; separate so the options can be checked on any OS.</summary>
-    internal static ProcessStartInfo StartInfo(string exe, string transcriptPath, TimeSpan? throttle, bool windows)
+    internal static ProcessStartInfo StartInfo(string exe, string transcriptPath, TimeSpan? throttle, bool windows, bool sessionEnded = false)
     {
         var startInfo = Detached(exe, windows);
         startInfo.ArgumentList.Add("sessions");
@@ -154,6 +158,9 @@ internal sealed class BackgroundPush : IBackgroundPush
             startInfo.ArgumentList.Add("--throttle");
             startInfo.ArgumentList.Add(((int)window.TotalSeconds).ToString(CultureInfo.InvariantCulture));
         }
+
+        if (sessionEnded)
+            startInfo.ArgumentList.Add("--session-ended");
 
         return startInfo;
     }

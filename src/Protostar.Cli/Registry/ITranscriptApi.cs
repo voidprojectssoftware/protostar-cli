@@ -23,14 +23,19 @@ internal interface ITranscriptApi
     Task<ApiResult<TranscriptPosition>> RegisterTranscriptAsync(
         Uri registry, string accessToken, LocalTranscript transcript, Guid machineId, ProjectFacts? project, CancellationToken cancellationToken);
 
-    /// <summary><c>POST /v1/transcripts/{harness}/{key}/content</c>: appends one chunk of whole lines, gzip-compressed on the wire.</summary>
+    /// <summary><c>POST /v1/transcripts/{harness}/{key}/content</c>: appends one chunk of whole lines, compressed on the wire as <paramref name="encoding"/> says.</summary>
+    /// <param name="encoding">How the chunk is compressed on the wire; <see cref="ChunkEncoding.Zstd"/> only for a registry that lists <c>zstd-chunk-upload</c>.</param>
+    /// <param name="sessionEnded">
+    /// Sends <c>Protostar-Session-Ended: true</c>, which says the session ended with this chunk so the registry compacts it
+    /// now; only for a registry that lists <c>session-ended-signal</c>. <c>false</c> sends no header at all.
+    /// </param>
     /// <remarks>
     /// A registry that does not know <paramref name="machineId"/> answers <see cref="AppendStatus.UnknownMachine"/>, and one
     /// that does not know the transcript answers <see cref="AppendStatus.UnknownTranscript"/>.
     /// </remarks>
     Task<AppendResult> AppendAsync(
         Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId,
-        ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken);
+        ReadOnlyMemory<byte> chunk, ChunkEncoding encoding, bool sessionEnded, CancellationToken cancellationToken);
 
     /// <summary><c>DELETE /v1/transcripts/{harness}/{key}</c>: deletes a session for good, with its subagents and their content.</summary>
     /// <remarks>
@@ -233,6 +238,17 @@ internal enum AppendStatus
     Deleted,
 }
 
+/// <summary>How a transcript chunk is compressed on its way to the registry.</summary>
+/// <remarks>The registry stores every chunk as zstd whichever it receives (registry ADR 0014); this is the wire only.</remarks>
+internal enum ChunkEncoding
+{
+    /// <summary>gzip, which every registry takes.</summary>
+    Gzip,
+
+    /// <summary>zstd at level 3 with a 16 MiB window, as the registry stores it; needs <c>zstd-chunk-upload</c>.</summary>
+    Zstd,
+}
+
 /// <summary>The result of appending a chunk.</summary>
 internal sealed record AppendResult(AppendStatus Status, TranscriptPosition? Position, string? Message);
 
@@ -275,6 +291,9 @@ internal sealed record RemoteTranscript
     [JsonPropertyName("userMessages")] public int UserMessages { get; init; }
     [JsonPropertyName("assistantMessages")] public int AssistantMessages { get; init; }
     [JsonPropertyName("length")] public long Length { get; init; }
+
+    /// <summary>What its current revision takes in the registry's store, compressed, beside <see cref="Length"/>, its raw size; <c>null</c> from a registry older than <c>transcript-stored-bytes</c>.</summary>
+    [JsonPropertyName("storedBytes")] public long? StoredBytes { get; init; }
     [JsonPropertyName("subagentCount")] public int SubagentCount { get; init; }
 
     /// <summary>Where it came from as its latest registration recorded it (registry ADR 0012): machine and system then, CLI and harness versions; <c>null</c> from a registry older than <c>version-provenance</c>.</summary>

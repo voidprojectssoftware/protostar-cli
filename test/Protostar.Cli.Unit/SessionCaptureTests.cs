@@ -29,7 +29,7 @@ public sealed class SessionCaptureTests : IDisposable
         var result = await sut.HandleAsync("Stop", Payload("Stop"), CancellationToken.None);
 
         Assert.Equal(CaptureAction.SessionHandedOff, result.Action);
-        Assert.Equal((_file, (TimeSpan?)CaptureService.StopThrottle), Assert.Single(background.Started));
+        Assert.Equal((_file, (TimeSpan?)CaptureService.StopThrottle, false), Assert.Single(background.Started));
         Assert.Equal("protostar capture (Stop): backing up the session in the background.", CapturePresenter.Describe("Stop", result));
     }
 
@@ -42,6 +42,18 @@ public sealed class SessionCaptureTests : IDisposable
         await sut.HandleAsync("SessionEnd", Payload("SessionEnd"), CancellationToken.None);
 
         Assert.Null(Assert.Single(background.Started).Throttle);
+    }
+
+    [Fact]
+    public async Task Only_SessionEnd_tells_the_push_the_session_ended()
+    {
+        var background = new FakeBackground();
+        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), SessionCaptureTests.FakeConfiguration.Of());
+
+        await sut.HandleAsync("Stop", Payload("Stop"), CancellationToken.None);
+        await sut.HandleAsync("SessionEnd", Payload("SessionEnd"), CancellationToken.None);
+
+        Assert.Equal([false, true], background.Started.Select(s => s.Ended));
     }
 
     [Fact]
@@ -141,6 +153,22 @@ public sealed class SessionCaptureTests : IDisposable
     }
 
     [Fact]
+    public void A_session_that_ended_is_passed_as_session_ended()
+    {
+        var startInfo = BackgroundPush.StartInfo("protostar", "s.jsonl", null, windows: false, sessionEnded: true);
+
+        Assert.Equal(["sessions", "push", "--session", "s.jsonl", "--session-ended"], startInfo.ArgumentList);
+        Assert.DoesNotContain("--session-ended", BackgroundPush.StartInfo("protostar", "s.jsonl", null, windows: false).ArgumentList);
+    }
+
+    [Fact]
+    public void Session_ended_is_refused_without_a_session()
+    {
+        Assert.False(new Protostar.Cli.Commands.SessionsPushCommand.Settings { SessionEnded = true }.Validate().Successful);
+        Assert.True(new Protostar.Cli.Commands.SessionsPushCommand.Settings { SessionEnded = true, Session = "s.jsonl" }.Validate().Successful);
+    }
+
+    [Fact]
     public void Without_a_throttle_no_throttle_is_passed()
     {
         var startInfo = BackgroundPush.StartInfo("protostar", "s.jsonl", null, windows: false);
@@ -177,15 +205,15 @@ public sealed class SessionCaptureTests : IDisposable
 
     internal sealed class FakeBackground : IBackgroundPush
     {
-        public List<(string Path, TimeSpan? Throttle)> Started { get; } = [];
+        public List<(string Path, TimeSpan? Throttle, bool Ended)> Started { get; } = [];
 
         public Exception? Failure { get; init; }
 
-        public void Start(string transcriptPath, TimeSpan? throttle)
+        public void Start(string transcriptPath, TimeSpan? throttle, bool sessionEnded)
         {
             if (Failure is not null)
                 throw Failure;
-            Started.Add((transcriptPath, throttle));
+            Started.Add((transcriptPath, throttle, sessionEnded));
         }
 
         public List<string?> AgentsStarted { get; } = [];

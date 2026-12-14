@@ -235,8 +235,13 @@ internal static class SessionShowPresenter
             };
             _out.Line(new Span(string.Join(" · ", facts.OfType<string>()), Theme.Muted));
             // The key alone, as before ids, from a registry that does not give one.
-            _out.Line(new Span(t.Id is { } id ? $"id {id} · key {t.Key}" : t.Key, Theme.Muted));
+            _out.Line(new Span((t.Id is { } id ? $"id {id} · key {t.Key}" : t.Key) + Size(t), Theme.Muted));
         }
+
+        // The transcript's size and what the registry's store keeps of it, from a registry that says (transcript-stored-bytes);
+        // nothing from one that does not, so its header reads as before.
+        private static string Size(RemoteTranscript t) =>
+            t.StoredBytes is { } stored ? $" · {SessionsPresenter.Bytes(t.Length)}, stored as {SessionsPresenter.Bytes(stored)}" : "";
 
         // Says where the project the session ran in is, so its paths, shown from here on relative to the project, can be
         // found on this machine. Display only: the paths stored, searched and given by --json are the session's own.

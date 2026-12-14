@@ -54,15 +54,17 @@ internal sealed partial class RegistryApi : ITranscriptApi
     /// <inheritdoc />
     public async Task<AppendResult> AppendAsync(
         Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId,
-        ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken)
+        ReadOnlyMemory<byte> chunk, ChunkEncoding encoding, bool sessionEnded, CancellationToken cancellationToken)
     {
         var path = $"{TranscriptPath(harness, key)}/content?revision={revision}&offset={offset}&machineId={machineId}";
         using var request = Request(HttpMethod.Post, registry, path, accessToken);
-        var body = new ByteArrayContent(Gzip(chunk.Span));
+        var body = new ByteArrayContent(encoding == ChunkEncoding.Zstd ? Zstd(chunk.Span) : Gzip(chunk.Span));
         body.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        body.Headers.ContentEncoding.Add("gzip");
+        body.Headers.ContentEncoding.Add(encoding == ChunkEncoding.Zstd ? "zstd" : "gzip");
         request.Content = body;
         request.Headers.Add("X-Content-SHA256", Convert.ToHexStringLower(SHA256.HashData(chunk.Span)));
+        if (sessionEnded)
+            request.Headers.Add(SessionEndedHeader, "true");
 
         try
         {
@@ -346,6 +348,27 @@ internal sealed partial class RegistryApi : ITranscriptApi
     private static string Describe(HttpStatusCode status) => status == HttpStatusCode.Unauthorized
         ? "The registry rejected the session. Run `protostar auth login`."
         : $"The registry returned {(int)status}.";
+
+    /// <summary>The header that says the session ended with this chunk (registry capability <c>session-ended-signal</c>).</summary>
+    internal const string SessionEndedHeader = "Protostar-Session-Ended";
+
+    /// <summary>The zstd level chunks are sent at: the registry's own (its <c>ChunkCodec</c>, registry ADR 0014).</summary>
+    internal const int ZstdLevel = 3;
+
+    /// <summary>The zstd window, as a power of two: 16 MiB, the largest window the registry decodes (registry ADR 0014).</summary>
+    /// <remarks>
+    /// The registry refuses a frame whose window is larger, so this must never grow past its <c>ChunkCodec.ZstdWindowLog</c>.
+    /// The large window is what finds a tool result or attachment repeated megabytes apart in one chunk.
+    /// </remarks>
+    internal const int ZstdWindowLog = 24;
+
+    // Compressed as the registry stores it, so it keeps the bytes as sent rather than compressing them again.
+    private static byte[] Zstd(ReadOnlySpan<byte> raw)
+    {
+        using var compressor = new ZstdSharp.Compressor(ZstdLevel);
+        compressor.SetParameter(ZstdSharp.Unsafe.ZSTD_cParameter.ZSTD_c_windowLog, ZstdWindowLog);
+        return compressor.Wrap(raw).ToArray();
+    }
 
     private static byte[] Gzip(ReadOnlySpan<byte> raw)
     {

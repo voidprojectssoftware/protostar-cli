@@ -112,7 +112,8 @@ internal sealed class CaptureService : ICaptureService
 
         try
         {
-            _background.Start(transcriptPath, hookEvent == "Stop" ? StopThrottle : null);
+            // Only SessionEnd says the session ended; the child, not this hook, asks whether the registry can hear it.
+            _background.Start(transcriptPath, hookEvent == "Stop" ? StopThrottle : null, sessionEnded: hookEvent == "SessionEnd");
             return new CaptureResult(CaptureAction.SessionHandedOff, null, null, null, agents.Started) { SetupHandedOff = setup.Started > 0 };
         }
         catch (Exception ex)
