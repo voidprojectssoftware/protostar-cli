@@ -60,16 +60,6 @@ public sealed partial class CliSteps
         Assert.True(_elapsed < TimeSpan.FromSeconds(5), $"It ran for {_elapsed.TotalSeconds:0.0} s.");
     }
 
-    // A hook waits at most 300 ms at exit, building the exporter included (ADR 0006), and what is not sent by then is
-    // dropped by design. On a Windows runner, start-up alone can use that up (cli#282: nothing arrived in 15 s), so a
-    // hook's span is only asserted where the budget can be met. The setting reaching every process is proved on all
-    // systems by the command scenario beside this one, which reads it the same way with a 2 s deadline.
-    [Given("a hook's 300 ms flush deadline can be met on this machine")]
-    public void GivenTheHookDeadlineCanBeMet()
-    {
-        // EXPERIMENT (cli#302): run it on Windows too, to see whether the warmed connection makes it reliable.
-    }
-
     // Windows starts a process more slowly, and its runners are often loaded.
     [Then("it finished within {int} seconds, or {int} on Windows")]
     public void ThenItFinishedWithinOrOnWindows(int seconds, int onWindows)
