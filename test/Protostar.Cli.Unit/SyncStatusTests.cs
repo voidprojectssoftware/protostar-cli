@@ -330,6 +330,60 @@ public sealed class SyncStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task After_a_pull_each_row_says_what_came_down_not_that_nothing_was_backed_up()
+    {
+        // cli#326: right after setup pulled everything, status said "Skills: no backup recorded yet", and testers read
+        // that as nothing synced. A row now says what is here and came down, and what went up, each from its own record.
+        var pulled = DateTimeOffset.UtcNow.AddMinutes(-2);
+        var status = await Service(here: (_, kind) => kind switch
+        {
+            CaptureKind.Skills => new SyncedHere(5, 5, pulled),
+            CaptureKind.Agents => new SyncedHere(2, 1, pulled),
+            CaptureKind.Memory => new SyncedHere(0, 0, null),
+            _ => null,
+        }, records: [Ok(CaptureKind.Agents, DateTimeOffset.UtcNow)]).CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        var text = Rendered(status, 1000);
+
+        Assert.Contains("Skills     5 skills in step with the registry; 5 came down 2 min ago", text);
+        Assert.Contains("Agents     2 agents in step with the registry; 1 came down 2 min ago", text);
+        Assert.Contains("; backed up from here just now", text);
+        Assert.Contains("Memory     nothing here yet", text);
+        Assert.Contains("Sessions   nothing backed up from here yet", text);
+        Assert.DoesNotContain("no backup recorded", text);
+
+        var skills = SyncStatusPresenter.ToJson(status)["backups"]!.AsArray().Single(b => b!["kind"]!.GetValue<string>() == "skills")!;
+        Assert.Equal(5, skills["synced"]!.GetValue<int>());
+        Assert.Equal(5, skills["cameDown"]!.GetValue<int>());
+        Assert.Equal(pulled, skills["lastPulledAt"]!.GetValue<DateTimeOffset>());
+        Assert.False(SyncStatusPresenter.ToJson(status)["backups"]!.AsArray().Single(b => b!["kind"]!.GetValue<string>() == "sessions")!.AsObject().ContainsKey("cameDown"));
+    }
+
+    [Fact]
+    public void Synced_here_counts_what_came_down_and_keeps_the_newest_pull()
+    {
+        var earlier = DateTimeOffset.Parse("2026-12-14T10:00:00Z");
+        var later = earlier.AddMinutes(5);
+
+        Assert.Equal(new SyncedHere(3, 2, later), SyncedHere.Of([earlier, null, later]));
+        Assert.Equal(new SyncedHere(0, 0, null), SyncedHere.Of([]));
+    }
+
+    [Fact]
+    public async Task On_a_narrow_terminal_a_hooks_path_is_shortened_from_its_start_never_split_mid_word()
+    {
+        // cli#326: at 80 columns status wrapped "/home/.claude" as "/h" over "ome/.claude".
+        var path = "/srv/" + string.Join('/', Enumerable.Repeat("a-rather-long-folder", 6)) + "/settings.json";
+        var status = await Service(settingsPath: path).CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        var text = Rendered(status, 60);
+
+        var line = Assert.Single(text.Split('\n'), l => l.Contains("settings.json"));
+        Assert.Contains("…/a-rather-long-folder/settings.json", line);
+        Assert.True(line.TrimEnd().Length <= 60, line);
+    }
+
+    [Fact]
     public async Task Records_for_another_registry_are_ignored()
     {
         var other = Failed(CaptureKind.Skills, DateTimeOffset.UtcNow) with { Registry = "https://old.test" };
@@ -453,9 +507,25 @@ public sealed class SyncStatusTests : IDisposable
     private static SyncStatusService Service(
         bool signedIn = true, FakeSignIn? signIn = null, HookChange hooks = HookChange.Removed, FakeLedger? ledger = null,
         IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0, IEnvironmentToken? token = null, ClusterStanding? cluster = null,
-        FakeTokens? tokens = null, TimeProvider? time = null) =>
-        new(tokens ?? new FakeTokens(signedIn), token ?? EnvironmentTokens.None, signIn ?? new FakeSignIn(), new FakeHooks(hooks), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
-            new FakeClusterChoice { Standing = cluster }, () => records ?? [], time ?? TimeProvider.System);
+        FakeTokens? tokens = null, TimeProvider? time = null, Func<Uri, CaptureKind, SyncedHere?>? here = null, string settingsPath = "/harness/settings.json") =>
+        new(tokens ?? new FakeTokens(signedIn), token ?? EnvironmentTokens.None, signIn ?? new FakeSignIn(), new FakeHooks(hooks, settingsPath), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
+            new FakeClusterChoice { Standing = cluster }, () => records ?? [], time ?? TimeProvider.System, here);
+
+    private static string Rendered(SyncStatus status, int width)
+    {
+        var output = new StringWriter();
+        var console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
+        {
+            Ansi = Spectre.Console.AnsiSupport.No,
+            ColorSystem = Spectre.Console.ColorSystemSupport.NoColors,
+            Out = new Spectre.Console.AnsiConsoleOutput(output),
+            Interactive = Spectre.Console.InteractionSupport.No,
+        });
+        console.Profile.Width = width;
+        using (FlowConsole.Capture(console))
+            SyncStatusPresenter.Render(status, json: false);
+        return output.ToString();
+    }
 
     private static readonly string UnreadablePath = Path.Combine(Path.GetTempPath(), "held", "credentials.json");
 
@@ -495,7 +565,7 @@ public sealed class SyncStatusTests : IDisposable
     }
 
     // A dry-run uninstall that would remove hooks means they are installed; Unchanged means they are not.
-    private sealed class FakeHooks(HookChange change) : IHookInstallService
+    private sealed class FakeHooks(HookChange change, string settingsPath = "/harness/settings.json") : IHookInstallService
     {
         public HookRunResult Install(HookInstallOptions opts, HarnessSelector? select = null) => throw new NotSupportedException();
 
@@ -503,7 +573,7 @@ public sealed class SyncStatusTests : IDisposable
         {
             Assert.True(opts.DryRun);
             return new HookRunResult(HookRunFailure.None, null,
-                [new HookApplyResult(new FakeHarness(), new HookChangeSet(change, "/harness/settings.json", "x"), null)]);
+                [new HookApplyResult(new FakeHarness(), new HookChangeSet(change, settingsPath, "x"), null)]);
         }
     }
 

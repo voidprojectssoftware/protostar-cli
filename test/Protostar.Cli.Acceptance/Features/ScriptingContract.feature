@@ -23,7 +23,7 @@ Feature: The scripting contract
   Scenario Outline: with --json a refused command line is the JSON error invalid_usage
     When I run protostar with "<typed>"
     Then the exit code is 2
-    And standard output is empty
+    And standard output is the JSON error "invalid_usage"
     And standard error is a JSON error with code "invalid_usage"
 
     Examples:
@@ -32,6 +32,37 @@ Feature: The scripting contract
       | skills list --forse --json  |
       | --json skills list          |
       | search x --kind other --json |
+
+  # cli#326: a usage error under --json left standard output empty, so a script needed three branches for three shapes.
+  Scenario: an unknown option under --json is the error object on standard output too, with exit 2
+    When I run protostar with "skills list --json --bogus"
+    Then the exit code is 2
+    And standard output is the JSON error "invalid_usage"
+    And standard error is a JSON error with code "invalid_usage"
+
+  # cli#326: a well-formed token the registry refuses was session_expired, though an access token has no session.
+  Scenario: an access token the registry refuses is invalid_token, not session_expired
+    Given PROTOSTAR_TOKEN is "protostar_pat_revoked1"
+    And a registry that refuses every access token
+    When I run protostar with "search notes --json --registry {registry}"
+    Then the exit code is 1
+    And standard output is the JSON error "invalid_token"
+    And standard error is a JSON error with code "invalid_token"
+
+  Scenario: a push refused for a read-only access token says how to get one that can write
+    Given a global skill named "solo" in the harness
+    And PROTOSTAR_TOKEN is "protostar_pat_readonly1"
+    And a registry that takes the access token as read-only
+    When I run protostar with "skills push --registry {registry} --harness-home {harnessHome}"
+    Then the exit code is 1
+    And the output, with line breaks joined, contains "Create one with write access where you are signed in through the browser: `protostar auth token create --name NAME`."
+
+  Scenario: update --help carries the pin lines whole, for a terminal without a browser
+    When I run protostar with "update --help"
+    Then the output contains "PIN A VERSION:"
+    And the output contains "curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.sh | sh -s -- --version VERSION"
+    And the output contains "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.ps1))) -Version VERSION"
+    And the output contains "https://docs.voidprojects.ai/cli/get-started/installation"
 
   Scenario: a refused capture command line exits 1, never the 2 that Claude Code reads as blocking
     When I run protostar with "capture --hookx Stop"
@@ -61,6 +92,9 @@ Feature: The scripting contract
     And the output contains "Cannot check for a newer version here."
     And the output contains "development build"
     And the output does not contain "Not updated"
+    And the output contains "To pin a version in a container image or on a CI runner:"
+    And the output contains "sh -s -- --version VERSION"
+    And the output contains "https://docs.voidprojects.ai/cli/get-started/installation"
 
   Scenario: update --check --json names the same channel as changelog does
     When I run protostar with "update --check --json"
@@ -88,12 +122,12 @@ Feature: The scripting contract
     And standard output is a JSON object whose "outcome" is "refused"
     And standard error is a JSON error with code "cannot_update"
 
-  Scenario Outline: <command> --json when not signed in prints the error object only
+  Scenario Outline: <command> --json when not signed in prints the error object on both outputs
     Given a global skill named "solo" in the harness
     And an agent named "helper" in the harness
     When I run protostar with "<command> --json --registry https://unused.invalid --harness-home {harnessHome}"
     Then the exit code is 1
-    And standard output is empty
+    And standard output is the JSON error "not_signed_in"
     And standard error is a JSON error with code "not_signed_in"
 
     Examples:
@@ -102,10 +136,10 @@ Feature: The scripting contract
       | skills push |
       | agents push |
 
-  Scenario Outline: projects <command> --json when not signed in prints the error object only
+  Scenario Outline: projects <command> --json when not signed in prints the error object on both outputs
     When I run protostar with "projects <command> --json --registry https://unused.invalid"
     Then the exit code is 1
-    And standard output is empty
+    And standard output is the JSON error "not_signed_in"
     And standard error is a JSON error with code "not_signed_in"
 
     Examples:

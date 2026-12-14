@@ -165,6 +165,23 @@ public sealed partial class CliSteps : IDisposable
         GivenAStoredSession(_registry.Url, "current");
     }
 
+    // A registry that answers /v1/access-tokens/current with 401 for every token, as for one revoked, expired or unknown.
+    [Given("a registry that refuses every access token")]
+    public void GivenARegistryThatRefusesEveryAccessToken()
+    {
+        _registry.Answer("GET /v1/access-tokens/current ", _ => new StubAnswer(401, "application/problem+json", """{"title":"The access token is not valid."}"""));
+        _registry.Start("""{"service":"protostar-registry","apiMajors":[1],"capabilities":["access-tokens","search","skills","sessions"]}""");
+    }
+
+    // A registry that takes any access token as a read-only one.
+    [Given("a registry that takes the access token as read-only")]
+    public void GivenARegistryThatTakesTheTokenAsReadOnly()
+    {
+        _registry.Answer("GET /v1/access-tokens/current ", _ => new StubAnswer(200, "application/json",
+            """{"accessToken":{"id":"7f1c2d9e-0000-4000-8000-000000000001","name":"ci","readOnly":true,"machineId":"7f1c2d9e-0000-4000-8000-000000000002","expiresAt":"2099-01-01T00:00:00+00:00"},"login":"dev"}"""));
+        _registry.Start("""{"service":"protostar-registry","apiMajors":[1],"capabilities":["access-tokens","search","skills","sessions"]}""");
+    }
+
     // A registry from before the capability list (registry#15): its /v1/meta has no capabilities at all.
     [Given("I am signed in to a registry that lists no capabilities")]
     public void GivenARegistryWithoutCapabilities()
@@ -393,6 +410,17 @@ public sealed partial class CliSteps : IDisposable
     [Then("standard output does not contain {string}")]
     public void ThenStandardOutputDoesNotContain(string text) =>
         Assert.DoesNotContain(text, Result.StandardOutput);
+
+    // cli#326: under --json every outcome is one JSON value on standard output; for a failure, the error object standard error has.
+    [Then("standard output is the JSON error {string}")]
+    public void ThenStandardOutputIsTheJsonError(string code)
+    {
+        var lines = Result.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.True(lines.Length == 1, $"Standard output is not one line: {Result.StandardOutput}");
+        var error = JsonNode.Parse(lines[0])!["error"]!;
+        Assert.Equal(code, error["code"]!.GetValue<string>());
+        Assert.Equal(JsonNode.Parse(Result.StandardError)!.ToJsonString(), JsonNode.Parse(lines[0])!.ToJsonString());
+    }
 
     [Then("standard error is a JSON error with code {string}")]
     public void ThenStandardErrorIsAJsonError(string code)

@@ -27,10 +27,10 @@ Feature: Browse memory across projects
       |        |
       | --json |
 
-  Scenario: memories show --json fails with an error object and nothing on standard output
+  Scenario: memories show --json fails with the error object on both outputs
     When I run protostar with "memories show dns.md --json --registry https://not-signed-in.invalid"
     Then the exit code is 1
-    And standard output is empty
+    And standard output is the JSON error "not_signed_in"
     And standard error is a JSON error with code "not_signed_in"
 
   Scenario: A version below 1 is refused
