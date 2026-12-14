@@ -529,6 +529,7 @@ One record per machine that registered with the registry, most recently seen fir
 | `name`, `operatingSystem` | string | As the machine registered itself, or as `machines rename` named it since. |
 | `registeredAt`, `lastSeenAt` | time | When it first registered, and when it last registered or sent anything. |
 | `thisMachine` | boolean | Whether it is the machine the command ran on. |
+| `kind` | string | `computer`, or `mcp-client` for a connected app: an MCP client signed in to the registry's `/mcp` with write access, which the registry registers as a machine (`operatingSystem` `mcp-client`) so its writes are attributed. The table lists those apart (cli#331). |
 | `sessions` | object | `count`, the sessions the registry holds from it (at most 200), `more` (`true` when there are at least 200) and `lastActivityAt`, the newest one's, when it has any. |
 | `snapshot` | object | Its setup snapshot: `version`, `entries` and `pushedAt`. Left out when it has none. |
 | `memory` | object | `files`, the memory files it backed up (sent a version of) and still holds, `projects`, how many projects they are in, and `pulled`, the files it holds only because it pulled them. Before cli#309 `files` counted pulled files too. |

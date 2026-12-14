@@ -1744,11 +1744,15 @@ $ protostar machines
 - `--json` adds the times (the newest session, when the snapshot was pushed) and how many projects the memory is in.
 - `?` means the registry does not offer that part (an older registry) or did not answer for it. Only the list of
   machines is needed; it needs a registry with `sessions`.
+- An MCP client signed in to the registry with write access (Claude Code through `protostar-mcp`, claude.ai) is
+  registered as a machine so what it writes is attributed. It is not a computer, so it is listed under **Connected
+  apps** below the table, with when it was last seen, and counted apart in the closing line and in `auth status`.
+  History and other lists still name it where it wrote something.
 
 | Option | Description |
 |---|---|
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
-| `--json` | Print one JSON array of [machine records](json-output.md#machines), each with its id. |
+| `--json` | Print one JSON array of [machine records](json-output.md#machines), each with its id and `kind` (`computer` or `mcp-client`). |
 
 ### `protostar machines rename <NEW>`
 
