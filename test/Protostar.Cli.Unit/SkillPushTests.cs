@@ -1915,7 +1915,7 @@ public sealed class SkillPushServiceTests : IDisposable
 
         // Like the registry with rewriteName: the rename, then the current version with its SKILL.md name line set, as the next version.
         public async Task<RegistryRename> RenameSkillSettingNameAsync(
-            Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken)
+            Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken, Guid machineId = default)
         {
             RenamedSettingName.Add(Key(name, projectId));
             if (RenameRaces)

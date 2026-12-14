@@ -112,8 +112,9 @@ internal interface IRegistryApi
     /// (<see cref="RegistryRename.Stale"/>).
     /// </remarks>
     /// <inheritdoc cref="RenameSkillAsync" path="/param"/>
+    /// <param name="machineId">This machine, kept on the version the rename stores, as a push's is (registry#215); <see cref="Guid.Empty"/> sends none.</param>
     Task<RegistryRename> RenameSkillSettingNameAsync(
-        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken) =>
+        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken, Guid machineId = default) =>
         Task.FromResult(new RegistryRename(null, null, false, "This registry client cannot rename skills that way."));
 
     /// <summary>The SKILL.md a new skill named <paramref name="name"/> starts from (<c>GET /v1/skills/template</c>, capability <c>create-templates</c>).</summary>

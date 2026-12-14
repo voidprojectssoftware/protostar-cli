@@ -37,13 +37,13 @@ internal sealed partial class RegistryApi
 
     /// <inheritdoc />
     public Task<RegistryRename> RenameSkillSettingNameAsync(
-        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken) =>
-        RenameSettingNameAsync(registry, accessToken, SkillPath(name, "/rename", projectId), newName, StaleSkillVersionType, cancellationToken);
+        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken, Guid machineId = default) =>
+        RenameSettingNameAsync(registry, accessToken, SkillPath(name, "/rename", projectId), newName, StaleSkillVersionType, machineId, cancellationToken);
 
     /// <inheritdoc />
     public Task<RegistryRename> RenameAgentSettingNameAsync(
-        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken) =>
-        RenameSettingNameAsync(registry, accessToken, AgentPath(name, "/rename", projectId), newName, StaleAgentVersionType, cancellationToken);
+        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken, Guid machineId = default) =>
+        RenameSettingNameAsync(registry, accessToken, AgentPath(name, "/rename", projectId), newName, StaleAgentVersionType, machineId, cancellationToken);
 
     /// <inheritdoc />
     public async Task<ApiResult<string>> GetSkillTemplateAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken)
@@ -112,10 +112,12 @@ internal sealed partial class RegistryApi
     }
 
     private async Task<RegistryRename> RenameSettingNameAsync(
-        Uri registry, string accessToken, string path, string newName, string staleType, CancellationToken cancellationToken)
+        Uri registry, string accessToken, string path, string newName, string staleType, Guid machineId, CancellationToken cancellationToken)
     {
         using var request = Request(HttpMethod.Post, registry, path, accessToken);
-        request.Content = JsonContent.Create(new { newName, rewriteName = true }, options: TranscriptJson.Options);
+        // machineId names the machine on the version the rename stores; a registry from before registry#215 ignores it.
+        request.Content = JsonContent.Create(
+            new { newName, rewriteName = true, machineId = machineId == Guid.Empty ? (Guid?)null : machineId }, options: TranscriptJson.Options);
         try
         {
             using var response = await _http.SendAsync(request, cancellationToken);

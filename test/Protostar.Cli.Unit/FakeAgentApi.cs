@@ -160,7 +160,7 @@ internal sealed class FakeAgentApi : IAgentApi
 
     // Like the registry with rewriteName: the rename, then the current file with its name line set, as the next version.
     public Task<RegistryRename> RenameAgentSettingNameAsync(
-        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken)
+        Uri registry, string accessToken, string name, Guid? projectId, string newName, CancellationToken cancellationToken, Guid machineId = default)
     {
         RenamedSettingName.Add((name, projectId, newName));
         if (RenameRaces)
