@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Skills;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -81,11 +82,11 @@ internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Set
         var found = await Waiting.ForAsync($"Looking for the agent on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name) with { Changes = true }, cancellation));
         if (AgentChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
-        if (AgentChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal) is { } declined)
+        if (AgentChangePresenter.ConfirmDelete(found.Target!, settings.Yes, !Terminal.CanAsk, settings.RemoveLocal) is { } declined)
             return declined;
         var deleted = await Waiting.ForAsync($"Deleting the agent from {Waiting.Registry(settings.Registry)}", () => _changes.DeleteAsync(found.Target!, cancellation));
-        var code = AgentChangePresenter.RenderDelete(deleted, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal);
-        var remove = AgentChangePresenter.AskToRemoveCopies(deleted, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal);
+        var code = AgentChangePresenter.RenderDelete(deleted, settings.Yes, !Terminal.CanAsk, settings.RemoveLocal);
+        var remove = AgentChangePresenter.AskToRemoveCopies(deleted, settings.Yes, !Terminal.CanAsk, settings.RemoveLocal);
         return remove.Count == 0 ? code : SkillChangePresenter.RenderRemovedCopies(_changes.RemoveCopies(deleted.Target.Registry, remove));
     }
 }

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Skills;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -75,11 +76,11 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
         var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name, RegistryCapability.SkillDelete) with { Changes = true }, cancellation));
         if (SkillChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
             return failed;
-        if (SkillChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal) is { } declined)
+        if (SkillChangePresenter.ConfirmDelete(found.Target!, settings.Yes, !Terminal.CanAsk, settings.RemoveLocal) is { } declined)
             return declined;
         var deleted = await Waiting.ForAsync($"Deleting the skill from {Waiting.Registry(settings.Registry)}", () => _changes.DeleteAsync(found.Target!, cancellation));
-        var code = SkillChangePresenter.RenderDelete(deleted, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal);
-        var remove = SkillChangePresenter.AskToRemoveCopies(deleted, settings.Yes, Console.IsInputRedirected, settings.RemoveLocal);
+        var code = SkillChangePresenter.RenderDelete(deleted, settings.Yes, !Terminal.CanAsk, settings.RemoveLocal);
+        var remove = SkillChangePresenter.AskToRemoveCopies(deleted, settings.Yes, !Terminal.CanAsk, settings.RemoveLocal);
         return remove.Count == 0 ? code : SkillChangePresenter.RenderRemovedCopies(_changes.RemoveCopies(deleted.Target.Registry, remove));
     }
 }
