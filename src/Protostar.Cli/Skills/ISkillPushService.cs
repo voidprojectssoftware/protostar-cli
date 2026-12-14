@@ -1,6 +1,7 @@
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
+using Protostar.Cli.Sync;
 
 namespace Protostar.Cli.Skills;
 
@@ -54,6 +55,14 @@ internal interface ISkillPushService
     /// </remarks>
     Task<IReadOnlyList<SyncStateQuestion>> SyncStateQuestionsAsync(SkillPushRequest request, string accessToken, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<SyncStateQuestion>>([]);
+
+    /// <summary>How each of <paramref name="skills"/> stands against what this machine last backed up to <paramref name="registry"/>, by skill directory.</summary>
+    /// <remarks>
+    /// Local only: the ledger and a hash of each skill's files, the same comparison a push makes before it uploads. A skill
+    /// whose files cannot be read, and every skill when <paramref name="registry"/> is not a registry address, is left out.
+    /// Empty for a fake that has none.
+    /// </remarks>
+    IReadOnlyDictionary<string, LocalBackup> Backups(IReadOnlyList<DiscoveredSkill> skills, string? registry) => new Dictionary<string, LocalBackup>();
 }
 
 /// <summary>What to push and where.</summary>

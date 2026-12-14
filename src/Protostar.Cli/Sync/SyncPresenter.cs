@@ -214,8 +214,8 @@ internal static class SyncPresenter
         }
 
         if (Items(
-            steps.Sum(s => s.Skills?.Entries.Count(e => e.Status == SkillPullStatus.OtherProject) ?? 0),
-            steps.Sum(s => s.AgentPull?.Entries.Count(e => e.Status == AgentPullStatus.OtherProject) ?? 0), 0) is { } elsewhere)
+            steps.Sum(s => s.Skills?.Entries.Count(e => e.Status == SkillPullStatus.OtherProject && !e.InACheckout) ?? 0),
+            steps.Sum(s => s.AgentPull?.Entries.Count(e => e.Status == AgentPullStatus.OtherProject && !e.InACheckout) ?? 0), 0) is { } elsewhere)
         {
             lines.Add($"{elsewhere} of other projects. Run [{Theme.Accent}]`protostar sync`[/] in their checkouts.");
         }

@@ -5,6 +5,7 @@ using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
+using Protostar.Cli.Sync;
 
 namespace Protostar.Cli.Skills;
 
@@ -71,6 +72,42 @@ internal sealed class SkillPushService : ISkillPushService
         _facts = facts;
         _machine = machine;
         _projects = projects;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, LocalBackup> Backups(IReadOnlyList<DiscoveredSkill> skills, string? registry)
+    {
+        var backups = new Dictionary<string, LocalBackup>(StringComparer.Ordinal);
+        Uri uri;
+        try
+        {
+            uri = RegistryEndpoint.Resolve(registry);
+        }
+        catch (FormatException)
+        {
+            return backups;
+        }
+
+        foreach (var skill in skills)
+        {
+            string hash;
+            try
+            {
+                hash = SkillFileReader.Hash(SkillFileReader.Read(skill.Path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            // As a push decides: a record vouches for the scope it was synced in, and for the name, when it kept one.
+            var recorded = _ledger.Get(uri, skill.Path);
+            var vouches = recorded is not null && recorded.ProjectId is not null == (skill.Scope == SkillScope.Project) &&
+                (recorded.Name is null || string.Equals(recorded.Name, skill.Name, StringComparison.Ordinal));
+            backups[skill.Path] = LocalBackup.Of(hash, recorded?.ContentHash, recorded?.Version, vouches);
+        }
+
+        return backups;
     }
 
     /// <inheritdoc />

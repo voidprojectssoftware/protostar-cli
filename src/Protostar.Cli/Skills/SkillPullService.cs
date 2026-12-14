@@ -213,7 +213,7 @@ internal sealed class SkillPullService : ISkillPullService
                 foreach (var remote in Elsewhere(context, selected))
                 {
                     entries.Add(new SkillPullEntry(target.Harness, remote.Name, SkillPullStatus.OtherProject, remote.Version,
-                        WouldGo(target, remote), ElsewhereNote(target, context.Here, remote), remote.ProjectName));
+                        WouldGo(target, remote), ElsewhereNote(target, context.Here, remote), remote.ProjectName, InACheckout: InACheckout(registry, remote)));
                 }
             }
         }
@@ -588,6 +588,26 @@ internal sealed class SkillPullService : ISkillPullService
     // Project skills no project target here covers (another project's, as a rule): listed, never written.
     private static IEnumerable<RegistrySkill> Elsewhere(Context context, IReadOnlyList<RegistrySkill> skills) =>
         skills.Where(s => s.ProjectId is not null && !context.Targets.Any(t => t.Scope == SkillScope.Project && Covers(t, s)));
+
+    // Whether a checkout on this machine holds this version of another project's skill, unedited: the ledger records a
+    // copy synced as it, at this version, and the folder still has that content. Such a skill is not left out of a sync run
+    // elsewhere (council wave 4: setup had installed it, and every later sync from outside the checkout still warned).
+    private bool InACheckout(Uri registry, RegistrySkill remote) =>
+        _ledger.Entries(registry).Any(e =>
+            e.Value.ProjectId == remote.ProjectId && e.Value.Version == remote.Version &&
+            string.Equals(e.Value.Name, remote.Name, StringComparison.Ordinal) && Unedited(e.Key, e.Value.ContentHash));
+
+    private static bool Unedited(string directory, string recorded)
+    {
+        try
+        {
+            return Directory.Exists(directory) && SkillFileReader.Hash(SkillFileReader.Read(directory)) == recorded;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     // Where a project skill of another project would be installed: its own checkout's project skills folder.
     private static string WouldGo(Target target, RegistrySkill remote) =>

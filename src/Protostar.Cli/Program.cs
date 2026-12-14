@@ -488,7 +488,8 @@ if (telemetry is not null)
 }
 
 // Spectre fails on an option before the first command, and on a lone `-` value, while parsing, before the interceptor could run.
-if ((OptionGuard.CheckRoot(args, commandNames) ?? OptionGuard.CheckLoneDash(args)) is { } misplaced)
+// An unknown first word that means a command (`backup`) is refused here too, with the command it means (CommandSynonyms).
+if ((OptionGuard.CheckRoot(args, commandNames) ?? OptionGuard.CheckLoneDash(args) ?? CommandSynonyms.Check(args, commandNames)) is { } misplaced)
 {
     var refused = UsageErrors.Refuse(args, misplaced);
     UsageErrors.EndJsonOutput(args);

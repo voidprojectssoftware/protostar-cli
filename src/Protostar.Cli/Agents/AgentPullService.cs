@@ -187,7 +187,7 @@ internal sealed class AgentPullService : IAgentPullService
                 foreach (var remote in Elsewhere(context, selected))
                 {
                     entries.Add(new AgentPullEntry(target.Harness, remote.Name, AgentPullStatus.OtherProject, remote.Version,
-                        WouldGo(target, remote), ElsewhereNote(target, context.Here, remote), remote.ProjectName));
+                        WouldGo(target, remote), ElsewhereNote(target, context.Here, remote), remote.ProjectName, InACheckout: InACheckout(registry, remote)));
                 }
             }
         }
@@ -652,6 +652,25 @@ internal sealed class AgentPullService : IAgentPullService
     // agents only (no project folder, as setup and --personal-only) leaves project agents out altogether.
     private static IEnumerable<RegistryAgent> Elsewhere(Context context, IReadOnlyList<RegistryAgent> agents) =>
         context.Here is null ? [] : agents.Where(a => a.ProjectId is not null && !context.Targets.Any(t => t.Scope == AgentScope.Project && Covers(t, a)));
+
+    // Whether a checkout on this machine holds this version of another project's agent, unedited, as for skills
+    // (SkillPullService.InACheckout): then a sync run elsewhere left nothing of it out.
+    private bool InACheckout(Uri registry, RegistryAgent remote) =>
+        _ledger.Entries(registry).Any(e =>
+            e.Value.ProjectId == remote.ProjectId && e.Value.Version == remote.Version &&
+            string.Equals(e.Value.Name, remote.Name, StringComparison.OrdinalIgnoreCase) && Unedited(e.Key, e.Value.ContentHash));
+
+    private static bool Unedited(string file, string recorded)
+    {
+        try
+        {
+            return File.Exists(file) && AgentPushService.Hash(File.ReadAllBytes(file)) == recorded;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     private static string WouldGo(Target target, RegistryAgent remote) =>
         Path.Combine(target.Capability.ProjectAgentsDirectory($"<checkout of {remote.ProjectName}>"), remote.Path ?? $"{remote.Name}.md");

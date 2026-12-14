@@ -17,12 +17,14 @@ namespace Protostar.Cli.Commands;
 internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Settings>
 {
     private readonly ISkillPullService _pull;
+    private readonly ISkillPushService _push;
     private readonly ISkillService _skills;
     private readonly IHarnessCatalog _catalog;
 
-    public SkillsListCommand(ISkillPullService pull, ISkillService skills, IHarnessCatalog catalog)
+    public SkillsListCommand(ISkillPullService pull, ISkillPushService push, ISkillService skills, IHarnessCatalog catalog)
     {
         _pull = pull;
+        _push = push;
         _skills = skills;
         _catalog = catalog;
     }
@@ -79,7 +81,10 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         var projectStart = settings.PersonalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();
         SkillDiscoveryResult Here() => _skills.Discover(settings.Harness, settings.HarnessHome, projectStart);
         if (settings.Local)
-            return SkillPullPresenter.RenderLocal(Here(), settings.Names, failure: null, _catalog, settings.Json);
+        {
+            var here = Here();
+            return SkillPullPresenter.RenderLocal(here, settings.Names, failure: null, _catalog, settings.Json, _push.Backups(here.Skills, settings.Registry));
+        }
 
         var request = new SkillRemoteRequest(settings.Harness, settings.HarnessHome, settings.Registry, projectStart, settings.Names, settings.Version);
         var result = await Waiting.ForAsync($"Looking for skills on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));
