@@ -1484,6 +1484,8 @@ public sealed class SetupServiceTests
 
         public Task<MemoryDeleteResult> DeleteAsync(MemoryDeleteTarget target, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<MemoryMoveResult> MoveAsync(MemoryMoveRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public List<string> Calls { get; set; } = [];
         public List<MemoryPullRequest> Requests { get; } = [];
         public int Written { get; set; } = 1;

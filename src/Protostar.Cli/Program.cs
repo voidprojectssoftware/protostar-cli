@@ -385,6 +385,10 @@ app.Configure(config =>
             .WithDescription("Delete a memory file from the registry for every machine. Its versions are kept and can still be read, unless --all-versions erases them for good. Asks first; never deletes a local file.")
             .WithExample("memories", "delete", "notes/old.md")
             .WithExample("memories", "delete", "notes/token.md", "--all-versions");
+        memory.AddCommand<MemoryMoveCommand>("move")
+            .WithDescription("Move one memory file, by id, to the project it is about, keeping its id and versions. Refused when that project has a file at the path, unless --merge.")
+            .WithExample("memories", "move", "3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10", "--to", "protostar-cli")
+            .WithExample("memories", "move", "3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10", "--to", "protostar-cli", "--path", "ports.md");
         memory.AddCommand<MemoryPullCommand>("pull")
             .WithDescription("Bring the registry's memory to the checkouts of each project on this machine, never over a local file.");
     }).WithAlias(Alias("memory", "memories"));
