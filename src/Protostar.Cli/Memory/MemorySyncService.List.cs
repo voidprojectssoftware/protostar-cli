@@ -52,7 +52,14 @@ internal sealed record MemoryCopy(
 /// <summary>One memory file of a project.</summary>
 /// <param name="Versions">How many versions the registry keeps, numbered from 1; <c>null</c> when it has none of the file or was not asked.</param>
 /// <param name="UpdatedAt">When the registry last recorded a change to it, on any machine; <c>null</c> as for <paramref name="Versions"/>.</param>
-internal sealed record MemoryListedFile(string Path, int? Versions, DateTimeOffset? UpdatedAt, IReadOnlyList<MemoryCopy> Copies);
+internal sealed record MemoryListedFile(string Path, int? Versions, DateTimeOffset? UpdatedAt, IReadOnlyList<MemoryCopy> Copies)
+{
+    /// <summary>When the file was deleted from the registry for every machine (<c>memory delete</c>); <c>null</c> while it is not.</summary>
+    public DateTimeOffset? DeletedAt { get; init; }
+
+    /// <summary>Whether every version was erased from the registry (<c>memory delete --all-versions</c>).</summary>
+    public bool Erased { get; init; }
+}
 
 /// <summary>A project's memory files, by path.</summary>
 /// <param name="ProjectId"><c>null</c> when the registry has no such project yet or was not asked.</param>
@@ -121,7 +128,9 @@ internal sealed partial class MemorySyncService
 
         return new MemoryListResult(
             failure, reason, registry,
+            // A file deleted from the registry is listed only where this machine still has it, so its copy is explained.
             [.. projects.Values
+                .Select(p => p with { Files = p.Files.Where(f => f.Value.DeletedAt is null || f.Value.Copies.Any(c => c.State is not null)).ToDictionary(StringComparer.Ordinal) })
                 .Where(p => p.Files.Count > 0)
                 .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
                 .Select(p => new MemoryListedProject(p.Id, p.Name, [.. p.Files.Values.OrderBy(f => f.Path, StringComparer.Ordinal)]))],
@@ -184,7 +193,11 @@ internal sealed partial class MemorySyncService
         var machine = _machine.Get();
         return new MemoryListedFile(
             file.Path, file.Versions.Count, file.UpdatedAt,
-            [.. file.Copies.Select(c => new MemoryCopy(c.MachineId, c.MachineName, c.Folder, c.Version, c.DeletedAt, c.MachineId == machine.Id, null))]);
+            [.. file.Copies.Select(c => new MemoryCopy(c.MachineId, c.MachineName, c.Folder, c.Version, c.DeletedAt, c.MachineId == machine.Id, null))])
+        {
+            DeletedAt = file.DeletedAt,
+            Erased = file.Erased,
+        };
     }
 
     // Adds a local folder's files to its project's, each in place of the registry's record of the same folder's copy.
@@ -196,7 +209,8 @@ internal sealed partial class MemorySyncService
             var file = files.GetValueOrDefault(path) ?? new MemoryListedFile(path, null, null, []);
             int? version = state is MemoryLocalState.BackedUp or MemoryLocalState.Changed or MemoryLocalState.DeletedHere ? plan.Entries[path].Version : null;
             // Versions are numbered from 1 without gaps, so a number past the count is one the registry does not hold.
-            var missing = asked && state == MemoryLocalState.BackedUp && !(version <= file.Versions);
+            // An erased file has no versions left, which is not the registry losing this one.
+            var missing = asked && state == MemoryLocalState.BackedUp && !file.Erased && !(version <= file.Versions);
             var copy = new MemoryCopy(machine.Id, machine.Name, folder.Directory, version, null, true, missing ? MemoryLocalState.Missing : state);
             files[path] = file with { Copies = [.. file.Copies.Where(c => !(c.ThisMachine && c.Folder == folder.Directory)), copy] };
         }

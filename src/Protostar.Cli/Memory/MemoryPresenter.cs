@@ -1,4 +1,5 @@
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 
@@ -190,7 +191,10 @@ internal static class MemoryPresenter
 
     /// <summary>One line per memory file or folder the push left out, and why. Shared with the Memory step of <c>setup</c> and <c>sync</c>.</summary>
     public static IEnumerable<string> ProblemLines(MemoryPushResult result) =>
-        ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped);
+        ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped)
+            .Concat(result.Folders.SelectMany(f => f.Erased.Select(path =>
+                $"[{Theme.Warn}]Not backed up[/] {Markup.Escape(f.Folder)}/memory/{Markup.Escape(path)}: it was erased from the registry with every version, " +
+                $"which refuses it. Remove it here, or start it afresh with {Markup.Escape(ShellWord.Inline($"protostar memory create {path}"))}.")));
 
     private static IEnumerable<string> ProblemLines(IEnumerable<(string Folder, OversizedMemoryFile File)> oversized, IReadOnlyList<SkippedMemoryFolder> skipped)
     {

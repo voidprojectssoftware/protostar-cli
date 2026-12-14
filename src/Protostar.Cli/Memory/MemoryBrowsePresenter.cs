@@ -81,7 +81,7 @@ internal static class MemoryBrowsePresenter
                 table.AddRow(
                     // Named once on a terminal, where the rows below are read together; a script wants it on each.
                     index == 0 || Console.IsOutputRedirected ? Markup.Escape(project.Name) : "",
-                    Markup.Escape(file.Path),
+                    Markup.Escape(file.Path) + (file.Erased ? $"\n[{Theme.Warn}]erased from the registry[/]" : file.DeletedAt is not null ? $"\n[{Theme.Warn}]deleted from the registry[/]" : ""),
                     file.Versions?.ToString(CultureInfo.InvariantCulture) ?? "-",
                     string.Join('\n', file.Copies.Select(c => Describe(c, file.Copies))));
             }

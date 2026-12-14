@@ -37,6 +37,13 @@ internal interface IMemorySyncService
     /// Nothing is sent when the draft did not change. A base that is no longer current is refused, and the draft is kept.
     /// </remarks>
     Task<MemoryChangeResult> FinishChangeAsync(MemoryDraft draft, CancellationToken cancellationToken);
+
+    /// <summary>Finds the memory file a delete names, with what its question says: how many versions it has and this machine's copies.</summary>
+    /// <remarks>Changes nothing. A file already deleted (or, with <c>--all-versions</c>, already erased) stops here with nothing to ask.</remarks>
+    Task<MemoryDeleteStart> FindDeleteAsync(MemoryDeleteRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Deletes the file from the registry for every machine, keeping or erasing its versions. No local file is touched.</summary>
+    Task<MemoryDeleteResult> DeleteAsync(MemoryDeleteTarget target, CancellationToken cancellationToken);
 }
 
 /// <summary>What to back up.</summary>
@@ -108,6 +115,9 @@ internal sealed record MemoryFolderOutcome(
 
     /// <summary>Conflict copies an earlier pull left here, as in <see cref="MemoryFolderStatus"/>; never backed up.</summary>
     public IReadOnlyList<string> Conflicts { get; init; } = [];
+
+    /// <summary>Files the registry refused because they were erased from it with every version (<c>memory delete --all-versions</c>).</summary>
+    public IReadOnlyList<string> Erased { get; init; } = [];
 }
 
 /// <summary>The result of a memory push.</summary>
@@ -462,6 +472,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         var uploaded = 0;
         var deleted = 0;
         var upToDate = plan.UpToDate.Count;
+        var erased = new List<string>();
         string? projectName = null;
 
         foreach (var batch in Batches(plan))
@@ -511,6 +522,14 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             projectName = response.ProjectName;
             foreach (var file in response.Files)
             {
+                if (file.Change == "erased" && stats.ContainsKey(file.Path))
+                {
+                    // Erased from the registry with every version: it will not take this file back, and the ledger keeps
+                    // what it had, so the file stays listed as not backed up until it is removed or created again.
+                    erased.Add(file.Path);
+                    continue;
+                }
+
                 if (stats.TryGetValue(file.Path, out var stat) && file.Version is { } version)
                 {
                     entries[file.Path] = new MemoryLedgerEntry(
@@ -533,7 +552,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             _ledger.Save(registry, root, entries);
         }
 
-        return Outcome(folder, projectName, uploaded, deleted, upToDate, plan.Oversized, null);
+        return Outcome(folder, projectName, uploaded, deleted, upToDate, plan.Oversized, null) with { Erased = erased };
     }
 
     private static IEnumerable<(List<Pending> Send, List<string> Delete)> Batches(UploadPlan plan)

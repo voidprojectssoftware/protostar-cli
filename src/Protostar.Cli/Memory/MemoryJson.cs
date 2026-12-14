@@ -20,7 +20,7 @@ internal static class MemoryJson
     /// <summary>A <c>memory list</c> record: one file of one project, with each machine's copy.</summary>
     public static JsonNode FileRecord(MemoryListedProject project, MemoryListedFile file) => JsonSerializer.SerializeToNode(
         new FileRow(
-            "file", project.ProjectId, project.Name, file.Path, file.Versions, file.UpdatedAt,
+            "file", project.ProjectId, project.Name, file.Path, file.Versions, file.UpdatedAt, file.DeletedAt, file.Erased ? true : null,
             [.. file.Copies.Select(c => new CopyRow(c.MachineId, c.MachineName, c.ThisMachine ? true : null, c.Folder, c.Version, c.DeletedAt, c.State))]),
         TranscriptJson.Options)!;
 
@@ -36,7 +36,8 @@ internal static class MemoryJson
         TranscriptJson.Options)!;
 
     private sealed record FileRow(
-        string Type, Guid? ProjectId, string Project, string Path, int? Versions, DateTimeOffset? UpdatedAt, IReadOnlyList<CopyRow> Copies);
+        string Type, Guid? ProjectId, string Project, string Path, int? Versions, DateTimeOffset? UpdatedAt, DateTimeOffset? DeletedAt, bool? Erased,
+        IReadOnlyList<CopyRow> Copies);
 
     private sealed record CopyRow(
         Guid MachineId, string? MachineName, bool? ThisMachine, string Folder, int? Version, DateTimeOffset? DeletedAt, MemoryLocalState? State);

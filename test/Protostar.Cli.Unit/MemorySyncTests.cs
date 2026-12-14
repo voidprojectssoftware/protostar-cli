@@ -1143,6 +1143,92 @@ public sealed class MemorySyncTests : IDisposable
 
     // ── fakes ──────────────────────────────────────────────────────────────────────
 
+    // ── memory delete ─────────────────────────────────────────────────────────────
+
+    private Task<MemoryDeleteStart> FindDelete(string path, string directory, bool allVersions = false) =>
+        Sut().FindDeleteAsync(new MemoryDeleteRequest(Registry, _root, ".", path, allVersions, directory), CancellationToken.None);
+
+    [Fact]
+    public async Task A_delete_names_the_versions_and_this_machines_copy_and_leaves_the_copy_and_ledger_alone()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        await Pull();
+        var ledgerBefore = Sut().Status(Registry, _root);
+
+        var found = await FindDelete("port.md", here);
+        var result = await Sut().DeleteAsync(found.Target!, CancellationToken.None);
+
+        Assert.Equal((1, false), (found.Target!.Versions, found.Target.AlreadyDeleted));
+        Assert.Equal([MemoryFile(here, "port.md")], found.Target.CopiesHere);
+        Assert.Equal(("port.md", false), Assert.Single(_registry.Deletes));
+        Assert.Equal((MemoryDeleteOutcome.Deleted, 1), (result.Outcome, result.Versions));
+        Assert.Equal("port 1234", File.ReadAllText(MemoryFile(here, "port.md")));
+        Assert.True(Sut().Status(Registry, _root).FullySynced);
+        Assert.Equal(ledgerBefore.Folders.Sum(f => f.UpToDate), Sut().Status(Registry, _root).Folders.Sum(f => f.UpToDate));
+    }
+
+    [Fact]
+    public async Task A_file_already_deleted_stops_before_any_question_unless_its_versions_are_to_be_erased()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        _registry.DeletedPaths.Add("port.md");
+
+        var plain = await FindDelete("port.md", here);
+        var erase = await FindDelete("port.md", here, allVersions: true);
+
+        Assert.Equal(MemoryDeleteOutcome.AlreadyDone, plain.Stopped!.Outcome);
+        Assert.True(erase.Target!.AlreadyDeleted);
+        Assert.Empty(_registry.Deletes);
+    }
+
+    [Fact]
+    public async Task Erasing_reports_how_many_versions_went()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("secret.md", "token"));
+
+        var found = await FindDelete("secret.md", here, allVersions: true);
+        var result = await Sut().DeleteAsync(found.Target!, CancellationToken.None);
+
+        Assert.Equal((MemoryDeleteOutcome.Erased, 1), (result.Outcome, result.Versions));
+        Assert.Equal(("secret.md", true), Assert.Single(_registry.Deletes));
+        Assert.Empty(found.Target!.CopiesHere);
+    }
+
+    [Fact]
+    public async Task Deleting_a_file_the_registry_does_not_have_changes_nothing()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+
+        var found = await FindDelete("nope.md", here);
+
+        Assert.Equal(MemoryDeleteOutcome.NotFound, found.Stopped!.Outcome);
+        Assert.Contains("nope.md", found.Stopped.Detail);
+        Assert.Empty(_registry.Deletes);
+    }
+
+    [Fact]
+    public async Task A_push_the_registry_refuses_as_erased_is_reported_and_stays_not_backed_up()
+    {
+        var folder = Project("/src/alpha", "/src/alpha");
+        Memory(folder, "secret.md", "token");
+        _registry.Erased.Add("secret.md");
+
+        var result = await Push();
+
+        Assert.Equal(["secret.md"], Assert.Single(result.Folders).Erased);
+        Assert.Equal(0, Assert.Single(result.Folders).Uploaded);
+        Assert.Contains(MemoryPresenter.ProblemLines(result), line => line.Contains("erased from the registry", StringComparison.Ordinal));
+        Assert.False(Sut().Status(Registry, _root).FullySynced);
+    }
+
     // ── memory create and edit ────────────────────────────────────────────────────
 
     /// <summary>Runs a create or edit as the command does: start, then <paramref name="from"/> or the editor on the draft, then finish.</summary>
@@ -1424,8 +1510,44 @@ public sealed class MemorySyncTests : IDisposable
             throw new InvalidOperationException("A pull must read the stored bytes, never redacted memory.");
 
         // Only memory list asks for it (MemoryBrowseTests).
-        public Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken)
+        {
+            Calls++;
+            var (name, files) = _remote[projectId];
+            return Task.FromResult(ApiResult<RemoteMemoryProjectFiles>.Success(new RemoteMemoryProjectFiles
+            {
+                ProjectId = projectId,
+                ProjectName = name,
+                Files = [.. files.Select(f => new RemoteMemoryListedFile
+                {
+                    Path = f.Path,
+                    Versions = Erased.Contains(f.Path) ? [] : [.. Enumerable.Range(1, f.Version).Select(v => new RemoteMemoryVersion { Version = v })],
+                    DeletedAt = DeletedPaths.Contains(f.Path) || Erased.Contains(f.Path) ? DateTimeOffset.UnixEpoch : null,
+                    Erased = Erased.Contains(f.Path),
+                })],
+            }));
+        }
+
+        /// <summary>Each delete sent: the path and whether every version was to go.</summary>
+        public List<(string Path, bool AllVersions)> Deletes { get; } = [];
+
+        /// <summary>Paths deleted from the registry, their versions kept.</summary>
+        public HashSet<string> DeletedPaths { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Paths erased from the registry: a push of one answers <c>erased</c>.</summary>
+        public HashSet<string> Erased { get; } = new(StringComparer.Ordinal);
+
+        // As the registry: a delete keeps the versions, an erase drops them, and a second one changes nothing.
+        public Task<ApiResult<MemoryDeleteAnswer>> DeleteMemoryFileAsync(
+            Uri registry, string accessToken, Guid projectId, string path, bool allVersions, CancellationToken cancellationToken)
+        {
+            Calls++;
+            Deletes.Add((path, allVersions));
+            if (_remote[projectId].Files.FirstOrDefault(f => f.Path == path) is not { } file)
+                return Task.FromResult(ApiResult<MemoryDeleteAnswer>.UnknownMemory($"No memory file {path}."));
+            var change = allVersions ? (Erased.Add(path) ? "erased" : "unchanged") : (DeletedPaths.Add(path) ? "deleted" : "unchanged");
+            return Task.FromResult(ApiResult<MemoryDeleteAnswer>.Success(new MemoryDeleteAnswer { Change = change, Versions = file.Version }));
+        }
 
         public Task<ApiResult<RemoteProject>> ResolveProjectAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, CancellationToken cancellationToken)
         {
@@ -1472,6 +1594,12 @@ public sealed class MemorySyncTests : IDisposable
             var outcomes = new List<MemoryFileOutcome>();
             foreach (var file in files)
             {
+                if (Erased.Contains(file.Path))
+                {
+                    outcomes.Add(new MemoryFileOutcome { Path = file.Path, Change = "erased" });
+                    continue;
+                }
+
                 Sent[file.Path] = Encoding.UTF8.GetString(file.Content);
                 SentBase[file.Path] = file.BaseVersion;
                 var hash = Convert.ToHexString(SHA256.HashData(file.Content));
