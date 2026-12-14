@@ -117,6 +117,49 @@ echo '{}' | ./src/Protostar.Cli/bin/Debug/net10.0/protostar capture --hook PostT
 
 Run the acceptance suite with `dotnet test` from the repo root.
 
+## The end-to-end telemetry test
+
+`test/Protostar.Cli.EndToEnd` proves that a CLI command, its HTTP requests, the registry's endpoint, service and
+database are one trace, that a failure is findable from both ends, and that no content leaves either program
+([ADR 0006](../architecture/decisions/0006-telemetry-from-the-cli.md), "Proving it"). It runs the CLI built from your
+checkout against the real registry image, Postgres, RustFS and an OpenTelemetry Collector, all in Docker. CI runs it
+as the `e2e (ubuntu-latest)` job.
+
+It needs Linux and a running Docker, so it is not in `protostar.sln` and `dotnet test` from the repo root does not run
+it. Run it on its own:
+
+```bash
+docker info --format '{{.ServerVersion}}'     # Docker is running
+dotnet test test/Protostar.Cli.EndToEnd       # builds the CLI, starts the stack, runs the five scenarios
+```
+
+The first run pulls the images (several hundred MB) and takes a few minutes; after that a run takes under a minute. The
+stack is started once per run and removed at the end: every container carries the label
+`dev.protostar.cli-end-to-end`, and Testcontainers' reaper removes them if the run is killed. Check nothing is left:
+
+```bash
+docker ps -a --filter label=dev.protostar.cli-end-to-end
+```
+
+Nothing touches your own setup. Each scenario runs the CLI with a temp `HOME`, `PROTOSTAR_CONFIG_DIR` and harness,
+signs in with the registry's dev sign-in, and removes every `OTEL_*` and `PROTOSTAR_*` variable your shell has, so it
+never sends telemetry to your collector or uses your sign-in. To test another binary, such as a published one, set
+`PROTOSTAR_BIN` as for the acceptance suite.
+
+When a scenario fails, its message prints the trace it read as a tree. The whole collector file and the registry's
+console are left in `test/Protostar.Cli.EndToEnd/bin/Debug/net10.0/e2e-artifacts/` (`Release` in CI, which uploads
+them as the `e2e-telemetry` artifact).
+
+The registry image is pinned by digest in `test/Protostar.Cli.EndToEnd/registry-image.txt`. Bump it in a PR of its
+own, never with a CLI change, so a registry regression shows up as that PR's failure:
+
+```bash
+docker pull ghcr.io/voidprojectssoftware/protostar-registry:vX.Y.Z
+docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/voidprojectssoftware/protostar-registry:vX.Y.Z
+```
+
+Put the printed `ghcr.io/...@sha256:...` line in `registry-image.txt`, with the tag in the comment above it.
+
 ## Code coverage
 
 The coverage tools, [`dotnet-coverage`](https://learn.microsoft.com/dotnet/core/additional-tools/dotnet-coverage)

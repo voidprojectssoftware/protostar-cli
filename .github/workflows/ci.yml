@@ -60,3 +60,32 @@ jobs:
             & (Join-Path $dir 'protostar.exe') --version
             if ($LASTEXITCODE -ne 0) { throw "protostar --version failed for $channel." }
           }
+
+  # Issue #266, CLI ADR 0006 "Proving it": one trace from a CLI command through the registry to the database. The CLI
+  # built from this PR against the registry image pinned in test/Protostar.Cli.EndToEnd/registry-image.txt, Postgres,
+  # RustFS and an OpenTelemetry Collector, all in Docker, so Linux only. Not in protostar.sln, so `dotnet test` above
+  # never runs it.
+  e2e:
+    name: e2e (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0          # MinVer needs full history to compute the version.
+
+      - uses: actions/setup-dotnet@9a946fdbd5fb07b82b2f5a4466058b876ab72bb2 # v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: End-to-end telemetry test
+        run: dotnet test test/Protostar.Cli.EndToEnd -c Release --logger "console;verbosity=normal"
+
+      # The collector's file and the registry's console, to read a failure by.
+      - name: Upload what the collector and the registry saw
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-telemetry
+          path: test/Protostar.Cli.EndToEnd/bin/Release/net10.0/e2e-artifacts/
+          if-no-files-found: ignore
