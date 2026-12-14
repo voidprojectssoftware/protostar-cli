@@ -22,7 +22,7 @@ internal static class OidcClientFactory
     /// raw "Error loading discovery document". Loading it here first makes that an ordinary result for callers.
     /// </remarks>
     public static async Task<(OidcClient? Client, string? Error)> CreateAsync(
-        Uri registry, LoopbackBrowser? browser, CancellationToken cancellationToken)
+        Uri registry, LoopbackBrowser? browser, CancellationToken cancellationToken, bool loadProfile = true)
     {
         var options = new OidcClientOptions
         {
@@ -38,7 +38,8 @@ internal static class OidcClientFactory
             // The registry advertises a plain authorize endpoint (no PAR), and a userinfo call after
             // login keeps the profile claims (incl. github_login) on the returned principal.
             DisablePushedAuthorization = true,
-            LoadProfile = true,
+            // The MCP endpoint's sign-in skips it: its token is for /mcp, not for userinfo.
+            LoadProfile = loadProfile,
 
             // The document was loaded just below; login would otherwise fetch it again.
             RefreshDiscoveryDocumentForLogin = false,
@@ -74,4 +75,9 @@ internal static class OidcClientFactory
         };
         return (new OidcClient(options), null);
     }
+
+    /// <summary>The MCP endpoint's resource identifier (RFC 8707) for the registry whose client <paramref name="oidc"/> is.</summary>
+    /// <remarks>The registry names it from its issuer, so it is made from the issuer the discovery document gave, not from the URL typed.</remarks>
+    public static string McpResource(OidcClient oidc) =>
+        oidc.Options.ProviderInformation.IssuerName.TrimEnd('/') + AuthConstants.McpPath;
 }

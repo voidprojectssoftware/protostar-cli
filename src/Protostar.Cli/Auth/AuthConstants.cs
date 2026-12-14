@@ -9,6 +9,9 @@ internal static class AuthConstants
     public const string ClientId = "protostar-cli";
     public const string CallbackPath = "/callback";
 
+    /// <summary>The path of the registry's MCP endpoint, which is also its resource identifier's path (RFC 8707).</summary>
+    public const string McpPath = "/mcp";
+
     // offline_access yields a refresh token (the client is granted the refresh-token flow).
     public const string Scopes = "openid profile email registry offline_access";
 
