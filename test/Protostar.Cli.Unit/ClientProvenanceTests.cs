@@ -65,9 +65,22 @@ public sealed class ClientProvenanceTests
     [InlineData("/home/alice", "~")]
     [InlineData("/home/alice/.claude/projects/-home-alice-src-demo/memory", "~/.claude/projects/~-src-demo/memory")]
     [InlineData("/srv/shared/.claude/skills/deploy", "/srv/shared/.claude/skills/deploy")]
-    [InlineData("/home/alicex/skills", "/home/alicex/skills")]
+    [InlineData("/home/alicex/skills", "~/skills")]
+    [InlineData("/mnt/c/Users/alice/src/demo", "~/src/demo")]
+    [InlineData("/mnt/d/users/Bob", "~")]
+    [InlineData(@"D:\Users\alice\src\demo", @"~\src\demo")]
+    [InlineData("/home/alice/.claude/projects/-mnt-c-Users-alice-src-demo/memory", "~/.claude/projects/~-src-demo/memory")]
+    [InlineData("/mnt/c/Users/bob/.claude/projects/-mnt-c-Users-bob-src-demo/memory", "~/.claude/projects/~-src-demo/memory")]
+    [InlineData("/home/alice/.claude/projects/C--Users-alice-src/memory", "~/.claude/projects/~-src/memory")]
+    [InlineData("/home/alice/.claude/projects/-mnt-c-Users-alicex-src/memory", "~/.claude/projects/-mnt-c-Users-alicex-src/memory")]
+    [InlineData("/mnt/c/Windows/System32", "/mnt/c/Windows/System32")]
+    [InlineData("/mnt/data/Users/alice", "/mnt/data/Users/alice")]
     public void A_source_names_the_home_folder_as_a_tilde(string path, string expected) =>
         Assert.Equal(expected, PushSource.HomeRelative(path, "/home/alice"));
+
+    [Fact]
+    public void A_source_names_another_drive_s_home_folder_as_a_tilde_on_windows() =>
+        Assert.Equal(@"~\src\demo", PushSource.HomeRelative(@"D:\Users\alice\src\demo", @"C:\Users\alice"));
 
     [Fact]
     public async Task A_push_carries_its_source_and_a_read_carries_nothing()

@@ -530,9 +530,9 @@ public sealed class ClusterSyncTests : IDisposable
     private static RegistryCapabilities Capabilities => new(new MetaOnlyRegistry());
 
     private SkillPushService SkillPush() => new(
-        new SkillService(Catalog), new Tokens(), _skills, Capabilities, _skillLedger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches());
+        new SkillService(Catalog), new Tokens(), _skills, Capabilities, _skillLedger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration());
 
-    private AgentPushService AgentPush() => new(Catalog, new Tokens(), _agents, Capabilities, _agentLedger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches());
+    private AgentPushService AgentPush() => new(Catalog, new Tokens(), _agents, Capabilities, _agentLedger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration());
 
     private async Task<SyncResult> Sync(string? name = null, string? project = null, bool all = false, Func<PullPlan, PullAnswer>? ask = null)
     {

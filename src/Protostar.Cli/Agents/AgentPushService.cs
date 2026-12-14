@@ -48,13 +48,15 @@ internal sealed class AgentPushService : IAgentPushService
     private readonly IAgentLedger _ledger;
     private readonly IProjectFactsResolver _facts;
     private readonly IMachineIdentity _machine;
+    private readonly IMachineRegistration _registration;
     private readonly IProjectApi _projects;
     private readonly ICheckoutBranches _branches;
 
     public AgentPushService(
         IHarnessCatalog catalog, IAccessTokenProvider tokens, IAgentApi api, IRegistryCapabilities capabilities, IAgentLedger ledger,
-        IProjectFactsResolver facts, IMachineIdentity machine, IProjectApi projects, ICheckoutBranches branches)
+        IProjectFactsResolver facts, IMachineIdentity machine, IProjectApi projects, ICheckoutBranches branches, IMachineRegistration registration)
     {
+        _registration = registration;
         _branches = branches;
         _catalog = catalog;
         _tokens = tokens;
@@ -329,6 +331,7 @@ internal sealed class AgentPushService : IAgentPushService
             return AgentPushRunResult.Fail(
                 check.Failure == RegistryCheckFailure.Unreachable ? AgentPushRunFailure.RegistryUnreachable : AgentPushRunFailure.Incompatible, check.Detail, registry);
         }
+        await _registration.EnsureAsync(registry, session.AccessToken, cancellationToken);
 
         if (request.As is { } asNew)
         {

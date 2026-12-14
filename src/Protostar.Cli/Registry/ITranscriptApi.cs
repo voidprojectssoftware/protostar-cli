@@ -276,6 +276,9 @@ internal sealed record RemoteTranscript
     [JsonPropertyName("assistantMessages")] public int AssistantMessages { get; init; }
     [JsonPropertyName("length")] public long Length { get; init; }
     [JsonPropertyName("subagentCount")] public int SubagentCount { get; init; }
+
+    /// <summary>Where it came from as its latest registration recorded it (registry ADR 0012): machine and system then, CLI and harness versions; <c>null</c> from a registry older than <c>version-provenance</c>.</summary>
+    [JsonPropertyName("provenance")] public RegistryProvenance? Provenance { get; init; }
 }
 
 internal static class TranscriptJson

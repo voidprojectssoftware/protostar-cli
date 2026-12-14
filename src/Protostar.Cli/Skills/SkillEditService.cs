@@ -95,13 +95,15 @@ internal sealed class SkillEditService : ISkillEditService
     private readonly IProjectFactsResolver _facts;
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
+    private readonly IMachineRegistration _registration;
     private readonly IClusterStore _clusters;
 
     public SkillEditService(
         ISkillChangeService changes, IRegistryApi registry, ISkillReadApi reads, ISkillPushService push, ISkillPullService pull, ISkillService skills,
         IHarnessCatalog catalog, IAccessTokenProvider tokens, IRegistryCapabilities capabilities, IProjectFactsResolver facts, IProjectApi projects,
-        IMachineIdentity machine, IClusterStore clusters)
+        IMachineIdentity machine, IClusterStore clusters, IMachineRegistration registration)
     {
+        _registration = registration;
         _changes = changes;
         _registry = registry;
         _reads = reads;
@@ -198,6 +200,7 @@ internal sealed class SkillEditService : ISkillEditService
         var target = draft.Target;
         var files = draft.Files.Select(f => f.RelativePath == Manifest ? f with { Content = edited } : f).ToList();
         var project = target.ProjectFacts is { } facts ? new SkillProject(_machine.Get().Id, facts) : null;
+        await _registration.EnsureAsync(target.Registry, target.AccessToken, cancellationToken);
         var pushed = await _registry.PushSkillAsync(target.Registry, target.AccessToken, target.Skill.Name, files, project, draft.Version, _machine.Get().Id, cancellationToken);
         if (!pushed.Succeeded)
             return new SkillEditResult(draft, EditOutcome.Refused, pushed);
