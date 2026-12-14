@@ -77,23 +77,24 @@ public sealed partial class CliSteps
     }
 
     [Then("the receiver got the span {string}")]
-    public void ThenTheReceiverGotTheSpan(string name) =>
-        Assert.True(_otlp.Holds("/v1/traces", name), $"No export to /v1/traces names '{name}'. Exports: {Describe()}");
+    public async Task ThenTheReceiverGotTheSpan(string name) =>
+        Assert.True(await _otlp.WaitForAsync("/v1/traces", name), $"No export to /v1/traces named '{name}' within {OtlpReceiver.ArrivalBound.TotalSeconds:0} s. Exports: {Describe()}");
 
     [Then("the receiver got the log record {string}")]
-    public void ThenTheReceiverGotTheLogRecord(string text) =>
-        Assert.True(_otlp.Holds("/v1/logs", text), $"No export to /v1/logs holds '{text}'. Exports: {Describe()}");
+    public async Task ThenTheReceiverGotTheLogRecord(string text) =>
+        Assert.True(await _otlp.WaitForAsync("/v1/logs", text), $"No export to /v1/logs held '{text}' within {OtlpReceiver.ArrivalBound.TotalSeconds:0} s. Exports: {Describe()}");
 
     [Then("the receiver got nothing")]
     public void ThenTheReceiverGotNothing() => Assert.Empty(_otlp.Exports);
 
     // Each request's traceparent names the same trace, and that trace is the one the receiver was sent.
     [Then("every registry request carried the trace the receiver got")]
-    public void ThenEveryRegistryRequestCarriedTheTrace()
+    public async Task ThenEveryRegistryRequestCarriedTheTrace()
     {
         var traceIds = TraceIds();
         Assert.Single(traceIds.Distinct());
-        Assert.True(_otlp.Holds("/v1/traces", Convert.FromHexString(traceIds[0])), "The receiver got no span of the trace the registry was sent.");
+        Assert.True(await _otlp.WaitForAsync("/v1/traces", Convert.FromHexString(traceIds[0])),
+            $"The receiver got no span of the trace the registry was sent within {OtlpReceiver.ArrivalBound.TotalSeconds:0} s. Exports: {Describe()}");
     }
 
     [Then("every registry request carried trace {string}")]
