@@ -339,6 +339,15 @@ public sealed partial class CliSteps : IDisposable
         Assert.Equal(expected, JsonNode.Parse(Result.StandardOutput)!["channel"]!.GetValue<string>());
     }
 
+    // The one-liner a person on this system pastes: install.ps1 takes -Version, install.sh takes --version.
+    [Then("the output offers this system's install script for version {string}")]
+    public void ThenTheOutputOffersTheInstallScriptFor(string version) =>
+        Assert.Contains(
+            OperatingSystem.IsWindows()
+                ? $"& ([scriptblock]::Create((irm https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.ps1))) -Version {version}"
+                : $"curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.sh | sh -s -- --version {version}",
+            string.Join(' ', Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim())));
+
     [Then("standard output is the JSON error {string} with local names {string}")]
     public void ThenStandardOutputIsTheErrorWithLocal(string code, string names) =>
         Assert.Equal(names.Split(',', StringSplitOptions.RemoveEmptyEntries), FailedList(code).Select(r => r!["name"]!.GetValue<string>()));

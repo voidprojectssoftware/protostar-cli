@@ -80,7 +80,7 @@ Feature: The scripting contract
   Scenario: update --version on a development build offers the install script for that version
     When I run protostar with "update --version 0.12.0 --yes"
     Then the exit code is 3
-    And the output contains "sh -s -- --version 0.12.0"
+    And the output offers this system's install script for version "0.12.0"
 
   Scenario: update --check --json says why it cannot check
     When I run protostar with "update --check --json"

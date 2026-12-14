@@ -72,6 +72,13 @@ public sealed class UpdateTests : IDisposable
         Assert.Empty(_feed.Asked);
     }
 
+    // Each script's own parameter: install.ps1 declares -Version, install.sh reads --version.
+    [Theory]
+    [InlineData(true, "install.ps1))) -Version 0.12.0")]
+    [InlineData(false, "install.sh | sh -s -- --version 0.12.0")]
+    public void The_installer_for_a_chosen_version_is_each_systems_own_one_liner(bool windows, string ending) =>
+        Assert.EndsWith(ending, UpdatePresenter.Installer(ReleaseChannel.Stable, windows, Version("0.12.0")));
+
     // The same checks as any update: a trial run of the downloaded file that must report the version asked for.
     [Fact]
     public async Task A_chosen_older_version_replaces_the_running_file_and_brings_no_news()
