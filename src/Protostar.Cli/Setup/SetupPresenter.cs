@@ -309,8 +309,8 @@ internal static class SetupPresenter
             return [$"None of your registry's projects is checked out in {where}, or two levels below. `--projects DIR` names another folder to look in."];
         return
         [
-            $"Found {Count(search.Found.Count, "checkout")} of your projects in {where}; each gets its project's skills, agents and memory.",
-            .. search.Found.Select(c => $"[{Theme.Accent}]{Markup.Escape(c.ProjectName)}[/] [{Theme.Muted}]{Markup.Escape(c.Directory)}[/]"),
+            $"found {Count(search.Found.Count, "checkout")} of your projects in {where}; each gets its project's skills, agents and memory.",
+            .. search.Found.Select(c => $"[{Theme.Accent}]{Markup.Escape(c.ProjectName)}[/] [{Theme.Muted}]({Markup.Escape(c.Directory)})[/]"),
         ];
     }
 
@@ -341,7 +341,8 @@ internal static class SetupPresenter
         if (setups.Count == 0)
             return [$"{backedUp} No other machine has backed up its setup yet."];
 
-        var first = setups.OrderByDescending(s => s.PushedAt).First().MachineName;
+        // The example names the fullest setup: a machine just set up has little in its own yet.
+        var first = setups.OrderByDescending(s => s.Entries).ThenByDescending(s => s.PushedAt).First().MachineName;
         return
         [
             $"{backedUp} {(setups.Count == 1 ? "Another machine's setup is" : $"{setups.Count} other machines' setups are")} in the registry: " +
@@ -367,17 +368,25 @@ internal static class SetupPresenter
     ];
 
     // canPush is false with a read-only access token, when advice to push would only lead to a refusal.
-    private static IEnumerable<string> SkillDecision(SkillPullEntry decision, bool showHarness, bool canPush) =>
+    private static IEnumerable<string> SkillDecision(SkillPullEntry decision, bool showHarness, bool canPush, CheckoutSearch? found = null) =>
     [
         SkillLine(decision, showHarness),
-        .. WaysOut("skill", decision.Name, decision.Version, decision.Status == SkillPullStatus.ChangedBoth, decision.Status == SkillPullStatus.LocalChanges, canPush),
+        .. RunIn(decision.Path, found, WaysOut("skill", decision.Name, decision.Version, decision.Status == SkillPullStatus.ChangedBoth, decision.Status == SkillPullStatus.LocalChanges, canPush)),
     ];
 
-    private static IEnumerable<string> AgentDecision(AgentPullEntry decision, bool canPush) =>
+    private static IEnumerable<string> AgentDecision(AgentPullEntry decision, bool canPush, CheckoutSearch? found = null) =>
     [
         AgentLine(decision),
-        .. WaysOut("agent", decision.Name, decision.Version, decision.Status == AgentPullStatus.ChangedBoth, decision.Status == AgentPullStatus.LocalChanges, canPush),
+        .. RunIn(decision.Path, found, WaysOut("agent", decision.Name, decision.Version, decision.Status == AgentPullStatus.ChangedBoth, decision.Status == AgentPullStatus.LocalChanges, canPush)),
     ];
+
+    // The ways out of a decision in a checkout setup found work from that checkout, not the folder setup ran in: say where.
+    private static IEnumerable<string> RunIn(string path, CheckoutSearch? found, IEnumerable<string> ways)
+    {
+        var list = ways.ToList();
+        var checkout = found?.Found.FirstOrDefault(c => path.StartsWith(Path.TrimEndingDirectorySeparator(c.Directory) + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        return checkout is null || list.Count == 0 ? list : [$"  [{Theme.Muted}]in {Markup.Escape(checkout.Directory)}:[/]", .. list];
+    }
 
     // The ways out of a decision whose pull message does not already give them. A conflict's and a removed item's message
     // say what to do; changed both ways and local changes come with no message.
@@ -516,7 +525,7 @@ internal static class SetupPresenter
             .. Capped(pushLines.ToList(), "protostar skills list"),
             .. Capped(pullLines.ToList(), "protostar skills list"),
             .. new[] { push?.Warning, pull.Warning }.OfType<string>().Distinct().Select(w => $"[{Theme.Warn}]{Markup.Escape(w)}[/]"),
-            .. summaryFollows ? [] : decisions.SelectMany(d => SkillDecision(d, showHarness, push is not null)),
+            .. summaryFollows ? [] : decisions.SelectMany(d => SkillDecision(d, showHarness, push is not null, step.Checkouts)),
         ];
     }
 
@@ -571,7 +580,7 @@ internal static class SetupPresenter
             .. Capped(pushLines.ToList(), "protostar agents list"),
             .. Capped(pullLines.ToList(), "protostar agents list"),
             .. new[] { push?.Warning, pull.Warning }.OfType<string>().Distinct().Select(w => $"[{Theme.Warn}]{Markup.Escape(w)}[/]"),
-            .. summaryFollows ? [] : decisions.SelectMany(d => AgentDecision(d, push is not null)),
+            .. summaryFollows ? [] : decisions.SelectMany(d => AgentDecision(d, push is not null, step.Checkouts)),
         ];
     }
 

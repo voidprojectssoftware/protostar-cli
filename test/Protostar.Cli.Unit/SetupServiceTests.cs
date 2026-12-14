@@ -1037,8 +1037,8 @@ public sealed class SetupServiceTests
         Assert.Equal(SkillPullStatus.Installed, deploy.Status);
         Assert.Single(skills, e => e.Name == "greet");
 
-        Assert.Contains("Found 1 checkout of your projects in /home/me", StepText(SetupStep.Checkouts, summaryFollows: false));
-        Assert.Contains("acme-web /repos/acme-web", StepText(SetupStep.Checkouts, summaryFollows: false));
+        Assert.Contains("Checkouts: found 1 checkout of your projects in /home/me", StepText(SetupStep.Checkouts, summaryFollows: false));
+        Assert.Contains("acme-web (/repos/acme-web)", StepText(SetupStep.Checkouts, summaryFollows: false));
         var (_, lines) = SetupPresenter.Closing(result);
         Assert.Contains(lines, l => l.Contains("untracked files"));
     }
@@ -1099,6 +1099,22 @@ public sealed class SetupServiceTests
         var last = Spectre.Console.Markup.Remove(SetupPresenter.Closing(result).Lines[^1]);
         Assert.Equal("On this machine now: 1 skill, 1 agent and the memory of repo from the registry. " +
             "Left: the MCP server (the `claude` command was not found); the memory of 1 project with no checkout here.", last);
+    }
+
+    [Fact]
+    public void A_decision_in_a_found_checkout_says_where_to_settle_it()
+    {
+        var kept = new SkillPullEntry(Harness, "deploy", SkillPullStatus.LocalChanges, 1, "/repos/acme-web/.claude/skills/deploy", null, "acme-web");
+        var step = new SetupStepResult(SetupStep.Skills, SetupOutcome.NeedsDecision)
+        {
+            Skills = new SkillPullRunResult(SkillPullRunFailure.None, null, new Uri(Registry), [kept]),
+            Checkouts = new CheckoutSearch(["/repos"], [new FoundCheckout("/repos/acme-web", Guid.NewGuid(), "acme-web")]),
+        };
+
+        var text = Spectre.Console.Markup.Remove(string.Join('\n', SetupPresenter.StepLines(step, new HarnessCatalog([]), $"protostar sessions push", summaryFollows: false)));
+
+        Assert.Contains("deploy (acme-web): kept", text);
+        Assert.Contains("\n    in /repos/acme-web:\n", text);
     }
 
     private static (SetupOutcome, SetupSkip) Outcome(SetupResult result, SetupStep step) =>

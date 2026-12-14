@@ -218,7 +218,7 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The memories pull, for <see cref="SetupStep.Memory"/> when signed in.</summary>
     public MemoryPullResult? MemoryPull { get; init; }
 
-    /// <summary>Where checkouts were looked for and which were found, for <see cref="SetupStep.Checkouts"/>.</summary>
+    /// <summary>Where checkouts were looked for and which were found, for <see cref="SetupStep.Checkouts"/>, and for <see cref="SetupStep.Skills"/> and <see cref="SetupStep.Agents"/> to say where a decision in one is settled.</summary>
     public CheckoutSearch? Checkouts { get; init; }
 
     /// <summary>The backup of this machine's setup, for <see cref="SetupStep.Configuration"/>; <c>null</c> with a read-only access token, which backs nothing up.</summary>

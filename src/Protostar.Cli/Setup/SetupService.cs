@@ -93,11 +93,12 @@ internal sealed class SetupService : ISetupService
             }
         }
 
+        CheckoutSearch? search = null;
         if (whyNoSync == SetupSkip.None)
         {
             interaction.StepStarted(SetupStep.Checkouts);
             string[] roots = [.. new[] { request.ProjectStart }.OfType<string>(), .. request.Projects];
-            var search = await _checkouts.FindAsync(registry, roots, request.ProjectStart, cancellationToken);
+            search = await _checkouts.FindAsync(registry, roots, request.ProjectStart, cancellationToken);
             scope = scope with { Checkouts = search.Found };
             // Said when there is something to say: checkouts found, folders the user named, or a registry that did not answer.
             if (search.Found.Count > 0 || request.Projects.Count > 0 || search.Error is not null)
@@ -110,13 +111,14 @@ internal sealed class SetupService : ISetupService
         }
 
         interaction.StepStarted(SetupStep.Skills);
+        // The found checkouts go with the steps, so a decision in one can say where to settle it.
         Finish(whyNoSync == SetupSkip.None
-            ? await _sync.SkillsAsync(scope, cancellationToken)
+            ? await _sync.SkillsAsync(scope, cancellationToken) with { Checkouts = search }
             : new SetupStepResult(SetupStep.Skills, SetupOutcome.Skipped, whyNoSync));
 
         interaction.StepStarted(SetupStep.Agents);
         Finish(whyNoSync == SetupSkip.None
-            ? await _sync.AgentsAsync(scope, cancellationToken)
+            ? await _sync.AgentsAsync(scope, cancellationToken) with { Checkouts = search }
             : new SetupStepResult(SetupStep.Agents, SetupOutcome.Skipped, whyNoSync));
 
         interaction.StepStarted(SetupStep.Memory);
