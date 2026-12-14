@@ -16,7 +16,14 @@ public sealed partial class CliSteps
     {
         _otlp.Start();
         SetTelemetry("OTEL_EXPORTER_OTLP_ENDPOINT", _otlp.Url);
+        AllowALongExportDeadline();
     }
+
+    // cli#282: a scenario with a receiver that answers proves the export joins the trace, not how fast a loaded runner
+    // sends it, so a command or a detached push it starts waits up to 15 s at exit rather than its default 2 s or 5 s,
+    // which a busy Windows runner missed. Hooks ignore the variable. The never-answering endpoint keeps the defaults, and
+    // a scenario there proves a command still gives up at its own deadline.
+    private void AllowALongExportDeadline() => SetTelemetry("OTEL_EXPORTER_OTLP_TIMEOUT", "15000");
 
     // Started, so a stray export would land in it, but named nowhere.
     [Given("an OTLP receiver that nothing names")]
@@ -190,5 +197,6 @@ public sealed partial class CliSteps
         CliRunner.Telemetry.Value = new Dictionary<string, string>(_telemetry);
     }
 
-    private string Describe() => string.Join(", ", _otlp.Exports.Select(e => $"{e.Path} ({e.Body.Length} bytes)"));
+    private string Describe() =>
+        $"{string.Join(", ", _otlp.Exports.Select(e => $"{e.Path} ({e.Body.Length} bytes)"))}. Now {DateTime.UtcNow:HH:mm:ss.fff}; the receiver saw: {string.Join("; ", _otlp.Events)}";
 }

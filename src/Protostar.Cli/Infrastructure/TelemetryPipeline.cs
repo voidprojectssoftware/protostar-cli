@@ -14,8 +14,9 @@ namespace Protostar.Cli.Infrastructure;
 /// <remarks>
 /// ADR 0006, "Exporting and the deadline": batch processors and the OTLP exporter for traces and logs, the resource
 /// <c>service.name=protostar</c> and <c>service.version</c> and nothing that names the person (no host name, user or
-/// command line). The exporter's timeout is the process's whole deadline, set in code, which outranks
-/// <c>OTEL_EXPORTER_OTLP_TIMEOUT</c>'s 10 s. Exporter failures are reported only on the SDK's own
+/// command line). The exporter's timeout is the process's whole deadline, set in code, so the SDK's own
+/// reading of <c>OTEL_EXPORTER_OTLP_TIMEOUT</c> (10 s by default) never applies: <see cref="CliTelemetry.Deadline"/> reads that
+/// variable itself, for processes other than hooks. Exporter failures are reported only on the SDK's own
 /// <c>EventSource</c>, never on the console. Reached only through <see cref="CliTelemetry"/>'s on path.
 /// </remarks>
 internal static class TelemetryPipeline

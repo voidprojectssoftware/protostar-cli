@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Protostar.Cli.Auth;
@@ -43,13 +44,16 @@ internal static class CliTelemetry
     /// <summary>The standard variable that picks <c>grpc</c> or <c>http/protobuf</c>.</summary>
     public const string ProtocolVariable = "OTEL_EXPORTER_OTLP_PROTOCOL";
 
+    /// <summary>The standard variable that sets, in milliseconds, how long a process other than a hook waits at exit for its telemetry.</summary>
+    public const string TimeoutVariable = "OTEL_EXPORTER_OTLP_TIMEOUT";
+
     /// <summary>How long a command waits at exit for its telemetry to be sent.</summary>
     public static readonly TimeSpan CommandDeadline = TimeSpan.FromSeconds(2);
 
     /// <summary>How long a hook (<c>capture</c>) waits, which bounds what a dead collector costs every hook.</summary>
     public static readonly TimeSpan HookDeadline = TimeSpan.FromMilliseconds(300);
 
-    /// <summary>How long a detached push started by a hook, or <c>mcp</c> at shutdown, waits: nobody waits for them.</summary>
+    /// <summary>How long a detached push started by a hook, or <c>mcp</c> at shutdown, waits (nobody waits for them), unless <see cref="TimeoutVariable"/> says otherwise.</summary>
     public static readonly TimeSpan DetachedDeadline = TimeSpan.FromSeconds(5);
 
     /// <summary>Starts telemetry for this process when an endpoint is configured; <c>null</c> when it is off.</summary>
@@ -91,16 +95,23 @@ internal static class CliTelemetry
             ? uri
             : null;
 
-    /// <summary>How long this process waits at exit for its telemetry, from its command line.</summary>
+    /// <summary>How long this process waits at exit for its telemetry, from its command line and its environment.</summary>
+    /// <param name="args">The command line.</param>
+    /// <param name="environment">Reads an environment variable: <see cref="TimeoutVariable"/>.</param>
     /// <remarks>
-    /// 300 ms for <c>capture</c>; 5 s for <c>mcp</c> and for the pushes a hook starts with its hidden options
-    /// (<c>sessions push --session</c>, <c>agents push --from-hook</c>); 2 s for every other command.
+    /// 300 ms for <c>capture</c>, whatever the environment says: the hook budget is a promise about the user's session
+    /// (ADR 0006). For every other process, <see cref="TimeoutVariable"/> in milliseconds when it is a positive whole
+    /// number, as the OpenTelemetry specification defines it; otherwise 5 s for <c>mcp</c> and for the pushes a hook starts
+    /// with its hidden options (<c>sessions push --session</c>, <c>agents push --from-hook</c>), and 2 s for every other
+    /// command.
     /// </remarks>
-    internal static TimeSpan Deadline(IReadOnlyList<string> args)
+    internal static TimeSpan Deadline(IReadOnlyList<string> args, Func<string, string?> environment)
     {
-        var first = args.Count > 0 ? args[0] : "";
-        if (first == "capture")
+        if (IsHook(args))
             return HookDeadline;
+        if (int.TryParse(environment(TimeoutVariable)?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var milliseconds) && milliseconds > 0)
+            return TimeSpan.FromMilliseconds(milliseconds);
+        var first = args.Count > 0 ? args[0] : "";
         if (first == "mcp" || args.Contains("--from-hook") || (first is "sessions" or "session" && args.Contains("--session")))
             return DetachedDeadline;
         return CommandDeadline;
@@ -134,7 +145,7 @@ internal static class CliTelemetry
     {
         try
         {
-            return TelemetryPipeline.Start(endpoint, Deadline(args), HasRoot(args), IsHook(args));
+            return TelemetryPipeline.Start(endpoint, Deadline(args, Environment.GetEnvironmentVariable), HasRoot(args), IsHook(args));
         }
         catch (Exception)
         {

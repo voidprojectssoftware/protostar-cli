@@ -486,6 +486,10 @@ public sealed partial class CliSteps : IDisposable
         Console.WriteLine($"Exited {_result.ExitCode} after {_elapsed.TotalSeconds:0.0} s.");
     }
 
+    [Then("it ran for at least {int} seconds")]
+    public void ThenItRanForAtLeast(int seconds) =>
+        Assert.True(_elapsed >= TimeSpan.FromSeconds(seconds), $"It ran for only {_elapsed.TotalSeconds:0.0} s.");
+
     [Then("it finished within {int} seconds")]
     public void ThenItFinishedWithin(int seconds) =>
         Assert.True(_elapsed < TimeSpan.FromSeconds(seconds), $"It ran for {_elapsed.TotalSeconds:0.0} s.");

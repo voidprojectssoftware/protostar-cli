@@ -174,6 +174,16 @@ to a CLI.
   `TimeoutMilliseconds` is set to the time left, overriding `OTEL_EXPORTER_OTLP_TIMEOUT`'s 10 s default, which would
   otherwise hold a hook for 10 s against a dead collector. What does not make it is dropped: no retry, no disk queue,
   and the exporter's failures never reach the console (the SDK reports them only on its own `EventSource`).
+- **`OTEL_EXPORTER_OTLP_TIMEOUT` sets the deadline of every process but a hook** (cli#282). A positive whole number
+  of milliseconds, as the OpenTelemetry specification defines the variable, replaces the 2 s or 5 s of a command, a
+  detached push or `mcp`; anything else leaves the default, which is not the SDK's 10 s. A hook keeps its 300 ms
+  whatever the variable says, since the hook cost budget below is a promise about the user's session. The variable is
+  read by protostar, not by the exporter, whose timeout stays the time left. Why: on a loaded windows-latest runner a
+  command sometimes missed its 2 s and dropped its whole export, so the acceptance scenarios that prove a command's
+  export joins its trace failed now and then. Those scenarios now set 15000, so they prove the trace and not the
+  runner's speed, and one Linux scenario keeps proving that a command with no variable gives up on a collector that
+  never answers at its default 2 s. (The detached pushes' missing spans in the same scenarios had another cause: the
+  test's receiver stopped accepting after one failed accept, cli#282.)
 - **A collector that is not answering is not waited for** (added with 11.12, cli#268). Building the providers plus the
   whole deadline at exit put a hook 430 to 480 ms over off at the median against a never-answering collector (cli#263),
   over the budget below. So with `http/protobuf` a hook (`capture` only: commands and detached pushes keep their whole
