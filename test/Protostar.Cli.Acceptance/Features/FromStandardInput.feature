@@ -24,8 +24,8 @@ Feature: Reading a skill, agent or memory file from standard input
       | skills edit notes      |
       | agents create planner  |
       | agents edit planner    |
-      | memory create notes.md |
-      | memory edit notes.md   |
+      | memories create notes.md |
+      | memories edit notes.md   |
 
   Scenario Outline: The help for <command> gives the spelling that works
     When I run protostar with "<command> --help"
@@ -37,5 +37,5 @@ Feature: Reading a skill, agent or memory file from standard input
       | skills edit    |
       | agents create  |
       | agents edit    |
-      | memory create  |
-      | memory edit    |
+      | memories create  |
+      | memories edit    |

@@ -34,3 +34,10 @@ Feature: Help lists available commands
       | --help              |
       | skills --help       |
       | skills edit --help  |
+
+  Scenario: The root help lists the commands under headings, with the plural names
+    When I run protostar with "--help"
+    Then the exit code is 0
+    And the output matches "(?ms)^GET STARTED:\s+setup\b.*^\s+auth\b.*^YOUR RESOURCES:\s+skills\b.*^\s+memories\b.*^\s+clusters\b.*^FIND:\s+search\b.*^\s+mcp\b.*^THIS INSTALL:\s+install\b.*^\s+uninstall\b"
+    And the output does not match "(?m)^\s+(skill|agent|session|cluster|config|memory|project)\s"
+    And the output does not contain "OTHER:"

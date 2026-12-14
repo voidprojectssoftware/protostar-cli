@@ -32,7 +32,7 @@ public sealed class MemorySyncTests : IDisposable
 
     private readonly string? _configDir = Environment.GetEnvironmentVariable("PROTOSTAR_CONFIG_DIR");
 
-    // memory edit keeps the file it opens under protostar's own folder.
+    // memories edit keeps the file it opens under protostar's own folder.
     public MemorySyncTests()
     {
         Environment.SetEnvironmentVariable("PROTOSTAR_CONFIG_DIR", Path.Combine(_root, "config"));
@@ -1432,7 +1432,7 @@ public sealed class MemorySyncTests : IDisposable
 
     // ── fakes ──────────────────────────────────────────────────────────────────────
 
-    // ── memory delete ─────────────────────────────────────────────────────────────
+    // ── memories delete ─────────────────────────────────────────────────────────────
 
     private Task<MemoryDeleteStart> FindDelete(string path, string directory, bool allVersions = false) =>
         Sut().FindDeleteAsync(new MemoryDeleteRequest(Registry, _root, ".", path, allVersions, directory), CancellationToken.None);
@@ -1567,7 +1567,7 @@ public sealed class MemorySyncTests : IDisposable
         Assert.False(Sut().Status(Registry, _root).FullySynced);
     }
 
-    // ── memory create and edit ────────────────────────────────────────────────────
+    // ── memories create and edit ────────────────────────────────────────────────────
 
     /// <summary>Runs a create or edit as the command does: start, then <paramref name="from"/> or the editor on the draft, then finish.</summary>
     private async Task<MemoryChangeResult> Change(string path, string directory, bool create = false, string? from = null, ITextEditor? editor = null)
@@ -1732,7 +1732,7 @@ public sealed class MemorySyncTests : IDisposable
         var result = await Change("missing.md", here, from: "x");
 
         Assert.Equal(MemoryChangeOutcome.NotFound, result.Outcome);
-        Assert.Contains("memory create missing.md", result.Detail);
+        Assert.Contains("memories create missing.md", result.Detail);
     }
 
     [Fact]
@@ -1869,7 +1869,7 @@ public sealed class MemorySyncTests : IDisposable
             return Task.FromResult(ApiResult<RemoteMemoryContent>.Success(new RemoteMemoryContent { ProjectId = projectId, ProjectName = name, Files = files }));
         }
 
-        // A pull never reads redacted memory; only protostar mcp and memory show do.
+        // A pull never reads redacted memory; only protostar mcp and memories show do.
         public Task<ApiResult<RemoteMemoryContent>> GetRedactedMemoryContentAsync(
             Uri registry, string accessToken, Guid projectId, string? path, int? version, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A pull must read the stored bytes, never redacted memory.");
@@ -1896,7 +1896,7 @@ public sealed class MemorySyncTests : IDisposable
                 : ApiResult<RemoteMemoryFileLocation>.UnknownMemory($"No memory file {id}."));
         }
 
-        // Only memory list asks for it (MemoryBrowseTests).
+        // Only memories list asks for it (MemoryBrowseTests).
         public Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken)
         {
             Calls++;

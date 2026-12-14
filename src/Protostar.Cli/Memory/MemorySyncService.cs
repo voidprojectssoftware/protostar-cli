@@ -9,7 +9,7 @@ using Protostar.Cli.Sessions;
 namespace Protostar.Cli.Memory;
 
 /// <summary>Backs up the agent memory on this machine to the registry, and reports what is not backed up.</summary>
-/// <remarks>Shared by <c>protostar memory push</c>, <c>memory status</c> and the capture hooks' background push.</remarks>
+/// <remarks>Shared by <c>protostar memories push</c>, <c>memories status</c> and the capture hooks' background push.</remarks>
 internal interface IMemorySyncService
 {
     /// <summary>Uploads the memory files that changed, appeared or were deleted since the registry last confirmed them.</summary>
@@ -121,14 +121,14 @@ internal sealed record MemoryFolderOutcome(
     /// <summary>Conflict copies an earlier pull left here, as in <see cref="MemoryFolderStatus"/>; never backed up.</summary>
     public IReadOnlyList<string> Conflicts { get; init; } = [];
 
-    /// <summary>Files the registry refused because they were erased from it with every version (<c>memory delete --all-versions</c>).</summary>
+    /// <summary>Files the registry refused because they were erased from it with every version (<c>memories delete --all-versions</c>).</summary>
     public IReadOnlyList<string> Erased { get; init; } = [];
 
     /// <summary>Whether this push placed a folder backed up under a stand-in before, moving its memory to <see cref="ProjectName"/>.</summary>
     public bool Placed { get; init; }
 }
 
-/// <summary>The result of a memory push.</summary>
+/// <summary>The result of a memories push.</summary>
 /// <param name="Machine">This machine's name, which the registry labels the backups with.</param>
 internal sealed record MemoryPushResult(
     SessionSyncFailure Failure, string? Detail, Uri? Registry, string? Machine, IReadOnlyList<MemoryFolderOutcome> Folders, IReadOnlyList<SkippedMemoryFolder> Skipped)

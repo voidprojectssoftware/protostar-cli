@@ -66,7 +66,13 @@ Tests draw it with a fixed seed through `Mark.Draw`.
 
 ## Help
 
-Spectre draws `--help`; `Theme.Help` gives it the palette, set once in `Program.cs`. There is no help provider of our own.
+Spectre draws `--help`; `Theme.Help` gives it the palette, set once in `Program.cs`. `GroupedHelp` draws one part of
+it: the root's commands, under headings (`GET STARTED:`, `YOUR RESOURCES:`, `FIND:`, `THIS INSTALL:`) named in
+`Program.cs`. A new top-level command goes into one of them; one left out shows under `OTHER:`. Subcommand help is
+Spectre's own flat list.
+
+- **Resource commands are plural** (`skills`, `memories`, `projects`), as in the registry's API. Each keeps its singular
+  as a hidden alias (`WithAlias`), which works exactly the same and is never removed. Messages and docs use the plural.
 
 - **Headings** (`USAGE:`, `OPTIONS:`) are bold.
 - **Commands and examples,** what you type, are `Accent`.

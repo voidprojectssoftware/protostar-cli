@@ -255,6 +255,6 @@ internal sealed class AgentHistoryService : IAgentHistoryService
     // because a registry that ignores `redacted=true` serves the stored lines, secrets included, and refusing is the
     // lesser harm. Session skills, session agents and agent content came after the list itself, so a registry without
     // the list cannot have them. (redacted-read is checked by ISessionReader.OpenAsync and memory-redacted-read by
-    // IMemoryReader, for sessions show and memory show too.)
+    // IMemoryReader, for sessions show and memories show too.)
     private static bool Strict(string capability) => capability is SessionSkills or SessionAgents or AgentContent;
 }

@@ -37,7 +37,7 @@ internal sealed record MemoryCopyHere(string Root, string File, Projects.Project
 /// <summary>The start of a create or edit: the draft, or the result to stop with.</summary>
 internal sealed record MemoryChangeStart(MemoryDraft? Draft, MemoryChangeResult? Stopped);
 
-/// <summary>How a memory create or edit ended.</summary>
+/// <summary>How a memories create or edit ended.</summary>
 internal enum MemoryChangeOutcome
 {
     /// <summary>The registry stored the new content as <see cref="MemoryChangeResult.Version"/>.</summary>
@@ -71,7 +71,7 @@ internal enum MemoryChangeOutcome
     Failed,
 }
 
-/// <summary>How a memory create or edit ended, from <see cref="IMemorySyncService.StartChangeAsync"/> or <see cref="IMemorySyncService.FinishChangeAsync"/>.</summary>
+/// <summary>How a memories create or edit ended, from <see cref="IMemorySyncService.StartChangeAsync"/> or <see cref="IMemorySyncService.FinishChangeAsync"/>.</summary>
 /// <remarks>Carries paths and versions, never the file's content: it may hold a secret.</remarks>
 internal sealed record MemoryChangeResult(MemoryChangeOutcome Outcome, SessionSyncFailure Failure, string? Detail, Uri? Registry)
 {
@@ -174,7 +174,7 @@ internal sealed partial class MemorySyncService
             {
                 return Stop(file.MemoryUnknown || file.Refused
                     ? new MemoryChangeResult(MemoryChangeOutcome.NotFound, SessionSyncFailure.None,
-                        $"{project.Name} has no memory file {path}. Create it with {ShellWord.Inline($"protostar memory create {path}")}.", registry) { Path = path, ProjectName = project.Name }
+                        $"{project.Name} has no memory file {path}. Create it with {ShellWord.Inline($"protostar memories create {path}")}.", registry) { Path = path, ProjectName = project.Name }
                     : MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, file.Error, registry, path) with { ProjectName = project.Name });
             }
 

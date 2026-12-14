@@ -103,7 +103,7 @@ internal sealed partial class RegistryApi : IMemoryApi
     }
 }
 
-/// <summary>Memory writes: <c>memory create</c> and <c>memory edit</c>.</summary>
+/// <summary>Memory writes: <c>memories create</c> and <c>memories edit</c>.</summary>
 internal sealed partial class RegistryApi
 {
     private const string StaleMemoryVersionType = "https://protostar.dev/problems/stale-memory-version";

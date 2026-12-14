@@ -5,12 +5,12 @@ using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Configurations;
 
-/// <summary>A planned <c>config pull</c>: what each entry would become, and what applying it needs.</summary>
+/// <summary>A planned <c>configs pull</c>: what each entry would become, and what applying it needs.</summary>
 /// <param name="Source">The source machine's snapshot.</param>
 /// <param name="Version">The source's version the plan is of.</param>
 /// <param name="ThisMachine">This machine, as the registry's diff named it (its name and operating system).</param>
 /// <param name="Items">Every entry that would change, or that cannot, sorted by key.</param>
-/// <param name="MissingSecrets">Values held back on the source that this machine has none for, for <c>config secrets</c>.</param>
+/// <param name="MissingSecrets">Values held back on the source that this machine has none for, for <c>configs secrets</c>.</param>
 /// <param name="Equal">How many entries are already the same here.</param>
 internal sealed record PullPlan(
     RemoteSnapshot Source, int Version, ConfigDiffSide ThisMachine, IReadOnlyList<ApplyItem> Items, IReadOnlyList<string> MissingSecrets, int Equal)
@@ -29,14 +29,14 @@ internal sealed record PullPlan(
 
     internal ConfigLedgerSource? Ledger { get; init; }
 
-    /// <summary>The items <c>config pull</c> would write with these answers.</summary>
+    /// <summary>The items <c>configs pull</c> would write with these answers.</summary>
     public IReadOnlyList<ApplyItem> Chosen(bool force, bool flagged) => Items
         .Where(i => i.Write is not null && (i.Step is ApplyStep.Add or ApplyStep.Change or ApplyStep.Remove || (force && i.Step == ApplyStep.Conflict)))
         .Where(i => flagged || i.Flags.Count == 0)
         .ToList();
 }
 
-/// <summary>What <c>config pull</c> did.</summary>
+/// <summary>What <c>configs pull</c> did.</summary>
 /// <param name="Plan">The plan applied.</param>
 /// <param name="Outcomes">One per entry it tried to write or remove.</param>
 /// <param name="LedgerWritten">Whether the ledger was recorded; when not, the next pull cannot tell what this one wrote.</param>

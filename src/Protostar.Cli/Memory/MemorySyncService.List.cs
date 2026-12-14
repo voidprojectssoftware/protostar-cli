@@ -54,10 +54,10 @@ internal sealed record MemoryCopy(
 /// <param name="UpdatedAt">When the registry last recorded a change to it, on any machine; <c>null</c> as for <paramref name="Versions"/>.</param>
 internal sealed record MemoryListedFile(string Path, int? Versions, DateTimeOffset? UpdatedAt, IReadOnlyList<MemoryCopy> Copies)
 {
-    /// <summary>When the file was deleted from the registry for every machine (<c>memory delete</c>); <c>null</c> while it is not.</summary>
+    /// <summary>When the file was deleted from the registry for every machine (<c>memories delete</c>); <c>null</c> while it is not.</summary>
     public DateTimeOffset? DeletedAt { get; init; }
 
-    /// <summary>Whether every version was erased from the registry (<c>memory delete --all-versions</c>).</summary>
+    /// <summary>Whether every version was erased from the registry (<c>memories delete --all-versions</c>).</summary>
     public bool Erased { get; init; }
 
     /// <summary>The file's id in the registry (registry ADR 0009); <c>null</c> for a file only on this machine, or from a registry without <c>memory-file-ids</c>.</summary>
@@ -81,11 +81,11 @@ internal sealed record MemoryListResult(
     SessionSyncFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<MemoryListedProject> Projects, IReadOnlyList<SkippedMemoryFolder> Skipped,
     string? FolderProject = null);
 
-/// <summary>The <c>memory list</c> half of <see cref="MemorySyncService"/>.</summary>
+/// <summary>The <c>memories list</c> half of <see cref="MemorySyncService"/>.</summary>
 /// <remarks>
 /// <para>
 /// Two sources, merged by project and path: the registry's files with the machines that sent each, and this machine's
-/// files as <c>memory status</c> plans them. Where the registry's copies include this machine's own folder, the file
+/// files as <c>memories status</c> plans them. Where the registry's copies include this machine's own folder, the file
 /// on disk replaces that copy, because it is the newer word on what this machine holds. Nothing here reads, compares
 /// or ranks what two machines' versions say: it reports which version each has.
 /// </para>

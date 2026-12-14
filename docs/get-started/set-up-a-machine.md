@@ -24,7 +24,7 @@ output and `NO_COLOR` have neither.
 | Hooks | Installs capture hooks into every harness it finds, so your skill use and sessions are captured | `protostar install-hooks --yes` |
 | Skills | Backs up this machine's skills, then installs or updates your skills from the registry | `protostar skills push`, then `protostar skills pull` |
 | Agents | Backs up this machine's custom agents, then installs or updates yours from the registry, by the same rules as skills | `protostar agents push`, then `protostar agents pull` |
-| Memory | Backs up this machine's agent memory, then brings yours to each project checked out here, never losing a change made here | `protostar memory push`, then `protostar memory pull` |
+| Memory | Backs up this machine's agent memory, then brings yours to each project checked out here, never losing a change made here | `protostar memories push`, then `protostar memories pull` |
 | Configuration | Not available yet: syncing harness configuration is still to come, so this step always says so | |
 | MCP server | Registers `protostar mcp` with Claude Code at user scope, once, so your agents can search your history. Leaves an existing `protostar` server alone; without the `claude` command it prints the command to run | `claude mcp add --scope user protostar -- protostar mcp` |
 | Sessions | Offers to back up the sessions already on this machine | `protostar sessions push` |
@@ -171,11 +171,11 @@ register the MCP server; without a session it tells you to run setup. See
 ## Use a cluster
 
 A work laptop or a container rarely needs everything. Put what it needs in a
-[cluster](../reference/commands.md#protostar-cluster) once, from any machine:
+[cluster](../reference/commands.md#protostar-clusters) once, from any machine:
 
 ```console
-$ protostar cluster create laptop
-$ protostar cluster add laptop skill:brew agent:reviewer project:github.com/example/demo
+$ protostar clusters create laptop
+$ protostar clusters add laptop skill:brew agent:reviewer project:github.com/example/demo
 ```
 
 On the new machine, sign in and name the cluster before running setup, so that

@@ -10,7 +10,7 @@ using static Protostar.Cli.Unit.SkillPushServiceTests;
 
 namespace Protostar.Cli.Unit;
 
-/// <summary>Contract tests for <see cref="IProjectService"/>: <c>protostar project</c> show, link and unlink.</summary>
+/// <summary>Contract tests for <see cref="IProjectService"/>: <c>protostar projects</c> show, link and unlink.</summary>
 public sealed class ProjectServiceTests : IDisposable
 {
     private const string Registry = "https://registry.test";

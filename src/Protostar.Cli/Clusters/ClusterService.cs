@@ -5,7 +5,7 @@ using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Clusters;
 
-/// <summary>Reads and changes the user's clusters in the registry, for <c>protostar cluster</c>. Nothing on this machine changes.</summary>
+/// <summary>Reads and changes the user's clusters in the registry, for <c>protostar clusters</c>. Nothing on this machine changes.</summary>
 internal interface IClusterService
 {
     /// <summary>Every cluster, by name.</summary>

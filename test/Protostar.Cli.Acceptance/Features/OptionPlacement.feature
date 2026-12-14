@@ -13,7 +13,7 @@ Feature: Misplaced and unknown options are refused
       | typed                                                  | option         | corrected                                              |
       | skills --global-only push --harness-home {harnessHome} | --global-only  | skills push --global-only --harness-home               |
       | sessions --harness-home {harnessHome} status           | --harness-home | sessions status --harness-home                         |
-      | project --dir {harnessHome} show                       | --dir          | project show --dir                                     |
+      | projects --dir {harnessHome} show                      | --dir          | projects show --dir                                    |
       | auth --registry https://localhost:1 status             | --registry     | auth status --registry https://localhost:1             |
 
   Scenario Outline: An option before the first command is refused with where it goes
@@ -69,7 +69,7 @@ Feature: Misplaced and unknown options are refused
       | typed                                                | option     | command       | meant      |
       | skills pull --forse --harness-home {harnessHome}     | --forse    | skills pull   | --force    |
       | sessions list --projct x --harness-home {harnessHome} | --projct   | sessions list | --project  |
-      | project link demo --dri x                            | --dri      | project link  | --dir      |
+      | projects link demo --dri x                            | --dri      | projects link  | --dir      |
       | auth status --registy x                              | --registy  | auth status   | --registry |
       | setup --yse --harness-home {harnessHome}             | --yse      | setup         | --yes      |
       | skills pull -force --harness-home {harnessHome}      | -force     | skills pull   | --force    |

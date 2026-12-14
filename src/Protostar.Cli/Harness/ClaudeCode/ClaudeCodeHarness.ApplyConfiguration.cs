@@ -5,7 +5,7 @@ using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Harness.ClaudeCode;
 
-/// <summary>Claude Code's half of <c>config pull</c>: writing entries back into its files.</summary>
+/// <summary>Claude Code's half of <c>configs pull</c>: writing entries back into its files.</summary>
 /// <remarks>
 /// <para>
 /// Settings and hooks: <c>settings.json</c> is read once, changed key by key, and written once through a temporary file,
@@ -21,7 +21,7 @@ namespace Protostar.Cli.Harness.ClaudeCode;
 /// Claude Code session. Without a <c>claude</c> command nothing runs and the commands are handed back.
 /// </para>
 /// <para>
-/// A settings <c>env</c> value is written only by <c>config secrets</c>, with the value typed on this machine, into the
+/// A settings <c>env</c> value is written only by <c>configs secrets</c>, with the value typed on this machine, into the
 /// <c>env</c> block of <c>settings.json</c> by the same read-change-write as every other key.
 /// </para>
 /// <para>
@@ -72,7 +72,7 @@ internal sealed partial class ClaudeCodeHarness
             }
             else if (write.Kind == "env")
             {
-                // Only config secrets writes one, with the value typed on this machine; a pull never writes an env value.
+                // Only configs secrets writes one, with the value typed on this machine; a pull never writes an env value.
                 var name = write.Key["settings/env/".Length..];
                 if (root["env"] is not JsonObject env)
                     root["env"] = env = new JsonObject();

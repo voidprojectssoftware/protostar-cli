@@ -5,7 +5,7 @@ using Spectre.Console;
 
 namespace Protostar.Cli.Memory;
 
-/// <summary>The console face of <c>memory delete</c>: the question, and how it ended.</summary>
+/// <summary>The console face of <c>memories delete</c>: the question, and how it ended.</summary>
 /// <remarks>Prints paths and counts, never the file's content, which may hold a secret.</remarks>
 internal static class MemoryDeletePresenter
 {
@@ -25,7 +25,7 @@ internal static class MemoryDeletePresenter
             AnsiConsole.MarkupLine(
                 $"This erases {path} in {project} from {registry} with {Versions(target.Versions)}, for every machine. " +
                 "Nothing of it stays in the registry, and it cannot be undone.");
-            AnsiConsole.MarkupLine("No machine can back it up again. Creating it with `protostar memory create` starts it afresh.");
+            AnsiConsole.MarkupLine("No machine can back it up again. Creating it with `protostar memories create` starts it afresh.");
         }
         else
         {
@@ -81,7 +81,7 @@ internal static class MemoryDeletePresenter
             case MemoryDeleteOutcome.NotFound or MemoryDeleteOutcome.Ambiguous:
                 Theme.Line($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(result.Outcome == MemoryDeleteOutcome.Ambiguous
                     ? "That name matches more than one project with memory. Give its id with --project."
-                    : $"{result.Detail ?? $"No memory file {result.Path}."} Run `protostar memory list` to see your files.")}[/]");
+                    : $"{result.Detail ?? $"No memory file {result.Path}."} Run `protostar memories list` to see your files.")}[/]");
                 foreach (var p in result.Candidates)
                     Theme.Line($"  {p.ProjectId}  {Markup.Escape(p.ProjectName)}");
                 return 1;
@@ -103,7 +103,7 @@ internal static class MemoryDeletePresenter
 
     // The project is named only when the command named one, so the line runs from wherever the delete did.
     private static FormattableString ShowCommand(string path, string project, int version) =>
-        project == "." ? (FormattableString)$"protostar memory show {path} --version {version}" : $"protostar memory show {path} --project {project} --version {version}";
+        project == "." ? (FormattableString)$"protostar memories show {path} --version {version}" : $"protostar memories show {path} --project {project} --version {version}";
 
     private static string Versions(int count) => count == 1 ? "1 version" : $"{count} versions";
 }

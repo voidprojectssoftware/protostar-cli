@@ -28,7 +28,7 @@ internal interface IConfigLedger
     bool Record(Uri registry, string configDir, string source, ConfigLedgerSource record);
 
     /// <summary>Every source applied into <paramref name="configDir"/>, from any registry, by its ledger key.</summary>
-    /// <remarks>What <c>config secrets</c> reads: it works on this machine alone, so it asks no registry which sources there are.</remarks>
+    /// <remarks>What <c>configs secrets</c> reads: it works on this machine alone, so it asks no registry which sources there are.</remarks>
     IReadOnlyDictionary<string, ConfigLedgerSource> InFolder(string configDir);
 
     /// <summary>Replaces the record under a key <see cref="InFolder"/> gave. Best effort, as <see cref="Record(Uri, string, string, ConfigLedgerSource)"/>.</summary>
@@ -46,12 +46,12 @@ internal sealed record ConfigLedgerSource(
     [property: JsonPropertyName("appliedAt")] DateTimeOffset AppliedAt,
     [property: JsonPropertyName("entries")] IReadOnlyDictionary<string, ConfigLedgerEntry> Entries)
 {
-    /// <summary>The values the source held back (names, never values), for <c>config secrets</c>; empty in a ledger written before <c>config secrets</c> existed, until the next pull.</summary>
+    /// <summary>The values the source held back (names, never values), for <c>configs secrets</c>; empty in a ledger written before <c>configs secrets</c> existed, until the next pull.</summary>
     [JsonPropertyName("heldBack")]
     public IReadOnlyList<HeldBackSecret> HeldBack { get; init; } = [];
 }
 
-/// <summary>A value a source held back, by name and place: what <c>config secrets</c> may ask for, or must say it cannot fill.</summary>
+/// <summary>A value a source held back, by name and place: what <c>configs secrets</c> may ask for, or must say it cannot fill.</summary>
 /// <param name="Key">The entry key, such as <c>mcp/github</c> or <c>settings/env/EDITOR</c>.</param>
 /// <param name="Place">Where the value goes: <see cref="SecretPlace"/> as its JSON name.</param>
 /// <param name="Name">For an <c>env</c> or header value, its name; <c>null</c> for a value held back by a pattern.</param>

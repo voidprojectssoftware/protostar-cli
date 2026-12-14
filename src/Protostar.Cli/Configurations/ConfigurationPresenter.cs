@@ -76,7 +76,7 @@ internal static partial class ConfigurationPresenter
 
         if (snapshots.Count == 0)
         {
-            Theme.Line($"No machine has a snapshot yet. Back this one up with {Command("protostar config push")}.");
+            Theme.Line($"No machine has a snapshot yet. Back this one up with {Command("protostar configs push")}.");
             return 0;
         }
 
@@ -261,7 +261,7 @@ internal static partial class ConfigurationPresenter
         return Markup.Escape(entry["value"]?.ToJsonString(new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) ?? "null");
     }
 
-    /// <summary>One <c>config list --json</c> record.</summary>
+    /// <summary>One <c>configs list --json</c> record.</summary>
     internal static JsonObject Record(RemoteSnapshot s, bool thisMachine) => new()
     {
         ["machineId"] = s.MachineId,
@@ -312,7 +312,7 @@ internal static partial class ConfigurationPresenter
         }
         else if (notFound)
         {
-            Theme.Line($"{Command("protostar config list")} shows the machines that have one.");
+            Theme.Line($"{Command("protostar configs list")} shows the machines that have one.");
         }
 
         return 1;

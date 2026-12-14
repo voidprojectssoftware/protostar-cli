@@ -9,7 +9,7 @@ using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Configurations;
 
-/// <summary>What <c>config pull</c> does with one entry.</summary>
+/// <summary>What <c>configs pull</c> does with one entry.</summary>
 internal enum ApplyStep
 {
     /// <summary>Only the source has it: written here.</summary>
@@ -48,7 +48,7 @@ internal sealed record ApplyItem(
 
 /// <summary>A pull's plan entry by entry, and the secret values the source has that this machine lacks.</summary>
 /// <param name="Items">Every entry that would change, or that cannot, sorted by key.</param>
-/// <param name="MissingSecrets">Every value held back on the source that this machine has no value for, for <c>config secrets</c>.</param>
+/// <param name="MissingSecrets">Every value held back on the source that this machine has no value for, for <c>configs secrets</c>.</param>
 internal sealed record ApplyItems(IReadOnlyList<ApplyItem> Items, IReadOnlyList<string> MissingSecrets);
 
 /// <summary>The rules of applying another machine's setup here (registry ADR 0004), around the registry's diff.</summary>
@@ -305,7 +305,7 @@ internal static partial class ConfigApply
                         var localChild = local is JsonObject lo ? lo[name] : null;
                         if (depth == 0 && name is "env" or "headers" && child is JsonObject named)
                         {
-                            // An MCP server runs without a value it lacks; it is listed for config secrets.
+                            // An MCP server runs without a value it lacks; it is listed for configs secrets.
                             var kept = new JsonObject();
                             foreach (var (inner, held) in named)
                             {

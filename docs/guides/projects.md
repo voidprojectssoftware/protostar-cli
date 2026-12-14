@@ -61,10 +61,10 @@ on the default branch in that same checkout.
 
 ## Check which project a folder is in
 
-Run `protostar project` in the folder (or pass `--dir <folder>`):
+Run `protostar projects` in the folder (or pass `--dir <folder>`):
 
 ```console
-$ protostar project
+$ protostar projects
 Folder         /home/alice/src/demo-app
 Project        github.com/example/demo-app
 Id             84ae7ab4-363a-4328-b80c-81c5f6495764
@@ -78,7 +78,7 @@ or this machine and path. In a worktree or a subfolder you also see where the
 project is filed on this machine:
 
 ```console
-$ protostar project --dir ~/src/demo-app/src
+$ protostar projects --dir ~/src/demo-app/src
 Folder         /home/alice/src/demo-app/src
 Project        github.com/example/demo-app
 Id             84ae7ab4-363a-4328-b80c-81c5f6495764
@@ -100,21 +100,21 @@ folder that is not a git repo, kept on two machines), link it:
 
 ```console
 $ cd ~/notes
-$ protostar project link github.com/example/demo-app
+$ protostar projects link github.com/example/demo-app
 Linked this folder to github.com/example/demo-app. Its sessions moved with it.
 ```
 
-Give the project's id or its full name, as `protostar project` shows it. The link
+Give the project's id or its full name, as `protostar projects` shows it. The link
 belongs to this folder on this machine, and its sessions move with it. Run it on
 each machine whose folder should join.
 
 ### Unlink it again
 
-`protostar project unlink` removes the link, and the folder is recognised the
+`protostar projects unlink` removes the link, and the folder is recognised the
 usual way again:
 
 ```console
-$ protostar project unlink
+$ protostar projects unlink
 Unlinked this folder. It now belongs to notes.
 ```
 
@@ -122,16 +122,16 @@ Unlinked this folder. It now belongs to notes.
 
 A fork is the same project as the repo it was forked from, because it starts from
 the same commit. When yours has become something else, run
-`protostar project unlink` in its folder to give it a project of its own:
+`protostar projects unlink` in its folder to give it a project of its own:
 
 ```console
-$ protostar project unlink
+$ protostar projects unlink
 This folder shared its project with other copies of the repo. It now has its
 own: github.com/example/demo-app (/home/alice/src/demo-app-fork). Run
-`protostar project unlink` again to rejoin.
+`protostar projects unlink` again to rejoin.
 ```
 
-Run `protostar project unlink` again to rejoin.
+Run `protostar projects unlink` again to rejoin.
 
-See the [command reference](../reference/commands.md#protostar-project) for every
+See the [command reference](../reference/commands.md#protostar-projects) for every
 option.

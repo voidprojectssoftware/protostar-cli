@@ -113,7 +113,10 @@ services.AddSingleton<IHarnessCatalog, HarnessCatalog>();
 // container above.
 var app = new CommandApp<DefaultCommand>(new TypeRegistrar(services));
 
-// The top-level command and branch names, collected as they are registered below, for OptionGuard.CheckRoot.
+// The top-level command and branch names, and their aliases, collected as they are registered below, for
+// OptionGuard.CheckRoot. Every resource is plural (skills, memories, projects), as in the registry's API. The singular
+// names are hidden aliases: cluster, config, memory and project were the names before, and skill, agent and session are
+// what people type. Never remove them; scripts and copied commands call them.
 var commandNames = new List<string>();
 string Named(string name)
 {
@@ -129,6 +132,16 @@ app.Configure(config =>
     // Help in the CLI's theme, and descriptions keep their full stops, since most have more than one sentence.
     config.Settings.HelpProviderStyles = Theme.Help;
     config.Settings.TrimTrailingPeriod = false;
+
+    // The root help lists commands under headings: first steps, the things you keep in the registry, finding what
+    // was backed up, and looking after this copy of protostar. Subcommand help stays Spectre's flat list.
+    config.SetHelpProvider(new GroupedHelp(config.Settings,
+    [
+        new("Get started", ["setup", "status", "sync", "auth"]),
+        new("Your resources", ["skills", "agents", "memories", "sessions", "configs", "projects", "clusters"]),
+        new("Find", ["search", "mcp"]),
+        new("This install", ["install", "update", "changelog", "install-hooks", "uninstall"]),
+    ]));
 
     // Every option belongs to a subcommand; one typed before it (`skills --global-only push`) is refused with the
     // command line that puts it after, and one the command does not declare (`skills pull --forse`) is refused with
@@ -180,7 +193,7 @@ app.Configure(config =>
             .WithDescription("Delete a skill and all its versions from the registry. Local copies are never deleted.");
         skills.AddCommand<SkillsDismissCommand>("dismiss")
             .WithDescription("Keep a local copy of a skill deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
-    });
+    }).WithAlias(Named("skill"));
 
     config.AddBranch(Named("agents"), agents =>
     {
@@ -206,9 +219,9 @@ app.Configure(config =>
             .WithDescription("Delete an agent and all its versions from the registry. Local files are never deleted.");
         agents.AddCommand<AgentsDismissCommand>("dismiss")
             .WithDescription("Keep a local copy of an agent deleted or renamed in the registry as it is, unsynced, and stop being asked about it.");
-    });
+    }).WithAlias(Named("agent"));
 
-    config.AddBranch(Named("cluster"), cluster =>
+    config.AddBranch(Named("clusters"), cluster =>
     {
         cluster.SetDescription("Group some of your skills, agents and projects under a name.");
         cluster.AddCommand<ClusterListCommand>("list")
@@ -223,12 +236,12 @@ app.Configure(config =>
             .WithDescription("Delete a cluster. What is in it is never deleted.");
         cluster.AddCommand<ClusterAddCommand>("add")
             .WithDescription("Add skills, agents and projects to a cluster, by name or as skill:NAME, agent:NAME or project:NAME.")
-            .WithExample("cluster", "add", "laptop", "code-review", "agent:planner", "project:.");
+            .WithExample("clusters", "add", "laptop", "code-review", "agent:planner", "project:.");
         cluster.AddCommand<ClusterRemoveCommand>("remove")
             .WithDescription("Take items out of a cluster. They are not deleted.");
-    });
+    }).WithAlias(Named("cluster"));
 
-    config.AddBranch(Named("config"), configuration =>
+    config.AddBranch(Named("configs"), configuration =>
     {
         configuration.SetDescription("Back up this machine's Claude Code setup (settings, hooks, MCP servers, instruction files), compare it with another machine's, and apply one to another. Secret values stay on each machine.");
         configuration.AddCommand<ConfigPushCommand>("push")
@@ -237,19 +250,19 @@ app.Configure(config =>
             .WithDescription("List every machine's snapshot.");
         configuration.AddCommand<ConfigShowCommand>("show")
             .WithDescription("Show a machine's snapshot, secrets redacted.")
-            .WithExample("config", "show", "--machine", "laptop");
+            .WithExample("configs", "show", "--machine", "laptop");
         configuration.AddCommand<ConfigDiffCommand>("diff")
             .WithDescription("Compare two machines' setups, or one machine's with this machine as it is now. Nothing is stored.")
-            .WithExample("config", "diff", "--machine", "laptop", "--machine", "desktop")
-            .WithExample("config", "diff", "--machine", "laptop");
+            .WithExample("configs", "diff", "--machine", "laptop", "--machine", "desktop")
+            .WithExample("configs", "diff", "--machine", "laptop");
         configuration.AddCommand<ConfigPullCommand>("pull")
             .WithDescription("Apply another machine's setup to this one, after showing every change and asking. Secret values and protostar's own hooks stay as they are here.")
-            .WithExample("config", "pull", "--machine", "laptop");
+            .WithExample("configs", "pull", "--machine", "laptop");
         configuration.AddCommand<ConfigSecretsCommand>("secrets")
             .WithDescription("Type in, at a hidden prompt, each secret value a pulled setup held back and this machine lacks. Values are written here only, never sent.");
         configuration.AddCommand<ConfigDeleteCommand>("delete")
             .WithDescription("Delete a machine's snapshot and its history. The machine's own files are not touched.");
-    });
+    }).WithAlias(Named("config"));
 
     config.AddBranch(Named("sessions"), sessions =>
     {
@@ -264,7 +277,7 @@ app.Configure(config =>
             .WithDescription("Read a backed-up session as a conversation: prompts and replies, with tool calls and subagents on one line each.");
         sessions.AddCommand<SessionsDeleteCommand>("delete")
             .WithDescription("Delete one backed-up session from the registry for good, with its subagents. Asks first; the transcript on this machine stays.");
-    });
+    }).WithAlias(Named("session"));
 
     config.AddCommand<SearchCommand>(Named("search"))
         .WithDescription("Search your backed-up sessions and memory, from every machine. Secrets are redacted by the registry.")
@@ -274,7 +287,7 @@ app.Configure(config =>
     config.AddCommand<McpCommand>(Named("mcp"))
         .WithDescription("Serve your backed-up sessions and memory to coding agents as read-only MCP tools, on stdio. `protostar setup` registers it with Claude Code; by hand: `claude mcp add --scope user protostar -- protostar mcp`.");
 
-    config.AddBranch(Named("memory"), memory =>
+    config.AddBranch(Named("memories"), memory =>
     {
         memory.SetDescription("Back up the memory your agents keep about each project, browse it across projects and machines, and bring it to this machine.");
         memory.AddCommand<MemoryPushCommand>("push")
@@ -287,21 +300,21 @@ app.Configure(config =>
             .WithDescription("Print a memory file from the registry, with secrets redacted. The project need not be checked out here.");
         memory.AddCommand<MemoryCreateCommand>("create")
             .WithDescription("Create a memory file in the registry from an empty note in your editor ($VISUAL, then $EDITOR), or from --from. This machine's checkouts of the project get it too.")
-            .WithExample("memory", "create", "notes/deploy.md", "--project", "protostar-cli");
+            .WithExample("memories", "create", "notes/deploy.md", "--project", "protostar-cli");
         memory.AddCommand<MemoryEditCommand>("edit")
             .WithDescription("Edit the registry's version of a memory file in your editor, or replace it with --from. Refused if it changed elsewhere meanwhile; nothing is sent when nothing changed.")
-            .WithExample("memory", "edit", "MEMORY.md");
+            .WithExample("memories", "edit", "MEMORY.md");
         memory.AddCommand<MemoryDeleteCommand>("delete")
             .WithDescription("Delete a memory file from the registry for every machine. Its versions are kept and can still be read, unless --all-versions erases them for good. Asks first; never deletes a local file.")
-            .WithExample("memory", "delete", "notes/old.md")
-            .WithExample("memory", "delete", "notes/token.md", "--all-versions");
+            .WithExample("memories", "delete", "notes/old.md")
+            .WithExample("memories", "delete", "notes/token.md", "--all-versions");
         memory.AddCommand<MemoryPullCommand>("pull")
             .WithDescription("Bring the registry's memory to the checkouts of each project on this machine, never over a local file.");
-    });
+    }).WithAlias(Named("memory"));
 
-    // Not AddBranch<ProjectSettings>: branch settings bind only before the subcommand, so `project link x --dir y`
+    // Not AddBranch<ProjectSettings>: branch settings bind only before the subcommand, so `projects link x --dir y`
     // silently acted on the current folder. Like the other branches, each command's settings carry the options.
-    config.AddBranch(Named("project"), project =>
+    config.AddBranch(Named("projects"), project =>
     {
         project.SetDescription("See which project this folder belongs to, the same on every machine, and link or unlink it.");
         project.SetDefaultCommand<ProjectShowCommand>();
@@ -311,7 +324,7 @@ app.Configure(config =>
             .WithDescription("Link this folder to a project, by id or name. Its sessions move with it.");
         project.AddCommand<ProjectUnlinkCommand>("unlink")
             .WithDescription("Unlink this folder; a fork's folder with no link gets a project of its own.");
-    });
+    }).WithAlias(Named("project"));
 
     config.AddBranch(Named("auth"), auth =>
     {

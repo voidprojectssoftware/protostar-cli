@@ -86,8 +86,8 @@ public sealed class ClusterSyncTests : IDisposable
 
         Assert.Equal(["brew", "fresh"], _skills.Pushed.Select(p => p.Name).Order());
         Assert.Equal("helper.md", Assert.Single(_agents.Pushed).Path);
-        Assert.Contains("`protostar cluster add laptop skill:fresh agent:helper --registry https://registry.test`", Summary(first));
-        Assert.DoesNotContain("cluster add", Summary(second));
+        Assert.Contains("`protostar clusters add laptop skill:fresh agent:helper --registry https://registry.test`", Summary(first));
+        Assert.DoesNotContain("clusters add", Summary(second));
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public sealed class ClusterSyncTests : IDisposable
         Assert.DoesNotContain(hook.Entries, e => e.Agent.Scope == AgentScope.Project);
         Assert.False(File.Exists(Path.Combine(Repo, ".claude", "agents", "shared.md")));
         Assert.Contains("This folder's project, repo, is not in the cluster", Summary(outside));
-        Assert.Contains("`protostar cluster add laptop project:. --registry https://registry.test`", Summary(outside));
+        Assert.Contains("`protostar clusters add laptop project:. --registry https://registry.test`", Summary(outside));
 
         _clusters.All[0] = _clusters.All[0] with { Projects = [new RemoteClusterMember(RepoProject, "repo")] };
         var inside = await Sync(project: Repo);
@@ -319,7 +319,7 @@ public sealed class ClusterSyncTests : IDisposable
         Assert.Equal(["helper", "reviewer"], agents.Entries.Select(e => e.Agent.Name).Order());
         Assert.Empty(mine.Entries);
         Assert.Empty(_skills.Pushed);
-        Assert.Contains("cluster add laptop agent:helper", Summary(await Sync()));
+        Assert.Contains("clusters add laptop agent:helper", Summary(await Sync()));
     }
 
     [Fact]
