@@ -426,16 +426,17 @@ One object about what `protostar update`, or `update --check`, did.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `outcome` | string | `updated`, `alreadyNewest`, `available` (only with `--check`), `refused` (this protostar cannot update itself here), `failed` or `stopped`. |
-| `channel` | string | `stable` or `edge`. |
+| `outcome` | string | `updated`, `alreadyNewest`, `alreadyInstalled` (the `--version` asked for is this one), `available` (only with `--check`), `refused` (this protostar cannot update itself here), `failed` or `stopped`. |
+| `channel` | string | `stable` or `edge`: the one chosen, or that of the `--version` asked for, else this version's, as [`changelog`](#changelog) says it. |
 | `from` | string | The version that ran. |
-| `to` | string | The newest version on the channel, when it was found out. |
+| `to` | string | The newest version on the channel, or the `--version` asked for, when it was found out. |
 | `path` | string | The binary that was, or would have been, replaced. |
 | `problem` | string | Why it was refused or failed. |
-| `installer` | string | The install one-liner to use instead, when that is the way on. |
+| `installer` | string | The install one-liner to use instead, when that is the way on; with `--version`, for that version. |
 
 `refused` adds the error object `cannot_update`, `failed` adds `update_failed`, and
-`stopped` adds `interrupted`. See [Exit codes](#exit-codes) for `update`'s own.
+`stopped` adds `interrupted`. `--version` with `--json` needs `--yes` (or `--check`), since nothing can be
+asked; without it the command line is refused (`invalid_usage`). See [Exit codes](#exit-codes) for `update`'s own.
 
 ## `skills show` and `agents show` {#skills-show-and-agents-show}
 
