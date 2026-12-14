@@ -120,7 +120,7 @@ public sealed class BackgroundBackupSteps : IDisposable
         }
 
         Assert.True(names.All(n => spans.Any(s => s.Name == n)),
-            $"The receiver got only: {string.Join(", ", spans.Select(s => s.Name).Distinct())}. capture.log: {(File.Exists(CaptureLog) ? ReadShared(CaptureLog) : "(none)")}");
+            $"The receiver got only: {string.Join(", ", spans.Select(s => s.Name).Distinct())}. capture.log: {(File.Exists(CaptureLog) ? ReadShared(CaptureLog) : "(none)")} Now {DateTime.UtcNow:HH:mm:ss.fff}; the receiver saw: {string.Join("; ", _otlp.Events)}");
 
         // The hook exited, export sent or dropped, long before its children finished, so a missing span here missed its deadline.
         var hook = spans.SingleOrDefault(s => s.Name == "protostar capture");

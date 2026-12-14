@@ -197,5 +197,6 @@ public sealed partial class CliSteps
         CliRunner.Telemetry.Value = new Dictionary<string, string>(_telemetry);
     }
 
-    private string Describe() => string.Join(", ", _otlp.Exports.Select(e => $"{e.Path} ({e.Body.Length} bytes)"));
+    private string Describe() =>
+        $"{string.Join(", ", _otlp.Exports.Select(e => $"{e.Path} ({e.Body.Length} bytes)"))}. Now {DateTime.UtcNow:HH:mm:ss.fff}; the receiver saw: {string.Join("; ", _otlp.Events)}";
 }

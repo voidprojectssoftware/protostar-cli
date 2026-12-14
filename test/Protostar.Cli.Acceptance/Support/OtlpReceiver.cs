@@ -19,6 +19,7 @@ public sealed class OtlpReceiver : IDisposable
     private readonly List<(string Path, byte[] Body)> _exports = [];
     private readonly List<TcpClient> _held = [];
     private readonly List<string> _headerLines = [];
+    private readonly List<string> _events = [];
     private bool _blackHoled;
     private bool _started;
 
@@ -84,6 +85,32 @@ public sealed class OtlpReceiver : IDisposable
             return [.. _headerLines.Select(l => l.Split(':', 2)).Where(p => p.Length == 2 && p[0].Trim().Equals(name, StringComparison.OrdinalIgnoreCase)).Select(p => p[1].Trim())];
     }
 
+    /// <summary>What happened to each connection, with the time: accepted, each request, and how it closed. For reading a failure by.</summary>
+    public IReadOnlyList<string> Events
+    {
+        get
+        {
+            lock (_events)
+                return [.. _events];
+        }
+    }
+
+    private void Note(TcpClient client, string what)
+    {
+        int? port;
+        try
+        {
+            port = (client.Client.RemoteEndPoint as IPEndPoint)?.Port;
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+            port = null;
+        }
+
+        lock (_events)
+            _events.Add($"{DateTime.UtcNow:HH:mm:ss.fff} :{port} {what}");
+    }
+
     private async Task AcceptAsync()
     {
         while (!_stop.IsCancellationRequested)
@@ -98,6 +125,7 @@ public sealed class OtlpReceiver : IDisposable
                 return;
             }
 
+            Note(client, "accepted");
             if (_blackHoled)
             {
                 lock (_held)
@@ -120,6 +148,7 @@ public sealed class OtlpReceiver : IDisposable
                 var stream = client.GetStream();
                 while (await ReadRequestAsync(stream, timeout.Token) is { } read)
                 {
+                    Note(client, $"{read.Path} {read.Body.Length} bytes");
                     lock (_exports)
                     {
                         _exports.Add((read.Path, read.Body));
@@ -128,10 +157,12 @@ public sealed class OtlpReceiver : IDisposable
                     var head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n";
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(head), timeout.Token);
                 }
+                Note(client, "closed by the exporter");
             }
             catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException)
             {
-                // The exporter went away.
+                // The exporter went away, or the connection was open past its 10 s.
+                Note(client, $"ended: {ex.GetType().Name}");
             }
         }
     }
