@@ -117,7 +117,7 @@ internal sealed class ProjectFactsResolver : IProjectFactsResolver
         return new GitRemote(key["remote.".Length..^".url".Length], line[(space + 1)..].Trim());
     }
 
-    private static string NearestExisting(string path)
+    internal static string NearestExisting(string path)
     {
         string? current;
         try
@@ -134,10 +134,13 @@ internal sealed class ProjectFactsResolver : IProjectFactsResolver
         return current ?? path;
     }
 
-    // Runs git in directory and returns its stdout lines, or null when it failed, timed out, or is not installed.
-    private string[]? Git(string directory, params string[] arguments)
+    private string[]? Git(string directory, params string[] arguments) => Run(_git, directory, arguments);
+
+    /// <summary>Runs <paramref name="git"/> in <paramref name="directory"/> and returns its stdout lines, or <c>null</c> when it failed, timed out, or is not installed.</summary>
+    /// <remarks>Shared with <see cref="CheckoutBranches"/>, so every git process the CLI starts has the same environment and timeout.</remarks>
+    internal static string[]? Run(string git, string directory, params string[] arguments)
     {
-        var start = new ProcessStartInfo(_git)
+        var start = new ProcessStartInfo(git)
         {
             WorkingDirectory = directory,
             RedirectStandardOutput = true,

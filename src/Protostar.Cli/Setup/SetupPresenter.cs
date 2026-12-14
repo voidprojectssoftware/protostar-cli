@@ -339,6 +339,7 @@ internal static class SetupPresenter
             : Counts("Pushed",
                 (Pushed(SkillPushStatus.Created), "backed up", null),
                 (pullFailure is null ? 0 : Pushed(SkillPushStatus.Stale, SkillPushStatus.Removed), HeldBack, Theme.Warn),
+                (Pushed(SkillPushStatus.OffDefaultBranch), "not uploaded from this branch", Theme.Warn),
                 (Pushed(SkillPushStatus.Refused, SkillPushStatus.Conflict, SkillPushStatus.Failed), "not backed up", Theme.Fail));
         var pulled = pullFailure is not null
             ? $"Pull: [{Theme.Fail}]{Markup.Escape(pullFailure)}[/]"
@@ -350,7 +351,7 @@ internal static class SetupPresenter
 
         var showHarness = pull.Entries.Select(e => e.Harness.Id).Distinct().Count() > 1;
         var pushLines = (push?.Entries ?? [])
-            .Where(e => e.Outcome.Status is SkillPushStatus.Created or SkillPushStatus.Failed ||
+            .Where(e => e.Outcome.Status is SkillPushStatus.Created or SkillPushStatus.Failed or SkillPushStatus.OffDefaultBranch ||
                 (!summaryFollows && e.Outcome.Status is SkillPushStatus.Refused or SkillPushStatus.Conflict))
             .Select(e => Markup.Escape(e.Outcome.ProjectName is { } project ? $"{e.Skill.Name} ({project})" : e.Skill.Name) + ": " +
                 SkillPushPresenter.Describe(e.Outcome));
@@ -362,6 +363,7 @@ internal static class SetupPresenter
             Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(Pulled(SkillPullStatus.OtherProject))),
             .. Capped(pushLines.ToList(), "protostar skills list"),
             .. Capped(pullLines.ToList(), "protostar skills list"),
+            .. new[] { push?.Warning, pull.Warning }.OfType<string>().Distinct().Select(w => $"[{Theme.Warn}]{Markup.Escape(w)}[/]"),
             .. summaryFollows ? [] : decisions.SelectMany(d => SkillDecision(d, showHarness, push is not null)),
         ];
     }
@@ -389,6 +391,7 @@ internal static class SetupPresenter
             : Counts("Pushed",
                 (Pushed(AgentPushStatus.Created), "backed up", null),
                 (pullFailure is null ? 0 : Pushed(AgentPushStatus.Stale, AgentPushStatus.Removed), HeldBack, Theme.Warn),
+                (Pushed(AgentPushStatus.OffDefaultBranch), "not uploaded from this branch", Theme.Warn),
                 (Pushed(AgentPushStatus.Refused, AgentPushStatus.Conflict, AgentPushStatus.Failed), "not backed up", Theme.Fail));
         var pulled = pullFailure is not null
             ? $"Pull: [{(step.Skip == SetupSkip.RegistryTooOld ? Theme.Warn : Theme.Fail)}]{Markup.Escape(pullFailure)}[/]"
@@ -399,7 +402,7 @@ internal static class SetupPresenter
                 (Pulled(AgentPullStatus.Failed), "failed", Theme.Fail));
 
         var pushLines = (push?.Entries ?? [])
-            .Where(e => e.Outcome.Status is AgentPushStatus.Created or AgentPushStatus.Failed ||
+            .Where(e => e.Outcome.Status is AgentPushStatus.Created or AgentPushStatus.Failed or AgentPushStatus.OffDefaultBranch ||
                 (!summaryFollows && e.Outcome.Status is AgentPushStatus.Refused or AgentPushStatus.Conflict))
             .Select(e => Markup.Escape(e.Outcome.ProjectName is { } project ? $"{e.Agent.Name} ({project})" : e.Agent.Name ?? e.Agent.RelativePath) + ": " +
                 AgentPushPresenter.Describe(e.Outcome));
@@ -411,6 +414,7 @@ internal static class SetupPresenter
             Moved(pushed, pulled, decisions.Count, push is not null) + (summaryFollows ? "" : OtherProjects(Pulled(AgentPullStatus.OtherProject))),
             .. Capped(pushLines.ToList(), "protostar agents list"),
             .. Capped(pullLines.ToList(), "protostar agents list"),
+            .. new[] { push?.Warning, pull.Warning }.OfType<string>().Distinct().Select(w => $"[{Theme.Warn}]{Markup.Escape(w)}[/]"),
             .. summaryFollows ? [] : decisions.SelectMany(d => AgentDecision(d, push is not null)),
         ];
     }

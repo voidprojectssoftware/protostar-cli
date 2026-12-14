@@ -128,7 +128,10 @@ internal sealed record AgentPushEntry(DiscoveredAgent Agent, AgentPushOutcome Ou
 internal sealed record AgentPushRunResult(AgentPushRunFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<AgentPushEntry> Entries)
 {
     /// <summary>True when the run went ahead and every agent reached the registry (or was an identical duplicate).</summary>
-    public bool Succeeded => Failure == AgentPushRunFailure.None && Entries.All(e => e.Outcome.Succeeded || e.Outcome.Status == AgentPushStatus.Skipped);
+    public bool Succeeded => Failure == AgentPushRunFailure.None && Entries.All(e => e.Outcome.Succeeded || e.Outcome.Status is AgentPushStatus.Skipped or AgentPushStatus.OffDefaultBranch);
+
+    /// <summary>Something said once about the run: a project agent was pushed from a checkout whose default branch could not be told (cli#78).</summary>
+    public string? Warning { get; init; }
 
     /// <summary>
     /// For a run of named agents, the other agents here whose current content was refused earlier and not sent since; empty

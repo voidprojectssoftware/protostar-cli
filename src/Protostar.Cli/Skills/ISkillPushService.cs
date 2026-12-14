@@ -38,6 +38,11 @@ internal interface ISkillPushService
     /// <see cref="SkillPushRequest.Force"/> it is restored on purpose, as a new skill. A registry skill that is gone without
     /// the registry remembering why (an older registry) is pushed again as a new skill with a message saying so.
     /// </para>
+    /// <para>
+    /// A changed project skill whose checkout is not on its repo's default branch is not uploaded: it comes back as
+    /// <see cref="SkillPushStatus.OffDefaultBranch"/>, decided locally before any request (cli#78, <see cref="Projects.ICheckoutBranches"/>).
+    /// When the default branch cannot be told, it is pushed as before and <see cref="SkillPushRunResult.Warning"/> says so once.
+    /// </para>
     /// </remarks>
     Task<SkillPushRunResult> PushAsync(SkillPushRequest request, CancellationToken cancellationToken);
 }
@@ -137,7 +142,7 @@ internal sealed record SkillPushRunResult(
     string? Warning = null)
 {
     /// <summary>True when the run went ahead and every skill reached the registry.</summary>
-    public bool Succeeded => Failure == SkillPushRunFailure.None && Entries.All(e => e.Outcome.Succeeded || e.Outcome.Status == SkillPushStatus.Skipped);
+    public bool Succeeded => Failure == SkillPushRunFailure.None && Entries.All(e => e.Outcome.Succeeded || e.Outcome.Status is SkillPushStatus.Skipped or SkillPushStatus.OffDefaultBranch);
 
     public static SkillPushRunResult Fail(SkillPushRunFailure failure, string? detail, Uri? registry = null) =>
         new(failure, detail, registry, []);

@@ -65,6 +65,7 @@ internal sealed class SkillPullService : ISkillPullService
     private readonly IProjectFactsResolver _facts;
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
+    private readonly ICheckoutBranches _branches;
 
     public SkillPullService(
         IHarnessCatalog catalog,
@@ -74,7 +75,8 @@ internal sealed class SkillPullService : ISkillPullService
         ISkillLedger ledger,
         IProjectFactsResolver facts,
         IProjectApi projects,
-        IMachineIdentity machine)
+        IMachineIdentity machine,
+        ICheckoutBranches branches)
     {
         _catalog = catalog;
         _tokens = tokens;
@@ -84,6 +86,7 @@ internal sealed class SkillPullService : ISkillPullService
         _facts = facts;
         _projects = projects;
         _machine = machine;
+        _branches = branches;
     }
 
     /// <inheritdoc />
@@ -217,7 +220,10 @@ internal sealed class SkillPullService : ISkillPullService
             .ThenBy(e => e.Project, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return new SkillPullRunResult(SkillPullRunFailure.None, null, registry, entries, request.Version);
+        // Said once, and only when the pull wrote into a checkout whose default branch could not be told.
+        var unknown = context.Targets.Where(t => entries.Any(e => e.Path.StartsWith(t.SkillsDirectory, StringComparison.Ordinal) && e.Status is SkillPullStatus.Installed or SkillPullStatus.Updated or SkillPullStatus.FollowedRename))
+            .Select(t => t.Branch?.Unknown("project skills")).OfType<string>().FirstOrDefault();
+        return new SkillPullRunResult(SkillPullRunFailure.None, null, registry, entries, request.Version) { Warning = unknown };
     }
 
     /// <inheritdoc />
@@ -319,6 +325,11 @@ internal sealed class SkillPullService : ISkillPullService
 
         if (comparison.State == SkillSyncState.RemovedInRegistry && !force)
             return new SkillPullEntry(harness, remote.Name, SkillPullStatus.RemovedInRegistry, remote.Version, comparison.LocalPath!, comparison.Note, project);
+
+        // Everything above leaves the files as they are; from here on the pull writes, which a checkout off its default branch
+        // never gets for its project skills (cli#78).
+        if (target.Branch?.Holds("project skills") is { } held)
+            return new SkillPullEntry(harness, remote.Name, SkillPullStatus.OffDefaultBranch, remote.Version, comparison.LocalPath ?? Path.Combine(target.SkillsDirectory, remote.Name), held, project);
 
         string path;
         if (comparison.LocalPath is { } existing)
@@ -435,6 +446,10 @@ internal sealed class SkillPullService : ISkillPullService
 
         if (removal.RenamedTo is not { } newName || edited || removed.Dismissed)
             return (Kept(RemovalNote(removed, pulling: true)), null);
+
+        // Following the rename would change the working tree of a checkout off its default branch (cli#78).
+        if (target.Branch?.Holds("project skills") is { } held)
+            return (new SkillPullEntry(target.Harness, local.Name, SkillPullStatus.OffDefaultBranch, version, local.Path, held, target.ProjectName), null);
 
         if (target.Local.Any(l => string.Equals(l.Name, newName, StringComparison.OrdinalIgnoreCase)) || OccupiedFolder(target.SkillsDirectory, newName) is not null)
         {
@@ -801,8 +816,9 @@ internal sealed class SkillPullService : ISkillPullService
             here = await ResolveHereAsync(registry, session.AccessToken, projectStart, cancellationToken);
             if (here.Root is { } root)
             {
+                var branch = _branches.Of(root);
                 foreach (var global in targets.ToList())
-                    AddProjectTarget(global, here, root, targets, registry, skills);
+                    AddProjectTarget(global, here, root, targets, registry, skills, branch);
             }
         }
 
@@ -845,7 +861,7 @@ internal sealed class SkillPullService : ISkillPullService
     // The folder's project skills in one harness. Discovery walks up to the nearest project config, which may be
     // above the checkout (a fresh clone has none of its own yet), so only skills found under this root count.
     // A root whose project skills folder is the harness's global one (the home folder) is not a project.
-    private void AddProjectTarget(Target global, Here here, string root, List<Target> targets, Uri registry, IReadOnlyList<RegistrySkill> skills)
+    private void AddProjectTarget(Target global, Here here, string root, List<Target> targets, Uri registry, IReadOnlyList<RegistrySkill> skills, CheckoutBranch branch)
     {
         var directory = global.Capability.ProjectSkillsDirectory(root);
         if (SamePath(directory, global.SkillsDirectory))
@@ -856,7 +872,7 @@ internal sealed class SkillPullService : ISkillPullService
             .ToList();
         targets.Add(global with
         {
-            SkillsDirectory = directory, Scope = SkillScope.Project, ProjectId = here.ProjectId, ProjectName = here.Name, Local = local,
+            SkillsDirectory = directory, Scope = SkillScope.Project, ProjectId = here.ProjectId, ProjectName = here.Name, Local = local, Branch = branch,
             Held = Held(local, here.ProjectId, registry, skills),
         });
     }
@@ -905,6 +921,9 @@ internal sealed class SkillPullService : ISkillPullService
     {
         /// <summary>For a project target, the other projects' skills its copies still belong to (<see cref="LinkedSkillCopy"/>).</summary>
         public IReadOnlyList<RegistrySkill> Held { get; init; } = [];
+
+        /// <summary>For a project target, where its checkout stands against the default branch; <c>null</c> for a global target.</summary>
+        public CheckoutBranch? Branch { get; init; }
     }
 
     // The project the command's folder is in. Root is null when the registry could not say; Problem says why.

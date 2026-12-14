@@ -43,13 +43,15 @@ internal static class SkillPushPresenter
         var unchanged = result.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Unchanged);
         var problems = result.Entries.Count(e => e.Outcome.Status is SkillPushStatus.Refused or SkillPushStatus.Failed or SkillPushStatus.Conflict or SkillPushStatus.Stale);
         var removed = result.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Removed);
+        var offBranch = result.Entries.Count(e => e.Outcome.Status == SkillPushStatus.OffDefaultBranch);
 
-        if (created == 0 && problems == 0 && removed == 0)
+        if (created == 0 && problems == 0 && removed == 0 && offBranch == 0)
             AnsiConsole.MarkupLine($"Everything was already up to date in [{Theme.Muted}]{Markup.Escape(authority)}[/].");
         else
             AnsiConsole.MarkupLine(
                 $"Backed up to [{Theme.Muted}]{Markup.Escape(authority)}[/]: {created} new, {unchanged} unchanged" +
                 (removed > 0 ? $", [{Theme.Warn}]{removed} not uploaded because {(removed == 1 ? "it was" : "they were")} deleted or renamed in the registry[/]" : "") +
+                (offBranch > 0 ? $", [{Theme.Warn}]{offBranch} not uploaded from this branch[/]" : "") +
                 (problems > 0 ? $", [{Theme.Fail}]{problems} not backed up[/]." : "."));
 
         foreach (var entry in result.Entries.Where(e => e.Outcome.Status == SkillPushStatus.Stale))
@@ -110,6 +112,7 @@ internal static class SkillPushPresenter
         SkillPushStatus.Unchanged when outcome.Message is { } note => $"[{Theme.Muted}]unchanged (v{outcome.Version})[/] {Markup.Escape(note)}",
         SkillPushStatus.Unchanged => $"[{Theme.Muted}]unchanged (v{outcome.Version})[/]",
         SkillPushStatus.Skipped => $"[{Theme.Warn}]skipped:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
+        SkillPushStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
         SkillPushStatus.Refused => $"[{Theme.Fail}]refused:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
         SkillPushStatus.Conflict => $"[{Theme.Fail}]conflict:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",
         _ => $"[{Theme.Fail}]failed:[/] {Markup.Escape(outcome.Message ?? string.Empty)}",

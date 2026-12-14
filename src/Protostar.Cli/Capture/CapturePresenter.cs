@@ -79,7 +79,7 @@ internal static class CapturePresenter
         };
         return reason is null
             ? new CaptureRecord(now, CaptureKind.Skills, true, registry, push.Entries.Count,
-                Note: push.Entries.Any(e => e.Outcome is { Status: SkillPushStatus.Created, LeftProject: not null }) ? ErrorText(line) : null)
+                Note: push.Entries.Any(e => e.Outcome is { Status: SkillPushStatus.Created, LeftProject: not null } or { Status: SkillPushStatus.OffDefaultBranch }) ? ErrorText(line) : null)
             : new CaptureRecord(now, CaptureKind.Skills, false, registry, push.Entries.Count, Reason: reason, Error: ErrorText(line));
     }
 
@@ -112,7 +112,7 @@ internal static class CapturePresenter
 
         // A global and a project skill can share the used name, and both are backed up (see CaptureService).
         if (push.Entries.Count > 1)
-            return $"{prefix}: skill '{result.SkillName}': {string.Join("; ", push.Entries.Select(DescribeScoped))}.";
+            return $"{prefix}: skill '{result.SkillName}': {string.Join("; ", push.Entries.Select(DescribeScoped))}." + (push.Warning is { } both ? $" {both}" : "");
 
         var outcome = push.Entries.FirstOrDefault()?.Outcome;
         var line = outcome?.Status switch
@@ -126,7 +126,8 @@ internal static class CapturePresenter
             _ => $"{prefix}: skill '{result.SkillName}' not backed up: {outcome.Message}",
         };
 
-        return line;
+        // The default branch could not be told (cli#78), or the registry lacks stale protection: said after what happened.
+        return push.Warning is { } warning ? $"{line} {warning}" : line;
     }
 
     // "global backed up as v2", "project (github.com/acme/a) unchanged", or why one was not backed up.
@@ -160,7 +161,9 @@ internal static class CapturePresenter
         var attention = result.Failure != AgentPushRunFailure.None ||
             result.Entries.Any(e => e.Outcome.Status is AgentPushStatus.Failed ||
                                     e.Outcome is { Status: AgentPushStatus.Refused or AgentPushStatus.Conflict or AgentPushStatus.Stale or AgentPushStatus.Removed, Remembered: false } ||
-                                    e.Outcome is { Status: AgentPushStatus.Created, LeftProject: not null });
+                                    e.Outcome is { Status: AgentPushStatus.Created, LeftProject: not null } ||
+                                    e.Outcome.Status == AgentPushStatus.OffDefaultBranch) ||
+            result.Warning is not null;
         if (attention)
             log($"{DateTimeOffset.UtcNow:O} {line}");
         // Every changed agent was outside the cluster this machine keeps to, so nothing was backed up and nothing failed.
@@ -239,8 +242,9 @@ internal static class CapturePresenter
 
         // An identical duplicate the ledger already answered for loses nothing, so it is not news at every SessionEnd.
         var changed = result.Entries.Where(e => e.Outcome.Status != AgentPushStatus.Unchanged && e.Outcome is not { Status: AgentPushStatus.Skipped, Remembered: true }).ToList();
+        var warning = result.Warning is { } said ? $" {said}" : "";
         if (changed.Count == 0)
-            return "agents already backed up.";
+            return "agents already backed up." + warning;
         // Each part loses its own closing period, so the joined line never ends in two (cli#143).
         return string.Join("; ", changed.Select(e => (e.Outcome.Status switch
         {
@@ -250,7 +254,7 @@ internal static class CapturePresenter
             AgentPushStatus.Stale => $"agent '{e.Agent.Name}' not backed up: {e.Outcome.Message} Run {ShellWord.Inline($"protostar agents push {e.Agent.Name}")} to choose which to keep",
             AgentPushStatus.Conflict or AgentPushStatus.Skipped => $"agent '{e.Agent.Name}' at {e.Agent.RelativePath} not backed up: {e.Outcome.Message}",
             _ => $"agent '{e.Agent.Name ?? e.Agent.RelativePath}' not backed up: {e.Outcome.Message}",
-        }).TrimEnd('.'))) + ".";
+        }).TrimEnd('.'))) + "." + warning;
     }
 
     /// <summary>Writes the line for a background session push, logs it when it needs attention, and returns 0.</summary>
@@ -398,12 +402,15 @@ internal static class CapturePresenter
     // Worth a log line: anything other than success, ignore, or "not a local skill", and a success that filed the skill in a
     // project other than the one its copy last synced in (cli#129), since the hook's own line is out of sight. A stale
     // refusal, or one as a copy of a skill removed from the registry, is logged once: later uses of the same content are
-    // answered from the ledger (Remembered) and not logged again.
+    // answered from the ledger (Remembered) and not logged again. A changed project skill held back because its checkout is
+    // off the default branch, or pushed from a repo whose default branch could not be told (cli#78), is logged on each use.
     private static bool NeedsAttention(CaptureResult result) =>
         result.Action == CaptureAction.Failed ||
         (result.Push is { } push &&
          (push.Failure is not (SkillPushRunFailure.None or SkillPushRunFailure.SkillNotFound) ||
           push.Entries.Any(e => e.Outcome.Status is SkillPushStatus.Refused or SkillPushStatus.Failed or SkillPushStatus.Conflict ||
                                 e.Outcome is { Status: SkillPushStatus.Stale or SkillPushStatus.Removed, Remembered: false } ||
-                                e.Outcome is { Status: SkillPushStatus.Created, LeftProject: not null })));
+                                e.Outcome is { Status: SkillPushStatus.Created, LeftProject: not null } ||
+                                e.Outcome.Status == SkillPushStatus.OffDefaultBranch) ||
+          push.Warning is not null));
 }

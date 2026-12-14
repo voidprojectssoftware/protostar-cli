@@ -185,7 +185,10 @@ internal static class SkillPullPresenter
             (Of(SkillPullStatus.OtherProject), "left for other projects' checkouts", Theme.Muted),
             (Of(SkillPullStatus.FollowedRename), "renamed here to follow the registry", null),
             (Of(SkillPullStatus.RemovedInRegistry), "kept although deleted or renamed in the registry", Theme.Warn),
+            (Of(SkillPullStatus.OffDefaultBranch), "not written on this branch", Theme.Warn),
             (result.Entries.Count(e => e.Dismissed), "dismissed (kept here unsynced)", Theme.Muted)) + ".");
+        if (result.Warning is { } warning)
+            AnsiConsole.MarkupLine($"[{Theme.Warn}]{Markup.Escape(warning)}[/]");
         if (Of(SkillPullStatus.LocalChanges) > 0)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]Back up local changes with `protostar skills push`, or overwrite them with `protostar skills pull --force`.[/]");
         foreach (var entry in result.Entries.Where(e => e.Status == SkillPullStatus.ChangedBoth))
@@ -247,6 +250,7 @@ internal static class SkillPullPresenter
             SkillPullStatus.FollowedRename => $"[{Theme.Ok}]followed the rename:[/]",
             SkillPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry:[/]",
             SkillPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry:[/]",
+            SkillPullStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here:[/]",
             _ => $"[{Theme.Fail}]failed[/]",
         };
         return entry.Message is { } message ? $"{text} {Markup.Escape(message)}" : text;

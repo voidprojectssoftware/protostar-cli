@@ -258,6 +258,12 @@ internal enum SkillPullStatus
     /// is taken here. The message says which and the ways out. Local files are never deleted.
     /// </summary>
     RemovedInRegistry,
+
+    /// <summary>
+    /// Not written: a project skill whose checkout is not on its repo's default branch, the only branch project skills sync
+    /// from (cli#78). Only what would have changed the working tree is reported this way; the message names both branches.
+    /// </summary>
+    OffDefaultBranch,
 }
 
 /// <summary>One skill a pull handled.</summary>
@@ -284,6 +290,9 @@ internal sealed record SkillPullRunResult(
     IReadOnlyList<SkillPullEntry> Entries,
     int? Version = null)
 {
+    /// <summary>Something said once about the run: a checkout whose default branch could not be told was pulled into as before (cli#78).</summary>
+    public string? Warning { get; init; }
+
     /// <summary>
     /// True when the run went ahead and no skill failed or conflicted. Skills left alone for local changes
     /// do not count as failures, since <c>--force</c> is the documented way past them; a conflict has no
