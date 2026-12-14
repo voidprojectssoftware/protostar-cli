@@ -14,6 +14,10 @@ internal interface IClusterService
     /// <summary>One cluster.</summary>
     Task<ClusterRun<RemoteCluster>> ShowAsync(string? registry, string name, CancellationToken cancellationToken);
 
+    /// <summary>What the cluster <paramref name="name"/> covers, by id, when the registry lists <c>cluster-coverage</c>.</summary>
+    /// <returns>The run; its value is <c>null</c> and it is <see cref="ClusterRun{T}.Ok"/> with nothing asked when the registry does not list it.</returns>
+    Task<ClusterRun<ClusterCoverage>> CoverageAsync(string? registry, string name, CancellationToken cancellationToken);
+
     /// <summary>Creates an empty cluster.</summary>
     Task<ClusterRun<RemoteCluster>> CreateAsync(string? registry, string name, CancellationToken cancellationToken);
 
@@ -69,6 +73,13 @@ internal sealed class ClusterService : IClusterService
     /// <inheritdoc />
     public Task<ClusterRun<RemoteCluster>> ShowAsync(string? registry, string name, CancellationToken cancellationToken) =>
         RunAsync(registry, name, (url, token) => _api.GetClusterAsync(url, token, name, cancellationToken), cancellationToken);
+
+    /// <inheritdoc />
+    public Task<ClusterRun<ClusterCoverage>> CoverageAsync(string? registry, string name, CancellationToken cancellationToken) =>
+        RunAsync(registry, name, async (url, token) =>
+            (await _capabilities.RequireAsync(url, cancellationToken)).Supports(RegistryCapability.ClusterCoverage) == CapabilitySupport.Listed
+                ? await _api.GetClusterCoverageAsync(url, token, name, cancellationToken)
+                : new ClusterReply<ClusterCoverage>(null, null, true), cancellationToken);
 
     /// <inheritdoc />
     public Task<ClusterRun<RemoteCluster>> CreateAsync(string? registry, string name, CancellationToken cancellationToken) =>

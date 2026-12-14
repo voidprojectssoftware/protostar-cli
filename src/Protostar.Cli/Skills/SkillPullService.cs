@@ -164,7 +164,7 @@ internal sealed class SkillPullService : ISkillPullService
         if (missing is not null)
             return SkillPullRunResult.Fail(SkillPullRunFailure.SkillNotFound, missing, registry);
         if (request.Cluster is { } cluster)
-            selected = [.. selected.Where(s => cluster.Brings(ClusterItemKind.Skill, s.Name, s.ProjectId))];
+            selected = [.. selected.Where(s => cluster.Brings(ClusterItemKind.Skill, s.Name, s.ProjectId, s.Id))];
         if (request.Held.Count > 0)
             selected = [.. selected.Where(s => !request.Held.Contains((s.Name, s.ProjectId)))];
 

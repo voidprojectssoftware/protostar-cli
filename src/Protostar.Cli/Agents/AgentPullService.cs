@@ -138,7 +138,7 @@ internal sealed class AgentPullService : IAgentPullService
         if (missing is not null)
             return AgentPullRunResult.Fail(AgentPullRunFailure.AgentNotFound, missing, registry);
         if (request.Cluster is { } cluster)
-            selected = [.. selected.Where(a => cluster.Brings(ClusterItemKind.Agent, a.Name, a.ProjectId))];
+            selected = [.. selected.Where(a => cluster.Brings(ClusterItemKind.Agent, a.Name, a.ProjectId, a.Id))];
         if (request.Held.Count > 0)
             selected = [.. selected.Where(a => !request.Held.Contains((a.Name, a.ProjectId)))];
 

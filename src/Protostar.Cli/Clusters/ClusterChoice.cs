@@ -167,7 +167,11 @@ internal sealed class ClusterChoice : IClusterChoice
             return reconciled;
 
         var chosen = reconciled.Saved!.Value.Chosen;
-        var filter = new ClusterFilter(chosen, here, _ => Task.FromResult<(RemoteCluster?, ClusterProblem?)>((cluster, null)), Resolver(registry), _facts.Resolve);
+        // Asked once, beside the cluster, when the registry lists cluster-coverage (registry#133); a failed answer leaves the record to decide.
+        var coverage = (await _clusters.CoverageAsync(registry.ToString(), cluster.Name, cancellationToken)).Value;
+        var filter = new ClusterFilter(
+            chosen, here, _ => Task.FromResult<(RemoteCluster?, ClusterProblem?)>((cluster, null)), Resolver(registry), _facts.Resolve,
+            coverage, syncedName: SyncedName(registry));
         var report = reconciled.Report! with { RegistryOption = request.RegistryOption, Empty = chosen.Members.Count == 0 };
         if (request.ProjectStart is { } start)
         {
@@ -181,7 +185,7 @@ internal sealed class ClusterChoice : IClusterChoice
 
         // Before anything is pushed or pulled: without the record, a hook would back up everything.
         return _store.Save(registry, chosen)
-            ? reconciled with { Filter = filter, Report = report, Configuration = cluster.Configurations.FirstOrDefault() }
+            ? reconciled with { Filter = filter, Report = report, Configuration = coverage is null ? cluster.Configurations.FirstOrDefault() : coverage.Configuration }
             : Stop(NotWritten);
     }
 
@@ -227,7 +231,9 @@ internal sealed class ClusterChoice : IClusterChoice
         return new ClusterFilter(
             chosen, [],
             async cancellation => stored.Readable ? await FindAsync(registry, chosen, cancellation) : (null, Unreadable),
-            Resolver(registry), _facts.Resolve);
+            Resolver(registry), _facts.Resolve,
+            cover: async (cluster, cancellation) => (await _clusters.CoverageAsync(registry.ToString(), cluster.Name, cancellation)).Value,
+            syncedName: SyncedName(registry));
     }
 
     /// <inheritdoc />
@@ -392,6 +398,14 @@ internal sealed class ClusterChoice : IClusterChoice
             ? (cluster, null)
             : (null, new ClusterProblem(SessionSyncFailure.NoCluster, $"The cluster {chosen.Name}, which this machine keeps to, was deleted from the registry.", WaysOn));
     }
+
+    // The name a personal copy last synced as, which the registry's coverage lists it under until it is renamed there.
+    private Func<LocalItem, string?> SyncedName(Uri registry) => item => item.Kind switch
+    {
+        ClusterItemKind.Skill => _skillLedger.Get(registry, item.Path) is { ProjectId: null, Name: { } name } ? name : null,
+        ClusterItemKind.Agent => _agentLedger.Get(registry, item.Path) is { ProjectId: null } entry ? entry.Name : null,
+        _ => null,
+    };
 
     private Func<ProjectFacts, CancellationToken, Task<ApiResult<RemoteProject>>> Resolver(Uri registry) => async (facts, cancellationToken) =>
     {

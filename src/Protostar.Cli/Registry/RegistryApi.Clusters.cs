@@ -21,6 +21,13 @@ internal sealed partial class RegistryApi : IClusterApi
     }
 
     /// <inheritdoc />
+    public async Task<ClusterReply<ClusterCoverage>> GetClusterCoverageAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Get, registry, ClusterPath(name) + "/coverage", accessToken);
+        return await SendClusterAsync(request, ReadBodyAsync<ClusterCoverage>, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<ClusterReply<RemoteCluster>> CreateClusterAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken) =>
         PostClusterAsync<RemoteCluster>(registry, accessToken, "/v1/clusters", new { name }, cancellationToken);
 
