@@ -4,6 +4,7 @@ using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Commands;
 using Protostar.Cli.Commands.Auth;
 using Protostar.Cli.Harness;
@@ -81,6 +82,8 @@ services.AddSingleton<IClusterApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IClusterService, ClusterService>();
 services.AddSingleton<IClusterStore, ClusterStore>();
 services.AddSingleton<IClusterChoice, ClusterChoice>();
+services.AddSingleton<IConfigurationApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IConfigurationService, ConfigurationService>();
 services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();
@@ -216,6 +219,20 @@ app.Configure(config =>
             .WithExample("cluster", "add", "laptop", "code-review", "agent:planner", "project:.");
         cluster.AddCommand<ClusterRemoveCommand>("remove")
             .WithDescription("Take items out of a cluster. They are not deleted.");
+    });
+
+    config.AddBranch(Named("config"), configuration =>
+    {
+        configuration.SetDescription("Back up this machine's Claude Code setup (settings, hooks, MCP servers, instruction files). Secret values stay on this machine.");
+        configuration.AddCommand<ConfigPushCommand>("push")
+            .WithDescription("Back up this machine's setup as its snapshot. Nothing is sent when it has not changed.");
+        configuration.AddCommand<ConfigListCommand>("list")
+            .WithDescription("List every machine's snapshot.");
+        configuration.AddCommand<ConfigShowCommand>("show")
+            .WithDescription("Show a machine's snapshot, secrets redacted.")
+            .WithExample("config", "show", "--machine", "laptop");
+        configuration.AddCommand<ConfigDeleteCommand>("delete")
+            .WithDescription("Delete a machine's snapshot and its history. The machine's own files are not touched.");
     });
 
     config.AddBranch(Named("sessions"), sessions =>
