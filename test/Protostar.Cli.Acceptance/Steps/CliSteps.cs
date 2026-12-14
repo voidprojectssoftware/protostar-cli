@@ -189,6 +189,11 @@ public sealed partial class CliSteps : IDisposable
     [Given("the registry answers {string} with {string}")]
     public void GivenTheRegistryAnswers(string request, string body) => _registry.Answer(request, _ => new StubAnswer(200, "application/json", body));
 
+    // A canned answer, status and JSON body, for requests whose line starts with the given text.
+    [Given("the registry answers {string} with status {int} and {string}")]
+    public void GivenTheRegistryAnswersWithStatus(string request, int status, string body) =>
+        _registry.Answer(request, _ => new StubAnswer(status, status < 400 ? "application/json" : "application/problem+json", body));
+
     [Then("the registry was asked only for its capabilities")]
     public void ThenTheRegistryWasAskedOnlyForMeta() =>
         Assert.All(_registry.Requests, r => Assert.StartsWith("GET /v1/meta ", r, StringComparison.Ordinal));
