@@ -54,7 +54,7 @@ Feature: Authenticate to the registry
 
   Scenario: a value that is no access token is invalid_token in a --json error, not session_expired
     Given PROTOSTAR_TOKEN is "hunter2"
-    When I run protostar with "skills list --json --registry https://unused.invalid"
+    When I run protostar with "search notes --json --registry https://unused.invalid"
     Then the exit code is 1
     And standard error is a JSON error with code "invalid_token"
 
