@@ -65,7 +65,7 @@ internal static class ReleaseNotesPresenter
     }
 
     /// <summary>Writes the releases, at most <see cref="Cap"/> changes, then the command for the rest. Returns whether it cut them short.</summary>
-    private static bool WriteNews(IAnsiConsole console, ReleaseVersion from, IReadOnlyList<ReleaseSection> news)
+    internal static bool WriteNews(IAnsiConsole console, ReleaseVersion from, IReadOnlyList<ReleaseSection> news)
     {
         var left = Cap;
         foreach (var release in news)
