@@ -33,7 +33,7 @@ internal static class MemoryDeletePresenter
                 .Group("From the registry", new PlanItem("the file", "an edit on any machine brings it back"),
                     new PlanItem(Versions(target.Versions), $"{(target.Versions == 1 ? "stays" : "stay")}, and one is read with " +
                         Markup.Escape(ShellWord.Inline(ShowCommand(request.Path, request.Project, target.Versions)))),
-                    new PlanItem($"[{Theme.Warn}]anything secret written in it[/]", "stays too. To erase every version instead, add --all-versions."));
+                    new PlanItem($"[{Theme.Warn}]a secret in it[/]", "stays too. To erase every version instead, add --all-versions."));
         }
 
         view.Group("On this machine", target.CopiesHere.Select(copy =>

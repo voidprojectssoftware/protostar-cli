@@ -1081,10 +1081,12 @@ ask on (a script, a pipe) it refuses unless you pass `--yes`:
 
 ```console
 $ protostar skills delete journal < /dev/null
-This deletes the personal skill journal from https://localhost:7579, with all 2 of
-its versions. It cannot be undone.
-This machine has a copy at ~/.claude/skills/journal.
-Local copies are not deleted: only the registry's copy goes.
+This deletes the personal skill journal from https://localhost:7579.
+  From the registry
+    all 2 versions  for every machine. It cannot be undone.
+  On this machine
+    ~/.claude/skills/journal
+  This machine's copies are kept: only the registry's copy goes.
 Not deleted: confirmation is needed and there is no terminal to ask on. Pass
 --yes to delete without asking.
 ```
@@ -1360,10 +1362,12 @@ ask on (a script, a pipe) it refuses unless you pass `--yes`:
 
 ```console
 $ protostar agents delete migrator < /dev/null
-This deletes the personal agent migrator from https://localhost:7727, with all 2
-of its versions. It cannot be undone.
-This machine has a copy at ~/.claude/agents/migrator.md.
-Local files are not deleted: only the registry's copy goes.
+This deletes the personal agent migrator from https://localhost:7727.
+  From the registry
+    all 2 versions  for every machine. It cannot be undone.
+  On this machine
+    ~/.claude/agents/migrator.md
+  This machine's files are kept: only the registry's copy goes.
 Not deleted: confirmation is needed and there is no terminal to ask on. Pass
 --yes to delete without asking.
 ```
@@ -1636,24 +1640,20 @@ secret values shown as placeholders.
 
 ```console
 $ protostar configs pull --machine laptop
-Pulling laptop (linux, version 3) onto this machine (windows).
-
-To add:
-  mcp/db  {"args":["--data","~/data"],"type":"stdio","command":"/opt/db/bin/db-mcp"}
-    tied to laptop: a path outside the home folder: /opt/db/bin/db-mcp
-  settings/permissions  {"allow":["Bash(git status)"]}
-
-To change:
-  settings/model
-    this machine  "sonnet"
-    laptop        "opus"
-
-Secret values laptop has and this machine does not (the registry never holds them):
-  settings/env/GITHUB_TOKEN
-Set them here with `protostar configs secrets`.
-
-2 to add, 1 to change, 9 already the same.
-Write these 2 changes to this machine? [y/n] (n): y
+✦ This pulls laptop (linux, version 3) onto this machine (windows).
+│ To add
+│   mcp/db                {"args":["--data","~/data"],"type":"stdio","command":"/opt/db/bin/db-mcp"}
+│     tied to laptop: a path outside the home folder: /opt/db/bin/db-mcp
+│   settings/permissions  {"allow":["Bash(git status)"]}
+│ To change
+│   settings/model
+│     this machine  "sonnet"
+│     laptop        "opus"
+│ Secret values laptop has and this machine does not (the registry never holds them)
+│   settings/env/GITHUB_TOKEN
+│ Set them here with `protostar configs secrets`.
+│ 2 to add, 1 to change, 9 already the same.
+? Write these 2 changes to this machine? [y/n] (n): y
 Also write the 1 entry tied to laptop (marked above)? [y/n] (n): n
 ✓ Pulled laptop's setup, version 3: 1 added, 1 changed.
   settings/model
@@ -2285,15 +2285,15 @@ machine.
 
 ```console
 $ protostar memories delete notes/old.md
-This deletes notes/old.md in github.com/example/alpha from registry.example for every
-machine. Its 3 versions stay in the registry, and an edit on any machine brings the
-file back. Read one with:
-  `protostar memories show notes/old.md --version 3`
-Anything secret written in it stays too. To erase every version instead, add
---all-versions.
-This machine keeps its copy at /home/me/.claude/projects/-home-me-src-alpha/memory/notes/old.md.
-No machine's local file is deleted: only the registry's copy is marked deleted.
-Delete notes/old.md? [y/n] (n): y
+✦ This deletes notes/old.md in github.com/example/alpha from registry.example for every machine.
+│ From the registry
+│   the file               an edit on any machine brings it back
+│   3 versions             stay, and one is read with `protostar memories show notes/old.md --version 3`
+│   a secret in it         stays too. To erase every version instead, add --all-versions.
+│ On this machine
+│   …/memory/notes/old.md  kept
+│ No machine's local file is deleted: only the registry's copy is marked deleted.
+? Delete notes/old.md? [y/n] (n): y
 ✓ Deleted notes/old.md in github.com/example/alpha for every machine. Its 3 versions are kept.
   Read the last with `protostar memories show notes/old.md --version 3`.
   This machine's copy is untouched: /home/me/.claude/projects/-home-me-src-alpha/memory/notes/old.md
