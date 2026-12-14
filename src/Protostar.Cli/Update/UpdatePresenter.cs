@@ -41,6 +41,7 @@ internal static class UpdatePresenter
         {
             case UpdateOutcome.Updated:
                 Theme.Line($"{Theme.Done}Updated [{Theme.Accent}]protostar[/] from {result.From} to {result.To} [{Theme.Muted}]({Markup.Escape(result.Path!)})[/]");
+                ReleaseNotesPresenter.RenderUpdateNews(ReleaseVersion.Parse(result.From)!, result.News);
                 return 0;
             case UpdateOutcome.AlreadyNewest:
                 AnsiConsole.MarkupLine(result.To!.Text == result.From
