@@ -70,6 +70,30 @@ public sealed class CheckoutFinderTests : IDisposable
         var search = await Find(start: here);
 
         Assert.Equal([other], search.Found.Select(f => f.Directory));
+        // Setup's plan still lists what it writes there (cli#344).
+        Assert.Equal(new FoundCheckout(here, search.Start!.ProjectId, "acme-web"), search.Start);
+    }
+
+    [Fact]
+    public async Task The_checkout_setup_runs_in_is_named_even_with_no_other_checkout_around_it()
+    {
+        var here = Checkout("acme-web");
+
+        var search = await Find(here, here);
+
+        Assert.Empty(search.Found);
+        Assert.Equal(here, search.Start?.Directory);
+    }
+
+    [Fact]
+    public async Task A_start_folder_outside_any_checkout_names_none_and_asks_nothing()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "notes"));
+
+        var search = await Find(start: _root);
+
+        Assert.Null(search.Start);
+        Assert.Equal(0, _projects.Calls);
     }
 
     [Fact]

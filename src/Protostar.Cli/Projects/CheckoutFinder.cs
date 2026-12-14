@@ -30,7 +30,12 @@ internal sealed record FoundCheckout(string Directory, Guid ProjectId, string Pr
 /// <param name="Roots">The folders searched, each with <see cref="CheckoutFinder.Depth"/> levels below it.</param>
 /// <param name="Found">The checkouts in one of the registry's projects, in path order.</param>
 /// <param name="Error">Why the registry could not be asked; <c>null</c> when it was.</param>
-internal sealed record CheckoutSearch(IReadOnlyList<string> Roots, IReadOnlyList<FoundCheckout> Found, string? Error = null);
+internal sealed record CheckoutSearch(IReadOnlyList<string> Roots, IReadOnlyList<FoundCheckout> Found, string? Error = null)
+{
+    /// <summary>The checkout setup runs in, when it is in one of the registry's projects; <c>null</c> otherwise.</summary>
+    /// <remarks>Never in <see cref="Found"/>: the steps pull it as the folder they start in. Setup's plan lists it with the others (cli#344).</remarks>
+    public FoundCheckout? Start { get; init; }
+}
 
 /// <summary>Production <see cref="ICheckoutFinder"/>.</summary>
 internal sealed class CheckoutFinder : ICheckoutFinder
@@ -67,7 +72,8 @@ internal sealed class CheckoutFinder : ICheckoutFinder
             // A submodule or a nested repo's own top folder, not the folder that holds it; the checkout setup runs in is already done.
             .Where(f => f is { IsGit: true, TopLevel: { } top } && (here is null || !SamePath(top, here)) && SamePath(top, f.Directory))
             .ToList();
-        if (candidates.Count == 0)
+        var hereFacts = here is null ? null : _facts.Resolve(here);
+        if (candidates.Count == 0 && hereFacts is null)
             return new CheckoutSearch(searched, []);
 
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
@@ -75,17 +81,27 @@ internal sealed class CheckoutFinder : ICheckoutFinder
             return new CheckoutSearch(searched, [], lookup.Problem ?? "Not signed in.");
 
         var machineId = _machine.Get().Id;
+        FoundCheckout? started = null;
+        if (hereFacts is not null)
+        {
+            var resolved = await _projects.ResolveProjectAsync(registry, session.AccessToken, machineId, hereFacts, cancellationToken);
+            if (!resolved.Ok)
+                return new CheckoutSearch(searched, [], resolved.Error);
+            if (resolved.Value!.ProjectId is { } project)
+                started = new FoundCheckout(here!, project, resolved.Value.Name);
+        }
+
         var found = new List<FoundCheckout>();
         foreach (var facts in candidates)
         {
             var resolved = await _projects.ResolveProjectAsync(registry, session.AccessToken, machineId, facts, cancellationToken);
             if (!resolved.Ok)
-                return new CheckoutSearch(searched, found, resolved.Error);
+                return new CheckoutSearch(searched, found, resolved.Error) { Start = started };
             if (resolved.Value!.ProjectId is { } project)
                 found.Add(new FoundCheckout(facts.TopLevel!, project, resolved.Value.Name));
         }
 
-        return new CheckoutSearch(searched, found);
+        return new CheckoutSearch(searched, found) { Start = started };
     }
 
     private static bool SamePath(string a, string b) => string.Equals(
