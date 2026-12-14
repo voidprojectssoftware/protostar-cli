@@ -42,37 +42,33 @@ internal static class SessionDeletePresenter
             return 1;
         }
 
-        AnsiConsole.MarkupLine(
-            $"This deletes the session [{Theme.Accent}]{Markup.Escape(session.Key)}[/] from [{Theme.Muted}]{Markup.Escape(Authority(target))}[/] " +
-            "for good, with its subagents, its search entries and its stored content. It cannot be undone.");
-        Field("Title", session.Title ?? session.FirstPrompt ?? "(untitled)");
-        Field("Project", session.Project ?? "(none)");
-        Field("Machine", Machines.MachineLabels.For([])(session.MachineId, session.MachineName));
-        Field("Active", $"{When(session.StartedAt)} to {When(session.LastActivityAt)}");
-        Field("Size", $"{SessionsPresenter.Bytes(session.Length + target.Subagents.Sum(s => s.Length))}, " +
-            SessionsPresenter.Count(target.Subagents.Count, "subagent transcript"));
-
         var here = target.Local.FirstOrDefault(t => t.Kind == TranscriptKind.Session);
-        if (here is not null)
-        {
-            AnsiConsole.MarkupLine("This machine keeps its transcript, and never backs it up again:");
-            Theme.Line($"  [{Theme.Muted}]{Markup.Escape(here.Path)}[/]");
-        }
-        else
-        {
-            AnsiConsole.MarkupLine($"[{Theme.Warn}]This machine has no transcript of it. Unless another machine still has one, the registry's copy is the last.[/]");
-        }
-        AnsiConsole.MarkupLine($"[{Theme.Muted}]Backups of the registry made before now still hold it.[/]");
+        var view = new PlanView($"This deletes the session [{Theme.Accent}]{Markup.Escape(session.Key)}[/] from [{Theme.Muted}]{Markup.Escape(Authority(target))}[/] for good.")
+            .Group("From the registry, with its subagents, search entries and stored content",
+                Field("Title", session.Title ?? session.FirstPrompt ?? "(untitled)"),
+                Field("Project", session.Project ?? "(none)"),
+                Field("Machine", Machines.MachineLabels.For([])(session.MachineId, session.MachineName)),
+                Field("Active", $"{When(session.StartedAt)} to {When(session.LastActivityAt)}"),
+                Field("Size", $"{SessionsPresenter.Bytes(session.Length + target.Subagents.Sum(s => s.Length))}, " +
+                    SessionsPresenter.Count(target.Subagents.Count, "subagent transcript")))
+            .Group("On this machine", here is not null
+                ? new PlanItem(PlanView.Path(here.Path), "kept, and never backed up again")
+                : new PlanItem($"[{Theme.Warn}]no transcript of it. Unless another machine still has one, the registry's copy is the last.[/]"))
+            .Note("It cannot be undone. Backups of the registry made before now still hold it.");
 
         if (yes)
+        {
+            view.Print();
             return null;
+        }
         if (inputRedirected)
         {
+            view.Print();
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes with the full id to delete without asking.[/]");
             return 1;
         }
 
-        if (AnsiConsole.Confirm($"Delete session {Markup.Escape(SessionsPresenter.Short(session.Key))} for good?", defaultValue: false))
+        if (view.Ask($"Delete session {Markup.Escape(SessionsPresenter.Short(session.Key))} for good?", yesByDefault: false))
             return null;
         AnsiConsole.MarkupLine("Not deleted.");
         return 0;
@@ -97,8 +93,7 @@ internal static class SessionDeletePresenter
         return 0;
     }
 
-    private static void Field(string name, string value) =>
-        AnsiConsole.MarkupLine($"  [{Theme.Muted}]{name + ":",-9}[/]{Markup.Escape(value)}");
+    private static PlanItem Field(string name, string value) => new(name, Markup.Escape(value));
 
     private static string When(DateTimeOffset? at) => at?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-";
 

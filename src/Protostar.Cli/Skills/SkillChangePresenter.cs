@@ -28,26 +28,35 @@ internal static class SkillChangePresenter
     {
         if (yes)
             return null;
-        AnsiConsole.MarkupLine($"This deletes the {Describe(target)} from [{Theme.Muted}]{Markup.Escape(Authority(target.Registry))}[/], {Versions(target.Skill.Version)}. It cannot be undone.");
-        foreach (var copy in target.Copies)
-        {
-            AnsiConsole.MarkupLine(copy.HasLocalChanges
-                ? $"[{Theme.Warn}]This machine has a copy with changes that were never pushed:[/] {Markup.Escape(copy.Path)}"
-                : $"[{Theme.Muted}]This machine has a copy at {Markup.Escape(copy.Path)}.[/]");
-        }
-        if (target.Copies.Count > 0)
-            AnsiConsole.MarkupLine($"[{Theme.Muted}]{LocalFiles(local, asked: !inputRedirected && target.Copies.Any(c => !c.HasLocalChanges), "copy")}[/]");
-
+        var view = DeleteView($"the {Describe(target)}", Authority(target.Registry), target.Skill.Version,
+            target.Copies.Select(c => (c.Path, c.HasLocalChanges)), LocalFiles(local, asked: !inputRedirected && target.Copies.Any(c => !c.HasLocalChanges), "copy"));
         if (inputRedirected)
         {
+            view.Print();
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
-        if (AnsiConsole.Confirm($"Delete {Describe(target)}?", defaultValue: false))
+        if (view.Ask($"Delete the {Describe(target)}?", yesByDefault: false))
             return null;
         AnsiConsole.MarkupLine("Not deleted.");
         return 0;
+    }
+
+    /// <summary>What deleting a skill or an agent does, as a plan: the versions that go from the registry, and this machine's copies.</summary>
+    /// <param name="what">Markup: "the personal skill money-math".</param>
+    /// <param name="registry">The registry it goes from.</param>
+    /// <param name="versions">How many versions go with it.</param>
+    /// <param name="copies">This machine's copies, and whether each has changes never pushed.</param>
+    /// <param name="localFiles">What happens to them, as <see cref="LocalFiles"/> says it.</param>
+    internal static PlanView DeleteView(string what, string registry, int versions, IEnumerable<(string Path, bool Changed)> copies, string localFiles)
+    {
+        var view = new PlanView($"This deletes {what} from [{Theme.Muted}]{Markup.Escape(registry)}[/].")
+            .Group("From the registry", new PlanItem(versions == 1 ? "its only version" : $"all {versions} versions", "for every machine. It cannot be undone."))
+            .Group("On this machine", copies.Select(c => c.Changed
+                ? new PlanItem(PlanView.Path(c.Path), $"[{Theme.Warn}]has changes that were never pushed[/]")
+                : new PlanItem(PlanView.Path(c.Path))));
+        return copies.Any() ? view.Note(Markup.Escape(localFiles)) : view;
     }
 
     /// <summary>Renders a delete and returns the exit code: 0 when the skill is gone, 1 when the registry refused.</summary>

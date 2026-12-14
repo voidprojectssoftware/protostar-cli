@@ -20,35 +20,39 @@ internal static class MemoryDeletePresenter
         var path = Markup.Escape(request.Path);
         var project = $"[{Theme.Accent}]{Markup.Escape(target.ProjectName)}[/]";
         var registry = $"[{Theme.Muted}]{Markup.Escape(target.Registry.Authority)}[/]";
+        PlanView view;
         if (request.AllVersions)
         {
-            AnsiConsole.MarkupLine(
-                $"This erases {path} in {project} from {registry} with {Versions(target.Versions)}, for every machine. " +
-                "Nothing of it stays in the registry, and it cannot be undone.");
-            AnsiConsole.MarkupLine("No machine can back it up again. Creating it with `protostar memories create` starts it afresh.");
+            view = new PlanView($"This erases {path} in {project} from {registry}, for every machine.")
+                .Group("From the registry", new PlanItem(Versions(target.Versions), "nothing of it stays, and it cannot be undone"))
+                .Note("No machine can back it up again. Creating it with `protostar memories create` starts it afresh.");
         }
         else
         {
-            AnsiConsole.MarkupLine(
-                $"This deletes {path} in {project} from {registry} for every machine. Its {Versions(target.Versions)} {(target.Versions == 1 ? "stays" : "stay")} in the registry, " +
-                "and an edit on any machine brings the file back. Read one with:");
-            Theme.Line($"  {Markup.Escape(ShellWord.Inline(ShowCommand(request.Path, request.Project, target.Versions)))}");
-            AnsiConsole.MarkupLine($"[{Theme.Warn}]Anything secret written in it stays too.[/] To erase every version instead, add --all-versions.");
+            view = new PlanView($"This deletes {path} in {project} from {registry} for every machine.")
+                .Group("From the registry", new PlanItem("the file", "an edit on any machine brings it back"),
+                    new PlanItem(Versions(target.Versions), $"{(target.Versions == 1 ? "stays" : "stay")}, and one is read with " +
+                        Markup.Escape(ShellWord.Inline(ShowCommand(request.Path, request.Project, target.Versions)))),
+                    new PlanItem($"[{Theme.Warn}]anything secret written in it[/]", "stays too. To erase every version instead, add --all-versions."));
         }
 
-        foreach (var copy in target.CopiesHere)
-            Theme.Line($"[{Theme.Muted}]This machine keeps its copy at {Markup.Escape(copy)}{(request.AllVersions ? "; remove it yourself if it holds a secret" : "")}.[/]");
-        AnsiConsole.MarkupLine($"[{Theme.Muted}]No machine's local file is deleted: only the registry's copy {(request.AllVersions ? "goes" : "is marked deleted")}.[/]");
+        view.Group("On this machine", target.CopiesHere.Select(copy =>
+            new PlanItem(PlanView.Path(copy), request.AllVersions ? "kept; remove it yourself if it holds a secret" : "kept")));
+        view.Note($"No machine's local file is deleted: only the registry's copy {(request.AllVersions ? "goes" : "is marked deleted")}.");
 
         if (yes)
+        {
+            view.Print();
             return null;
+        }
         if (inputRedirected)
         {
+            view.Print();
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
-        if (AnsiConsole.Confirm(request.AllVersions ? $"Erase {path} with {Versions(target.Versions)}?" : $"Delete {path}?", defaultValue: false))
+        if (view.Ask(request.AllVersions ? $"Erase {path} with {Versions(target.Versions)}?" : $"Delete {path}?", yesByDefault: false))
             return null;
         AnsiConsole.MarkupLine("Not deleted.");
         return 0;

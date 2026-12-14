@@ -153,18 +153,28 @@ internal static partial class ConfigurationPresenter
             return failed;
 
         var snapshot = found.Value!;
-        AnsiConsole.MarkupLine(
-            $"This deletes the snapshot of [{Theme.Accent}]{Markup.Escape(snapshot.MachineName)}[/] and its {snapshot.Version} " +
-            $"version{(snapshot.Version == 1 ? "" : "s")}. The machine and its files are not touched.");
+        var view = new PlanView($"This deletes the snapshot of [{Theme.Accent}]{Markup.Escape(snapshot.MachineName)}[/].")
+            .Group("From the registry", new PlanItem(snapshot.Version == 1 ? "its only version" : $"all {snapshot.Version} versions"))
+            .Note("The machine and its files are not touched.");
+        return AskToDelete(view, yes, inputRedirected, $"Delete the snapshot of [{Theme.Accent}]{Markup.Escape(snapshot.MachineName)}[/]?");
+    }
+
+    /// <summary>Shows a delete's plan and asks about it: <c>null</c> to go ahead, otherwise the exit code; with <paramref name="yes"/> it only shows it.</summary>
+    internal static int? AskToDelete(PlanView view, bool yes, bool inputRedirected, string question)
+    {
         if (yes)
+        {
+            view.Print();
             return null;
+        }
         if (inputRedirected)
         {
+            view.Print();
             AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not deleted: confirmation is needed and there is no terminal to ask on. Pass --yes to delete without asking.[/]");
             return 1;
         }
 
-        if (AnsiConsole.Confirm($"Delete the snapshot of [{Theme.Accent}]{Markup.Escape(snapshot.MachineName)}[/]?", defaultValue: false))
+        if (view.Ask(question, yesByDefault: false))
             return null;
         AnsiConsole.MarkupLine("Not deleted.");
         return 0;
