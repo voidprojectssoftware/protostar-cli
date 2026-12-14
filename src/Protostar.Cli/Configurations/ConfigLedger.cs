@@ -46,7 +46,7 @@ internal sealed record ConfigLedgerSource(
     [property: JsonPropertyName("appliedAt")] DateTimeOffset AppliedAt,
     [property: JsonPropertyName("entries")] IReadOnlyDictionary<string, ConfigLedgerEntry> Entries)
 {
-    /// <summary>The values the source held back (names, never values), for <c>config secrets</c>; empty in a ledger written before 4.4.</summary>
+    /// <summary>The values the source held back (names, never values), for <c>config secrets</c>; empty in a ledger written before <c>config secrets</c> existed, until the next pull.</summary>
     [JsonPropertyName("heldBack")]
     public IReadOnlyList<HeldBackSecret> HeldBack { get; init; } = [];
 }

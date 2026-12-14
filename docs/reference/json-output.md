@@ -367,6 +367,32 @@ Each entry:
 Held-back values compare by name: `{"heldBack": true}` on both sides is equal. A machine that fits no snapshot is
 `not_found` and one that fits several is `ambiguous_id`, with `candidates`, as for `config show`.
 
+## `config secrets` {#config-secrets}
+
+One object with the held-back values this machine lacks, by name. It never holds a value. Exit code `0`; a script
+decides from `missing` whether a person has to run `protostar config secrets` in a terminal.
+
+```json
+{"missing":[{"key":"mcp/github/env/GITHUB_TOKEN","place":"mcpEnv","name":"GITHUB_TOKEN","entry":"mcp/github","server":"github","source":"laptop"}],
+ "cannotFill":[{"key":"file/hooks/deploy.sh","secretType":"github-token","source":"laptop"}]}
+```
+
+`missing`, sorted by `key`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | string | The value: `settings/env/NAME`, or the server's entry key with `/env/NAME` or `/headers/NAME`. |
+| `place` | string | `settingsEnv`, `mcpEnv` or `mcpHeader`. |
+| `name` | string | The variable's or header's name. |
+| `entry` | string | The entry it belongs to, as in `config show`. |
+| `server` | string | For an MCP value, the server's name. |
+| `folder` | string | For a local-scope server, the checkout on this machine it is configured in. |
+| `source` | string | The machine whose pull held it back. |
+
+`cannotFill`: values a secret pattern found (a script held back whole, a token in a setting), whose entry this machine
+lacks: `key`, `secretType` (when the pattern is known) and `source`. Without Claude Code on this machine, standard error
+holds `unknown_harness`.
+
 ## `search`
 
 One record per hit, best match first. Every field but the snippet comes from the
