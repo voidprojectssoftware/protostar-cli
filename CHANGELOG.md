@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.11.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.10.0...v0.11.0) (2026-12-14)
+
+
+### Features
+
+* **cli:** protostar changelog, and what is new after an update ([#230](https://github.com/voidprojectssoftware/protostar-cli/issues/230)) ([#233](https://github.com/voidprojectssoftware/protostar-cli/issues/233)) ([7939069](https://github.com/voidprojectssoftware/protostar-cli/commit/79390692b5f80541df2567a56974cedb3c388ff9))
+* **config:** back up local-scope MCP servers by project ([#229](https://github.com/voidprojectssoftware/protostar-cli/issues/229)) ([#237](https://github.com/voidprojectssoftware/protostar-cli/issues/237)) ([e76b41a](https://github.com/voidprojectssoftware/protostar-cli/commit/e76b41a738b76260a26b85f8e70b9eeef625363d))
+* **config:** back up this machine's Claude Code setup ([#26](https://github.com/voidprojectssoftware/protostar-cli/issues/26)) ([#228](https://github.com/voidprojectssoftware/protostar-cli/issues/228)) ([ceea2a7](https://github.com/voidprojectssoftware/protostar-cli/commit/ceea2a7a640699118f1e93c63d84534e44209ebf))
+* **memory:** back up memory nobody can place under a stand-in project ([#219](https://github.com/voidprojectssoftware/protostar-cli/issues/219)) ([#232](https://github.com/voidprojectssoftware/protostar-cli/issues/232)) ([40fb6b2](https://github.com/voidprojectssoftware/protostar-cli/commit/40fb6b2ad65bbd1f75e9a557fd72b7880fb60e9b))
+
+
+### Bug Fixes
+
+* **cli:** what's new shows on the first upgrade of a machine with no version record ([#235](https://github.com/voidprojectssoftware/protostar-cli/issues/235)) ([#236](https://github.com/voidprojectssoftware/protostar-cli/issues/236)) ([4c1920e](https://github.com/voidprojectssoftware/protostar-cli/commit/4c1920e2e04fb0543b84215db5711b4f3c33ac93))
+
 ## [0.10.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.9.0...v0.10.0) (2026-12-14)
 
 
