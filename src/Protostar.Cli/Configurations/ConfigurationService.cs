@@ -185,13 +185,11 @@ internal sealed class ConfigurationService : IConfigurationService
             var built = await BuildAsync(registry, token, machine.Id, read, cancellationToken);
             if (built.Refusal is not null)
                 return new ConfigReply<ConfigDiff>(default, built.Refusal, false);
-            JsonObject Now() => new() { ["machineId"] = machine.Id, ["document"] = built.Value!.Document.ToPush() };
 
-            // The registry reads this machine's system from its registration; a machine never registered is registered first.
-            var diff = await _api.DiffAsync(registry, token, left, Now(), cancellationToken);
-            if (diff.Refusal?.Type == ConfigRefusal.UnknownMachine && await RegisterAsync(registry, token, machine, cancellationToken))
-                diff = await _api.DiffAsync(registry, token, left, Now(), cancellationToken);
-            return diff;
+            // Its system goes with it, since a machine that never wrote anything (a read-only token's) is not registered,
+            // and a diff registers nothing.
+            var now = new JsonObject { ["machineId"] = machine.Id, ["operatingSystem"] = machine.OperatingSystem, ["document"] = built.Value!.Document.ToPush() };
+            return await _api.DiffAsync(registry, token, left, now, cancellationToken);
         }, cancellationToken, RegistryCapability.ConfigDiff);
     }
 
