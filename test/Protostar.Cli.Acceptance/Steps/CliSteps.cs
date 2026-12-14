@@ -218,6 +218,34 @@ public sealed partial class CliSteps : IDisposable
     public void ThenStandardOutputHoldsNoEscapeCodes() =>
         Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
 
+    // A config folder of the scenario's own, holding the record WhatsNewNotice keeps (ADR 0005).
+    [Given("this machine last ran protostar {string}")]
+    public void GivenThisMachineLastRan(string version)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "protostar-accept-seen-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "version-seen.json"), new JsonObject { ["version"] = version }.ToJsonString());
+        CliRunner.ConfigDirOverride.Value = dir;
+    }
+
+    [Then("this machine still last ran protostar {string}")]
+    public void ThenThisMachineStillLastRan(string version)
+    {
+        var record = JsonNode.Parse(File.ReadAllText(Path.Combine(CliRunner.ConfigDirOverride.Value!, "version-seen.json")))!;
+        Assert.Equal(version, record["version"]!.GetValue<string>());
+    }
+
+    [Then("standard output is the release notes JSON for releases {string} since {string}")]
+    public void ThenStandardOutputIsReleaseNotes(string versions, string since)
+    {
+        var notes = JsonNode.Parse(Result.StandardOutput)!;
+        Assert.Equal(since, notes["since"]!.GetValue<string>());
+        Assert.Equal(versions.Split(','), notes["releases"]!.AsArray().Select(r => r!["version"]!.GetValue<string>()));
+        Assert.All(notes["releases"]!.AsArray(), r => Assert.NotEmpty(r!["changes"]!.AsArray()));
+        Assert.StartsWith("https://github.com/", notes["changelog"]!.GetValue<string>());
+        Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
+    }
+
     [Then("standard output is empty")]
     public void ThenStandardOutputIsEmpty() =>
         Assert.Equal(string.Empty, Result.StandardOutput.Trim());
