@@ -2389,7 +2389,7 @@ written to `~/.protostar/capture.log` and shown as a note by `protostar status`.
 
 ## `protostar auth`
 
-Authenticate to the protostar registry.
+Sign in to the registry, sign out, and manage access tokens.
 
 ### `protostar auth login`
 
