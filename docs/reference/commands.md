@@ -1385,18 +1385,19 @@ it. `protostar machines list` is the same command, and `machine` works too.
 
 ```console
 $ protostar machines
-╭───────────────────────────┬─────────┬───────────┬───────────────────┬───────────────┬──────────────────────────╮
-│ Machine                   │ System  │ Last seen │ Sessions          │ Setup         │ Memory                   │
-├───────────────────────────┼─────────┼───────────┼───────────────────┼───────────────┼──────────────────────────┤
-│ laptop (this machine)     │ linux   │ 5 min ago │ 12, newest 1 h ago│ v3, 2 d ago   │ 8 files in 2 projects    │
-│ desktop                   │ windows │ 2 d ago   │ none              │ none          │ 1 file in 1 project      │
-╰───────────────────────────┴─────────┴───────────┴───────────────────┴───────────────┴──────────────────────────╯
-2 machines on https://registry.example. One machine's setup: `protostar configs show --machine NAME`; its sessions: `protostar sessions list --machine ID`, with the id from `protostar machines --json`.
+╭────────────────────────┬─────────┬───────────┬──────────┬───────┬─────────╮
+│ Machine                │ System  │ Last seen │ Sessions │ Setup │ Memory  │
+├────────────────────────┼─────────┼───────────┼──────────┼───────┼─────────┤
+│ laptop (this machine)  │ linux   │ just now  │ 12       │ v3    │ 8 files │
+│ desktop                │ windows │ 2 d ago   │ none     │ none  │ 1 file  │
+╰────────────────────────┴─────────┴───────────┴──────────┴───────┴─────────╯
+2 machines on https://registry.example. `protostar machines --json` gives their ids, for `protostar sessions list --machine ID`.
 ```
 
 - **Sessions** counts up to 200 per machine; `200+` means at least that many.
-- **Setup** is the machine's snapshot from [`configs push`](#protostar-configs): its version and when it was pushed.
+- **Setup** is the version of the machine's snapshot from [`configs push`](#protostar-configs).
 - **Memory** is the memory files the machine holds a copy of, deleted ones left out.
+- `--json` adds the times (the newest session, when the snapshot was pushed) and how many projects the memory is in.
 - `?` means the registry does not offer that part (an older registry) or did not answer for it. Only the list of
   machines is needed; it needs a registry with `sessions`.
 

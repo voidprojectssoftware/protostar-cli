@@ -42,18 +42,19 @@ internal static class MachinesPresenter
                 Markup.Escape(m.Machine.OperatingSystem),
                 Markup.Escape(SessionsPresenter.Ago(m.Machine.LastSeenAt)),
                 Sessions(m),
-                !result.SnapshotsKnown ? Unknown : m.Snapshot is { } s ? $"v{s.Version}, {Markup.Escape(SessionsPresenter.Ago(s.PushedAt))}" : None,
+                !result.SnapshotsKnown ? Unknown : m.Snapshot is { } s ? $"v{s.Version}" : None,
                 m.MemoryFiles switch
                 {
                     null => Unknown,
                     0 => None,
-                    var files => $"{SessionsPresenter.Count(files.Value, "file")} in {SessionsPresenter.Count(m.MemoryProjects, "project")}",
+                    var files => SessionsPresenter.Count(files.Value, "file"),
                 });
         }
 
+        // Counts only, so the table reads at 80 columns; --json has the times and the projects.
         AnsiConsole.Write(table);
         Theme.Line($"{SessionsPresenter.Count(machines.Count, "machine")} on [{Theme.Muted}]{registry}[/]. " +
-            $"One machine's setup: [{Theme.Accent}]`protostar configs show --machine NAME`[/]; its sessions: [{Theme.Accent}]`protostar sessions list --machine ID`[/], with the id from [{Theme.Accent}]`protostar machines --json`[/].");
+            $"[{Theme.Accent}]`protostar machines --json`[/] gives their ids, for [{Theme.Accent}]`protostar sessions list --machine ID`[/].");
         return 0;
     }
 
@@ -66,7 +67,7 @@ internal static class MachinesPresenter
     {
         null => Unknown,
         0 => None,
-        var n => (m.MoreSessions ? $"{n}+" : $"{n}") + (m.LastSessionAt is { } last ? $", newest {Markup.Escape(SessionsPresenter.Ago(last))}" : ""),
+        var n => m.MoreSessions ? $"{n}+" : $"{n}",
     };
 
     /// <summary>One machine as <c>machines --json</c> writes it; a part that could not be asked about is left out, as is a snapshot it has none of.</summary>
