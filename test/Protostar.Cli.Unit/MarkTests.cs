@@ -24,6 +24,13 @@ public sealed class MarkTests
     }
 
     [Fact]
+    public void A_line_too_long_to_sit_beside_the_mark_asks_for_a_wider_terminal()
+    {
+        Assert.Equal(72, Mark.Needs(["[bold]short[/]"]));
+        Assert.Equal(21 + 100, Mark.Needs([new string('x', 100)]));
+    }
+
+    [Fact]
     public void Bare_protostar_on_a_machine_with_no_sign_in_says_what_it_is_and_to_start_with_setup()
     {
         var welcome = Markup.Remove(string.Join('\n', Commands.DefaultCommand.Lines(signedIn: false)));

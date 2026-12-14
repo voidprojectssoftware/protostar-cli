@@ -51,7 +51,7 @@ command to run next: `protostar setup` on a machine with no sign-in, which is th
 
 It appears in three places: bare `protostar`, `protostar --version`, and the end of a `setup` in which nothing
 failed, needs a decision or was skipped (other than what `NothingYet` marks). Do not add a fourth. It follows the
-rules for symbols, and a terminal narrower than 72 columns gets the text alone. `--version` anywhere but a terminal
+rules for symbols, and a terminal narrower than 72 columns, or than the mark and its longest line (`Mark.Needs`), gets the text alone. `--version` anywhere but a terminal
 prints the bare version and nothing else, because scripts read it.
 
 Tests draw it with a fixed seed through `Mark.Draw`.

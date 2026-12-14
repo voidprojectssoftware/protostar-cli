@@ -26,7 +26,7 @@ internal static class Mark
     /// <summary>Prints a new mark with <paramref name="beside"/>, lines of markup, to its right; only the text where the mark is not allowed.</summary>
     public static void Print(params string[] beside)
     {
-        var mark = Theme.Decorated && AnsiConsole.Profile.Width >= MinWidth ? Draw(Random.Shared.Next(), Theme.Glyphs) : [];
+        var mark = Theme.Decorated && AnsiConsole.Profile.Width >= Needs(beside) ? Draw(Random.Shared.Next(), Theme.Glyphs) : [];
         var top = Math.Max(0, (mark.Length - beside.Length) / 2);
         for (var i = 0; i < Math.Max(mark.Length, beside.Length); i++)
         {
@@ -34,6 +34,10 @@ internal static class Mark
             Theme.Line(mark.Length == 0 ? text : $"  {mark[i]}   {text}");
         }
     }
+
+    /// <summary>The terminal width the mark needs beside <paramref name="lines"/>: at least <see cref="MinWidth"/>, more for a longer line, which would otherwise wrap through the mark.</summary>
+    internal static int Needs(IEnumerable<string> lines) =>
+        Math.Max(MinWidth, Columns + 5 + lines.Select(l => Markup.Remove(l).Length).DefaultIfEmpty(0).Max());
 
     /// <summary>Plain <paramref name="text"/> in lines that fit beside the mark, broken between words.</summary>
     internal static IEnumerable<string> Fit(string text)
