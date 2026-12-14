@@ -67,3 +67,47 @@ Feature: Each command is one trace, and costs nothing when telemetry is off
     Then the exit code is 0
     And it finished within 3 seconds
     And the output and exit code are the same as with telemetry off
+
+  # cli#296. A hook's background push exits 0 whatever happened, so a harness session is never failed over a backup,
+  # and its standard output goes nowhere; its root span and a warning log record are where the failure shows.
+  Scenario: A hook's session push that the registry answers 500 exits 0, prints nothing, and its trace says it failed
+    Given an OTLP receiver
+    And I am signed in to a registry whose capabilities are "sessions"
+    And a session transcript "3f2b9c1e-7d4a-4e8b-9a6c-5d1e0f2a8b7c" in the harness
+    When I run protostar with "sessions push --session {transcript} --harness-home {harnessHome} --registry {registry}"
+    Then the exit code is 0
+    And standard output is empty
+    And the receiver got the root span "protostar sessions push" with status Error, an "error.type" and:
+      | attribute         | value  |
+      | process.exit.code | 0      |
+      | protostar.outcome | failed |
+    And the receiver got a warning log record in the trace of "protostar sessions push" that says "session not"
+
+  Scenario: A hook's agent push that the registry answers 500 exits 0, prints nothing, and its trace says it failed
+    Given an OTLP receiver
+    And I am signed in to a registry whose capabilities are "agents"
+    And an agent named "reviewer" in the harness
+    When I run protostar with "agents push --from-hook --personal-only --harness-home {harnessHome} --registry {registry}"
+    Then the exit code is 0
+    And standard output is empty
+    And the receiver got the root span "protostar agents push" with status Error, an "error.type" and:
+      | attribute         | value  |
+      | process.exit.code | 0      |
+      | protostar.outcome | failed |
+    And the receiver got a warning log record in the trace of "protostar agents push" that says "not backed up"
+
+  Scenario: A hook's setup push that the registry answers 500 exits 0, prints nothing, and its trace says it failed
+    Given an OTLP receiver
+    And a fake claude-code harness with settings:
+      """
+      {"model":"opus"}
+      """
+    And I am signed in to a registry whose capabilities are "config-snapshots"
+    When I run protostar with "configs push --from-hook --harness-home {harnessHome} --registry {registry}"
+    Then the exit code is 0
+    And standard output is empty
+    And the receiver got the root span "protostar configs push" with status Error, an "error.type" and:
+      | attribute         | value  |
+      | process.exit.code | 0      |
+      | protostar.outcome | failed |
+    And the receiver got a warning log record in the trace of "protostar configs push" that says "setup not backed up"

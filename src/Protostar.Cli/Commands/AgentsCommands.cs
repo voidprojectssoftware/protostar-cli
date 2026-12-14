@@ -88,7 +88,7 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
             BackgroundPush.DetachFromTerminal();
             request = request with { Cluster = _clusters.ForHook(settings.Registry) };
             LoadedProgram.LoadAll();
-            return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), Console.Out, CaptureLog.Append, CaptureRecords.Append);
+            return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
         }
 
         return AgentPushPresenter.Render(await Waiting.ForAsync($"Backing up agents to {Waiting.Registry(settings.Registry)}", () => _push.PushAsync(request, cancellation)), _catalog, CaptureRecords.Append, settings.Json);

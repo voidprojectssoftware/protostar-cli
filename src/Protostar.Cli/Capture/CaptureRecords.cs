@@ -1,6 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Capture;
@@ -111,6 +112,32 @@ internal static class CaptureRecords
         {
             // Nowhere to keep it. The hook must still succeed, and `protostar status` gives the same reason.
         }
+    }
+
+    /// <summary>Appends a hook's or a detached push's <paramref name="record"/>, and when it failed marks the process's root span failed. Never throws.</summary>
+    /// <remarks>
+    /// For <c>capture</c> and the hidden modes it starts (<c>sessions push --session</c>, <c>agents push --from-hook</c>,
+    /// <c>configs push --from-hook</c>), which exit 0 whatever happened: the record is where they decide a backup failed,
+    /// so it is where the trace learns it too (cli#296, <see cref="CliActivity.BackupFailed"/>). Commands a person runs
+    /// keep <see cref="Append(CaptureRecord)"/>: their exit code already says whether they failed.
+    /// </remarks>
+    public static void AppendFromHook(CaptureRecord record)
+    {
+        Append(record);
+        MarkFailed(record);
+    }
+
+    /// <summary>As <see cref="AppendFromHook(CaptureRecord)"/>, to <paramref name="path"/>.</summary>
+    internal static void AppendFromHook(string path, CaptureRecord record)
+    {
+        Append(path, record);
+        MarkFailed(record);
+    }
+
+    private static void MarkFailed(CaptureRecord record)
+    {
+        if (!record.Ok)
+            CliActivity.BackupFailed((record.Reason ?? CaptureFailure.Other).ToString());
     }
 
     /// <summary>Appends <paramref name="record"/> to <paramref name="path"/>, rotating it first when full. Never throws.</summary>

@@ -109,7 +109,12 @@ to a CLI.
   (`config.SetExceptionHandler`) be recorded on it with `RecordFailure` before the exit code is set.
 - **Status:** Error only when the command exits non-zero. A command that reports a refusal and exits 1 is Error at the
   root, while the registry's spans for that refusal stay Unset (ADR 0011); the root's `protostar.outcome=refused` says
-  which.
+  which. The one exception is a hook and the detached pushes it starts (`capture`, `sessions push --session`,
+  `agents push --from-hook`, `configs push --from-hook`): they exit 0 whatever happened, so a harness session is never
+  failed over a backup, and the detached pushes print nothing (nobody reads them). When one of them could not
+  back something up, its root is Error with `error.type` (the reason `protostar status` reports, such as
+  `RegistryUnreachable`) and `protostar.outcome=failed`, and its `capture.log` line is the Warn log record that carries
+  the trace id (cli#296).
 - **`TRACEPARENT` at start-up.** If the process starts with a valid `TRACEPARENT` (and optionally `TRACESTATE`) in its
   environment, the root span's parent is that context. This is how a detached push joins its hook's trace, and how a
   harness or CI step that sets the variable gets protostar's spans in its own trace, as the environment carrier
@@ -214,7 +219,8 @@ run on Windows.
   `protostar sessions push --session <fixture>`. The registry's server span, `TranscriptService.Append` and
   `S3.PutObject` are Error with `error.type`, the service span has an `exception` event, and a registry Error log
   record carries that trace's `traceId` and the failing span's `spanId`. On the CLI side the `POST` span is Error, the
-  root is Error with a non-zero exit code, and the CLI's log record for the failure carries the same trace id.
+  push exits 0 and prints nothing, its root is Error with `error.type`, and the CLI's Warn log record for the failure
+  carries the same trace id (cli#296).
 - **Scenario 3, a hook's push joins the hook's trace.** A `Stop` payload naming a fixture transcript is piped to
   `protostar capture --hook Stop`. The trace holds `protostar capture` (`protostar.hook.event=Stop`) with
   `protostar sessions push` as its child, from another `process.pid`, and the registry's spans under that.

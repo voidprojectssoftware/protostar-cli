@@ -69,19 +69,21 @@ Feature: One trace from a CLI command through the registry to the database, fail
     And the collector holds nothing from the CLI process
 
   # Last, because it stops the object store; it starts it again afterwards whatever the result.
+  # The push a hook starts (sessions push --session) exits 0 whatever happened, so a harness session is never failed
+  # over a backup, and prints nothing; the failure is on its root span and in a warning log record (cli#296).
   @object-store-stopped
   Scenario: A failure is findable from either end
     Given telemetry is on
     And I am signed in with the dev sign-in
     And a session transcript on this machine
     And the object store is stopped
-    When I run "sessions push --harness-home {harness}"
-    Then the command exits non-zero
-    And its trace holds the root "protostar sessions push" with status Error
+    When I run "sessions push --session {transcript} --harness-home {harness}"
+    Then the command exits 0 and prints nothing
+    And its trace holds the root "protostar sessions push" with status Error, an "error.type" and "process.exit.code" "0"
     And the root has a Client span "POST" with status Error and "http.response.status_code" "500"
     And the registry's Server span "POST /v1/transcripts/{harness}/{key}/content" is the child of that Client span, with status Error
     And "TranscriptService.Append" is the child of that Server span, with status Error and an "error.type"
     And "S3.PutObject" is the child of "TranscriptService.Append", with status Error and an "error.type"
     And "S3.PutObject" has one "exception" event with a type and a stack trace and no message
     And a registry Error log record carries the trace's id and the Server span's id
-    And a CLI Error log record carries the trace's id and says "protostar sessions push exited with 1"
+    And a CLI Warn log record carries the trace's id and says "session not"
