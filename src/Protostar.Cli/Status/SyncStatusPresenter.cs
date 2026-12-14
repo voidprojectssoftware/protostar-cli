@@ -4,6 +4,7 @@ using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
+using Protostar.Cli.Telemetry;
 using Spectre.Console;
 
 namespace Protostar.Cli.Status;
@@ -47,6 +48,8 @@ internal static class SyncStatusPresenter
             : status.PendingBytes == 0
             ? "nothing; every transcript is backed up"
             : $"{SessionsPresenter.Bytes(status.PendingBytes)} in {SessionsPresenter.Count(status.PendingTranscripts, "transcript")} [{Theme.Muted}](goes with the next hook, or run `protostar sessions push`)[/]");
+        if (status.Telemetry is { } telemetry)
+            grid.AddRow($"[{Theme.Muted}]Telemetry[/]", TelemetryPresenter.StatusLine(telemetry));
         AnsiConsole.Write(grid);
         AnsiConsole.WriteLine();
 
@@ -80,6 +83,8 @@ internal static class SyncStatusPresenter
         var json = Fields(status);
         if (status.Cluster is { } cluster)
             json["cluster"] = Node(new { id = cluster.Id, name = cluster.Name, since = cluster.Since, problem = cluster.Problem });
+        if (status.Telemetry is { } telemetry)
+            json["telemetry"] = TelemetryPresenter.StatusJson(telemetry);
         return json;
     }
 

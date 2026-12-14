@@ -21,7 +21,7 @@ behavior.
 | `PROTOSTAR_CLAUDE` | The `claude` command: `setup` runs it to register the MCP server, `configs pull` to write MCP servers, and finding it is [one sign that Claude Code is installed](#when-a-harness-counts-as-installed). A path that does not exist means "no `claude`": setup prints the command instead | the first `claude` on `PATH` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Turns [telemetry](#telemetry) on: where each command's trace and log records are sent, an absolute `http` or `https` URL such as `http://localhost:4318` | none: nothing is sent |
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` or `grpc`, for the endpoint above | `http/protobuf` (not .NET's own default of `grpc`) |
-| `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with every export, such as an API key: `key1=value1,key2=value2` | none |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with every export to `OTEL_EXPORTER_OTLP_ENDPOINT`, such as an API key: `key1=value1,key2=value2`. Not sent to the endpoint saved in `config.json`, which has its own | none |
 | `OTEL_SDK_DISABLED` | `true` turns telemetry off, whatever endpoint is configured | off |
 | `TRACEPARENT`, `TRACESTATE` | A W3C trace context the command's trace continues, as a CI step or a harness may set it. An invalid value is ignored | none |
 
@@ -80,12 +80,19 @@ header. A command that exits with a code other than 0 is marked as an error, wit
 Telemetry is on when, in order:
 
 1. `OTEL_EXPORTER_OTLP_ENDPOINT` is set to an absolute `http` or `https` URL;
-2. otherwise, `config.json` in the [protostar folder](#the-protostar-folder) has one under `telemetry.endpoint`:
-   `{ "telemetry": { "endpoint": "http://localhost:4318" } }`. It is there for hooks, which run with your harness's
-   environment rather than your shell's.
+2. otherwise, `config.json` in the [protostar folder](#the-protostar-folder) has one under `telemetry.endpoint`,
+   saved by [`protostar telemetry endpoint`](commands.md#protostar-telemetry):
+   `{ "telemetry": { "endpoint": "http://localhost:4318", "headers": { "x-api-key": "..." } } }`. It is there for
+   hooks, which run with your harness's environment rather than your shell's.
 
 `OTEL_SDK_DISABLED=true` turns it off whatever is configured. A value that is not a URL turns nothing on and never fails
-a command, and a variable that is set but invalid is not overridden by the file.
+a command, and a variable that is set but invalid is not overridden by the file. [`protostar telemetry`](commands.md#protostar-telemetry)
+says which of these applies and why, and `protostar status` has a line for it.
+
+- **Headers go with their endpoint.** `OTEL_EXPORTER_OTLP_HEADERS` is sent with `OTEL_EXPORTER_OTLP_ENDPOINT`, and
+  `telemetry.headers` with `telemetry.endpoint`, never one with the other: a collector's key in your shell is not sent
+  to the collector your hooks use, or the other way round. Header values are never printed, only their names, and
+  `config.json` is readable by you alone (0600 on Linux and macOS) because it may hold one.
 
 - **What is sent:** command names, exit codes, request methods, status codes and timings, the registry's host, and the
   version of protostar (`service.name` is `protostar`). Never command-line arguments, file contents, transcripts,
@@ -149,7 +156,7 @@ it. With none of these, protostar never creates `~/.claude`, and `setup` and `sy
 | Path | What it is |
 |---|---|
 | `~/.protostar/credentials.json` | Your saved registry session (tokens). Owner-only permissions: `0600` on Unix, the per-user profile ACL on Windows. Override the directory with `PROTOSTAR_CONFIG_DIR`. When it exists but cannot be read, or is not a valid credentials file, commands say so and name it rather than count you signed out, and nothing writes over it, except `auth login`, which replaces a file that is not valid. |
-| `~/.protostar/config.json` | Your default registry, written by `setup` and `auth login`: `{ "registry": "https://registry.example" }`, and the [telemetry](#telemetry) endpoint, `telemetry.endpoint`, when you set one. Read leniently: a missing or malformed file means no default, and unknown fields are ignored and kept when protostar rewrites it. An invalid URL in `registry` is an error that names the file. Lives under `PROTOSTAR_CONFIG_DIR` when that is set. |
+| `~/.protostar/config.json` | Your default registry, written by `setup` and `auth login`: `{ "registry": "https://registry.example" }`, and the [telemetry](#telemetry) endpoint and headers, `telemetry.endpoint` and `telemetry.headers`, when you save them with `protostar telemetry endpoint`. Owner-only (`0600` on Unix), since a header may be a collector's key. Read leniently: a missing or malformed file means no default, and unknown fields are ignored and kept when protostar rewrites it. `protostar telemetry endpoint` never writes over a file it cannot read as JSON. An invalid URL in `registry` is an error that names the file. Lives under `PROTOSTAR_CONFIG_DIR` when that is set. |
 | `~/.protostar/skill-ledger.json` | What protostar last backed up or pulled for each skill, per registry, so an unchanged skill is not uploaded again. |
 | `~/.protostar/config-ledger.json` | What each [`configs pull`](commands.md#config-pull) wrote, per registry, harness folder and source machine: the version applied and a hash of each entry as it was here and on the source. It is how a later pull tells an entry changed here from one it put there, so it removes only what it wrote and calls a change on both sides a conflict. A missing or unreadable ledger means nothing is removed and nothing is a conflict. |
 | `~/.protostar/clusters/` | The [cluster](commands.md#sync-one-cluster) this machine keeps to, one file per registry: its id and name, its members at the last sync, and the skills and agents left alone. Written by `sync NAME`, removed by `sync --all`. |

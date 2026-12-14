@@ -37,6 +37,9 @@ internal sealed class DefaultRegistryStore : IDefaultRegistryStore
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
             File.WriteAllText(temp, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+            // The file may hold a collector's API key in telemetry.headers, so it stays owner-only (TelemetryConfig).
+            OwnerOnly.Restrict(temp, isDirectory: false);
             FileRetry.Replace(temp, path);
             return true;
         }

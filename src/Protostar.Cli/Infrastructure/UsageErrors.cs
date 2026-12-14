@@ -54,9 +54,10 @@ internal static class UsageErrors
         switch (exception)
         {
             case CommandAppException app:
-                return Refuse(args, app.Message, app.Pretty);
+                // Spectre's rendering quotes the command line, which would repeat a header value or token typed on it.
+                return HoldsSecret(args) ? Refuse(args, Redact(app.Message, args)) : Refuse(args, app.Message, app.Pretty);
             case RefusedOptionException refused:
-                return Refuse(args, refused.Message);
+                return Refuse(args, HoldsSecret(args) ? Redact(refused.Message, args) : refused.Message);
             case OperationCanceledException:
                 return 130;
         }
@@ -71,6 +72,35 @@ internal static class UsageErrors
     /// <summary>Whether the command line asks for JSON: <c>--json</c> anywhere, wherever it was meant to go.</summary>
     internal static bool WantsJson(IReadOnlyList<string> args) =>
         args.Any(a => a == "--json" || a.StartsWith("--json=", StringComparison.Ordinal));
+
+    /// <summary>Whether the command line holds an option whose value is a secret: <c>--header</c> (a collector's key) or <c>--token</c>.</summary>
+    internal static bool HoldsSecret(IReadOnlyList<string> args) =>
+        args.Any(a => a is "--header" or "--token" || a.StartsWith("--header=", StringComparison.Ordinal) || a.StartsWith("--token=", StringComparison.Ordinal));
+
+    /// <summary><paramref name="message"/> with every secret value from <paramref name="args"/> written <c>…</c>.</summary>
+    /// <remarks>The words after <c>--header</c> or <c>--token</c>, and after <c>=</c> in <c>--header=</c>; Spectre's message can quote the word it refused.</remarks>
+    internal static string Redact(string message, IReadOnlyList<string> args)
+    {
+        var secrets = new List<string>();
+        for (var i = 0; i < args.Count; i++)
+        {
+            // Every word up to the next option: `--header NAME VALUE` puts the value in a word of its own.
+            if (args[i] is "--header" or "--token")
+                for (var j = i + 1; j < args.Count && !args[j].StartsWith("--", StringComparison.Ordinal); j++)
+                    secrets.Add(args[j]);
+            else if (args[i].StartsWith("--header=", StringComparison.Ordinal) || args[i].StartsWith("--token=", StringComparison.Ordinal))
+                secrets.Add(args[i][(args[i].IndexOf('=', StringComparison.Ordinal) + 1)..]);
+        }
+
+        // A header is NAME=VALUE: its value alone is the secret, and may also appear on its own.
+        foreach (var secret in secrets.ToList())
+            if (secret.IndexOf('=', StringComparison.Ordinal) is var equals and > 0)
+                secrets.Add(secret[(equals + 1)..]);
+
+        foreach (var secret in secrets.Where(s => s.Length > 0).OrderByDescending(s => s.Length))
+            message = message.Replace(secret, "…", StringComparison.Ordinal);
+        return message;
+    }
 
     private static int ExitCodeFor(IReadOnlyList<string> args) =>
         args.Count > 0 && string.Equals(args[0], "capture", StringComparison.OrdinalIgnoreCase) ? 1 : ExitCode;

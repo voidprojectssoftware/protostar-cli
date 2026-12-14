@@ -6,7 +6,7 @@ title: JSON output for agents and scripts
 # JSON output for agents and scripts
 
 The `protostar sessions` commands, `protostar skills list`, `show` and `push`, `protostar agents list`, `show` and `push`, `protostar memories list`, `show` and `push`, `protostar clusters list` and `show`, `protostar machines`,
-`protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update` and `protostar changelog` take `--json`. With it
+`protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -39,6 +39,8 @@ codes. The output without `--json` is unchanged.
 | `protostar auth status` | One JSON object, the [sign-in](#auth-status). |
 | `protostar update` | One JSON object, the [update](#update). |
 | `protostar changelog` | One JSON object, the [release notes](#changelog). |
+| `protostar telemetry`, `telemetry endpoint` | One JSON object; see [`protostar telemetry`](commands.md#protostar-telemetry). |
+| `protostar telemetry test` | One JSON object; see [`protostar telemetry test`](commands.md#protostar-telemetry-test). |
 
 ## The rules
 
@@ -653,6 +655,10 @@ codes add fields of their own, listed below.
 |---|---|---|
 | `invalid_registry` | The registry URL (from `--registry`, the environment or the saved default) is not usable. | all |
 | `unknown_harness` | `--harness` names no harness that keeps sessions. | `sessions` |
+| `invalid_endpoint` | The telemetry endpoint given is not an absolute `http` or `https` URL. Nothing was saved. | `telemetry endpoint` |
+| `invalid_header` | A `--header` is not `NAME=VALUE` with a valid name and a value without line breaks. Nothing was saved. | `telemetry endpoint` |
+| `config_unusable` | `config.json` could not be read as JSON or could not be written. Nothing was saved. | `telemetry endpoint` |
+| `telemetry_off` | No usable endpoint is configured, or `OTEL_SDK_DISABLED` is true, so no test span was sent. | `telemetry test` |
 | `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memories list`, `show`; `clusters list`, `show`; `search` |
 | `session_expired` | The sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the registry refuses the access token in `PROTOSTAR_TOKEN` (expired, revoked, unknown), or the credentials file could not be read; the message says why. | as above |
 | `invalid_token` | `PROTOSTAR_TOKEN` holds something that is not a protostar access token at all (one starts with `protostar_pat_`), such as a truncated or mistyped value. | every command that has `session_expired` |

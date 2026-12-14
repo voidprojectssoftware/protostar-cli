@@ -18,6 +18,7 @@ public sealed class OtlpReceiver : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly List<(string Path, byte[] Body)> _exports = [];
     private readonly List<TcpClient> _held = [];
+    private readonly List<string> _headerLines = [];
     private bool _blackHoled;
     private bool _started;
 
@@ -76,6 +77,13 @@ public sealed class OtlpReceiver : IDisposable
     /// <summary>Whether any export to <paramref name="path"/> holds <paramref name="text"/> in UTF-8.</summary>
     public bool Holds(string path, string text) => Holds(path, Encoding.UTF8.GetBytes(text));
 
+    /// <summary>The values every request carried for the header <paramref name="name"/>, in the order received.</summary>
+    public IReadOnlyList<string> HeaderValues(string name)
+    {
+        lock (_exports)
+            return [.. _headerLines.Select(l => l.Split(':', 2)).Where(p => p.Length == 2 && p[0].Trim().Equals(name, StringComparison.OrdinalIgnoreCase)).Select(p => p[1].Trim())];
+    }
+
     private async Task AcceptAsync()
     {
         while (!_stop.IsCancellationRequested)
@@ -110,10 +118,13 @@ public sealed class OtlpReceiver : IDisposable
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 var stream = client.GetStream();
-                while (await ReadRequestAsync(stream, timeout.Token) is { } request)
+                while (await ReadRequestAsync(stream, timeout.Token) is { } read)
                 {
                     lock (_exports)
-                        _exports.Add(request);
+                    {
+                        _exports.Add((read.Path, read.Body));
+                        _headerLines.AddRange(read.Lines.Skip(1));
+                    }
                     var head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n";
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(head), timeout.Token);
                 }
@@ -127,7 +138,7 @@ public sealed class OtlpReceiver : IDisposable
 
     // One HTTP/1.1 request with a Content-Length body; null when the connection closes first. The exporter keeps the
     // connection open between exports, so this is called until it does.
-    private static async Task<(string, byte[])?> ReadRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
+    private static async Task<(string Path, byte[] Body, string[] Lines)?> ReadRequestAsync(NetworkStream stream, CancellationToken cancellationToken)
     {
         var head = new List<byte>();
         var one = new byte[1];
@@ -146,7 +157,7 @@ public sealed class OtlpReceiver : IDisposable
             .FirstOrDefault();
         var body = new byte[length];
         await stream.ReadExactlyAsync(body, cancellationToken);
-        return (path, body);
+        return (path, body, lines);
     }
 
     public void Dispose()
