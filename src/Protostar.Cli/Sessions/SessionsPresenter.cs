@@ -279,12 +279,12 @@ internal static class SessionsPresenter
 
         if (result.Sessions.Count > 0)
         {
-            // Left out first when there is no room: the harness, the prompt count, the size, the machine, then the project.
-            // The time, the title, whether it is backed up and the id, which `sessions show` takes, always stay.
+            // Left out first when there is no room: the harness, the prompt count, the size, then the machine.
+            // The time, the title, the project, whether it is backed up and the id, which `sessions show` takes, always stay.
             var table = new CliTable()
                 .Column("Last active")
                 .Column("Title", CellFit.Text, max: 48)
-                .Column("Project", CellFit.Path, drop: 5, min: 10)
+                .Column("Project", CellFit.Path, min: 10)
                 .Column("Machine", drop: 4)
                 .Column("Harness", drop: 1)
                 .Column("Prompts", drop: 2, right: true)

@@ -32,9 +32,10 @@ internal readonly record struct CliCell(string Markup, CellFit? Fit = null)
 /// <remarks>
 /// <para>
 /// Spectre on its own fits a table to the width by wrapping every cell, a letter at a time when a column is narrow, so a
-/// session id came out as <c>27df0</c> over <c>36a</c> (#255). Here no cell wraps. While the table is too wide, the
-/// <see cref="CellFit.Text"/> and <see cref="CellFit.Path"/> columns are shortened, the widest first, down to their
-/// minimum; then the column with the lowest drop rank is left out and the layout starts again. A table that still does not
+/// session id came out as <c>27df0</c> over <c>36a</c> (#255). Here no cell wraps. While the table is too wide: the
+/// <see cref="CellFit.Text"/> and <see cref="CellFit.Path"/> columns that have a drop rank are shortened to their minimum,
+/// lowest rank first; then the column with the lowest drop rank is left out and the layout starts again; and once no column
+/// is left to leave out, the other text and path columns are shortened, the widest first. A table that still does not
 /// fit is printed wider than the output, rather than splitting an id. The rules are in docs/process/cli-style.md.
 /// </para>
 /// <para>
@@ -143,13 +144,9 @@ internal sealed class CliTable
             profile.Width = width;
         }
 
-        if (_notes.Count == 0)
-            return;
-        // The marker column keeps a wrapped note's lines in line with its first.
-        var notes = new Grid().AddColumn(new GridColumn().NoWrap().PadRight(1)).AddColumn(new GridColumn().PadRight(0));
+        // A note is one line, never wrapped, as it may hold a command to copy (cli-style.md).
         foreach (var (index, note) in _notes.Index())
-            notes.AddRow(Marker(index + 1), note);
-        AnsiConsole.Write(notes);
+            Theme.Line($"{Marker(index + 1)} {note}");
     }
 
     /// <summary>Each column's width once the table fits <paramref name="available"/> columns of output, or <c>null</c> for a column left out.</summary>
@@ -169,12 +166,15 @@ internal sealed class CliTable
             foreach (var i in shown)
                 widths[i] = natural[i];
 
-            // One character at a time from the widest column that can give, so the shortened columns end up alike.
+            // One character at a time, least important first. A column that always stays gives way only once there is no
+            // column left to leave out, so a title is not cut to keep the harness's name; then the widest gives first.
+            var dropsLeft = shown.Any(i => _columns[i].Drop is not null);
             while (Total(shown.Select(i => widths[i]!.Value)) > available)
             {
                 var give = shown
-                    .Where(i => _columns[i].Fit != CellFit.Whole && widths[i] > _columns[i].Min)
-                    .OrderByDescending(i => widths[i])
+                    .Where(i => _columns[i].Fit != CellFit.Whole && widths[i] > _columns[i].Min && (_columns[i].Drop is not null || !dropsLeft))
+                    .OrderBy(i => _columns[i].Drop)
+                    .ThenByDescending(i => widths[i])
                     .Select(i => (int?)i)
                     .FirstOrDefault();
                 if (give is not { } g)
@@ -210,7 +210,8 @@ internal sealed class CliTable
     {
         if (fit == CellFit.Whole || Width(markup) <= width)
             return markup;
-        return string.Join('\n', Lines(markup).Select(line => Write(fit == CellFit.Path ? CutStart(line, width) : CutEnd(line, width))));
+        return string.Join('\n', Lines(markup).Select(line => Write(
+            line.Sum(run => run.Text.Length) <= width ? line : fit == CellFit.Path ? CutStart(line, width) : CutEnd(line, width))));
     }
 
     // A line as runs of text, each with the styles it is in, outermost first.
@@ -312,7 +313,16 @@ internal sealed class CliTable
     private static string Write(List<Run> line)
     {
         var markup = new StringBuilder();
+        // The ellipsis is a run of its own; one with the same styles as its neighbour joins it.
+        var joined = new List<Run>();
         foreach (var run in line)
+        {
+            if (joined.Count > 0 && joined[^1].Styles.SequenceEqual(run.Styles))
+                joined[^1] = joined[^1] with { Text = joined[^1].Text + run.Text };
+            else
+                joined.Add(run);
+        }
+        foreach (var run in joined)
         {
             foreach (var style in run.Styles)
                 markup.Append('[').Append(style).Append(']');
