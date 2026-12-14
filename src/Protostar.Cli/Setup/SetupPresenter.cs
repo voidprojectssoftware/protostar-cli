@@ -457,7 +457,7 @@ internal static class SetupPresenter
             lines.AddRange(failed.Commands.Select(c => $"  To apply it by hand: {Markup.Escape(c)}"));
         }
         if (plan.MissingSecrets.Count > 0)
-            lines.Add($"{Count(plan.MissingSecrets.Count, "secret value")} {name} has {(plan.MissingSecrets.Count == 1 ? "is" : "are")} not set here. Set them with [{Theme.Accent}]`protostar configs secrets`[/].");
+            lines.Add($"{Count(plan.MissingSecrets.Count, "secret value")} {name} has {(plan.MissingSecrets.Count == 1 ? "is" : "are")} not set here. Set {(plan.MissingSecrets.Count == 1 ? "it" : "them")} with [{Theme.Accent}]`protostar configs secrets`[/].");
         return lines;
     }
 
