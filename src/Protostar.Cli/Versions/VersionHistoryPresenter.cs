@@ -47,7 +47,8 @@ internal static class VersionHistoryPresenter
         foreach (var entry in history.Versions)
         {
             table.AddRow(
-                $"v{entry.Version}",
+                // A rename or delete is not a version: its number, the version current then, is muted.
+                entry.IsVersion ? $"v{entry.Version}" : $"[{Theme.Muted}]v{entry.Version}[/]",
                 entry.At is { } at ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : $"[{Theme.Muted}]not kept[/]",
                 Machine(entry),
                 Change(entry));
@@ -65,7 +66,7 @@ internal static class VersionHistoryPresenter
 
         var count = versions.Count == 1 ? "1 version." : $"{versions.Count} versions.";
         var show = Paste($"protostar {command} show {history.Name} --version {versions.LastOrDefault()?.Version ?? 1}");
-        AnsiConsole.MarkupLine(versions.Count < 2
+        Theme.Line(versions.Count < 2
             ? $"{count} {show} reads it."
             : $"{count} {show} reads one; {Paste($"protostar {command} diff {history.Name} {versions[1].Version} {versions[0].Version}")} compares two.");
         return 0;

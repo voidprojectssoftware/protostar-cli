@@ -554,7 +554,9 @@ exits 1. `--local` reads only this machine, without contacting the registry, and
 exits 0. The old name, `protostar skills remote`, still works and is left out of
 `--help`. Each registry skill is followed by its id (registry ADR 0009), which
 `skills show`, `edit`, `rename` and `delete` take with `--id` instead of the name.
-Each skill shows its latest registry version and one of:
+Given names, it lists only those, and its closing line speaks for them alone
+(`money-math is on this machine and matches the registry.`), never for the whole
+registry. Each skill shows its latest registry version and one of:
 
 - **up to date**: this machine has exactly the registry's latest version.
 - **not installed**: the skill is in the registry but not on this machine.
@@ -739,6 +741,62 @@ make it the latest instead.
 | `--force` | Overwrite skills that have local changes, including ones changed here and in the registry. Never overrides a conflict. |
 | `--version <N>` | Install version N of the one named skill instead of its latest. |
 
+### `protostar skills history <NAME>`
+
+List a skill's versions, newest first: when each was pushed, from which machine,
+and what it was (`created`, `edited`), with the renames between them and, for a
+deleted skill, the delete. Needs a registry that lists versions (capability
+`skill-versions`); an older one is named as such. You must be
+[signed in](../get-started/authenticate.md) first.
+
+```console
+$ protostar skills history rounding
+rounding
+skill · global · https://localhost:7774
+╭─────────┬──────────────────┬───────────┬─────────────────────────────────────╮
+│ Version │ When             │ Machine   │ Change                              │
+├─────────┼──────────────────┼───────────┼─────────────────────────────────────┤
+│ v3      │ 2026-12-14 03:38 │ vm-dev-01 │ edited                              │
+│ v2      │ 2026-12-14 03:38 │ -         │ renamed from money-math to rounding │
+│ v2      │ 2026-12-14 03:37 │ vm-dev-01 │ edited                              │
+│ v1      │ 2026-12-14 03:37 │ vm-dev-01 │ created                             │
+╰─────────┴──────────────────┴───────────┴─────────────────────────────────────╯
+3 versions. `protostar skills show rounding --version 1` reads one; `protostar skills diff rounding 2 3` compares two.
+```
+
+A rename keeps every version, so its row shows the version that was current
+then. A machine the registry knows only by id shows the id's first characters,
+and `-` means the pushing client did not say. A skill deleted from the registry
+still has a history: the delete, then each version's number with no time,
+machine or content, which the delete removed. Which skill a name means works as
+for `rename`. `--json` prints the registry's answer as one object.
+
+### `protostar skills diff <NAME> [V1] [V2]`
+
+Compare two versions of a skill: a unified diff of `SKILL.md`, then the other
+files that were added, removed or changed. Without versions, the version before
+the current one is compared with the current one; with `V1` alone, `V1` with the
+current one. Both are read with secrets redacted, as `skills show` reads them.
+
+```console
+$ protostar skills diff money-math
+--- SKILL.md (v1)
++++ SKILL.md (v2)
+@@ -2,5 +2,6 @@
+ name: money-math
+ description: Rounding rules.
+ ---
+-Round half to even.
++Round half away from zero.
+ Use decimal, never float.
++Show two places.
+v1 against v2 of money-math, secrets redacted.
+```
+
+The exit code is `0` whether or not the versions differ, and `1` when the skill
+or a version is not found. `--json` prints `from`, `to` and `files`, each with
+`path`, `change` and, for `SKILL.md`, the diff's lines.
+
 ### `protostar skills rename [OLD] [NEW]`
 
 Rename a skill in the registry. Its version history comes with it, and this
@@ -774,7 +832,7 @@ registry by that id.
 ### `protostar skills delete [NAME]`
 
 Delete a skill and every one of its versions from the registry. It cannot be
-undone. Local copies are never deleted: the command lists them, and afterwards
+undone. The delete never removes a local copy: the command lists them, and afterwards
 `protostar skills list` shows them as **gone from the registry**. The registry
 remembers the delete, so neither `protostar skills push` nor `protostar setup`, on
 this machine or another, uploads a copy of it again. Remove a copy you no longer
@@ -793,6 +851,11 @@ Local copies are not deleted: only the registry's copy goes.
 Not deleted: confirmation is needed and there is no terminal to ask on. Pass
 --yes to delete without asking.
 ```
+
+After the delete, on a terminal, it asks whether to remove this machine's copies
+too (default no); a copy with changes that were never pushed is not offered.
+With `--yes` it neither shows what it is about to delete nor asks: it prints
+one line, `Deleted the global skill journal and its versions from ...`.
 
 Which skill a name means works as for `rename`. The exit code is `0` when the
 skill was deleted or you answered no, and `1` when it was not found, the
@@ -974,23 +1037,36 @@ was linked and left behind by an unlink (see [`projects unlink`](#protostar-proj
 into the checkout, where git sees them; whether to commit them is yours to decide.
 Exit code 1 when an agent failed or conflicted.
 
+### `protostar agents history <NAME>`
+
+List an agent's versions, newest first, as [`skills history`](#protostar-skills-history-name)
+does for a skill (capability `agent-versions`). Which agent a name means works as
+for `rename`.
+
+### `protostar agents diff <NAME> [V1] [V2]`
+
+Compare two versions of an agent's file, as [`skills diff`](#protostar-skills-diff-name-v1-v2)
+does for `SKILL.md`. When the file was pushed from another path in the newer
+version, the diff says where it moved from.
+
 ### `protostar agents rename [OLD] [NEW]`
 
 Rename an agent in the registry. Its version history comes with it. This
-machine's copies get the new name in their `name:` line and nothing else: **the
-file is not renamed or moved**. Claude Code names an agent by that line, not by
-its file name, the registry keeps the path the agent was pushed from, and a pull
-on another machine follows the rename in place too, so every machine keeps the
-agent in the same file. No new version is pushed: the registry's stored file
-still says the old name, and a pull writes the new one as it installs. You must
-be [signed in](../get-started/authenticate.md) first.
+machine's copies get the new name in their `name:` line, and a file named after
+the old name (`reviewer.md`) is moved to the new one (`code-reviewer.md`) beside
+it. The file stays where it is, and the command says why, when something is
+already at the new path or git tracks the file (rename it with `git mv`, so its
+history follows). A file you named otherwise keeps its name. No new version is
+pushed: the registry's stored file still says the old name and keeps the path it
+was pushed from, and a pull on another machine follows the rename in place, in
+its own file. You must be [signed in](../get-started/authenticate.md) first.
 
 ```console
 $ protostar agents rename reviewer code-reviewer
 Renamed the personal agent reviewer to code-reviewer in https://localhost:7727.
 Its version history came with it.
-Local copy renamed here (its `name:` line; the file stays where it is):
-~/.claude/agents/review/reviewer.md
+Local copy renamed and moved: ~/.claude/agents/review/reviewer.md is now
+~/.claude/agents/review/code-reviewer.md
 The registry remembers the old name, so other machines do not push it back.
 Their next `protostar agents pull` (or setup) renames an unedited copy to match;
 a copy edited there is kept and reported.
@@ -1003,7 +1079,8 @@ then rename again.
 
 **A copy whose `name:` line already says `<NEW>`** (renamed by editing the file,
 which `agents push` refuses and points here for) does not stop the rename. Its
-file is left as it is and recorded under the new name at the version it synced.
+content is left as it is (the file moves as above) and recorded under the new
+name at the version it synced.
 Any other changes in it stay local changes, so the next `agents push` (or the
 capture hook) backs them up on that same version, refused as usual if the agent
 has moved on in the registry since.
@@ -1026,7 +1103,7 @@ agent keeps its id.
 ### `protostar agents delete [NAME]`
 
 Delete an agent and every one of its versions from the registry. It cannot be
-undone. **No local file is deleted**, on this machine or any other: the command
+undone. **The delete removes no local file**, on this machine or any other: the command
 lists this machine's copies, and afterwards `protostar agents list` shows them
 as **gone from the registry**. The registry remembers the delete, so neither
 `protostar agents push`, the capture hook, nor `protostar setup`, on this machine
@@ -1046,6 +1123,11 @@ Local files are not deleted: only the registry's copy goes.
 Not deleted: confirmation is needed and there is no terminal to ask on. Pass
 --yes to delete without asking.
 ```
+
+After the delete, on a terminal, it asks whether to remove this machine's files
+too (default no); a file with changes that were never pushed is not offered.
+With `--yes` it neither shows what it is about to delete nor asks: it prints one
+line.
 
 Which agent a name means works as for `rename`. The exit code is `0` when the
 agent was deleted or you answered no, and `1` when it was not found or

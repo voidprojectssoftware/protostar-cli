@@ -72,7 +72,7 @@ internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Set
         if (AgentChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
             return declined;
         var deleted = await Waiting.ForAsync($"Deleting the agent from {Waiting.Registry(settings.Registry)}", () => _changes.DeleteAsync(found.Target!, cancellation));
-        var code = AgentChangePresenter.RenderDelete(deleted, brief: settings.Yes);
+        var code = AgentChangePresenter.RenderDelete(deleted, settings.Yes, Console.IsInputRedirected);
         var remove = AgentChangePresenter.AskToRemoveCopies(deleted, settings.Yes, Console.IsInputRedirected);
         return remove.Count == 0 ? code : SkillChangePresenter.RenderRemovedCopies(_changes.RemoveCopies(deleted.Target.Registry, remove));
     }

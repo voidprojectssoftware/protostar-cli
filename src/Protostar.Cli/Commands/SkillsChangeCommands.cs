@@ -66,7 +66,7 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
         if (SkillChangePresenter.ConfirmDelete(found.Target!, settings.Yes, Console.IsInputRedirected) is { } declined)
             return declined;
         var deleted = await Waiting.ForAsync($"Deleting the skill from {Waiting.Registry(settings.Registry)}", () => _changes.DeleteAsync(found.Target!, cancellation));
-        var code = SkillChangePresenter.RenderDelete(deleted, brief: settings.Yes);
+        var code = SkillChangePresenter.RenderDelete(deleted, settings.Yes, Console.IsInputRedirected);
         var remove = SkillChangePresenter.AskToRemoveCopies(deleted, settings.Yes, Console.IsInputRedirected);
         return remove.Count == 0 ? code : SkillChangePresenter.RenderRemovedCopies(_changes.RemoveCopies(deleted.Target.Registry, remove));
     }

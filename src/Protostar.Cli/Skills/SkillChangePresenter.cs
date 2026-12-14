@@ -52,9 +52,11 @@ internal static class SkillChangePresenter
 
     /// <summary>Renders a delete and returns the exit code: 0 when the skill is gone, 1 when the registry refused.</summary>
     /// <param name="result">The delete.</param>
-    /// <param name="brief"><c>--yes</c>: one line, as the user already knows what a delete does.</param>
-    public static int RenderDelete(SkillDeleteResult result, bool brief = false)
+    /// <param name="yes"><c>--yes</c>: one line, as the user already knows what a delete does.</param>
+    /// <param name="inputRedirected">Standard input is not a terminal, so <see cref="AskToRemoveCopies"/> will not ask.</param>
+    public static int RenderDelete(SkillDeleteResult result, bool yes = false, bool inputRedirected = true)
     {
+        var brief = yes;
         if (result.Error is { } error)
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Not deleted: {Markup.Escape(error)}[/]");
@@ -70,6 +72,13 @@ internal static class SkillChangePresenter
         AnsiConsole.MarkupLine($"Deleted the {Describe(result.Target)} and its versions from [{Theme.Muted}]{Markup.Escape(Authority(result.Target.Registry))}[/].{(brief ? kept : "")}");
         if (brief)
             return 0;
+        if (Offered(result, yes, inputRedirected).Count > 0)
+        {
+            // The question that follows is about the local copies, so only what the registry does is said here.
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]The registry remembers the delete, so a push or setup here or on another machine does not upload it again.[/]");
+            return 0;
+        }
+
         AnsiConsole.MarkupLine(result.Target.Copies.Count == 0
             ? $"[{Theme.Muted}]No local copy was touched.[/]"
             : $"Local {(result.Target.Copies.Count == 1 ? "copy is" : "copies are")} untouched: {Markup.Escape(string.Join(", ", result.Target.Copies.Select(c => c.Path)))}. " +
@@ -85,14 +94,18 @@ internal static class SkillChangePresenter
     /// <remarks>A copy with changes never pushed is not offered: its changes exist nowhere else.</remarks>
     public static IReadOnlyList<LocalSkillCopy> AskToRemoveCopies(SkillDeleteResult result, bool yes, bool inputRedirected)
     {
-        var offered = result.Target.Copies.Where(c => !c.HasLocalChanges).ToList();
-        if (result.Error is not null || yes || inputRedirected || offered.Count == 0)
+        var offered = Offered(result, yes, inputRedirected);
+        if (offered.Count == 0)
             return [];
         var question = offered.Count == 1
             ? $"Also remove this machine's copy at {Markup.Escape(offered[0].Path)}?"
             : $"Also remove this machine's {offered.Count} copies ({Markup.Escape(string.Join(", ", offered.Select(c => c.Path)))})?";
         return AnsiConsole.Confirm(question, defaultValue: false) ? offered : [];
     }
+
+    // The copies a delete offers to remove: those with nothing unpushed, when there is a terminal to ask on and no --yes.
+    private static List<LocalSkillCopy> Offered(SkillDeleteResult result, bool yes, bool inputRedirected) =>
+        result.Error is not null || yes || inputRedirected ? [] : result.Target.Copies.Where(c => !c.HasLocalChanges).ToList();
 
     /// <summary>Says which local copies were removed after a delete and returns the exit code: 1 when one could not be.</summary>
     public static int RenderRemovedCopies(IReadOnlyList<(string Path, string? Error)> removed)
