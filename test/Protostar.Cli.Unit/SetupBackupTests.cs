@@ -231,5 +231,7 @@ public sealed class SetupBackupTests : IDisposable
         public void MarkRegistered(Uri registry)
         {
         }
+
+        public void Rename(string name) => throw new NotSupportedException("A backup never renames the machine.");
     }
 }
