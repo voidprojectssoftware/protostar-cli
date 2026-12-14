@@ -39,6 +39,10 @@ internal interface IMemoryLedger
 
     /// <summary>Takes the folder's push lock, or returns <c>null</c> when another process holds it.</summary>
     IDisposable? TryLock(Uri registry, string memoryFolder);
+
+    /// <summary>Every entry recorded for <paramref name="registry"/>, in every memory folder; empty when none.</summary>
+    /// <remarks>What <c>protostar status</c> counts. A read of each folder's small file, hundreds at most.</remarks>
+    IReadOnlyList<MemoryLedgerEntry> All(Uri registry);
 }
 
 /// <summary>One memory file as the registry last confirmed it.</summary>
@@ -67,9 +71,10 @@ internal interface IMemoryLedger
 /// push then stores nothing, the other machine's copy stays the most recently changed, and without it every pull would
 /// write the same copy again. Content only: a later edit on the other machine is new content and still arrives.
 /// </remarks>
+/// <param name="PulledAt">When a pull wrote <paramref name="Sha256"/> here; <c>null</c> otherwise, as for <see cref="Skills.SkillLedgerEntry.PulledAt"/>.</param>
 internal sealed record MemoryLedgerEntry(
     string Sha256, long Size, DateTimeOffset ModifiedAt, int Version, DateTimeOffset RecordedAt, bool Deleted = false, string? Dismissed = null,
-    Guid? Id = null, string? MovedTo = null);
+    Guid? Id = null, string? MovedTo = null, DateTimeOffset? PulledAt = null);
 
 /// <summary>The git checkout a pull wrote a memory folder for, or a push backed it up from, as it was then.</summary>
 /// <param name="Directory">Its main worktree.</param>
@@ -161,6 +166,36 @@ internal sealed class MemoryLedger : IMemoryLedger
         catch (UnauthorizedAccessException ex)
         {
             throw ProtostarPaths.Unwritable(ex);
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<MemoryLedgerEntry> All(Uri registry)
+    {
+        try
+        {
+            var folder = Path.Combine(ProtostarPaths.ConfigDir(), "memory", Hash(RegistryEndpoint.CredentialKey(registry)));
+            if (!Directory.Exists(folder))
+                return [];
+            var entries = new List<MemoryLedgerEntry>();
+            foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
+            {
+                try
+                {
+                    if (JsonSerializer.Deserialize<Stored>(File.ReadAllText(file)) is { Files: { } files })
+                        entries.AddRange(files.Values);
+                }
+                catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+                {
+                    // One unreadable folder record leaves its files uncounted, as a missing ledger does.
+                }
+            }
+
+            return entries;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NoConfigDirException)
+        {
+            return [];
         }
     }
 

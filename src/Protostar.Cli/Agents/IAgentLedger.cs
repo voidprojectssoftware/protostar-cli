@@ -44,10 +44,11 @@ internal interface IAgentLedger
 /// When the push refused <paramref name="RefusedHash"/> without sending it because another file of the same scope has the
 /// same name and was taken as the agent, that file's path. The refusal holds only while the other file still has the name.
 /// </param>
+/// <param name="PulledAt">When a pull wrote <paramref name="ContentHash"/> here; <c>null</c> otherwise, as for <see cref="Skills.SkillLedgerEntry.PulledAt"/>.</param>
 internal sealed record AgentLedgerEntry(
     string ContentHash, int Version, string Name, Guid? ProjectId, string? RefusedHash = null, int? RefusedVersion = null,
     bool RefusedAsRemoved = false, string? RefusedRenamedTo = null, string? DismissedHash = null, bool RefusedAsRename = false,
-    string? RefusedDuplicateOf = null)
+    string? RefusedDuplicateOf = null, DateTimeOffset? PulledAt = null)
 {
     /// <summary>This record with a refusal of <paramref name="hash"/> and no other refusal reason.</summary>
     /// <remarks>Every refusal is recorded through this, so a new reason never inherits an old one's flags.</remarks>

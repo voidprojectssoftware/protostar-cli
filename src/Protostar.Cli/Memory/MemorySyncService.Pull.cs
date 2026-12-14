@@ -511,7 +511,7 @@ internal sealed partial class MemorySyncService
                 if (local == sha)
                 {
                     _upToDate++;
-                    Confirm(file, target, sha, entry);
+                    Confirm(file, target, sha, entry, pulled: false);
                 }
                 else if (Since(file, entry) is Remote.Unchanged or Remote.Older)
                 {
@@ -521,7 +521,7 @@ internal sealed partial class MemorySyncService
                 {
                     Write(target, file.Content, overwrite: true);
                     _updated++;
-                    Confirm(file, target, sha, entry);
+                    Confirm(file, target, sha, entry, pulled: true);
                 }
                 else if (entry?.Dismissed == sha)
                 {
@@ -546,7 +546,7 @@ internal sealed partial class MemorySyncService
                 {
                     Write(target, file.Content, overwrite: false);
                     _written++;
-                    Confirm(file, target, sha, entry);
+                    Confirm(file, target, sha, entry, pulled: true);
                     Note(file.Path, MemoryPullNoteKind.Restored, [MachineOf(file)]);
                 }
                 else
@@ -565,7 +565,7 @@ internal sealed partial class MemorySyncService
 
             Write(target, file.Content, overwrite: false);
             _written++;
-            Confirm(file, target, sha, entry);
+            Confirm(file, target, sha, entry, pulled: true);
         }
 
         /// <summary>Takes <c>MEMORY.md</c> (<c>null</c> when the registry has none), merging line by line, and lists the conflict copies at its top.</summary>
@@ -655,7 +655,7 @@ internal sealed partial class MemorySyncService
                 Write(target, Encoding.UTF8.GetBytes(desired), overwrite: local is not null);
 
             if (confirm)
-                Confirm(file!, target, sha!, entry);
+                Confirm(file!, target, sha!, entry, pulled: changed);
             else if (seen)
                 Seen(file!, sha!, entry);
             else if (changed && entry is { Deleted: false } && entry.ModifiedAt != DateTimeOffset.MinValue && HashOfText(MemoryIndex.Strip(desired)) == entry.Sha256)
@@ -765,11 +765,15 @@ internal sealed partial class MemorySyncService
         }
 
         // The file now holds the registry's version. A deletion the registry recorded for this machine stays recorded,
-        // so the next push sends the file and the registry knows this machine has it again.
-        private void Confirm(RemoteMemoryFile file, string target, string sha, MemoryLedgerEntry? entry)
+        // so the next push sends the file and the registry knows this machine has it again. Pulled: this pull wrote it,
+        // so it came down now; otherwise it was already the same, and an earlier pull's time stays (cli#326).
+        private void Confirm(RemoteMemoryFile file, string target, string sha, MemoryLedgerEntry? entry, bool pulled)
         {
             var (size, modified) = Stat(target);
-            Entries[file.Path] = new MemoryLedgerEntry(sha, size, modified, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false, Id: file.Id ?? entry?.Id);
+            var now = DateTimeOffset.UtcNow;
+            Entries[file.Path] = new MemoryLedgerEntry(
+                sha, size, modified, file.Version, now, entry?.Deleted ?? false, Id: file.Id ?? entry?.Id,
+                PulledAt: pulled ? now : entry?.Sha256 == sha ? entry.PulledAt : null);
             _taken.Add(new PulledMemoryFile(file.Path, file.Version));
         }
 

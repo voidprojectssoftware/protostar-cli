@@ -365,7 +365,7 @@ internal sealed class AgentPullService : IAgentPullService
             return Entry(AgentPullStatus.Failed, path, ex.Message, content.Version);
         }
 
-        _ledger.Record(registry, path, new AgentLedgerEntry(AgentPushService.Hash(written), content.Version, remote.Name, remote.ProjectId));
+        _ledger.Record(registry, path, new AgentLedgerEntry(AgentPushService.Hash(written), content.Version, remote.Name, remote.ProjectId, PulledAt: DateTimeOffset.UtcNow));
 
         var note = comparison.State switch
         {
@@ -671,8 +671,10 @@ internal sealed class AgentPullService : IAgentPullService
     {
         if (HashOrNull(path) is not { } hash)
             return;
-        var entry = new AgentLedgerEntry(hash, remote.Version, remote.Name, remote.ProjectId);
-        if (_ledger.Get(registry, path) != entry)
+        // Already the registry's copy, so nothing came down now; when it came down earlier, that stays recorded.
+        var recorded = _ledger.Get(registry, path);
+        var entry = new AgentLedgerEntry(hash, remote.Version, remote.Name, remote.ProjectId, PulledAt: recorded?.ContentHash == hash ? recorded.PulledAt : null);
+        if (recorded != entry)
             _ledger.Record(registry, path, entry);
     }
 

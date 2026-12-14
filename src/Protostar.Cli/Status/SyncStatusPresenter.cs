@@ -37,7 +37,7 @@ internal static class SyncStatusPresenter
                 ? $"[{Theme.Fail}]{(cluster.Name is { } gone ? $"{Markup.Escape(gone)}, which was deleted" : "its record cannot be read")}[/]"
                 : $"[{Theme.Accent}]{Markup.Escape(cluster.Name!)}[/] [{Theme.Muted}](skills, agents and memory keep to it)[/]");
         }
-        grid.AddRow($"[{Theme.Muted}]Hooks[/]", Hooks(status));
+        grid.AddRow($"[{Theme.Muted}]Hooks[/]", Hooks(status, ValueWidth()));
         foreach (var backup in status.Backups)
             grid.AddRow($"[{Theme.Muted}]{Name(backup.Kind)}[/]", Backup(backup));
         if (status.FailedSessions.Count > 0)
@@ -119,6 +119,9 @@ internal static class SyncStatusPresenter
             lastError = b.LastError,
             lastNoteAt = b.LastNoteAt,
             lastNote = b.LastNote,
+            synced = b.Here?.Items,
+            cameDown = b.Here?.CameDown,
+            lastPulledAt = b.Here?.LastPulledAt,
         })),
         ["failedSessions"] = Node(status.FailedSessions.Select(f => new { id = f.Key, harness = f.Harness, path = f.Path, failedAt = f.FailedAt })),
         ["pending"] = Node(new { bytes = status.PendingBytes, transcripts = status.PendingTranscripts }),
@@ -164,17 +167,28 @@ internal static class SyncStatusPresenter
         };
     }
 
-    private static string Hooks(SyncStatus status)
+    // The labels down the left, and the room the values have beside them: the label column and its padding of 2.
+    private static readonly string[] Labels =
+        ["Registry", "Sign-in", "Cluster", "Hooks", .. Enum.GetValues<CaptureKind>().Select(Name), "Retrying", "Pending", "Telemetry"];
+
+    private static int ValueWidth() => Math.Max(20, AnsiConsole.Profile.Width - Labels.Max(l => l.Length) - 2);
+
+    // A path is a line of its own, shortened from the start as a table's path column is (CellFit.Path), so a narrow terminal
+    // never breaks it mid-word ("/h ome/.claude", cli#326); the text around it still wraps at words.
+    private static string Hooks(SyncStatus status, int width)
     {
         if (status.Hooks.Count == 0)
             return $"[{Theme.Fail}]no harness found that takes capture hooks[/]";
         return string.Join("\n", status.Hooks.Select(h =>
             h.Error is not null ? $"{Markup.Escape(h.Harness)}: [{Theme.Fail}]settings unreadable[/] [{Theme.Muted}]({Markup.Escape(h.Error)})[/]"
             : !h.Installed && status.Token is { ReadOnly: true } ? $"{Markup.Escape(h.Harness)}: not installed [{Theme.Muted}](not needed with a read-only access token)[/]"
-            : h.Installed ? $"{Markup.Escape(h.Harness)}: [{Theme.Ok}]installed[/] [{Theme.Muted}]({Markup.Escape(h.SettingsPath)})[/]"
+            : h.Installed ? $"{Markup.Escape(h.Harness)}: [{Theme.Ok}]installed[/] in\n{PathLine(h.SettingsPath, width)}"
             : !status.HooksChosen ? $"{Markup.Escape(h.Harness)}: not installed [{Theme.Muted}](optional: `protostar install-hooks` backs up as you work)[/]"
-            : $"{Markup.Escape(h.Harness)}: [{Theme.Fail}]not installed[/] [{Theme.Muted}]({Markup.Escape(h.SettingsPath)})[/]"));
+            : $"{Markup.Escape(h.Harness)}: [{Theme.Fail}]not installed[/] in\n{PathLine(h.SettingsPath, width)}"));
     }
+
+    private static string PathLine(string path, int width) =>
+        "  " + CliTable.Shorten($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(path))}[/]", CellFit.Path, width - 2);
 
     // Hooks the user never took on, on a machine that could back up: not a problem, but worth saying where things stand.
     private static bool WithoutHooks(SyncStatus status) => !status.HooksChosen && status.Hooks.Any(h => !h.Installed);
@@ -193,12 +207,38 @@ internal static class SyncStatusPresenter
         // A note is news, not a problem: it sits under the row whether or not later backups failed.
         var note = backup.LastNoteAt is { } noted ? $"\n[{Theme.Muted}]Note from {When(noted)}:[/] {Markup.Escape(backup.LastNote!)}" : "";
         if (!backup.Failing)
-            return (backup.LastSuccessAt is { } ok ? $"[{Theme.Ok}]last backed up {When(ok)}[/]" : "no backup recorded yet") + note;
+            return Standing(backup) + note;
         var failures = SessionsPresenter.Count(backup.FailuresSinceSuccess, "failure");
         var since = backup.LastSuccessAt is { } last ? $"since the last backup {When(last)}" : "and no backup recorded";
         return $"[{Theme.Fail}]{failures}[/] {since}; newest {When(backup.LastFailureAt!.Value)}: " +
             (backup.LastReason == CaptureFailure.NoCluster ? "the cluster could not be used" : Markup.Escape(backup.LastError ?? backup.LastReason?.ToString() ?? "unknown error")) + note;
     }
+
+    // Where this kind stands with the registry, both ways (cli#326): what is here and came down, from the sync ledger, and
+    // what went up from here, from the capture records. Either alone reads as a contradiction right after the other.
+    private static string Standing(BackupStatus backup)
+    {
+        var parts = new List<string>();
+        if (backup.Here is { Items: > 0 } here)
+        {
+            parts.Add($"[{Theme.Ok}]{SessionsPresenter.Count(here.Items, Noun(backup.Kind))} in step with the registry[/]");
+            if (here.LastPulledAt is { } pulled)
+                parts.Add($"{here.CameDown} came down {When(pulled)}");
+        }
+
+        if (backup.LastSuccessAt is { } ok)
+            parts.Add(parts.Count == 0 ? $"[{Theme.Ok}]backed up from here {When(ok)}[/]" : $"backed up from here {When(ok)}");
+        if (parts.Count > 0)
+            return string.Join("; ", parts);
+        return backup.Here is null ? "nothing backed up from here yet" : "nothing here yet";
+    }
+
+    private static string Noun(CaptureKind kind) => kind switch
+    {
+        CaptureKind.Skills => "skill",
+        CaptureKind.Agents => "agent",
+        _ => "memory file",
+    };
 
     private static string When(DateTimeOffset at) => $"{SessionsPresenter.Ago(at)} [{Theme.Muted}]({at.ToLocalTime():yyyy-MM-dd HH:mm})[/]";
 

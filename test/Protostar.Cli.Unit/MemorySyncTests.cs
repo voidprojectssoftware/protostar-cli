@@ -2711,6 +2711,8 @@ public sealed class MemorySyncTests : IDisposable
 
         public void Place(Uri registry, string memoryFolder) => _standIns.Remove(memoryFolder);
 
+        public IReadOnlyList<MemoryLedgerEntry> All(Uri registry) => [.. _folders.Values.SelectMany(f => f.Values)];
+
         public IDisposable? TryLock(Uri registry, string memoryFolder) => new MemoryStream();
 
         /// <summary>Drops every recorded checkout, as a ledger written before cli#218 holds none for a pushed folder.</summary>

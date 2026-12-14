@@ -589,6 +589,8 @@ public sealed class MemoryBrowseTests : IDisposable
 
         public MemoryCheckout? Checkout(Uri registry, string memoryFolder) => null;
 
+        public IReadOnlyList<MemoryLedgerEntry> All(Uri registry) => [.. _folders.Values.SelectMany(f => f.Values)];
+
         /// <summary>The stand-in each memory folder was last pushed under.</summary>
         public Dictionary<string, Guid> StandIns { get; } = [];
 

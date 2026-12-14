@@ -367,7 +367,7 @@ internal sealed class SkillPullService : ISkillPullService
             return new SkillPullEntry(harness, remote.Name, SkillPullStatus.Failed, content.Version, path, ex.Message, project);
         }
 
-        _ledger.Record(registry, path, new SkillLedgerEntry(SkillFileReader.Hash(written), content.Version, remote.Name, remote.ProjectId));
+        _ledger.Record(registry, path, new SkillLedgerEntry(SkillFileReader.Hash(written), content.Version, remote.Name, remote.ProjectId, PulledAt: DateTimeOffset.UtcNow));
 
         var status = comparison.LocalPath is null ? SkillPullStatus.Installed : SkillPullStatus.Updated;
         var note = comparison.State switch
@@ -718,8 +718,10 @@ internal sealed class SkillPullService : ISkillPullService
         try
         {
             var hash = SkillFileReader.Hash(SkillFileReader.Read(path));
-            var entry = new SkillLedgerEntry(hash, remote.Version, remote.Name, remote.ProjectId);
-            if (_ledger.Get(registry, path) != entry)
+            // Already the registry's copy, so nothing came down now; when it came down earlier, that stays recorded.
+            var recorded = _ledger.Get(registry, path);
+            var entry = new SkillLedgerEntry(hash, remote.Version, remote.Name, remote.ProjectId, PulledAt: recorded?.ContentHash == hash ? recorded.PulledAt : null);
+            if (recorded != entry)
                 _ledger.Record(registry, path, entry);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
