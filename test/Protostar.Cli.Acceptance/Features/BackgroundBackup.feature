@@ -8,6 +8,7 @@ Feature: Sessions back up in the background while I work
     And a session transcript on disk
     When the Stop hook fires for the transcript
     Then the hook exits 0 within 10 seconds
+    And the hook says "backing up the session in the background"
     And a background push is connected to the registry after the hook has exited
     When the registry drops the connection
     Then the background push logs "the registry could not be reached"
@@ -18,6 +19,7 @@ Feature: Sessions back up in the background while I work
     And a session transcript on disk
     When the Stop hook fires for the transcript
     Then the hook exits 0 within 10 seconds
+    And the hook says "backing up the session in the background"
     And a background push is connected to the registry after the hook has exited
     When the registry drops the connection
     Then the background push logs "the registry could not be reached"
@@ -27,8 +29,29 @@ Feature: Sessions back up in the background while I work
     And a session transcript on disk
     When the Stop hook fires for the transcript
     Then the hook exits 0 within 10 seconds
+    And the hook says "backing up the session in the background"
     And a background push is connected to the registry after the hook has exited
     When the registry drops the connection
     Then the background push logs "the registry could not be reached"
     And protostar status --offline exits 1 and says "Session backups are failing: the registry could not be reached"
     And protostar status --offline --json reports the problem "sessionsFailing"
+
+  Scenario: SessionEnd backs up a changed setup in the background, and its failure goes to the log
+    Given I am signed in to a registry that accepts connections but never answers
+    And a Claude Code setup on disk
+    When the SessionEnd hook fires
+    Then the hook exits 0 within 10 seconds
+    And the hook says "backing up this machine's changed setup in the background"
+    And a background push is connected to the registry after the hook has exited
+    When the registry drops the connection
+    Then the background push logs "setup not backed up"
+    And protostar status --offline --json reports the problem "configurationFailing"
+
+  Scenario: SessionEnd sends nothing when the setup is as it was last backed up
+    Given I am signed in to a registry that accepts connections but never answers
+    And a Claude Code setup on disk
+    And the setup was last backed up as it is
+    When the SessionEnd hook fires
+    Then the hook exits 0 within 10 seconds
+    And the hook says "nothing to do"
+    And no connection reaches the registry

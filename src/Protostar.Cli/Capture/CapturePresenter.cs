@@ -1,5 +1,7 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Configurations;
+using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
@@ -91,12 +93,17 @@ internal static class CapturePresenter
         var prefix = $"protostar capture ({hookEvent})";
         if (result.Action == CaptureAction.Ignored)
             return $"{prefix}: nothing to do.";
-        if (result.Action == CaptureAction.SessionHandedOff)
-            return result.AgentsHandedOff > 0
-                ? $"{prefix}: backing up the session and {SessionsPresenter.Count(result.AgentsHandedOff, "changed agent")} in the background."
-                : $"{prefix}: backing up the session in the background.";
-        if (result.Action == CaptureAction.AgentsHandedOff)
-            return $"{prefix}: backing up {SessionsPresenter.Count(result.AgentsHandedOff, "changed agent")} in the background.";
+        if (result.Action is CaptureAction.SessionHandedOff or CaptureAction.ChangesHandedOff)
+        {
+            string[] parts =
+            [
+                .. result.Action == CaptureAction.SessionHandedOff ? ["the session"] : Array.Empty<string>(),
+                .. result.AgentsHandedOff > 0 ? [SessionsPresenter.Count(result.AgentsHandedOff, "changed agent")] : Array.Empty<string>(),
+                .. result.SetupHandedOff ? ["this machine's changed setup"] : Array.Empty<string>(),
+            ];
+            var what = parts.Length == 1 ? parts[0] : $"{string.Join(", ", parts[..^1])} and {parts[^1]}";
+            return $"{prefix}: backing up {what} in the background.";
+        }
         if (result.Action == CaptureAction.Failed && result.SkillName is null)
             return $"{prefix}: {result.Message}";
         if (result.Action == CaptureAction.Failed || result.Push is null)
@@ -255,6 +262,49 @@ internal static class CapturePresenter
             AgentPushStatus.Conflict or AgentPushStatus.Skipped => $"agent '{e.Agent.Name}' at {e.Agent.RelativePath} not backed up: {e.Outcome.Message}",
             _ => $"agent '{e.Agent.Name ?? e.Agent.RelativePath}' not backed up: {e.Outcome.Message}",
         }).TrimEnd('.'))) + "." + warning;
+    }
+
+    /// <summary>Writes the line for the background setup push a <c>SessionEnd</c> started, logs it when it failed, records it, and returns 0.</summary>
+    /// <remarks>A read-only access token is how this machine was meant to work, so it is neither logged nor recorded.</remarks>
+    public static int RenderBackgroundConfigPush(ConfigRun<ConfigPush> run, IHarnessCatalog catalog, TextWriter output, Action<string> log, Action<CaptureRecord> record)
+    {
+        var line = $"protostar configs push (background): {DescribeSetup(run, catalog)}";
+        output.WriteLine(line);
+        if (run.Failure == SessionSyncFailure.ReadOnlyToken)
+            return 0;
+
+        var registry = run.Registry?.GetLeftPart(UriPartial.Authority);
+        if (!run.Ok)
+        {
+            log($"{DateTimeOffset.UtcNow:O} {line}");
+            record(new CaptureRecord(DateTimeOffset.UtcNow, CaptureKind.Configuration, false, registry, 0,
+                Reason: run.Refusal is not null ? CaptureFailure.Refused : Reason(run.Failure), Error: ErrorText(line)));
+            return 0;
+        }
+
+        var push = run.Value!;
+        record(new CaptureRecord(DateTimeOffset.UtcNow, CaptureKind.Configuration, true, registry, push.Entries,
+            Note: push.Skipped.Count > 0 ? ErrorText(line) : null));
+        return 0;
+    }
+
+    // What the setup push did, or why it did not, in one sentence or two; never a value, only entry names and folders.
+    internal static string DescribeSetup(ConfigRun<ConfigPush> run, IHarnessCatalog catalog)
+    {
+        if (!run.Ok)
+        {
+            var why = run.Refusal is { Secrets: { Count: > 0 } secrets }
+                ? $"the registry found values it never stores, in {string.Join(", ", secrets.Select(x => $"{x.Key} ({x.Type})"))}. Move each into an environment variable the setting or script reads, or run `protostar update`."
+                : run.Refusal?.Title ?? SessionsPresenter.FailureMessage(run.Failure, run.Detail, run.Registry, catalog);
+            return $"setup not backed up: {why}";
+        }
+
+        var push = run.Value!;
+        var line = push is { Sent: true, Created: true }
+            ? $"backed up this machine's setup as version {push.Version}."
+            : $"this machine's setup is already backed up as version {push.Version}.";
+        return push.Skipped.Count == 0 ? line
+            : line + " Not backed up: the MCP servers of " + string.Join("; ", push.Skipped.Select(f => $"{f.Folder} ({string.Join(", ", f.Servers)}), because {f.Reason}")) + ".";
     }
 
     /// <summary>Writes the line for a background session push, logs it when it needs attention, and returns 0.</summary>

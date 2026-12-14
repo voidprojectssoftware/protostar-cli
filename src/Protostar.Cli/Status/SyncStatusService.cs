@@ -106,6 +106,9 @@ internal enum SyncProblem
     /// <summary>The newest agent backup failed.</summary>
     AgentsFailing,
 
+    /// <summary>The newest backup of this machine's setup failed.</summary>
+    ConfigurationFailing,
+
     /// <summary>The cluster this machine keeps to was deleted, or the record of it cannot be read, so skills, agents and memory do not sync.</summary>
     ClusterUnusable,
 
@@ -178,6 +181,7 @@ internal sealed record SyncStatus(
                     CaptureKind.Skills => SyncProblem.SkillsFailing,
                     CaptureKind.Sessions => SyncProblem.SessionsFailing,
                     CaptureKind.Agents => SyncProblem.AgentsFailing,
+                    CaptureKind.Configuration => SyncProblem.ConfigurationFailing,
                     _ => SyncProblem.MemoryFailing,
                 });
             }
@@ -278,9 +282,9 @@ internal sealed class SyncStatusService : ISyncStatusService
     }
 
     // Choosing a cluster, or going back to everything, changes what a backup covers: a failure from before may be of an item
-    // that no longer goes, and nothing would ever succeed to clear it. Sessions go whatever the cluster.
+    // that no longer goes, and nothing would ever succeed to clear it. Sessions and this machine's setup go whatever the cluster.
     private static bool Settled(CaptureRecord record, ClusterStanding? cluster) =>
-        !record.Ok && record.Kind != CaptureKind.Sessions && (cluster is null ? record.Reason == CaptureFailure.NoCluster : record.At < cluster.Since);
+        !record.Ok && record.Kind is not (CaptureKind.Sessions or CaptureKind.Configuration) && (cluster is null ? record.Reason == CaptureFailure.NoCluster : record.At < cluster.Since);
 
     private async Task<ClusterStanding?> ClusterAsync(Uri registry, bool ask, CancellationToken cancellationToken)
     {

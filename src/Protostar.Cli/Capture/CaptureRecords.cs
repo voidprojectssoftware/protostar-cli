@@ -19,6 +19,9 @@ internal enum CaptureKind
 
     /// <summary>Custom agents changed in a session (the push <c>SessionEnd</c> starts when one changed).</summary>
     Agents,
+
+    /// <summary>This machine's harness setup, as its snapshot (the push <c>SessionEnd</c> starts when it changed).</summary>
+    Configuration,
 }
 
 /// <summary>Why a background backup failed, for <c>protostar status</c> to say what to do.</summary>

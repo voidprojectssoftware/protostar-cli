@@ -190,13 +190,13 @@ With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
 (`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`,
 `unreadable` when the credentials file could not be read; `login`; `problem` saying why for `unreadable`; with an access token in use also `accessToken`, with `name`, `readOnly`, `expiresAt`, `problem` and `source`, `environment` for `PROTOSTAR_TOKEN` or `stored` for `auth login --token`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
-per `kind`: `skills`, `sessions`, `memory`, `agents`, with `failing`, `lastSuccessAt`,
+per `kind`: `skills`, `sessions`, `memory`, `agents`, `configuration` (the **Setup** row), with `failing`, `lastSuccessAt`,
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
 `transcripts`) and `problems`, the stable reasons for a non-zero exit:
 `notSignedIn`, `sessionRejected`, `registryUnreachable`, `noHarness`,
 `hooksMissing`, `skillsFailing`, `sessionsFailing`, `memoryFailing`, `agentsFailing`,
-`sessionsAwaitingRetry`, `clusterUnusable`, `signInUnreadable`. Names are camelCase and absent values are left out. An
+`configurationFailing`, `sessionsAwaitingRetry`, `clusterUnusable`, `signInUnreadable`. Names are camelCase and absent values are left out. An
 unusable registry URL prints `{"error":{"code":"invalid_registry","message":...}}`
 to standard error and exits `1`.
 
@@ -2334,7 +2334,13 @@ were never backed up but never failed are left to `protostar sessions push`.
 `SessionEnd` also compares your custom agents (personal ones, and the session
 folder's project's) with what was last backed up, without contacting the registry.
 When one changed, it starts a background `protostar agents push` for them; when none
-did, nothing more happens. Other hook events are acknowledged and ignored for now.
+did, nothing more happens. In the same way it compares this machine's Claude Code
+setup with the one last backed up (a fingerprint kept in `~/.protostar/config-ledger.json`
+by every `configs push` that reached the registry) and, only when it changed, starts a
+background `protostar configs push`. A cluster never filters it: the snapshot is this
+machine's own record, like its sessions. A folder the registry places in a project only
+later is not noticed by the hook; the next `configs push` sends it. Other hook events
+are acknowledged and ignored for now.
 
 The hook never blocks or fails your session: it gives up after 15 seconds,
 counted from when it starts reading the event from the harness, and always exits
@@ -2346,7 +2352,7 @@ backed up into a different project than it last synced in) are also appended to
 
 Each skill backup and each background push also appends one JSON line to
 `~/.protostar/capture-records.jsonl`, which [`status`](#protostar-status) reads:
-when it finished (`at`), the `kind` (`skills`, `sessions`, `memory`, `agents`), whether it
+when it finished (`at`), the `kind` (`skills`, `sessions`, `memory`, `agents`, `configuration`), whether it
 worked (`ok`), the `registry`, how many `items` it handled, the session `bytes`
 sent, and for a failure the `reason` (`notSignedIn`, `sessionExpired`,
 `registryUnreachable`, `refused`, `other`) and the `error` message. A skill backup

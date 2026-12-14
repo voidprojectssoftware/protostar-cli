@@ -31,7 +31,7 @@ registers four of them in your harness's `settings.json`:
 |---|---|---|
 | `PostToolUse` (matching the `Skill` tool) | Right after you use a skill | Backs the skill up if it changed. The harness says only the skill's name, so a global skill and the current project's skill of that name are both checked, each backed up as its own skill |
 | `Stop` | After each reply | Backs up the new part of the session, at most once every 30 seconds |
-| `SessionEnd` | When the session ends | Backs up the rest of the session |
+| `SessionEnd` | When the session ends | Backs up the rest of the session, and your custom agents and this machine's setup when they changed |
 | `SessionStart` | When a new harness session begins | Reserved for the upcoming suggestion / push-back loop (does nothing yet) |
 
 Every hook calls `protostar capture`. The hooks are designed to be invisible in

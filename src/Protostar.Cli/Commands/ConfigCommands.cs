@@ -1,7 +1,9 @@
 using System.ComponentModel;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Install;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -38,6 +40,10 @@ internal class ConfigTargetSettings : ConfigSettings
 }
 
 /// <summary><c>protostar configs push</c>: backs up this machine's Claude Code setup as its snapshot.</summary>
+/// <remarks>
+/// With the hidden <c>--from-hook</c> it is the background push the capture hook starts at <c>SessionEnd</c> when the setup
+/// changed (see <see cref="BackgroundPush"/>): detached, and writing to <c>capture.log</c> instead of the console.
+/// </remarks>
 internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Settings>
 {
     private readonly IConfigurationService _config;
@@ -50,11 +56,25 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
         [CommandOption("--harness-home <DIR>")]
         [Description("Read Claude Code's setup from this folder instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
+
+        [CommandOption("--from-hook", IsHidden = true)]
+        [Description("Run as the capture hook's background push: detached, output to capture.log.")]
+        public bool FromHook { get; init; }
     }
 
-    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        ConfigurationPresenter.RenderPushed(
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        if (settings.FromHook)
+        {
+            BackgroundPush.DetachFromTerminal();
+            LoadedProgram.LoadAll();
+            return CapturePresenter.RenderBackgroundConfigPush(
+                await _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation), _catalog, Console.Out, CaptureLog.Append, CaptureRecords.Append);
+        }
+
+        return ConfigurationPresenter.RenderPushed(
             await Waiting.ForAsync($"Backing up this machine's setup to {Waiting.Registry(settings.Registry)}", () => _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation)), _catalog);
+    }
 }
 
 /// <summary><c>protostar configs list</c>: every machine's snapshot, and the named configurations.</summary>

@@ -33,6 +33,13 @@ internal interface IConfigLedger
 
     /// <summary>Replaces the record under a key <see cref="InFolder"/> gave. Best effort, as <see cref="Record(Uri, string, string, ConfigLedgerSource)"/>.</summary>
     bool Record(string key, ConfigLedgerSource record);
+
+    /// <summary>The fingerprint of the setup in <paramref name="configDir"/> when it was last backed up to <paramref name="registry"/>; <c>null</c> when it never was.</summary>
+    /// <remarks>What the <c>SessionEnd</c> hook compares with, in process, to decide whether to start a backup (registry ADR 0004).</remarks>
+    string? Pushed(Uri registry, string configDir);
+
+    /// <summary>Records that the setup with <paramref name="fingerprint"/> is the registry's snapshot as version <paramref name="version"/>. Best effort, as <see cref="Record(Uri, string, string, ConfigLedgerSource)"/>.</summary>
+    void RecordPushed(Uri registry, string configDir, string fingerprint, int version);
 }
 
 /// <summary>One source's last apply.</summary>
@@ -40,11 +47,13 @@ internal interface IConfigLedger
 /// <param name="Version">The source's version applied.</param>
 /// <param name="AppliedAt">When.</param>
 /// <param name="Entries">Each entry this machine holds as the source had it, by key.</param>
+/// <param name="Fingerprint">Only in the record of this machine's own push: <see cref="IConfigLedger.Pushed"/>.</param>
 internal sealed record ConfigLedgerSource(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("version")] int Version,
     [property: JsonPropertyName("appliedAt")] DateTimeOffset AppliedAt,
-    [property: JsonPropertyName("entries")] IReadOnlyDictionary<string, ConfigLedgerEntry> Entries)
+    [property: JsonPropertyName("entries")] IReadOnlyDictionary<string, ConfigLedgerEntry> Entries,
+    [property: JsonPropertyName("fingerprint"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Fingerprint = null)
 {
     /// <summary>The values the source held back (names, never values), for <c>configs secrets</c>; empty in a ledger written before <c>configs secrets</c> existed, until the next pull.</summary>
     [JsonPropertyName("heldBack")]
@@ -113,7 +122,8 @@ internal sealed class ConfigLedger : IConfigLedger
     public IReadOnlyDictionary<string, ConfigLedgerSource> InFolder(string configDir)
     {
         var folder = $"|{Folder(configDir)}|";
-        return Load().Where(p => p.Key.Contains(folder, StringComparison.Ordinal)).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        // This machine's own push record is not a source applied here.
+        return Load().Where(p => p.Key.Contains(folder, StringComparison.Ordinal) && p.Value.Fingerprint is null).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
@@ -134,6 +144,16 @@ internal sealed class ConfigLedger : IConfigLedger
             return false;
         }
     }
+
+    /// <inheritdoc />
+    public string? Pushed(Uri registry, string configDir) => Get(registry, configDir, PushSource)?.Fingerprint;
+
+    /// <inheritdoc />
+    public void RecordPushed(Uri registry, string configDir, string fingerprint, int version) =>
+        Record(registry, configDir, PushSource, new ConfigLedgerSource("this machine", version, DateTimeOffset.UtcNow, new Dictionary<string, ConfigLedgerEntry>(), fingerprint));
+
+    // Beside the machine:ID records of what was applied, in the same file, so an older CLI reads the file as it did and skips it.
+    private const string PushSource = "push";
 
     // The registry, the harness folder written into, and the source, such as machine:ID.
     private static string Key(Uri registry, string configDir, string source) =>

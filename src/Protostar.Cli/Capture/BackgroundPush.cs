@@ -23,6 +23,10 @@ internal interface IBackgroundPush
     /// <param name="projectStart">The session's working directory, where its project's agents are found; <c>null</c> for personal agents only.</param>
     /// <exception cref="InvalidOperationException">The executable could not be located or started.</exception>
     void StartAgents(string? projectStart);
+
+    /// <summary>Starts a detached <c>protostar configs push --from-hook</c>, which backs up this machine's setup, and returns without waiting.</summary>
+    /// <exception cref="InvalidOperationException">The executable could not be located or started.</exception>
+    void StartConfiguration();
 }
 
 /// <summary>Production <see cref="IBackgroundPush"/>.</summary>
@@ -40,7 +44,7 @@ internal interface IBackgroundPush
 /// (<see cref="DetachFromTerminal"/>) so closing the terminal does not send it <c>SIGHUP</c>.
 /// </para>
 /// <para>
-/// The child runs <c>sessions push</c> or <c>agents push</c>, neither of which starts a process of its own, so a push never
+/// The child runs <c>sessions push</c>, <c>agents push</c> or <c>configs push</c>, none of which starts a process of its own, so a push never
 /// starts another.
 /// </para>
 /// </remarks>
@@ -53,6 +57,9 @@ internal sealed class BackgroundPush : IBackgroundPush
     /// <inheritdoc />
     public void StartAgents(string? projectStart) =>
         Launch(AgentsStartInfo(Executable(), projectStart is null ? null : Path.GetFullPath(projectStart), OperatingSystem.IsWindows()));
+
+    /// <inheritdoc />
+    public void StartConfiguration() => Launch(ConfigurationStartInfo(Executable(), OperatingSystem.IsWindows()));
 
     private static string Executable() => Environment.ProcessPath ?? throw new InvalidOperationException("Could not locate the protostar executable.");
 
@@ -101,6 +108,16 @@ internal sealed class BackgroundPush : IBackgroundPush
             startInfo.ArgumentList.Add(projectStart);
         }
 
+        return startInfo;
+    }
+
+    /// <summary>How the setup push child is started: <c>configs push --from-hook</c>.</summary>
+    internal static ProcessStartInfo ConfigurationStartInfo(string exe, bool windows)
+    {
+        var startInfo = Detached(exe, windows);
+        startInfo.ArgumentList.Add("configs");
+        startInfo.ArgumentList.Add("push");
+        startInfo.ArgumentList.Add("--from-hook");
         return startInfo;
     }
 

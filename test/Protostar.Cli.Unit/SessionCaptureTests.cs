@@ -24,7 +24,7 @@ public sealed class SessionCaptureTests : IDisposable
     public async Task Stop_hands_the_named_transcript_to_a_throttled_background_push()
     {
         var background = new FakeBackground();
-        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice());
+        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), SessionCaptureTests.FakeConfiguration.Of());
 
         var result = await sut.HandleAsync("Stop", Payload("Stop"), CancellationToken.None);
 
@@ -37,7 +37,7 @@ public sealed class SessionCaptureTests : IDisposable
     public async Task SessionEnd_hands_off_without_a_throttle()
     {
         var background = new FakeBackground();
-        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice());
+        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), SessionCaptureTests.FakeConfiguration.Of());
 
         await sut.HandleAsync("SessionEnd", Payload("SessionEnd"), CancellationToken.None);
 
@@ -48,7 +48,7 @@ public sealed class SessionCaptureTests : IDisposable
     public async Task A_payload_without_a_transcript_is_ignored()
     {
         var background = new FakeBackground();
-        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice());
+        var sut = new CaptureService(new NoSkills(), background, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), SessionCaptureTests.FakeConfiguration.Of());
 
         var result = await sut.HandleAsync("Stop", """{"session_id":"s"}""", CancellationToken.None);
 
@@ -59,7 +59,7 @@ public sealed class SessionCaptureTests : IDisposable
     [Fact]
     public async Task A_push_that_cannot_start_is_logged_and_the_hook_still_exits_0()
     {
-        var sut = new CaptureService(new NoSkills(), new FakeBackground { Failure = new System.ComponentModel.Win32Exception("no such file") }, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice());
+        var sut = new CaptureService(new NoSkills(), new FakeBackground { Failure = new System.ComponentModel.Win32Exception("no such file") }, new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), SessionCaptureTests.FakeConfiguration.Of());
         var logged = new List<string>();
 
         var result = await sut.HandleAsync("SessionEnd", Payload("SessionEnd"), CancellationToken.None);
@@ -195,6 +195,42 @@ public sealed class SessionCaptureTests : IDisposable
             if (Failure is not null)
                 throw Failure;
             AgentsStarted.Add(projectStart);
+        }
+
+        public int ConfigurationStarted { get; private set; }
+
+        public void StartConfiguration()
+        {
+            if (Failure is not null)
+                throw Failure;
+            ConfigurationStarted++;
+        }
+    }
+
+    /// <summary>A setup that changed or did not, as <see cref="Of"/> was told; the hook uses nothing else of the service.</summary>
+    /// <remarks>A proxy, so the service's other members, which grow with every config story, need no stubs here.</remarks>
+    public class FakeConfiguration : System.Reflection.DispatchProxy
+    {
+        private bool _changed;
+        private Exception? _failure;
+
+        public int Asked { get; private set; }
+
+        internal static Protostar.Cli.Configurations.IConfigurationService Of(bool changed = false, Exception? failure = null)
+        {
+            var fake = System.Reflection.DispatchProxy.Create<Protostar.Cli.Configurations.IConfigurationService, FakeConfiguration>();
+            var state = (FakeConfiguration)(object)fake;
+            state._changed = changed;
+            state._failure = failure;
+            return fake;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name != nameof(Protostar.Cli.Configurations.IConfigurationService.Changed))
+                throw new NotSupportedException(targetMethod?.Name);
+            Asked++;
+            return _failure is null ? _changed : throw _failure;
         }
     }
 
