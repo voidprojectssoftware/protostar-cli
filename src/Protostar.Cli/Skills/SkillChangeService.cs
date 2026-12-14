@@ -297,8 +297,8 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     {
         var authority = registry.GetLeftPart(UriPartial.Authority);
         var message = request.ProjectStart is null
-            ? $"There is no global skill named '{request.Name}' in {authority}."
-            : $"There is no skill named '{request.Name}' in this folder's project or among global skills in {authority}.";
+            ? $"There is no personal skill named '{request.Name}' in {authority}."
+            : $"There is no skill named '{request.Name}' in this folder's project or among personal skills in {authority}.";
         var elsewhere = named.Where(s => s.ProjectId is not null).Select(s => s.ProjectName ?? s.ProjectId.ToString()).ToList();
         if (elsewhere.Count > 0)
             message += $" It is a project skill of {string.Join(", ", elsewhere)}: run this from a checkout of that project, or pass --project <DIR>.";

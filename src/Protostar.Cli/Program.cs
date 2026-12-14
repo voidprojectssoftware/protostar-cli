@@ -183,7 +183,11 @@ app.Configure(config =>
         new("PROTOSTAR_HARNESS_ROOT", "Any harness's config folder, before CLAUDE_CONFIG_DIR."),
         new("PROTOSTAR_CLAUDE", "The claude command to run, when not the first on PATH."),
         new("NO_COLOR", "Set to any value for output without colour."),
-    ]));
+    ])
+    {
+        Tagline = CliInfo.Tagline,
+        StartHere = "protostar setup",
+    });
 
     // Every option belongs to a subcommand; one typed before it (`skills --global-only push`) is refused with the
     // command line that puts it after, and one the command does not declare (`skills pull --forse`) is refused with
@@ -199,7 +203,7 @@ app.Configure(config =>
     });
 
     config.AddCommand<SetupCommand>(Named("setup"))
-        .WithDescription("Set up this machine in one step: sign in, install hooks, push and pull skills, agents and memory, register the MCP server with Claude Code, and back up sessions. Safe to run again.");
+        .WithDescription("Set up this machine in one step: sign in, install hooks, sync skills, agents and memory, register the MCP server and back up sessions. Safe to run again.");
     config.AddCommand<SyncCommand>(Named("sync"))
         .WithDescription("Bring this machine level with your others: push, then pull, skills, agents and memory (personal, and this folder's project's), with one summary. Exits 1 when anything failed or needs a decision.");
     config.AddCommand<SyncStatusCommand>(Named("status"))
@@ -214,7 +218,7 @@ app.Configure(config =>
     config.AddCommand<UninstallCommand>(Named("uninstall"))
         .WithDescription("Remove an installed protostar binary.");
     config.AddCommand<InstallHooksCommand>(Named("install-hooks"))
-        .WithDescription("Detect supported harnesses and install protostar capture hooks idempotently.");
+        .WithDescription("Install the capture hooks that back up your work as you go. Safe to run again.");
     config.AddCommand<CaptureCommand>(Named("capture"))
         .WithDescription("Capture a harness hook event (invoked by installed hooks).")
         .IsHidden();
@@ -407,7 +411,7 @@ app.Configure(config =>
 
     config.AddBranch(Named("auth"), auth =>
     {
-        auth.SetDescription("Authenticate to the protostar registry.");
+        auth.SetDescription("Sign in to the registry, sign out, and manage access tokens.");
         auth.AddCommand<LoginCommand>("login")
             .WithDescription("Sign in to the registry via your browser, or with an access token on a machine without one, and store the session.");
         auth.AddCommand<LogoutCommand>("logout")

@@ -43,7 +43,7 @@ internal sealed class SkillsPushCommand : AsyncCommand<SkillsPushCommand.Setting
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
-        [Description("Back up only global skills; skip the project scope.")]
+        [Description("Back up only personal skills; skip project skills.")]
         public bool GlobalOnly { get; init; }
 
         [CommandOption("--registry <URL>")]

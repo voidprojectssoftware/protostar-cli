@@ -50,7 +50,7 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
-        [Description("Only personal (global) skills; leave project skills out.")]
+        [Description("Only personal skills; leave project skills out.")]
         public bool PersonalOnly { get; init; }
 
         [CommandOption("--local")]

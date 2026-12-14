@@ -44,11 +44,15 @@ internal static class SkillsPresenter
                 ? $"[{Theme.Muted}](no description)[/]"
                 : Markup.Escape(skill.Description);
             table.AddRow(
-                Markup.Escape(skill.Scope.ToString().ToLowerInvariant()),
+                ScopeWord(skill.Scope),
                 Markup.Escape(skill.Name),
                 description);
         }
         table.Write();
         return 0;
     }
+
+    /// <summary>A scope as messages and tables say it: "personal" (the harness's own skills folder) or "project".</summary>
+    /// <remarks><c>--json</c> keeps "global", which scripts read.</remarks>
+    internal static string ScopeWord(SkillScope scope) => scope == SkillScope.Global ? "personal" : "project";
 }

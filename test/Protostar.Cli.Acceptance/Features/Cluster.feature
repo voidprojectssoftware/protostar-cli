@@ -19,7 +19,7 @@ Feature: Grouping skills, agents and projects into clusters
   Scenario: Showing a cluster needs a sign-in
     When I run protostar with "clusters show laptop --registry https://unused.invalid"
     Then the exit code is 1
-    And the output contains "Not logged in"
+    And the output contains "Not signed in"
 
   Scenario: An item needs a name after its kind
     When I run protostar with "clusters add laptop skill:"

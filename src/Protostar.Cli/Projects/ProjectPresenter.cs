@@ -47,8 +47,8 @@ internal static class ProjectPresenter
         if (result.Projects is not { } projects)
         {
             if (json)
-                return SessionsJson.Error(Code(result.Failure), Problem(result.Failure, result.Detail, result.Registry));
-            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
+                return SessionsJson.Error(Code(result.Failure), Sentence(Problem(result.Failure, result.Detail, result.Registry)));
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Sentence(Problem(result.Failure, result.Detail, result.Registry)))}[/]");
             return 1;
         }
 
@@ -79,7 +79,7 @@ internal static class ProjectPresenter
     {
         if (result.Rename is not { } rename)
         {
-            var problem = Problem(result.Failure, result.Detail, result.Registry);
+            var problem = Sentence(Problem(result.Failure, result.Detail, result.Registry));
             if (json)
                 return SessionsJson.Error(Code(result.Failure), problem);
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(problem)}[/]");
@@ -108,7 +108,7 @@ internal static class ProjectPresenter
     {
         if (result.Change is not { } change)
         {
-            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Sentence(Problem(result.Failure, result.Detail, result.Registry)))}[/]");
             return 1;
         }
 
@@ -298,12 +298,15 @@ internal static class ProjectPresenter
         _ => SessionsJson.RegistryUnreachable,
     };
 
+    // A problem printed on its own line starts with a capital; Problem's text is written to follow "could not be checked: ".
+    private static string Sentence(string problem) => problem.Length == 0 ? problem : char.ToUpperInvariant(problem[0]) + problem[1..];
+
     private static string Problem(ProjectFailure failure, string? detail, Uri? registry)
     {
         var authority = registry?.GetLeftPart(UriPartial.Authority) ?? "";
         return failure switch
         {
-            ProjectFailure.NotLoggedIn => $"not logged in to {authority}. Run `protostar auth login` first.",
+            ProjectFailure.NotLoggedIn => $"not signed in to {authority}. Run `protostar setup` to sign in and set this machine up.",
             ProjectFailure.SessionExpired => detail ?? $"your session for {authority} has expired. Run `protostar auth login` again.",
             ProjectFailure.InvalidRegistry => detail ?? "invalid registry URL.",
             ProjectFailure.ReadOnlyToken => Auth.AccessTokenPresenter.ReadOnlyChange,

@@ -151,10 +151,10 @@ internal static class CapturePresenter
         return push.Warning is { } warning ? $"{line} {warning}" : line;
     }
 
-    // "global backed up as v2", "project (github.com/acme/a) unchanged", or why one was not backed up.
+    // "personal backed up as v2", "project (github.com/acme/a) unchanged", or why one was not backed up.
     private static string DescribeScoped(SkillPushEntry entry)
     {
-        var scope = entry.Outcome.ProjectName is { } project ? $"project ({project})" : entry.Skill.Scope.ToString().ToLowerInvariant();
+        var scope = entry.Outcome.ProjectName is { } project ? $"project ({project})" : SkillsPresenter.ScopeWord(entry.Skill.Scope);
         return entry.Outcome.Status switch
         {
             SkillPushStatus.Created when entry.Outcome.LeftProject is not null =>

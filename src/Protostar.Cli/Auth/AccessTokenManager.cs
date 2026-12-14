@@ -90,7 +90,7 @@ internal sealed class AccessTokenManager : IAccessTokenManager
         switch (lookup.State)
         {
             case SessionState.None:
-                return Fail("not_signed_in", $"Not logged in to {authority}. Run `protostar auth login` first.");
+                return Fail("not_signed_in", SignInPresenter.NotSignedIn(authority));
             case SessionState.Expired:
                 return Fail("session_expired", $"Your session for {authority} has expired. Run `protostar auth login` again.");
             case SessionState.RegistryUnreachable:

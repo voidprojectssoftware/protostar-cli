@@ -145,7 +145,7 @@ public sealed class CaptureServiceTests
 
         var line = CapturePresenter.Describe("PostToolUse", new CaptureResult(CaptureAction.SkillBackedUp, "deploy", push, null));
 
-        Assert.Equal("protostar capture (PostToolUse): skill 'deploy': global unchanged; project (github.com/acme/a) backed up as v2.", line);
+        Assert.Equal("protostar capture (PostToolUse): skill 'deploy': personal unchanged; project (github.com/acme/a) backed up as v2.", line);
     }
 
     [Fact]

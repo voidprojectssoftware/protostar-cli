@@ -55,7 +55,7 @@ internal sealed class LogoutCommand : Command<LogoutCommand.Settings>
 
         if (stored is null)
         {
-            AnsiConsole.MarkupLine($"Not logged in to [{Theme.Muted}]{Markup.Escape(authority)}[/].");
+            AnsiConsole.MarkupLine($"Not signed in to [{Theme.Muted}]{Markup.Escape(authority)}[/].");
             return 0;
         }
 

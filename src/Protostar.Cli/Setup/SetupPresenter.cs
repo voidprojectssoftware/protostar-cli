@@ -104,12 +104,10 @@ internal static class SetupPresenter
         string[] after = [.. Untracked(result), NowAndLeft(result)];
         if (failed + skipped + decisions == 0)
         {
-            return (true,
-            [
-                $"{Theme.Done}[{Theme.Ok}]This machine is {(result.NothingChanged ? "already " : "")}set up.[/]",
-                result.NothingChanged ? "Nothing changed." : "Running `protostar setup` again changes nothing.",
-                .. after,
-            ]);
+            // A milestone when this run set something up: the one next step, then, last as always, what is here now and what was left.
+            if (!result.NothingChanged)
+                return (true, Theme.Milestone("This machine is set up.", [NextStep(result), .. after]));
+            return (true, [$"{Theme.Done}[{Theme.Ok}]This machine is already set up.[/]", "Nothing changed.", .. after]);
         }
 
         if (failed == 0 && result.NoHarness)
@@ -122,6 +120,14 @@ internal static class SetupPresenter
             : $"{Theme.Decision}[{Theme.Warn}]Set up, but {needDecision}.[/] The {where} above {says} how to settle {(decisions == 1 ? "it" : "each one")}.",
             .. after,
         ]);
+    }
+
+    // What to do next on a machine just set up: work, since the hooks back it up, and sync to bring in other machines' changes.
+    private static string NextStep(SetupResult result)
+    {
+        var sync = $"[{Theme.Accent}]`protostar sync`[/] brings in what your other machines add.";
+        var backsUp = !result.Steps.Any(s => s.NoHooks || s.Skip == SetupSkip.ReadOnlyToken || (s.SignIn?.Token ?? s.SessionCheck?.Token) is { ReadOnly: true });
+        return backsUp ? $"The hooks back up your work from here. {sync}" : sync;
     }
 
     // Project skills and agents this run wrote into a checkout are new files there, which git lists as untracked. Said once.

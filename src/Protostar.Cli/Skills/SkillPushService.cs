@@ -725,7 +725,7 @@ internal sealed class SkillPushService : ISkillPushService
         if (names.Count != 1)
             return "--as pushes one skill under a new name: name exactly one skill.";
         if (selected.Count != 1)
-            return $"'{names[0]}' matches {selected.Count} local skills (a global and a project skill, or several harnesses). Narrow it with --global-only, --harness or --project.";
+            return $"'{names[0]}' matches {selected.Count} local skills (a personal and a project skill, or several harnesses). Narrow it with --personal-only, --harness or --project.";
         if (string.IsNullOrWhiteSpace(newName) || newName.IndexOfAny(['/', '\\']) >= 0)
             return $"'{newName}' cannot name a skill: it must not be blank or contain '/' or '\\'.";
         if (string.Equals(newName, selected[0].Name, StringComparison.Ordinal))
@@ -791,7 +791,7 @@ internal sealed class SkillPushService : ISkillPushService
     // What answers to newName in the registry's scope: a skill, or a removed one whose copies may still be about. Null when free.
     private static string? RegistryHolder(string newName, RegistryNames names)
     {
-        var where = names.ProjectId is null ? "global skill" : "skill in this project";
+        var where = names.ProjectId is null ? "personal skill" : "skill in this project";
         if (names.Skills.FirstOrDefault(s => string.Equals(s.Name, newName, StringComparison.OrdinalIgnoreCase)) is { } live)
             return $"the registry already has a {where} named '{live.Name}'";
         if (names.Removed.FirstOrDefault(r => string.Equals(r.Name, newName, StringComparison.OrdinalIgnoreCase)) is { } removed)
@@ -819,7 +819,7 @@ internal sealed class SkillPushService : ISkillPushService
             b.ProjectRoot is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(b.ProjectRoot)),
             StringComparison.Ordinal));
 
-    private static string Describe(SkillScope scope) => scope.ToString().ToLowerInvariant();
+    private static string Describe(SkillScope scope) => SkillsPresenter.ScopeWord(scope);
 
     // The registry's names in one scope (a project, or global when ProjectId is null), or the failure that stops the run.
     private sealed record RegistryNames(Guid? ProjectId, IReadOnlyList<RegistrySkill> Skills, IReadOnlyList<RegistryRemovedSkill> Removed, SkillPushRunResult? Failure);
@@ -883,7 +883,7 @@ internal sealed class SkillPushService : ISkillPushService
     // being backed up.
     private static SkillPushOutcome CompareWithFirst(DiscoveredSkill first, string? firstHash, string? hash)
     {
-        var where = $"the {first.Scope.ToString().ToLowerInvariant()} skill at {first.Path}";
+        var where = $"the {SkillsPresenter.ScopeWord(first.Scope)} skill at {first.Path}";
         if (firstHash is not null && firstHash == hash)
             return new SkillPushOutcome(SkillPushStatus.Skipped, null, $"Identical to {where}.");
 
@@ -891,7 +891,7 @@ internal sealed class SkillPushService : ISkillPushService
             ? $"Could not compare it with {where}, which has the same name."
             : $"Differs from {where}, which has the same name.";
         return new SkillPushOutcome(SkillPushStatus.Conflict, null,
-            $"{why} The registry holds one {first.Scope.ToString().ToLowerInvariant()} skill per name, so this copy was not backed up.");
+            $"{why} The registry holds one {SkillsPresenter.ScopeWord(first.Scope)} skill per name, so this copy was not backed up.");
     }
 
     // Skill names compare ignoring case, as the harness's folders do on some file systems.

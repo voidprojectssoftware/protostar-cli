@@ -19,4 +19,4 @@ Feature: Renaming and deleting custom agents in the registry
   Scenario: Deleting needs a sign-in
     When I run protostar with "agents delete migrator --yes --personal-only --registry https://unused.invalid"
     Then the exit code is 1
-    And the output contains "Not logged in"
+    And the output contains "Not signed in"

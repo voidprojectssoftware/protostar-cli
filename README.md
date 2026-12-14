@@ -40,9 +40,11 @@ Restart your shell, then:
 ```console
 $ protostar
 protostar v0.1.0
-Live, continuous refinement of agent skills.
+Back up and sync your Claude Code skills, agents,
+memory, sessions and settings across machines.
 
-Run protostar --help to see available commands.
+Start here: `protostar setup`
+It signs you in and sets this machine up.
 
 $ protostar --version
 0.1.0
@@ -98,7 +100,7 @@ Opening your browser to sign in. Complete the sign-in there, then return here.
 Signed in to https://registry.example as alice.
 
 $ protostar auth status
-Logged in to https://registry.example as alice.
+Signed in to https://registry.example as alice.
 
 $ protostar auth logout
 Signed out of https://registry.example.

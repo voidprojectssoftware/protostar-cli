@@ -42,7 +42,7 @@ internal sealed class SkillsPullCommand : AsyncCommand<SkillsPullCommand.Setting
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
-        [Description("Only pull global skills; leave project skills alone.")]
+        [Description("Only pull personal skills; leave project skills alone.")]
         public bool GlobalOnly { get; init; }
 
         [CommandOption("--registry <URL>")]

@@ -743,6 +743,32 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
+    public async Task A_setup_that_changed_something_closes_with_the_milestone_and_one_next_step()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+
+        var result = await Run(yes: true);
+        var lines = SetupPresenter.Closing(result).Lines.Select(Spectre.Console.Markup.Remove).ToList();
+
+        Assert.False(result.NothingChanged);
+        Assert.Equal("This machine is set up.", lines[0]);
+        Assert.Equal("  The hooks back up your work from here. `protostar sync` brings in what your other machines add.", lines[1]);
+        Assert.StartsWith("  On this machine now:", lines[^1]);
+        Assert.DoesNotContain(lines, l => l.Contains("again changes nothing"));
+    }
+
+    [Fact]
+    public async Task With_a_read_only_token_the_next_step_does_not_promise_the_hooks_back_anything_up()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _signIn.Token = new AccessTokenInfo { Name = "viewer", ReadOnly = true };
+
+        var lines = SetupPresenter.Closing(await Run(yes: true)).Lines.Select(Spectre.Console.Markup.Remove).ToList();
+
+        Assert.Equal("  `protostar sync` brings in what your other machines add.", lines[1]);
+    }
+
+    [Fact]
     public async Task Setup_with_a_read_only_access_token_and_no_sessions_does_not_promise_a_backup()
     {
         _signIn.Verification = SessionVerification.Verified;
@@ -816,6 +842,37 @@ public sealed class SetupServiceTests
         Assert.Equal(["/src/demo-app", "/src/demo-app"], _memory.PushRequests.Select(r => r.Start));
         Assert.Equal(["/src/demo-app", "/src/demo-app"], _memory.Requests.Select(r => r.Start));
         Assert.All(_memory.Requests, r => Assert.Empty(r.Scan));
+    }
+
+    [Fact]
+    public async Task A_sync_that_brought_skills_down_closes_with_the_milestone_and_one_next_step()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _push.Status = SkillPushStatus.Unchanged;
+        _skills.Status = SkillPullStatus.Installed;
+        _agentPull.Status = AgentPullStatus.UpToDate;
+        _memory.Written = 0;
+
+        var lines = SyncPresenter.Summary(await Sync()).Select(Spectre.Console.Markup.Remove).ToList();
+
+        Assert.Equal(2, lines.Count);
+        Assert.Matches(@"^This machine is level with the registry: 1 skill came down\.$", lines[0]);
+        Assert.Equal("  New Claude Code sessions here pick it up.", lines[1]);
+    }
+
+    [Fact]
+    public async Task A_sync_that_backed_something_up_says_where_it_goes_next()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _push.Status = SkillPushStatus.Created;
+        _skills.Status = SkillPullStatus.UpToDate;
+        _agentPull.Status = AgentPullStatus.UpToDate;
+        _memory.Written = 0;
+
+        var lines = SyncPresenter.Summary(await Sync()).Select(Spectre.Console.Markup.Remove).ToList();
+
+        Assert.Contains("went up", lines[0]);
+        Assert.Equal("  Your other machines get it with `protostar sync`.", lines[^1]);
     }
 
     [Fact]

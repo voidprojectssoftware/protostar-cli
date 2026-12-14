@@ -1,3 +1,4 @@
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Spectre.Console;
@@ -87,7 +88,7 @@ internal static class SkillPullPresenter
         if (showHarness)
             table.Column("Harness", drop: 1);
         if (showProject)
-            table.Column("Project", CellFit.Path, drop: 3);
+            table.Column("Scope", CellFit.Path, drop: 3);
         table.Column("Name").Column("Registry").Column("This machine").Column("Description", CellFit.Text, drop: 2, max: 60);
         foreach (var skill in result.Skills)
         {
@@ -95,7 +96,7 @@ internal static class SkillPullPresenter
             if (showHarness)
                 cells.Add(Markup.Escape(skill.Harness.Id));
             if (showProject)
-                cells.Add(Project(skill.Project));
+                cells.Add(Scope(skill.Project));
             cells.Add(Markup.Escape(skill.Name));
             cells.Add(skill.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             var (state, note) = Parts(skill, result.Version);
@@ -156,7 +157,7 @@ internal static class SkillPullPresenter
         if (showHarness)
             table.Column("Harness", drop: 1);
         if (showProject)
-            table.Column("Project", CellFit.Path, drop: 3);
+            table.Column("Scope", CellFit.Path, drop: 3);
         table.Column("Name").Column("Result").Column("Path", CellFit.Path, drop: 2, min: 16);
         foreach (var entry in result.Entries)
         {
@@ -164,7 +165,7 @@ internal static class SkillPullPresenter
             if (showHarness)
                 cells.Add(Markup.Escape(entry.Harness.Id));
             if (showProject)
-                cells.Add(Project(entry.Project));
+                cells.Add(Scope(entry.Project));
             cells.Add(Markup.Escape(entry.Name));
             cells.Add(entry.Message is { } message ? Outcome(entry) + table.Note(Markup.Escape(message)) : Outcome(entry));
             cells.Add($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(entry.Path))}[/]");
@@ -173,6 +174,21 @@ internal static class SkillPullPresenter
         table.Write();
 
         int Of(SkillPullStatus status) => result.Entries.Count(e => e.Status == status && !e.Dismissed);
+        var came = Of(SkillPullStatus.Installed) + Of(SkillPullStatus.Updated) + Of(SkillPullStatus.FollowedRename);
+        var quiet = Of(SkillPullStatus.UpToDate) + Of(SkillPullStatus.OtherProject) + result.Entries.Count(e => e.Dismissed);
+        if (came > 0 && came + quiet == result.Entries.Count && result.Warning is null)
+        {
+            // Everything that moved, moved: the milestone replaces the counts line.
+            var already = Theme.Counts(
+                (Of(SkillPullStatus.UpToDate), "already here", null),
+                (Of(SkillPullStatus.OtherProject), "left for other projects' checkouts", null),
+                (result.Entries.Count(e => e.Dismissed), "dismissed", null));
+            Array.ForEach(Theme.Milestone(
+                $"{(came == 1 ? "1 skill" : $"{came} skills")} came down from [{Theme.Muted}]{Markup.Escape(authority)}[/]{(already is null ? "" : $"; {already}")}.",
+                $"New Claude Code sessions here pick {(came == 1 ? "it" : "them")} up."), Theme.Line);
+            return 0;
+        }
+
         AnsiConsole.MarkupLine($"From [{Theme.Muted}]{Markup.Escape(authority)}[/]: " + Theme.Counts(
             (Of(SkillPullStatus.Installed), "installed", null),
             (Of(SkillPullStatus.Updated), "updated", null),
@@ -244,7 +260,8 @@ internal static class SkillPullPresenter
         _ => $"[{Theme.Muted}]only here (not backed up)[/]",
     };
 
-    private static string Project(string? project) => project is null ? $"[{Theme.Muted}]global[/]" : Markup.Escape(project);
+    // As agents say it: "personal", or "project (name)".
+    private static string Scope(string? project) => project is null ? "personal" : $"project ({Markup.Escape(project)})";
 
     internal static string Describe(SkillPullEntry entry) =>
         entry.Status is SkillPullStatus.Conflict or SkillPullStatus.OtherProject or SkillPullStatus.FollowedRename or SkillPullStatus.RemovedInRegistry or SkillPullStatus.OffDefaultBranch
@@ -294,7 +311,7 @@ internal static class SkillPullPresenter
             SkillPullRunFailure.UnknownHarness => $"Unknown harness '{detail}'. Known: {catalog.KnownIds}",
             SkillPullRunFailure.Unsupported => $"Harness '{detail}' does not support skills.",
             SkillPullRunFailure.NoHarness => "No harness that supports skills was found on this machine.",
-            SkillPullRunFailure.NotLoggedIn => $"Not logged in to {authority}. Run `protostar auth login` first.",
+            SkillPullRunFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             SkillPullRunFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             SkillPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             SkillPullRunFailure.Incompatible => detail,

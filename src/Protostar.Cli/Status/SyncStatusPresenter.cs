@@ -199,7 +199,7 @@ internal static class SyncStatusPresenter
 
     private static string Advice(SyncProblem problem, SyncStatus status) => problem switch
     {
-        SyncProblem.NotSignedIn => $"Not signed in to {status.Registry.GetLeftPart(UriPartial.Authority)}, so nothing backs up. Run `protostar auth login`.",
+        SyncProblem.NotSignedIn => $"Not signed in to {status.Registry.GetLeftPart(UriPartial.Authority)}, so nothing backs up. Run `protostar setup` to sign in and set this machine up.",
         SyncProblem.SessionRejected when status.FromEnvironment => status.TokenProblem ?? $"The access token in {AuthConstants.TokenEnvVar} does not work.",
         SyncProblem.SessionRejected when status.IsAccessToken => status.TokenProblem ?? "The access token this machine signed in with does not work.",
         SyncProblem.SessionRejected => "The registry refused the stored sign-in. Run `protostar auth login`.",

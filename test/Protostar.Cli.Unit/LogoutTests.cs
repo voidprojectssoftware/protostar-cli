@@ -72,7 +72,7 @@ public sealed class LogoutTests : IDisposable
         var (exit, output) = Logout(store);
 
         Assert.Equal(0, exit);
-        Assert.Contains("Not logged in", output);
+        Assert.Contains("Not signed in", output);
         Assert.Equal(0, store.Deletes);
     }
 
@@ -89,7 +89,7 @@ public sealed class LogoutTests : IDisposable
         Assert.Contains("Not signed out", output);
         Assert.Contains(ProtostarPaths.CredentialsFile(), output);
         Assert.Contains("held by another process", output);
-        Assert.DoesNotContain("Not logged in", output);
+        Assert.DoesNotContain("Not signed in", output);
         Assert.Equal(before, File.ReadAllText(ProtostarPaths.CredentialsFile()));
     }
 

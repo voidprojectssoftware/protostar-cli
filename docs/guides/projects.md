@@ -48,7 +48,7 @@ default branch. In a feature-branch checkout or worktree, or on a detached HEAD,
 capture hook leave them alone: nothing is uploaded, nothing in the working tree is
 written, and nothing waits for a decision. Each command lists them with a line such
 as `not synced here: On branch feature/x; project skills sync only from main`, and
-the hook writes the same line to `~/.protostar/capture.log`. Your global skills and
+the hook writes the same line to `~/.protostar/capture.log`. Your personal skills and
 personal agents sync from anywhere.
 
 The default branch is the one `origin/HEAD` points at. Without it, it is `main` or
