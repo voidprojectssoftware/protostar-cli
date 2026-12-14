@@ -7,7 +7,7 @@ Feature: Browse memory across projects
     Given a memory file "dns.md" in the harness that no transcript accounts for
     When I run protostar with "memory list --json --harness-home {harnessHome} --registry https://not-signed-in.invalid"
     Then the exit code is 1
-    And standard output is a JSON array naming the skipped memory folder
+    And standard output is a JSON array listing "dns.md" under its memory folder's name
     And standard error is a JSON error with code "not_signed_in"
 
   Scenario: memory list --local needs no sign-in

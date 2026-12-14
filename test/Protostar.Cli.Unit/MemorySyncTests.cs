@@ -469,6 +469,124 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Equal(1, _disk.Searches);
     }
 
+    // ── memory nobody can place, under a stand-in (cli#219, registry ADR 0008) ─────────
+
+    private void TakesStandIns() => _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryStandIn];
+
+    [Fact]
+    public async Task A_memory_folder_nobody_can_place_is_backed_up_under_its_stand_in_and_not_skipped()
+    {
+        TakesStandIns();
+        var gone = Path.Combine(_root, "checkouts", "zoe");
+        var folder = Project(gone, cwd: null);
+        Memory(folder, "MEMORY.md", "index");
+
+        var result = await Push();
+
+        Assert.True(result.Complete);
+        Assert.Empty(result.Skipped);
+        Assert.Empty(_registry.Pushes);
+        var pushed = Assert.Single(_registry.HarnessFolderPushes);
+        Assert.Equal((new MemoryHarnessFolder("claude-code", Path.GetFileName(folder)), false), (pushed.Folder, pushed.Placing));
+        var outcome = Assert.Single(result.Folders);
+        Assert.Equal((Path.GetFileName(folder), 1), (outcome.Directory, outcome.Uploaded));
+        Assert.EndsWith("(folder not found)", outcome.ProjectName, StringComparison.Ordinal);
+        Assert.NotNull(_ledger.StandIn(new Uri(Registry), Path.Combine(folder, "memory")));
+    }
+
+    [Fact]
+    public async Task A_stand_ins_folder_with_nothing_new_makes_no_network_call()
+    {
+        TakesStandIns();
+        Memory(Project(Path.Combine(_root, "checkouts", "zoe"), cwd: null), "MEMORY.md", "index");
+        await Push();
+        _registry.Calls = 0;
+
+        var result = await Push();
+
+        Assert.Equal(0, _registry.Calls);
+        Assert.Equal(1, Assert.Single(result.Folders).UpToDate);
+    }
+
+    [Fact]
+    public async Task A_memory_folder_whose_name_fits_two_directories_goes_to_its_stand_in()
+    {
+        TakesStandIns();
+        var dashed = Checkout(Path.Combine("x", "my-repo"));
+        Checkout(Path.Combine("x", "my", "repo"));
+        Memory(Project(dashed, cwd: null), "MEMORY.md", "index");
+
+        var result = await Push();
+
+        Assert.Empty(result.Skipped);
+        Assert.Single(_registry.HarnessFolderPushes);
+    }
+
+    [Fact]
+    public async Task A_registry_that_lists_no_stand_in_capability_gets_no_push_and_the_folder_keeps_its_reason()
+    {
+        _registry.Capabilities = [RegistryCapability.Memory];
+        Memory(Project(Path.Combine(_root, "checkouts", "gone"), cwd: null), "MEMORY.md", "index");
+
+        var result = await Push();
+
+        Assert.Empty(_registry.HarnessFolderPushes);
+        Assert.Empty(result.Folders);
+        Assert.Equal("No transcript records the folder it belongs to, so its project is unknown.", Assert.Single(result.Skipped).Reason);
+    }
+
+    [Fact]
+    public async Task Once_the_folder_is_placed_every_file_is_sent_once_with_its_name_and_no_base_then_nothing()
+    {
+        TakesStandIns();
+        var zoe = Path.Combine(_root, "checkouts", "zoe");
+        var folder = Project(zoe, cwd: null);
+        Memory(folder, "MEMORY.md", "index");
+        Memory(folder, "port.md", "port 1234");
+        await Push();
+        Memory(folder, "port.md", "port 5678");
+        await Push();
+
+        Checkout("zoe");
+        _projects.Worktree(zoe, main: zoe);
+        var placed = await Push();
+
+        var placing = _registry.HarnessFolderPushes[^1];
+        Assert.True(placing.Placing);
+        Assert.Equal(["MEMORY.md", "port.md"], placing.Files.Order());
+        Assert.Equal(zoe, Assert.Single(_registry.Pushes).Facts.Directory);
+        Assert.All(_registry.SentBase.Values, b => Assert.Null(b));
+        Assert.Empty(placed.Skipped);
+        Assert.Equal(zoe, Assert.Single(placed.Folders).Directory);
+        Assert.Null(_ledger.StandIn(new Uri(Registry), Path.Combine(folder, "memory")));
+        Assert.True(placed.Folders[0].Placed);
+        var text = Rendered(() => MemoryPresenter.RenderPush(placed, new FakeCatalog(_harness)));
+        Assert.Contains($"Memory of {Path.GetFileName(folder)}, backed up when nobody could place it, is filed under zoe now.", text);
+
+        _registry.Calls = 0;
+        var after = await Push();
+        Assert.Equal(0, _registry.Calls);
+        Assert.Equal(2, Assert.Single(after.Folders).UpToDate);
+    }
+
+    [Fact]
+    public async Task A_folder_whose_recorded_checkout_was_replaced_is_still_skipped_not_put_under_a_stand_in()
+    {
+        TakesStandIns();
+        var here = Checkout("here");
+        _projects.Worktree(here, main: here);
+        var folder = Project(here, here);
+        Memory(folder, "MEMORY.md", "index");
+        await Push();
+        File.Delete(Transcript(folder));
+        _projects.Worktree(here, main: here, root: 'b');
+
+        var result = await Push();
+
+        Assert.Empty(_registry.HarnessFolderPushes);
+        Assert.Contains("no longer that checkout", Assert.Single(result.Skipped).Reason, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_folder_pushed_once_keeps_resolving_from_the_ledger_after_its_transcripts_are_deleted()
     {
@@ -550,7 +668,7 @@ public sealed class MemorySyncTests : IDisposable
         Assert.DoesNotContain("-src-beta-wt", text);
         Assert.DoesNotContain("shares one memory folder", text);
         Assert.Contains("Memory of 1 worktree is backed up from its main worktree's folder.", text);
-        Assert.Contains("Skipped memory folder -src-lost:", text);
+        Assert.DoesNotContain("Skipped memory folder", text);
     }
 
     private static string Rendered(Action render)
@@ -684,6 +802,19 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Empty(_registry.Pushes);
         Assert.Equal(0, _registry.Calls);
         Assert.Equal(1, Assert.Single(push.Folders).UpToDate);
+    }
+
+    [Fact]
+    public async Task A_stand_in_is_never_pulled_nor_reported_as_a_project_to_clone()
+    {
+        _registry.RemoteProject("zoe (folder not found)", "-home-me-zoe", ("MEMORY.md", "zoe"));
+        _registry.MarkStandIn("zoe (folder not found)");
+
+        var result = await Pull();
+
+        Assert.Empty(result.NotHere);
+        Assert.Empty(result.Folders);
+        Assert.Empty(_registry.ContentAsked);
     }
 
     [Fact]
@@ -1647,11 +1778,18 @@ public sealed class MemorySyncTests : IDisposable
             files[index] = change(files[index]);
         }
 
+        private readonly HashSet<string> _standInNames = [];
+
+        public void MarkStandIn(string name) => _standInNames.Add(name);
+
         public Task<ApiResult<IReadOnlyList<RemoteMemoryProject>>> ListMemoryProjectsAsync(Uri registry, string accessToken, CancellationToken cancellationToken)
         {
             Calls++;
             return Task.FromResult(ApiResult<IReadOnlyList<RemoteMemoryProject>>.Success(
-                [.. _remote.Select(r => new RemoteMemoryProject { ProjectId = r.Key, ProjectName = r.Value.Name, Files = r.Value.Files.Count })]));
+                [.. _remote.Select(r => new RemoteMemoryProject
+                {
+                    ProjectId = r.Key, ProjectName = r.Value.Name, Files = r.Value.Files.Count, StandIn = _standInNames.Contains(r.Value.Name),
+                })]));
         }
 
         public Task<ApiResult<RemoteMemoryContent>> GetMemoryContentAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken)
@@ -1736,15 +1874,35 @@ public sealed class MemorySyncTests : IDisposable
 
         public bool IsDeleted(string folder, string path) => _files[(folder, path)].Deleted;
 
+        /// <summary>Each push that named a harness folder, with whether it carried facts (placing it) or not (its stand-in).</summary>
+        public List<(MemoryHarnessFolder Folder, bool Placing, List<string> Files)> HarnessFolderPushes { get; } = [];
+
+        // As the registry: a folder pushed by name alone goes to its stand-in; pushed with facts as well, the stand-in's files are
+        // moved to the facts' folder, keeping their versions (no other machine pushed there in these tests, so no clash).
+        private readonly Dictionary<string, Guid> _standIns = new(StringComparer.Ordinal);
+
         public Task<ApiResult<MemoryPushResponse>> PushMemoryAsync(
-            Uri registry, string accessToken, Guid machineId, ProjectFacts facts, IReadOnlyList<MemoryUpload> files, IReadOnlyList<string> deleted,
-            CancellationToken cancellationToken)
+            Uri registry, string accessToken, Guid machineId, ProjectFacts? facts, IReadOnlyList<MemoryUpload> files, IReadOnlyList<string> deleted,
+            MemoryHarnessFolder? harnessFolder, CancellationToken cancellationToken)
         {
             Calls++;
             if (ForgetMachineOnce)
             {
                 ForgetMachineOnce = false;
                 return Task.FromResult(ApiResult<MemoryPushResponse>.UnknownMachine("Machine is not registered."));
+            }
+
+            if (harnessFolder is not null)
+                HarnessFolderPushes.Add((harnessFolder, facts is not null, files.Select(f => f.Path).ToList()));
+            if (facts is null)
+                return Task.FromResult(StandInPush(harnessFolder!, files));
+            if (harnessFolder is not null && _standIns.Remove(harnessFolder.Name))
+            {
+                foreach (var moved in _files.Where(f => f.Key.Folder == harnessFolder.Name).ToList())
+                {
+                    _files.Remove(moved.Key);
+                    _files[(facts.MainWorktree ?? facts.Directory, moved.Key.Path)] = moved.Value;
+                }
             }
 
             Pushes.Add((facts, files.Select(f => f.Path).ToList(), deleted.ToList()));
@@ -1783,6 +1941,28 @@ public sealed class MemorySyncTests : IDisposable
 
             return Task.FromResult(ApiResult<MemoryPushResponse>.Success(
                 new MemoryPushResponse { ProjectId = Guid.NewGuid(), ProjectName = Path.GetFileName(folder), Folder = folder, Files = outcomes }));
+        }
+
+        private ApiResult<MemoryPushResponse> StandInPush(MemoryHarnessFolder folder, IReadOnlyList<MemoryUpload> files)
+        {
+            if (!_standIns.TryGetValue(folder.Name, out var id))
+                _standIns[folder.Name] = id = Guid.NewGuid();
+            var outcomes = new List<MemoryFileOutcome>();
+            foreach (var file in files)
+            {
+                var hash = Convert.ToHexString(SHA256.HashData(file.Content));
+                var (versions, _) = _files.GetValueOrDefault((folder.Name, file.Path), ([], false));
+                var change = versions.Count == 0 ? "created" : versions.Contains(hash) ? "unchanged" : "versioned";
+                if (!versions.Contains(hash))
+                    versions.Add(hash);
+                _files[(folder.Name, file.Path)] = (versions, false);
+                outcomes.Add(new MemoryFileOutcome { Path = file.Path, Change = change, Version = versions.IndexOf(hash) + 1 });
+            }
+
+            return ApiResult<MemoryPushResponse>.Success(new MemoryPushResponse
+            {
+                ProjectId = id, ProjectName = folder.Name.TrimStart('-') + " (folder not found)", Folder = folder.Name, Files = outcomes,
+            });
         }
 
         /// <summary>Every write a create or edit sent: path, content and base.</summary>
@@ -1919,12 +2099,20 @@ public sealed class MemorySyncTests : IDisposable
 
         public MemoryCheckout? Checkout(Uri registry, string memoryFolder) => _checkouts.GetValueOrDefault(memoryFolder);
 
-        public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null)
+        public void Save(Uri registry, string memoryFolder, IReadOnlyDictionary<string, MemoryLedgerEntry> entries, MemoryCheckout? checkout = null, Guid? standIn = null)
         {
             _folders[memoryFolder] = new Dictionary<string, MemoryLedgerEntry>(entries);
             if (checkout is not null)
                 _checkouts[memoryFolder] = checkout;
+            if (standIn is { } id)
+                _standIns[memoryFolder] = id;
         }
+
+        private readonly Dictionary<string, Guid> _standIns = [];
+
+        public Guid? StandIn(Uri registry, string memoryFolder) => _standIns.TryGetValue(memoryFolder, out var id) ? id : null;
+
+        public void Place(Uri registry, string memoryFolder) => _standIns.Remove(memoryFolder);
 
         public IDisposable? TryLock(Uri registry, string memoryFolder) => new MemoryStream();
 

@@ -43,6 +43,8 @@ internal static class MemoryPresenter
             AnsiConsole.MarkupLine(line);
         if (SharedLine(result.Skipped) is { } shared)
             AnsiConsole.MarkupLine(shared);
+        foreach (var placed in result.Folders.Where(f => f.Placed))
+            AnsiConsole.MarkupLine($"Memory of {Markup.Escape(placed.Folder)}, backed up when nobody could place it, is filed under [{Theme.Accent}]{Markup.Escape(placed.ProjectName ?? "?")}[/] now.");
 
         var authority = Markup.Escape(result.Registry!.GetLeftPart(UriPartial.Authority));
         var machine = Markup.Escape(result.Machine ?? "this machine");

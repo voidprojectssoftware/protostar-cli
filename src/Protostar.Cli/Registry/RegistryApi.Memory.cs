@@ -9,12 +9,16 @@ internal sealed partial class RegistryApi : IMemoryApi
 {
     /// <inheritdoc />
     public async Task<ApiResult<MemoryPushResponse>> PushMemoryAsync(
-        Uri registry, string accessToken, Guid machineId, ProjectFacts facts, IReadOnlyList<MemoryUpload> files, IReadOnlyList<string> deleted,
-        CancellationToken cancellationToken)
+        Uri registry, string accessToken, Guid machineId, ProjectFacts? facts, IReadOnlyList<MemoryUpload> files, IReadOnlyList<string> deleted,
+        MemoryHarnessFolder? harnessFolder, CancellationToken cancellationToken)
     {
         using var request = Request(HttpMethod.Post, registry, "/v1/memory", accessToken);
         request.Content = JsonContent.Create(
-            new { machineId, project = facts, files = files.Select(f => new { path = f.Path, content = f.Content, baseVersion = f.BaseVersion }), deleted },
+            new
+            {
+                machineId, project = facts, files = files.Select(f => new { path = f.Path, content = f.Content, baseVersion = f.BaseVersion }), deleted,
+                harnessFolder = harnessFolder is null ? null : new { harness = harnessFolder.Harness, name = harnessFolder.Name },
+            },
             options: TranscriptJson.Options);
         var result = await SendAsync(
             request,

@@ -118,8 +118,12 @@ internal sealed partial class MemorySyncService
 
         foreach (var folder in folders)
         {
-            var known = answer?.Folders[folder.Directory];
-            var (id, name) = (known?.ProjectId, known?.Name ?? FolderName(folder.Directory));
+            var known = answer?.Folders.GetValueOrDefault(folder.Directory);
+            // A stand-in is known by id alone (from the ledger), so its name is the one the registry lists it under.
+            var id = known?.ProjectId;
+            var name = known?.Name is { Length: > 0 } named ? named
+                : id is { } standIn && projects.TryGetValue(standIn.ToString(), out var listed) ? listed.Name
+                : FolderName(folder.Directory);
             var isHere = here is not null && (DirectoryOf(here) == folder.Directory || id is not null && id == answer?.Here?.ProjectId);
             if (here is null ? !Matches(id, name, request.Project) : !isHere)
                 continue;
@@ -167,6 +171,14 @@ internal sealed partial class MemorySyncService
         var byFolder = new Dictionary<string, RemoteProject>(StringComparer.Ordinal);
         foreach (var folder in folders)
         {
+            // A folder nobody can place has no facts to resolve; its stand-in is the project its last push named, if any.
+            if (folder.Facts is null)
+            {
+                if (_ledger.StandIn(registry, folder.Memory.MemoryPath!) is { } standIn)
+                    byFolder[folder.Directory] = new RemoteProject { ProjectId = standIn, Folder = folder.Directory };
+                continue;
+            }
+
             var resolved = await _projectApi.ResolveProjectAsync(registry, session.AccessToken, session.MachineId, folder.Facts, cancellationToken);
             if (!resolved.Ok)
                 return (SessionSyncFailure.RegistryUnreachable, resolved.Error, null);
