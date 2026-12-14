@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.12.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.11.0...v0.12.0) (2026-12-14)
+
+
+### Features
+
+* **config:** config diff compares two machines, or one with this machine now ([#27](https://github.com/voidprojectssoftware/protostar-cli/issues/27)) ([#239](https://github.com/voidprojectssoftware/protostar-cli/issues/239)) ([8286074](https://github.com/voidprojectssoftware/protostar-cli/commit/82860746833ba9da9d504344e854a5cbd3c1d6ac))
+* **config:** config pull applies another machine's setup after a preview ([#28](https://github.com/voidprojectssoftware/protostar-cli/issues/28)) ([#242](https://github.com/voidprojectssoftware/protostar-cli/issues/242)) ([7f23a46](https://github.com/voidprojectssoftware/protostar-cli/commit/7f23a46541911bbbc035755289e5e2ba04b746c5))
+* **config:** config secrets fills in held-back values at a hidden prompt ([#149](https://github.com/voidprojectssoftware/protostar-cli/issues/149)) ([#243](https://github.com/voidprojectssoftware/protostar-cli/issues/243)) ([d2f64a9](https://github.com/voidprojectssoftware/protostar-cli/commit/d2f64a959c941157f4cbf22d8372cbbf268d47e3))
+
 ## [0.11.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.10.0...v0.11.0) (2026-12-14)
 
 
