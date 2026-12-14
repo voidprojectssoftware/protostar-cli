@@ -153,6 +153,10 @@ internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Setting
         [Description("Print one JSON array, a record per agent, instead of a table, for agents and scripts.")]
         public bool Json { get; init; }
 
+        [CommandOption("--ids")]
+        [Description("Show each agent's registry id under its name. `--json` always has them.")]
+        public bool Ids { get; init; }
+
         [CommandOption("--registry <URL>")]
         [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
         public string? Registry { get; init; }
@@ -173,7 +177,7 @@ internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Setting
         var result = await Waiting.ForAsync($"Looking for agents on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));
         return AgentPullPresenter.RegistryNotAsked(result.Failure)
             ? AgentPullPresenter.RenderLocal(Here(), settings.Names, result, _catalog, settings.Json)
-            : AgentPullPresenter.RenderList(result, _catalog, settings.Json, settings.Names);
+            : AgentPullPresenter.RenderList(result, _catalog, settings.Json, settings.Names, settings.Ids);
     }
 }
 

@@ -267,7 +267,7 @@ internal sealed record RegistryProvenance(
     {
         if (provenance is null)
             return null;
-        var machine = currentName ?? provenance.MachineName ?? (provenance.MachineId is { } id ? $"unregistered machine {id.ToString()[..8]}" : null);
+        var machine = currentName ?? Machines.MachineLabels.PushedBy(provenance);
         return (machine, provenance.System) switch
         {
             ({ } m, { } s) => $"{m} ({s})",

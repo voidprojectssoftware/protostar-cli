@@ -11,7 +11,7 @@ namespace Protostar.Cli.Sync;
 /// <param name="Name">The registry's name for it.</param>
 /// <param name="ProjectId">Its project; <c>null</c> for a personal one.</param>
 /// <param name="Project">Its project's name, for people; <c>null</c> for a personal one.</param>
-/// <param name="Machine">The machine that pushed its current version, by name; <c>null</c> when the registry does not say.</param>
+/// <param name="Machine">The machine that pushed its current version, by name, or as an unregistered machine by the start of its id; <c>null</c> when the registry does not say.</param>
 internal sealed record NewItem(ClusterItemKind Kind, string Name, Guid? ProjectId, string? Project, string? Machine);
 
 /// <summary>Finds what another machine added to the registry since this machine last synced, before <c>sync</c> or <c>setup</c> pulls it (cli#307).</summary>
@@ -83,13 +83,13 @@ internal sealed class NewItemFinder : INewItemFinder
             found.AddRange(skills.Skills
                 .Where(c => c is { State: SkillSyncState.NotInstalled, Remote: { } r } && Others(r.Provenance) &&
                     !skillsSynced.Contains((r.Name, r.ProjectId)) && scope.Cluster?.Brings(ClusterItemKind.Skill, r.Name, r.ProjectId, r.Id) != false)
-                .Select(c => new NewItem(ClusterItemKind.Skill, c.Remote!.Name, c.Remote.ProjectId, c.Remote.ProjectName, c.Remote.Provenance?.MachineName)));
+                .Select(c => new NewItem(ClusterItemKind.Skill, c.Remote!.Name, c.Remote.ProjectId, c.Remote.ProjectName, Machines.MachineLabels.PushedBy(c.Remote.Provenance))));
 
             var agents = await _agents.CompareAsync(new AgentRemoteRequest(null, scope.HarnessHome, scope.Registry, start), cancellationToken);
             found.AddRange(agents.Agents
                 .Where(c => c is { State: AgentSyncState.NotInstalled, Remote: { } r } && Others(r.Provenance) &&
                     !agentsSynced.Contains((r.Name, r.ProjectId)) && scope.Cluster?.Brings(ClusterItemKind.Agent, r.Name, r.ProjectId, r.Id) != false)
-                .Select(c => new NewItem(ClusterItemKind.Agent, c.Remote!.Name, c.Remote.ProjectId, c.Remote.ProjectName, c.Remote.Provenance?.MachineName)));
+                .Select(c => new NewItem(ClusterItemKind.Agent, c.Remote!.Name, c.Remote.ProjectId, c.Remote.ProjectName, Machines.MachineLabels.PushedBy(c.Remote.Provenance))));
         }
 
         // One per item, however many harnesses or checkouts would take it.

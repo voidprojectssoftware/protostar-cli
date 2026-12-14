@@ -230,6 +230,8 @@ internal static class SkillEditPresenter
     {
         AnsiConsole.MarkupLine($"[bold]{Markup.Escape(name)}[/]");
         Theme.Line($"[{Theme.Muted}]{Markup.Escape(about)}[/]");
+        if (Machines.MachineLabels.NamesUnregistered(about))
+            Theme.Line($"[{Theme.Muted}]{Machines.MachineLabels.UnregisteredNote}[/]");
         Console.Out.WriteLine();
     }
 

@@ -311,7 +311,7 @@ internal static class SessionsPresenter
                     fromFile ? CliCell.Path($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(row.Pending!.Path))}[/]")
                         : Markup.Escape(s.Title ?? "(untitled)"),
                     Markup.Escape(s.Project ?? "-") + (s.ProjectSubpath is { } sub ? $" [{Theme.Muted}]{Markup.Escape(sub)}[/]" : ""),
-                    Markup.Escape(machine(s.MachineId, s.MachineName)),
+                    Machines.MachineLabels.Cell(machine(s.MachineId, s.MachineName), table),
                     Markup.Escape(s.Harness),
                     fromFile ? "-" : s.UserMessages.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Bytes(s.Length),

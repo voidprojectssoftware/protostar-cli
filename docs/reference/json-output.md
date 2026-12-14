@@ -245,6 +245,7 @@ folder on this machine that was skipped. `type` tells them apart.
 | `path` | string | The file's path in the project's memory folder, which `memories show` takes. |
 | `versions` | integer | How many versions the registry keeps, numbered from 1, or after the erased ones for a file created again after an erase. Absent when it has none of the file or was not asked. |
 | `updatedAt` | time | When the registry last recorded a change to the file on any machine. Absent as for `versions`. |
+| `writtenAt` | time | When the registry received the file's newest version: when it was written. A pull never moves it, as it moves `updatedAt`. Absent as for `versions`, and from a registry that does not say. |
 | `deletedAt` | time | When the file was deleted from the registry for every machine (`memories delete`). Absent while it is not. Such a file is listed only while this machine has a copy. |
 | `erased` | boolean | `true` when every version was erased (`memories delete --all-versions`), else absent. |
 | `copies` | array | One object per machine and checkout: see below. |
