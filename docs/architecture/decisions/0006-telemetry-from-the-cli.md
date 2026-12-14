@@ -202,8 +202,8 @@ edge workflow publishes it, 30 runs each, no network but a local receiver where 
 Comparing against `--version` from the same run makes the off budget mostly independent of the runner's speed. It
 cannot see a change that slows every command alike, such as building the providers when no endpoint is set: `--version`
 and the hook both get slower and the difference stays put (11.12's plant, on the CI runner: `--version` +120 ms, the
-ignored hook +56 ms, the difference 13 ms against 56 ms without it). So the check also publishes the merge base with `main` and measures its off hook in the same rounds; off costs
-nothing, and the 50 ms is room for noise. The black-holed row is measured two ways: a local listener that accepts and
+ignored hook +56 ms, the difference 13 ms against 56 ms without it). So the check also publishes the merge base with
+`main` and measures its off `--version` and hook in the same rounds; off costs nothing, and the 50 ms is room for noise. The black-holed row is measured two ways: a local listener that accepts and
 never answers (a hung collector) and `10.255.255.1`, whose connection is never answered (a host that is gone). If the
 on budget cannot be met, the fallback is in "Options considered": hand the hook's spans to the detached child to send.
 
