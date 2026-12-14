@@ -16,7 +16,7 @@ internal static class SkillPushPresenter
     /// <param name="record">Takes the run's capture record when it left nothing failed (<see cref="Capture.CapturePresenter.RecordSettled(SkillPushRunResult, Action{Capture.CaptureRecord})"/>).</param>
     /// <param name="json">
     /// Print one JSON array of <see cref="SkillJson.PushRecord"/>s instead of the table, and the error object on standard error
-    /// when the run stopped early (nothing on standard output then) or a skill did not reach the registry (<c>incomplete</c>).
+    /// when the run stopped early (then the error object is all standard output has, too: SessionsJson.EndOutput) or a skill did not reach the registry (<c>incomplete</c>).
     /// </param>
     public static int Render(SkillPushRunResult result, IHarnessCatalog catalog, Action<Capture.CaptureRecord> record, bool json = false)
     {
@@ -138,9 +138,10 @@ internal static class SkillPushPresenter
     private static string Scope(SkillPushEntry entry) =>
         entry.Outcome.ProjectName is { } project ? $"project ({project})" : SkillsPresenter.ScopeWord(entry.Skill.Scope);
 
+    // Never wrapped: the message may end with a command to copy, such as the read-only token's fix (cli-style.md).
     private static int Error(string message)
     {
-        AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
+        Theme.Line($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         return 1;
     }
 }

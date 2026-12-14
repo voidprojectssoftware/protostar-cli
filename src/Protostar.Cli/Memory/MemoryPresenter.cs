@@ -13,7 +13,7 @@ internal static class MemoryPresenter
     /// <param name="json">
     /// Print one JSON array instead of the table: a <see cref="MemoryJson.PushRecord"/> per memory folder, then a
     /// <see cref="MemoryJson.SkippedRecord"/> per folder that was skipped. The error object goes on standard error when the
-    /// run stopped early (nothing on standard output then) or a folder was not backed up (<c>incomplete</c>).
+    /// run stopped early (then the error object is all standard output has, too: SessionsJson.EndOutput) or a folder was not backed up (<c>incomplete</c>).
     /// </param>
     public static int RenderPush(MemoryPushResult result, IHarnessCatalog catalog, bool json = false)
     {

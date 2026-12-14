@@ -15,7 +15,7 @@ internal static class AgentPushPresenter
     /// <param name="record">Takes the run's capture record when it left nothing failed (<see cref="Capture.CapturePresenter.RecordSettled"/>).</param>
     /// <param name="json">
     /// Print one JSON array of <see cref="AgentJson.PushRecord"/>s instead of the table, and the error object on standard error
-    /// when the run stopped early (nothing on standard output then) or an agent did not reach the registry (<c>incomplete</c>).
+    /// when the run stopped early (then the error object is all standard output has, too: SessionsJson.EndOutput) or an agent did not reach the registry (<c>incomplete</c>).
     /// </param>
     public static int Render(AgentPushRunResult result, IHarnessCatalog catalog, Action<Capture.CaptureRecord> record, bool json = false)
     {
@@ -31,7 +31,7 @@ internal static class AgentPushPresenter
 
         if (FailureMessage(result, catalog) is { } failure)
         {
-            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(failure)}[/]");
+            Theme.Line($"[{Theme.Fail}]{Markup.Escape(failure)}[/]"); // may end with a command to copy, so never wrapped
             return 1;
         }
 

@@ -92,7 +92,7 @@ Feature: The scripting contract
     And the output contains "Cannot check for a newer version here."
     And the output contains "development build"
     And the output does not contain "Not updated"
-    And the output contains "To pin a version in a container image or on a CI runner:"
+    And the output contains "To pin a version in a container image or on a CI runner (sh, then PowerShell):"
     And the output contains "sh -s -- --version VERSION"
     And the output contains "https://docs.voidprojects.ai/cli/get-started/installation"
 

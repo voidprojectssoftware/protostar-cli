@@ -337,9 +337,9 @@ $ protostar update --check
 protostar 0.14.0 is available (you have 0.13.0). To install it:
   protostar update
 
-To pin 0.14.0 in a container image or on a CI runner:
+To pin 0.14.0 in a container image or on a CI runner (sh, then PowerShell):
   curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.sh | sh -s -- --version 0.14.0
-  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.ps1))) -Version 0.14.0 (PowerShell)
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.ps1))) -Version 0.14.0
 More in https://docs.voidprojects.ai/cli/get-started/installation
 $ protostar update --check
 ✓ You have the latest (0.14.0).
