@@ -508,6 +508,9 @@ internal static class SetupPresenter
             : ShellWord.Line($"protostar configs pull --machine {fullest}") ?? "protostar configs pull --machine NAME";
         // Setup never applies another machine's settings unless named, so the hint says how to name one (council wave 4).
         var withSetup = fullest is not null ? ShellWord.Line($"protostar setup --settings-from {fullest}") : null;
+        // --settings-from named the machine already: its lines say what came of it, and how to pick another would be noise.
+        if (step.Offer is { Asked: true })
+            return [.. offered, $"{backedUp} In the registry: {string.Join("; ", found)}."];
         return
         [
             .. offered,

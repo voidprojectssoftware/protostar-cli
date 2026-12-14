@@ -1590,6 +1590,7 @@ public sealed class SetupServiceTests
         Assert.Empty(_configuration.Plans.Applied);
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoTerminal), Outcome(result, SetupStep.Configuration));
         Assert.Contains("old-laptop's settings were not applied: there is no terminal to ask on, and --yes was not given.", StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.DoesNotContain("--settings-from", StepText(SetupStep.Configuration, summaryFollows: false));
     }
 
     [Fact]
