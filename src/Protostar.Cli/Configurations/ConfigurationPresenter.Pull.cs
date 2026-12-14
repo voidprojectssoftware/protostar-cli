@@ -192,7 +192,9 @@ internal static partial class ConfigurationPresenter
             Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not applied: {Markup.Escape(outcome.Key)}: {Markup.Escape(outcome.Problem ?? "")}[/]");
             if (outcome.Commands.Count > 0)
             {
-                AnsiConsole.MarkupLine("  To apply it by hand, with this machine's secret values in place of any placeholders:");
+                AnsiConsole.MarkupLine(outcome.Commands.Any(c => c.Contains(ConfigApply.SecretPlaceholder, StringComparison.Ordinal))
+                    ? "  To apply it by hand, with this machine's secret values in place of the placeholders:"
+                    : "  To apply it by hand:");
                 foreach (var command in outcome.Commands)
                     Theme.Line($"    {Markup.Escape(command)}");
             }
@@ -250,6 +252,12 @@ internal static partial class ConfigurationPresenter
                 Theme.Line($"    [{Theme.Muted}]{Markup.Escape("this machine".PadRight(width))}[/]  {(item.Here is { } here ? Value(here) : $"[{Theme.Muted}]removed[/]")}");
                 Theme.Line($"    [{Theme.Muted}]{Markup.Escape(source.PadRight(width))}[/]  {(item.There is { } there ? Value(there) : $"[{Theme.Muted}]none[/]")}");
             }
+        }
+
+        if (item.Kind == PluginEntries.PluginKind && item.Write is not null && !item.Write.Remove)
+        {
+            var recorded = PluginEntries.Version(item.There) is { } version ? $", not the {version} recorded on {source}" : "";
+            Theme.Line($"    [{Theme.Muted}]installs its marketplace's current version{Markup.Escape(recorded)}[/]");
         }
 
         foreach (var flag in item.Flags)

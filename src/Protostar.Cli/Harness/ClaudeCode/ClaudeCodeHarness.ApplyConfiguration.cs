@@ -21,6 +21,11 @@ namespace Protostar.Cli.Harness.ClaudeCode;
 /// Claude Code session. Without a <c>claude</c> command nothing runs and the commands are handed back.
 /// </para>
 /// <para>
+/// Marketplaces and plugins are reinstalled the same way, never copied: <c>claude plugin marketplace add SOURCE --scope user</c>,
+/// then <c>claude plugin install NAME@MARKETPLACE --scope user</c>, which installs the version the marketplace offers now.
+/// Without a <c>claude</c> command the commands are handed back.
+/// </para>
+/// <para>
 /// A settings <c>env</c> value is written only by <c>configs secrets</c>, with the value typed on this machine, into the
 /// <c>env</c> block of <c>settings.json</c> by the same read-change-write as every other key.
 /// </para>
@@ -42,7 +47,49 @@ internal sealed partial class ClaudeCodeHarness
             outcomes.Add(WriteFile(location, write));
         foreach (var write in writes.Where(w => w.Kind == "mcp-server"))
             outcomes.Add(WriteMcpServer(location, write));
+        outcomes.AddRange(WritePlugins(location, writes));
         return outcomes;
+    }
+
+    // Marketplaces first, then the plugins, each through `claude plugin`, at user scope. A plugin whose marketplace was in this
+    // pull and could not be added is not tried: its install would only fail the same way.
+    private IEnumerable<ConfigurationWriteOutcome> WritePlugins(HarnessLocation location, IReadOnlyList<ConfigurationWrite> writes)
+    {
+        var configDir = UserStatePath(location) == Path.Combine(_home, ".claude.json") ? null : location.ConfigDir;
+        var claude = _claude.Find();
+        var notAdded = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var write in writes.Where(w => w.Kind == Configurations.PluginEntries.MarketplaceKind && !w.Remove))
+        {
+            var name = write.Key["marketplace/".Length..];
+            var (arguments, problem) = Configurations.PluginEntries.MarketplaceAdd(write.Value);
+            var outcome = arguments is null
+                ? new ConfigurationWriteOutcome(write.Key, false, [], problem)
+                : Run(write.Key, arguments);
+            if (!outcome.Done)
+                notAdded.Add(name);
+            yield return outcome;
+        }
+
+        foreach (var write in writes.Where(w => w.Kind == Configurations.PluginEntries.PluginKind && !w.Remove))
+        {
+            var arguments = Configurations.PluginEntries.PluginInstall(write.Key);
+            if (claude is not null && Configurations.PluginEntries.MarketplaceOf(write.Key) is { } marketplace && notAdded.Contains(marketplace))
+                yield return new ConfigurationWriteOutcome(write.Key, false, [Printed([.. arguments], configDir, null)], $"its marketplace, {marketplace}, was not added");
+            else
+                yield return Run(write.Key, arguments);
+        }
+
+        ConfigurationWriteOutcome Run(string key, IReadOnlyList<string> arguments)
+        {
+            var command = Printed([.. arguments], configDir, null);
+            if (claude is null)
+                return new ConfigurationWriteOutcome(key, false, [command], "no claude command was found");
+            var (exit, said) = _claude.Run(claude, arguments, configDir);
+            return exit == 0
+                ? new ConfigurationWriteOutcome(key, true, [command], null)
+                : new ConfigurationWriteOutcome(key, false, [command], said.Trim() is { Length: > 0 } text ? text : $"claude exited with {exit}.");
+        }
     }
 
     private static IEnumerable<ConfigurationWriteOutcome> WriteSettings(HarnessLocation location, IReadOnlyList<ConfigurationWrite> writes)

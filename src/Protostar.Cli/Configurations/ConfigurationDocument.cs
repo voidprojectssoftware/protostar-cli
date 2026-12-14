@@ -14,7 +14,7 @@ namespace Protostar.Cli.Configurations;
 /// <para>
 /// Built from what a harness read (<see cref="IConfigurationCapability"/>), by the rules of registry ADR 0004. Held back
 /// always: every <c>env</c> value (the harness never reads them), and every <c>env</c> and <c>headers</c> value of an MCP
-/// server. Held back when <see cref="SecretPatterns"/> flags it: any other string, replaced in place by
+/// server or of a marketplace's source. Held back when <see cref="SecretPatterns"/> flags it: any other string, replaced in place by
 /// <c>{"heldBack": true, "secretType": TYPE}</c>, and any file, which is then sent by name alone. Cutting the secret out of a
 /// script would leave one that runs and does the wrong thing, so a flagged file is held back whole.
 /// </para>
@@ -110,7 +110,7 @@ internal sealed class ConfigurationDocument
                     break;
 
                 default:
-                    built["value"] = Normalised(entry.Key, entry.Value, home, entry.Kind == "mcp-server" ? 0 : -1, heldBack);
+                    built["value"] = Normalised(entry.Key, entry.Value, home, entry.Kind is "mcp-server" or PluginEntries.MarketplaceKind ? 0 : -1, heldBack);
                     break;
             }
 
@@ -266,7 +266,7 @@ internal sealed class ConfigurationDocument
         return ReferenceEquals(rewritten, text) || rewritten == text ? content : Encoding.UTF8.GetBytes(rewritten);
     }
 
-    // Depth counts from an MCP server's value (0), whose env and headers are always held back; -1 is any other entry.
+    // Depth counts from an MCP server's or a marketplace's value (0), whose env and headers are always held back; -1 is any other entry.
     private static JsonNode? Normalised(string key, JsonNode? node, Regex home, int depth, List<HeldBackValue> heldBack)
     {
         switch (node)

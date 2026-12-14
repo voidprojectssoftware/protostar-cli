@@ -66,6 +66,11 @@ internal sealed record ApplyItems(IReadOnlyList<ApplyItem> Items, IReadOnlyList<
 /// server's <c>env</c> or <c>headers</c> value this machine lacks is left out and listed; any other held-back or redacted
 /// value stops the entry from being written. No value from the registry fills a secret: it has none.
 /// </para>
+/// <para>
+/// Marketplaces and plugins are only ever added (protostar-cli#217): a pull never uninstalls one, a plugin's differing version
+/// is not a change (Claude Code installs the marketplace's current version), and a marketplace of the same name from another
+/// source is listed as not written. A marketplace whose source is a local folder is flagged as tied to its machine.
+/// </para>
 /// </remarks>
 internal static partial class ConfigApply
 {
@@ -102,6 +107,23 @@ internal static partial class ConfigApply
                 if (entry.Change == "only-right")
                     secrets.Add(entry.Key);
                 continue;
+            }
+
+            if (entry.Kind is PluginEntries.MarketplaceKind or PluginEntries.PluginKind)
+            {
+                // Reinstalled through Claude Code, never removed or changed in place. A plugin's version is for information:
+                // the one installed here is whatever its marketplace offered when it was installed. Claude Code keeps one
+                // marketplace per name, so one this machine has from another source is shown, not replaced.
+                if (entry.Change == "only-left" || (entry.Kind == PluginEntries.PluginKind && entry.Change == "changed"))
+                    continue;
+                if (entry.Change == "changed")
+                {
+                    items.Add(Item(ApplyStep.NotWritten, "this machine has a marketplace of that name from another source, and Claude Code keeps one per name"));
+                    continue;
+                }
+
+                if (PluginEntries.LocalFolder(entry.Right?["value"]) is { } folder)
+                    flags.Add($"a marketplace in a local folder, {folder}, which this machine may not have");
             }
 
             if (entry.Change == "only-left")
@@ -159,6 +181,12 @@ internal static partial class ConfigApply
                 continue;
             }
 
+            if (entry.Kind == PluginEntries.MarketplaceKind && PluginEntries.MarketplaceAdd(built.Write!.Value).Problem is { } cannot)
+            {
+                items.Add(Item(ApplyStep.NotWritten, cannot));
+                continue;
+            }
+
             secrets.AddRange(built.Missing);
 
             // What this machine would hold afterwards is what it holds now: the difference is only a secret the source
@@ -168,6 +196,15 @@ internal static partial class ConfigApply
                 continue;
 
             items.Add(Item(step, write: built.Write, missing: built.Missing));
+        }
+
+        // A plugin from a marketplace this pull adds only when that is confirmed is tied the same way: without it, it cannot install.
+        var flaggedMarketplaces = items.Where(i => i.Kind == PluginEntries.MarketplaceKind && i.Write is not null && i.Flags.Count > 0)
+            .Select(i => i.Key["marketplace/".Length..]).ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (items[i] is { Kind: PluginEntries.PluginKind, Write: not null } plugin && PluginEntries.MarketplaceOf(plugin.Key) is { } market && flaggedMarketplaces.Contains(market))
+                items[i] = plugin with { Flags = [.. plugin.Flags, $"its marketplace, {market}, is in a local folder"] };
         }
 
         return new ApplyItems(items, secrets);
