@@ -413,6 +413,112 @@ public sealed class SessionSyncServiceTests : IDisposable
         Assert.Equal([(SessionId, ChunkEncoding.Zstd, false)], _registry.AppendsAs);
     }
 
+    // ── a session that ends with nothing new to send (registry#221) ───────────────
+
+    private static readonly string[] Telling =
+        [RegistryCapability.Sessions, RegistryCapability.ZstdChunkUpload, RegistryCapability.SessionEndedSignal, RegistryCapability.SessionEndedEndpoint];
+
+    private const string AgentKey = SessionId + ".agent-ae75b028226c93701";
+
+    private void WriteSubagent()
+    {
+        var subagents = Path.Combine(ProjectDir, SessionId, "subagents");
+        Directory.CreateDirectory(subagents);
+        File.WriteAllText(Path.Combine(subagents, "agent-ae75b028226c93701.jsonl"), "{\"type\":\"user\"}\n");
+    }
+
+    [Fact]
+    public async Task A_session_end_push_with_nothing_new_tells_the_registry_for_the_session_and_each_subagent()
+    {
+        _registry.Capabilities = Telling;
+        WriteSession("""{"n":1}""");
+        WriteSubagent();
+        await PushAtSessionEnd(SessionFile, sessionEnded: false);
+        _registry.AppendsAs.Clear();
+
+        await PushAtSessionEnd(SessionFile);
+
+        Assert.Empty(_registry.AppendsAs);
+        Assert.Equal([SessionId, AgentKey], _registry.Ended.Order());
+        Assert.Empty(_ledger.MarkedEnded);
+    }
+
+    [Fact]
+    public async Task A_session_end_push_that_sends_the_last_chunk_says_so_on_it_and_makes_no_other_request()
+    {
+        _registry.Capabilities = Telling;
+        WriteSession("""{"n":1}""");
+
+        await PushAtSessionEnd(SessionFile);
+
+        Assert.Equal([(SessionId, ChunkEncoding.Zstd, true)], _registry.AppendsAs);
+        Assert.Empty(_registry.Ended);
+        Assert.Empty(_ledger.MarkedEnded);
+    }
+
+    [Fact]
+    public async Task When_another_push_holds_the_lock_that_push_tells_the_registry_once_it_finishes()
+    {
+        _registry.Capabilities = Telling;
+        WriteSession("""{"n":1}""");
+        await PushAtSessionEnd(SessionFile, sessionEnded: false);
+        AppendRaw("{\"n\":2}\n");
+        _ledger.Held.Add(SessionId);
+
+        var skipped = await PushAtSessionEnd(SessionFile);
+
+        Assert.Equal(TranscriptSyncStatus.Skipped, Assert.Single(skipped.Transcripts).Status);
+        Assert.Empty(_registry.Ended);
+        Assert.Contains(SessionId, _ledger.MarkedEnded);
+
+        // The push that held it (a Stop push) sends the last turn without the header, then finds the mark.
+        _ledger.Held.Clear();
+        await PushAtSessionEnd(SessionFile, sessionEnded: false);
+
+        Assert.Equal([SessionId], _registry.Ended);
+        Assert.Empty(_ledger.MarkedEnded);
+    }
+
+    [Fact]
+    public async Task A_registry_without_the_endpoint_is_not_called_and_the_mark_goes()
+    {
+        _registry.Capabilities = Ending;
+        WriteSession("""{"n":1}""");
+        await PushAtSessionEnd(SessionFile, sessionEnded: false);
+
+        await PushAtSessionEnd(SessionFile);
+
+        Assert.Empty(_registry.Ended);
+        Assert.Empty(_ledger.MarkedEnded);
+    }
+
+    [Fact]
+    public async Task A_session_end_push_that_cannot_reach_the_registry_keeps_the_mark_for_the_next_push()
+    {
+        _registry.Capabilities = Telling;
+        WriteSession("""{"n":1}""");
+        await PushAtSessionEnd(SessionFile, sessionEnded: false);
+        _token = null;
+
+        await PushAtSessionEnd(SessionFile);
+
+        Assert.Empty(_registry.Ended);
+        Assert.Contains(SessionId, _ledger.MarkedEnded);
+    }
+
+    [Fact]
+    public async Task A_hook_push_with_nothing_new_and_no_mark_makes_no_network_call()
+    {
+        _registry.Capabilities = Telling;
+        WriteSession("""{"n":1}""");
+        await PushAtSessionEnd(SessionFile, sessionEnded: false);
+        _registry.ResetCounters();
+
+        await PushAtSessionEnd(SessionFile, sessionEnded: false);
+
+        Assert.Equal(0, _registry.Calls);
+    }
+
     [Fact]
     public void A_harness_home_override_pins_the_root()
     {
@@ -1440,6 +1546,18 @@ public sealed class SessionSyncServiceTests : IDisposable
         /// <summary>Sessions deleted as <c>DELETE /v1/transcripts/{harness}/{key}</c> does: their keys only.</summary>
         public HashSet<string> DeletedSessions { get; } = [];
 
+        /// <summary>The transcripts <c>POST .../ended</c> was called for, in order.</summary>
+        public List<string> Ended { get; } = [];
+
+        public Task<ApiResult<bool>> EndedAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken)
+        {
+            Calls++;
+            Ended.Add(key);
+            return Task.FromResult(_content.ContainsKey(key)
+                ? ApiResult<bool>.Success(true)
+                : ApiResult<bool>.UnknownTranscript("No transcript with that harness and key."));
+        }
+
         public Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken)
         {
             Calls++;
@@ -1728,6 +1846,15 @@ public sealed class SessionSyncServiceTests : IDisposable
             if (_failed.TryGetValue(harness + "/" + key, out var mark) && mark.FailedAt < before)
                 _failed.Remove(harness + "/" + key);
         }
+
+        /// <summary>Transcript keys marked as ended and not told yet.</summary>
+        public HashSet<string> MarkedEnded { get; } = [];
+
+        public void MarkEnded(Uri registry, string harness, string key) => MarkedEnded.Add(key);
+
+        public bool IsMarkedEnded(Uri registry, string harness, string key) => MarkedEnded.Contains(key);
+
+        public void ClearEnded(Uri registry, string harness, string key) => MarkedEnded.Remove(key);
     }
 
     private sealed class FakeMachine : IMachineIdentity

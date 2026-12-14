@@ -628,5 +628,15 @@ public sealed class SyncStatusTests : IDisposable
         public void ClearFailed(Uri registry, string harness, string key, DateTimeOffset before)
         {
         }
+
+        public void MarkEnded(Uri registry, string harness, string key)
+        {
+        }
+
+        public bool IsMarkedEnded(Uri registry, string harness, string key) => false;
+
+        public void ClearEnded(Uri registry, string harness, string key)
+        {
+        }
     }
 }

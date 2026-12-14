@@ -154,12 +154,19 @@ public sealed class SessionDeleteTests : IDisposable
         public IReadOnlyList<FailedBackup> FailedBackups(Uri registry) => [];
 
         public void ClearFailed(Uri registry, string harness, string key, DateTimeOffset before) => throw new NotSupportedException();
+        public void MarkEnded(Uri registry, string harness, string key) => throw new NotSupportedException();
+
+        public bool IsMarkedEnded(Uri registry, string harness, string key) => false;
+
+        public void ClearEnded(Uri registry, string harness, string key) => throw new NotSupportedException();
     }
 
     private sealed class Transcripts : ITranscriptApi
     {
         public List<string> Deleted { get; } = [];
         public int Calls { get; private set; }
+
+        public Task<ApiResult<bool>> EndedAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken)
         {

@@ -37,6 +37,14 @@ internal interface ITranscriptApi
         Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId,
         ReadOnlyMemory<byte> chunk, ChunkEncoding encoding, bool sessionEnded, CancellationToken cancellationToken);
 
+    /// <summary><c>POST /v1/transcripts/{harness}/{key}/ended</c>: says the transcript's session ended, when no chunk is left to carry it.</summary>
+    /// <remarks>
+    /// Callers check the <c>session-ended-endpoint</c> capability first. The registry then compacts the transcript's storage,
+    /// off the request; a repeat is harmless. A transcript it does not hold comes back with
+    /// <see cref="ApiResult{T}.TranscriptUnknown"/> set.
+    /// </remarks>
+    Task<ApiResult<bool>> EndedAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken);
+
     /// <summary><c>DELETE /v1/transcripts/{harness}/{key}</c>: deletes a session for good, with its subagents and their content.</summary>
     /// <remarks>
     /// Callers check the <c>session-delete</c> capability first. A session the registry does not hold comes back with

@@ -603,6 +603,8 @@ public sealed class SessionReaderTests
                 _content[key] = string.Concat(subLines.Select(l => l + "\n"));
         }
 
+        public Task<ApiResult<bool>> EndedAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

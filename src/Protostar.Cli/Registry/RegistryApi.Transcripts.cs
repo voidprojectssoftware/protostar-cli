@@ -115,6 +115,13 @@ internal sealed partial class RegistryApi : ITranscriptApi
     }
 
     /// <inheritdoc />
+    public async Task<ApiResult<bool>> EndedAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Post, registry, $"{TranscriptPath(harness, key)}/ended", accessToken);
+        return await SendAsync(request, _ => Task.FromResult(true), cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken)
     {
         using var request = Request(HttpMethod.Delete, registry, TranscriptPath(harness, key), accessToken);

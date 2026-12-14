@@ -243,6 +243,19 @@ public sealed class RegistryTranscriptApiTests
         Assert.Equal(["true"], handler.Ended);
     }
 
+    [Fact]
+    public async Task Saying_a_session_ended_posts_to_its_ended_route_and_reads_an_unknown_transcript()
+    {
+        var handler = new RecordingHandler("");
+        var told = await new RegistryApi(handler).EndedAsync(Registry, "tok", Transcript.Harness, Transcript.Key, CancellationToken.None);
+        var unknown = await Api(HttpStatusCode.NotFound, "No transcript with that harness and key.", UnknownTranscriptType)
+            .EndedAsync(Registry, "tok", Transcript.Harness, Transcript.Key, CancellationToken.None);
+
+        Assert.True(told.Ok);
+        Assert.Equal($"/v1/transcripts/claude-code/{Transcript.Key}/ended", Assert.Single(handler.Requests).AbsolutePath);
+        Assert.True(unknown.TranscriptUnknown);
+    }
+
     // Keeps what an append sent and answers as the registry does when it takes the chunk.
     private sealed class AppendRecorder : HttpMessageHandler
     {
