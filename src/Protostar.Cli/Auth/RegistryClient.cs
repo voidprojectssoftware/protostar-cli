@@ -63,4 +63,17 @@ internal sealed record RegistryMeta
 
     /// <summary>The features this registry serves within its API major, by name; <c>null</c> from a registry too old to list them.</summary>
     [JsonPropertyName("capabilities")] public string[]? Capabilities { get; init; }
+
+    /// <summary>The registry's own bounds (capability <c>meta-limits</c>); <c>null</c> from a registry that does not list them.</summary>
+    [JsonPropertyName("limits")] public RegistryMetaLimits? Limits { get; init; }
+}
+
+/// <summary>The <c>limits</c> of <c>/v1/meta</c>, as the registry sends them; a value it leaves out is <c>null</c>.</summary>
+internal sealed record RegistryMetaLimits
+{
+    [JsonPropertyName("memoryFileBytes")] public int? MemoryFileBytes { get; init; }
+    [JsonPropertyName("memoryFilesPerRequest")] public int? MemoryFilesPerRequest { get; init; }
+    [JsonPropertyName("memoryRequestBytes")] public long? MemoryRequestBytes { get; init; }
+    [JsonPropertyName("memoryPathLength")] public int? MemoryPathLength { get; init; }
+    [JsonPropertyName("transcriptKeyPrefixMinLength")] public int? TranscriptKeyPrefixMinLength { get; init; }
 }

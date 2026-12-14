@@ -111,7 +111,7 @@ internal sealed class SessionReader : ISessionReader
     /// <summary>The most candidates an ambiguous prefix lists; past it, more of the id is needed anyway.</summary>
     internal const int MaxCandidates = 10;
 
-    /// <summary>The shortest prefix the registry looks up itself (<c>transcript-prefix-lookup</c>); a shorter one is matched by paging.</summary>
+    /// <summary>The shortest prefix the registry looks up itself (<c>transcript-prefix-lookup</c>), for a registry without <c>meta-limits</c>; a shorter one is matched by paging.</summary>
     internal const int MinLookupPrefix = 4;
 
     private const int PageSize = 200;
@@ -174,7 +174,7 @@ internal sealed class SessionReader : ISessionReader
         // One request when the registry can look a prefix up itself; a whole subagent key is no session's prefix, so
         // nothing found that way still tries the id as a whole key. So does a prefix the registry refuses (400): no
         // session key starts with something the registry will not even look up.
-        if (check.Supports(RegistryCapability.TranscriptPrefixLookup) == CapabilitySupport.Listed && IsLookupPrefix(id))
+        if (check.Supports(RegistryCapability.TranscriptPrefixLookup) == CapabilitySupport.Listed && IsLookupPrefix(id, RegistryLimits.Of(check.Meta).TranscriptKeyPrefixMinLength))
         {
             var found = await _api.ListAsync(
                 registry, token, new TranscriptListQuery(null, null, harnessId, null, MaxCandidates + 1, KeyPrefix: id), cancellationToken);
@@ -250,9 +250,10 @@ internal sealed class SessionReader : ISessionReader
         return null;
     }
 
-    // What the registry's keyPrefix accepts: at least 4 of the characters a key may hold. Anything else is matched by paging.
-    internal static bool IsLookupPrefix(string id) =>
-        id.Length >= MinLookupPrefix && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
+    // What the registry's keyPrefix accepts: at least its shortest prefix (4, or its meta-limits) of the characters a key may hold.
+    // Anything else is matched by paging.
+    internal static bool IsLookupPrefix(string id, int minLength = MinLookupPrefix) =>
+        id.Length >= minLength && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
 
     private static SessionOpenResult Found(Uri registry, string token, IHarness harness, TranscriptDetail detail) =>
         new(SessionOpenOutcome.Found, SessionSyncFailure.None, null, registry, new OpenedSession(registry, token, detail, (ISessionCapability)harness), []);

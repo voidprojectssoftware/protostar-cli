@@ -29,7 +29,7 @@ internal enum MemoryLocalState
     /// <summary>Deleted here, and the registry has not been told yet.</summary>
     DeletedHere,
 
-    /// <summary>Over <see cref="MemorySyncService.MaxFileBytes"/>, so never backed up.</summary>
+    /// <summary>Over the registry's limit for a memory file, so never backed up.</summary>
     TooLarge,
 
     /// <summary>Another machine's version left beside this machine's by a pull; never backed up.</summary>
@@ -118,6 +118,8 @@ internal sealed partial class MemorySyncService
             ? (SessionSyncFailure.None, null, null)
             : await AskAsync(registry, folders, here, request.Project, cancellationToken);
 
+        // Asked of the registry only when it was asked anyway: a local list stays offline.
+        var limits = answer is null ? RegistryLimits.Fallback : await LimitsAsync(registry, cancellationToken);
         // A whole name picks only that project (registry ADR 0010), so a local folder must be named it too.
         var whole = request.Project is { } typed && answer?.Files.Any(p => string.Equals(p.ProjectName, typed, StringComparison.OrdinalIgnoreCase)) == true;
         var projects = new Dictionary<string, (Guid? Id, string Name, Dictionary<string, MemoryListedFile> Files)>(StringComparer.Ordinal);
@@ -139,7 +141,7 @@ internal sealed partial class MemorySyncService
             var key = id?.ToString() ?? folder.Directory;
             if (!projects.TryGetValue(key, out var project))
                 projects[key] = project = (id, name, new Dictionary<string, MemoryListedFile>(StringComparer.Ordinal));
-            AddLocal(project.Files, folder, Plan(registry, folder), asked: answer is not null);
+            AddLocal(project.Files, folder, Plan(registry, folder, limits), asked: answer is not null);
         }
 
         return new MemoryListResult(

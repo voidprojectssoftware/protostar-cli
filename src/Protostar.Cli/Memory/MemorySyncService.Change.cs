@@ -20,7 +20,7 @@ internal sealed record MemoryChangeRequest(string? Registry, string? HarnessHome
 
 /// <summary>A create or edit under way: the <see cref="Draft"/> the user changes, and what finishing it needs.</summary>
 /// <param name="Path">The draft file (<see cref="Draft.Create"/>), named as the memory file is.</param>
-/// <param name="Original">What the draft started as: the stored bytes for an edit, empty for a create.</param>
+/// <param name="Original">What the draft started as: the stored bytes for an edit, the registry's template (or nothing) for a create.</param>
 /// <param name="BaseVersion">The version downloaded, which the write names as its base; <c>null</c> for a create.</param>
 /// <param name="RemoteSha">Lowercase hex SHA-256 of <paramref name="Original"/> for an edit; <c>null</c> for a create.</param>
 /// <param name="Copies">This machine's copies of the file, checked before the draft was made, which follow the write.</param>
@@ -186,6 +186,20 @@ internal sealed partial class MemorySyncService
                 return Stop(MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, $"The download of {path} did not match its hash. Try again.", registry, path));
         }
 
+        // What a new note starts from is the registry's to say when it lists memory-template (registry#133); an older one gets an empty file.
+        byte[]? template = null;
+        if (request.Create && (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryTemplate) == CapabilitySupport.Listed)
+        {
+            var started = await _api.GetMemoryTemplateAsync(registry, session.AccessToken, path, cancellationToken);
+            if (!started.Ok)
+            {
+                return Stop(MemoryChangeResult.Fail(
+                    started.Refused ? SessionSyncFailure.None : SessionSyncFailure.RegistryUnreachable, started.Error, registry, path) with { ProjectName = project.Name });
+            }
+
+            template = Encoding.UTF8.GetBytes(started.Value!);
+        }
+
         var copies = await CopiesHereAsync(registry, session, project.Id, request, cancellationToken);
         if (copies.Error is { } error)
             return Stop(MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, error, registry, path));
@@ -194,7 +208,7 @@ internal sealed partial class MemorySyncService
         if (blocked.Count > 0)
             return Stop(new MemoryChangeResult(MemoryChangeOutcome.LocalChanges, SessionSyncFailure.None, null, registry) { Path = path, ProjectName = project.Name, Blocked = blocked });
 
-        var original = current?.Content ?? [];
+        var original = current?.Content ?? template ?? [];
         // Named as the memory file is, so the editor knows its kind.
         var draft = Draft.Create(System.IO.Path.GetFileName(path), original);
         return new MemoryChangeStart(
@@ -225,12 +239,13 @@ internal sealed partial class MemorySyncService
             return result with { Outcome = MemoryChangeOutcome.NothingChanged };
         }
 
-        if (content.Length > MaxFileBytes)
+        var fileBytes = (await LimitsAsync(registry, cancellationToken)).MemoryFileBytes;
+        if (content.Length > fileBytes)
         {
             return result with
             {
                 Outcome = MemoryChangeOutcome.TooLarge,
-                Detail = $"{path} would be {content.Length} bytes; a memory file may be at most {MaxFileBytes / 1024} KiB.",
+                Detail = $"{path} would be {content.Length} bytes; a memory file may be at most {fileBytes / 1024} KiB.",
                 KeptAt = draft.Path,
             };
         }

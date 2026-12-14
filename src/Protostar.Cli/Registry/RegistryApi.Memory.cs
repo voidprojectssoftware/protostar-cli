@@ -217,6 +217,48 @@ internal sealed partial class RegistryApi
         }
     }
 
+    /// <inheritdoc />
+    public async Task<ApiResult<IReadOnlyList<MemoryRelationAnswer>>> GetMemoryRelationsAsync(
+        Uri registry, string accessToken, Guid projectId, IReadOnlyList<MemoryRelationQuestion> files, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Post, registry, "/v1/memories/relations", accessToken);
+        request.Content = JsonContent.Create(
+            new { projectId, files = files.Select(f => new { path = f.Path, baseVersion = f.BaseVersion, id = f.Id }) },
+            options: TranscriptJson.Options);
+        return await SendAsync<IReadOnlyList<MemoryRelationAnswer>>(
+            request,
+            async response =>
+            {
+                var answered = (await response.Content.ReadFromJsonAsync<RelationsResponse>(TranscriptJson.Options, cancellationToken))?.Files;
+                // One answer per copy, in the order asked; anything else cannot be read against the copies.
+                return answered is { } list && list.Count == files.Count && list.Select(a => a.Path).SequenceEqual(files.Select(f => f.Path), StringComparer.Ordinal)
+                    ? list
+                    : throw new System.Text.Json.JsonException("The relations did not answer the copies asked.");
+            },
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<ApiResult<string>> GetMemoryTemplateAsync(Uri registry, string accessToken, string path, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Get, registry, $"/v1/memories/template?path={Uri.EscapeDataString(path)}", accessToken);
+        return await SendAsync(
+            request,
+            async response => (await response.Content.ReadFromJsonAsync<TemplateResponse>(TranscriptJson.Options, cancellationToken))?.Text
+                ?? throw new System.Text.Json.JsonException("No text in the template."),
+            cancellationToken);
+    }
+
+    private sealed record RelationsResponse
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("files")] public List<MemoryRelationAnswer>? Files { get; init; }
+    }
+
+    private sealed record TemplateResponse
+    {
+        [System.Text.Json.Serialization.JsonPropertyName("text")] public string? Text { get; init; }
+    }
+
     private sealed record WriteResponse
     {
         [System.Text.Json.Serialization.JsonPropertyName("version")] public int Version { get; init; }

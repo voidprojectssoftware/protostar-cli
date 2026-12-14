@@ -238,7 +238,7 @@ internal static class MemoryPresenter
         {
             yield return
                 $"[{Theme.Warn}]Skipped[/] {Markup.Escape(folder)}/memory/{Markup.Escape(file.Path)}: {SessionsPresenter.Bytes(file.Size)}, " +
-                $"over the {MemorySyncService.MaxFileBytes / 1024} KiB limit for a memory file.";
+                $"over the {file.Limit / 1024} KiB limit for a memory file.";
         }
 
         foreach (var s in skipped.Where(s => !s.Shared))
