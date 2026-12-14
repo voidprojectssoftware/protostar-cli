@@ -11,12 +11,7 @@ public sealed class HelpThemeTests
     public void Help_renders_with_the_theme_and_names_commands_in_the_accent()
     {
         var output = new StringWriter();
-        var console = AnsiConsole.Create(new AnsiConsoleSettings
-        {
-            Ansi = AnsiSupport.Yes,
-            ColorSystem = ColorSystemSupport.TrueColor,
-            Out = new AnsiConsoleOutput(output),
-        });
+        var console = TrueColor(output);
         var app = new CommandApp();
         app.Configure(config =>
         {
@@ -28,11 +23,22 @@ public sealed class HelpThemeTests
 
         Assert.Equal(0, app.Run(["skills", "--help"]));
 
-        var accent = Style.Parse(Theme.Accent).Foreground;
+        // The accent is "purple" or "#875fd7", decided once from whichever console was global when Theme was first read,
+        // and another test may have swapped in a console without colour by then. So the expected bytes are the name
+        // written in the accent by the same kind of console, rather than a true-colour code for one of the two (#282).
+        var accent = new StringWriter();
+        TrueColor(accent).Write(new Text("push", Style.Parse(Theme.Accent)));
         var text = output.ToString();
-        Assert.Contains($"\u001b[38;2;{accent.R};{accent.G};{accent.B}mpush\u001b[0m", text);
+        Assert.Contains(accent.ToString(), text);
         Assert.Contains("Back up local skills", text);
     }
+
+    private static IAnsiConsole TrueColor(StringWriter output) => AnsiConsole.Create(new AnsiConsoleSettings
+    {
+        Ansi = AnsiSupport.Yes,
+        ColorSystem = ColorSystemSupport.TrueColor,
+        Out = new AnsiConsoleOutput(output),
+    });
 
     private sealed class Nothing : Command
     {

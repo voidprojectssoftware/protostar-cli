@@ -222,18 +222,19 @@ internal sealed class SyncStatusService : ISyncStatusService
     private readonly ISessionLedger _ledger;
     private readonly IClusterChoice _clusters;
     private readonly Func<IReadOnlyList<CaptureRecord>> _records;
+    private readonly TimeProvider _time;
 
     public SyncStatusService(
         ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
-        IClusterChoice clusters)
-        : this(tokens, environment, signIn, hooks, sessions, ledger, clusters, () => CaptureRecords.Read(CaptureRecords.DefaultPath()))
+        IClusterChoice clusters, TimeProvider time)
+        : this(tokens, environment, signIn, hooks, sessions, ledger, clusters, () => CaptureRecords.Read(CaptureRecords.DefaultPath()), time)
     {
     }
 
     /// <summary>For tests: reads the capture records from <paramref name="records"/>.</summary>
     internal SyncStatusService(
         ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
-        IClusterChoice clusters, Func<IReadOnlyList<CaptureRecord>> records)
+        IClusterChoice clusters, Func<IReadOnlyList<CaptureRecord>> records, TimeProvider time)
     {
         _tokens = tokens;
         _environment = environment;
@@ -243,6 +244,7 @@ internal sealed class SyncStatusService : ISyncStatusService
         _ledger = ledger;
         _clusters = clusters;
         _records = records;
+        _time = time;
     }
 
     /// <inheritdoc />
@@ -305,8 +307,8 @@ internal sealed class SyncStatusService : ISyncStatusService
 
     private async Task<ClusterStanding?> ClusterAsync(Uri registry, bool ask, CancellationToken cancellationToken)
     {
-        using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        probe.CancelAfter(ProbeTimeout);
+        using var timeout = new CancellationTokenSource(ProbeTimeout, _time);
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
             return await _clusters.StandingAsync(registry, ask, probe.Token);
@@ -325,8 +327,8 @@ internal sealed class SyncStatusService : ISyncStatusService
         if (offline)
             return (SignInState.NotChecked, stored?.Login, null);
 
-        using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        probe.CancelAfter(ProbeTimeout);
+        using var timeout = new CancellationTokenSource(ProbeTimeout, _time);
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
             var check = await _signIn.CheckAsync(registry, probe.Token);

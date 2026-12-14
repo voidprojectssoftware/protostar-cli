@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Infrastructure;
 using Xunit;
 
 namespace Protostar.Cli.Unit;
@@ -272,10 +273,27 @@ public sealed class CredentialStoreTests : IDisposable
         var store = new TokenStore();
         store.Save(Token("https://a.example", "a"));
 
+        // The holder lets go once the save has been refused, not after a timer: a timer raced the retries, and on a loaded
+        // runner it fired after the last of them (#282).
         var holder = new FileStream(ProtostarPaths.CredentialsFile(), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        using var release = new Timer(_ => holder.Dispose(), null, TimeSpan.FromMilliseconds(400), Timeout.InfiniteTimeSpan);
+        var refusals = 0;
+        using (FileRetry.OnRefused(() =>
+        {
+            refusals++;
+            holder.Dispose();
+        }))
+        {
+            try
+            {
+                Assert.True(store.Save(Token("https://b.example", "b")));
+            }
+            finally
+            {
+                holder.Dispose();
+            }
+        }
 
-        Assert.True(store.Save(Token("https://b.example", "b")));
+        Assert.Equal(1, refusals);
 
         Assert.Equal("a", store.Load(new Uri("https://a.example"))!.Login);
         Assert.Equal("b", store.Load(new Uri("https://b.example"))!.Login);

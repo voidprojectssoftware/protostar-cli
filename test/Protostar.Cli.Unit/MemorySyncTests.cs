@@ -674,24 +674,17 @@ public sealed class MemorySyncTests : IDisposable
     private static string Rendered(Action render)
     {
         var output = new StringWriter();
-        var previous = Spectre.Console.AnsiConsole.Console;
-        Spectre.Console.AnsiConsole.Console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
+        var console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
         {
             Ansi = Spectre.Console.AnsiSupport.No,
             ColorSystem = Spectre.Console.ColorSystemSupport.NoColors,
             Out = new Spectre.Console.AnsiConsoleOutput(output),
             Interactive = Spectre.Console.InteractionSupport.No,
         });
-        Spectre.Console.AnsiConsole.Console.Profile.Width = 1000;
-        try
-        {
+        console.Profile.Width = 1000;
+        using (FlowConsole.Capture(console))
             render();
-            return output.ToString();
-        }
-        finally
-        {
-            Spectre.Console.AnsiConsole.Console = previous;
-        }
+        return output.ToString();
     }
 
     // ── a memory folder a pull wrote, and the checkout it recorded (cli#180) ──────────

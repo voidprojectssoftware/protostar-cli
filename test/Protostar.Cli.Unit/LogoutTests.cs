@@ -110,23 +110,16 @@ public sealed class LogoutTests : IDisposable
         app.Configure(config => config.AddBranch("auth", auth => auth.AddCommand<LogoutCommand>("logout")));
 
         var output = new StringWriter();
-        var previous = AnsiConsole.Console;
-        AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+        var console = AnsiConsole.Create(new AnsiConsoleSettings
         {
             Ansi = AnsiSupport.No,
             ColorSystem = ColorSystemSupport.NoColors,
             Out = new AnsiConsoleOutput(output),
             Interactive = InteractionSupport.No,
         });
-        AnsiConsole.Console.Profile.Width = 1000;
-        try
-        {
+        console.Profile.Width = 1000;
+        using (FlowConsole.Capture(console))
             return (app.Run(["auth", "logout", "--registry", Registry]), output.ToString());
-        }
-        finally
-        {
-            AnsiConsole.Console = previous;
-        }
     }
 
     private sealed class Store(StoredToken? stored, bool removes) : ITokenStore
