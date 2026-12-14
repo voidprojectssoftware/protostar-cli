@@ -93,7 +93,7 @@ internal static class SyncPresenter
         }
 
         // Something moved and nothing is left to the user: the milestone says what, in counts, and what happens next.
-        if (failed.Count + decisionCount + notBackedUp.Count + leftOut.Count == 0)
+        if ((up is not null || down is not null) && failed.Count + decisionCount + notBackedUp.Count + leftOut.Count + kept.Count == 0)
         {
             var moved = string.Join("; ", new[] { up is null ? null : $"{up} went up", down is null ? null : $"{down} came down" }.OfType<string>());
             return Theme.Milestone(
@@ -139,7 +139,9 @@ internal static class SyncPresenter
             failed.Count > 0 ? $"{Theme.Failed}[{Theme.Fail}]Not level yet.[/] Fix what failed and run [{Theme.Accent}]`protostar sync`[/] again; what already synced is not repeated."
             : notBackedUp.Count > 0 ? $"{Theme.Failed}[{Theme.Fail}]Not level yet.[/] Some items could not be backed up."
             : decisionCount > 0 ? $"{Theme.Decision}[{Theme.Warn}]Synced, but {(decisionCount == 1 ? "1 item needs" : $"{decisionCount} items need")} your decision.[/]"
-            : $"{Theme.Warning}[{Theme.Warn}]Synced, except for what was left out.[/]");
+            : leftOut.Count > 0 ? $"{Theme.Warning}[{Theme.Warn}]Synced, except for what was left out.[/]"
+            : result.PullOnly ? $"{Theme.Done}[{Theme.Ok}]This machine {has}.[/]"
+            : $"{Theme.Done}[{Theme.Ok}]This machine is {level}.[/]");
         return lines;
     }
 
