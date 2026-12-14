@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The cross-program end-to-end telemetry test (CLI ADR 0006, "Proving it"). It needs Docker, so it is Linux only and
+    is not in protostar.sln: `dotnet test` from the repo root never runs it. Run it with
+    `dotnet test test/Protostar.Cli.EndToEnd` (docs/develop/build-from-source.md); CI runs it as `e2e (ubuntu-latest)`.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Test project: never packed, never shipped. -->
+    <IsPackable>false</IsPackable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <!-- Reqnroll.xUnit pins xUnit v2 (xunit.core 2.8.1); use the matching v2 runner, as the acceptance suite does. -->
+    <PackageReference Include="Reqnroll.xUnit" Version="3.3.4" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <!-- Drives the real built binary as a child process. -->
+    <PackageReference Include="CliWrap" Version="3.10.1" />
+    <!-- The stack: Postgres, RustFS, the registry image and an OpenTelemetry Collector, the registry's own suite's version. -->
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.16.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build the CLI before the tests so the binary under test is the one built from this checkout. -->
+    <ProjectReference Include="..\..\src\Protostar.Cli\Protostar.Cli.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="registry-image.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

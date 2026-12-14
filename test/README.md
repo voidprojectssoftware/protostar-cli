@@ -1,9 +1,12 @@
 # Tests
 
-Two projects, split by test kind:
+Three projects, split by test kind:
 
 - **Protostar.Cli.Unit** — fast in-process unit tests that call library types directly.
 - **Protostar.Cli.Acceptance** — black-box BDD scenarios that drive the real built binary.
+- **Protostar.Cli.EndToEnd**: the cross-program telemetry test: the built binary against the real registry image,
+  Postgres, RustFS and an OpenTelemetry Collector in Docker (ADR 0006, "Proving it"). Linux only and not in
+  `protostar.sln`; run it with `dotnet test test/Protostar.Cli.EndToEnd` (see `docs/develop/build-from-source.md`).
 
 ## Protostar.Cli.Unit
 
