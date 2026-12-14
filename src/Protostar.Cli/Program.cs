@@ -116,6 +116,7 @@ services.AddSingleton<ISignInService, SignInService>();
 services.AddSingleton<ISyncSteps, SyncSteps>();
 services.AddSingleton<IClaudeCommand, ClaudeCommand>();
 services.AddSingleton<IMcpRegistrar, McpRegistrar>();
+services.AddSingleton<ICheckoutFinder, CheckoutFinder>();
 services.AddSingleton<ISetupService, SetupService>();
 services.AddSingleton<ISyncService, SyncService>();
 services.AddSingleton<ISyncStatusService, SyncStatusService>();

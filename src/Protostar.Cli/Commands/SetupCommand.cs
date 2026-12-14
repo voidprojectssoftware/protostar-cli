@@ -9,7 +9,7 @@ using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
 
-/// <summary><c>protostar setup</c>: signs in, installs hooks, pushes and pulls skills, agents and memory, registers the MCP server, and backs up sessions, idempotently.</summary>
+/// <summary><c>protostar setup</c>: signs in, installs hooks, pushes and pulls skills, agents and memory (into checkouts it finds too), backs up this machine's setup, registers the MCP server, and backs up sessions, idempotently.</summary>
 /// <remarks>The steps are in <see cref="SetupService"/> and the output in <see cref="SetupPresenter"/>.</remarks>
 internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
 {
@@ -40,22 +40,49 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         [Description("Skip the registry's sign-in chooser and go straight to this provider (e.g. github).")]
         public string? Provider { get; init; }
 
+        [CommandOption("--token <TOKEN>")]
+        [Description("Sign this machine in with an access token instead of a browser (`protostar auth token create` makes one). " +
+            "A value given here is kept in your shell history and shown to other users by ps; --token-stdin is not.")]
+        public string? Token { get; init; }
+
+        [CommandOption("--token-stdin")]
+        [Description("Like --token, with the access token read from standard input, such as a pipe or a file.")]
+        public bool TokenStdin { get; init; }
+
+        [CommandOption("--projects <DIR>")]
+        [Description("Also look for checkouts of your registry's projects in this folder, and two levels below it, and bring each one its project's skills, agents and memory. " +
+            "Setup always looks in the folder it runs in the same way. Give it more than once for several folders.")]
+        public string[] Projects { get; init; } = [];
+
         [CommandOption("--harness-home <DIR>")]
         [Description("Override the harness config root (testing or a non-default location).")]
         public string? HarnessHome { get; init; }
+
+        public override ValidationResult Validate() =>
+            Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
+            : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
+            : TokenStdin && !Console.IsInputRedirected ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar setup --token-stdin < token.txt`.")
+            : Projects.FirstOrDefault(p => !Directory.Exists(p)) is { } missing ? ValidationResult.Error($"--projects names a folder that does not exist: {missing}")
+            : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         // Ctrl+C during the session backup stops it cleanly, with the ledger intact, rather than killing the process.
         using var ctrlC = new CtrlCCancellation(cancellation);
+        // Console.In reads synchronously and ignores cancellation, so the read runs on the thread pool, as in `auth login`.
+        var token = settings.TokenStdin ? await Task.Run(Console.In.ReadToEnd, CancellationToken.None).WaitAsync(cancellation) : settings.Token;
         var request = new SetupRequest(
             settings.Registry,
             settings.HarnessHome,
             new SignInOptions(settings.Provider, settings.NoBrowser, TimeSpan.FromMinutes(5)),
             settings.Yes,
             CanAsk: !Console.IsInputRedirected && AnsiConsole.Profile.Capabilities.Interactive,
-            ProjectStart: Directory.GetCurrentDirectory());
+            ProjectStart: Directory.GetCurrentDirectory())
+        {
+            Token = token?.Trim(),
+            Projects = [.. settings.Projects.Select(Path.GetFullPath)],
+        };
         var registry = Waiting.Registry(settings.Registry);
         SetupResult result;
         using (var waiting = Waiting.Start(SetupPresenter.Doing(SetupStep.SignIn, registry)))

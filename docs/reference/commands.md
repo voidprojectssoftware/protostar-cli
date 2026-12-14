@@ -34,14 +34,28 @@ Set up this machine in one step: sign in, install capture hooks, back up this
 machine's skills and then pull the registry's, do the same for your personal
 custom agents and for your agents' memory (as [`memories push`](#protostar-memories-push)
 and [`memories pull`](#protostar-memories-pull) do, and always for the checkout you
-run it in, even one just cloned), register the MCP server with
-Claude Code (see below), and offer to back up existing sessions. Prints one line
-per step (done, already done, needs a decision, skipped, or failed) and is safe
-to run again. Exits `1` when a step failed or there is
+run it in, even one just cloned), bring the same to the other checkouts of your projects it finds
+(see below), back up this machine's Claude Code setup as [`configs push`](#protostar-configs-push) does,
+register the MCP server with Claude Code (see below), and offer to back up existing sessions. Prints one line
+per step (done, already done, needs a decision, skipped, or failed), then a last line that says what
+is on this machine from the registry and what was left, and why. It is safe to run again. Exits `1` when a step failed or there is
 [no harness to set up](./configuration.md#when-a-harness-counts-as-installed), otherwise `0`.
 
 On a machine that keeps to a [cluster](#sync-one-cluster), skills, agents and memory keep to it here too, and a
 **Cluster** line says which one.
+
+**Checkouts already on the machine.** Setup looks for git checkouts in the folder it runs in and in each
+`--projects` folder, and two levels below each, never deeper and never anywhere else. It asks the registry which
+project each one is in, by its root commit, then its `origin` URL, as a session backup does. Each checkout of one of
+your projects gets that project's skills, agents and memory, by the same rules as a pull: nothing changed there is
+overwritten, and project skills are only written on the checkout's default branch. A **Checkouts** line lists them.
+Nothing is pushed from them; run `protostar sync` in one to back up what changes there. Project skills and agents
+written into a checkout are untracked files to git. You need not commit them: protostar keeps them in step.
+
+**Configuration.** Setup backs up this machine's Claude Code setup as its snapshot, unless the access token is
+read-only, and names the named configurations and the other machines whose setups are in the registry. It never applies
+one: which to copy is your choice, and `configs pull NAME` (or `--machine M`) shows what would change before it writes
+anything.
 
 The MCP step runs `claude mcp add --scope user protostar -- <path to protostar> mcp`
 once, through Claude Code's own command rather than by editing `~/.claude.json`.
@@ -56,6 +70,9 @@ that folder as `CLAUDE_CONFIG_DIR`.
 | `-y`, `--yes` | Back up this machine's sessions without asking. Without it, setup asks on a terminal and skips the backup otherwise. |
 | `--no-browser` | Print the sign-in URL instead of opening a browser. |
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider. |
+| `--token <TOKEN>` | Sign in with an access token instead of a browser, as `auth login --token` does. The value stays in your shell history and is shown to other users by `ps`; prefer `--token-stdin`. |
+| `--token-stdin` | Like `--token`, with the token read from standard input: `protostar setup --token-stdin -y < token.txt`. |
+| `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Override the harness config root. |
 
 See [Set up a machine](../get-started/set-up-a-machine.md).

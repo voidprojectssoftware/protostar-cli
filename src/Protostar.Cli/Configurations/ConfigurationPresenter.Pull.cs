@@ -161,6 +161,15 @@ internal static partial class ConfigurationPresenter
             }
         }
 
+        // A partly applied pull is not a broken setup: say what stands and what the next run does.
+        if (failed.Count > 0)
+        {
+            Theme.Line(done.Count > 0
+                ? $"{Theme.Warning}[{Theme.Warn}]{failed.Count} of {done.Count + failed.Count} entries not applied;[/] the {(done.Count == 1 ? "1 entry" : $"{done.Count} entries")} written above {(done.Count == 1 ? "is" : "are")} in place. " +
+                    $"Run {Command(plan.Source.Again)} again once each is fixed: it writes only what is still missing."
+                : $"{Theme.Warning}[{Theme.Warn}]Nothing was applied.[/] Run {Command(plan.Source.Again)} again once each is fixed.");
+        }
+
         var exit = failed.Count > 0 ? 1 : 0;
         var conflicts = plan.Items.Count(i => i.Step == ApplyStep.Conflict && i.Write is not null);
         if (conflicts > 0 && !pulled.Force)

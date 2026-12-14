@@ -1,9 +1,12 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
+using Protostar.Cli.Projects;
+using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Skills;
 
@@ -21,7 +24,7 @@ internal interface ISetupService
 {
     /// <summary>Runs every step in order, reporting each through <paramref name="interaction"/> as it finishes.</summary>
     /// <remarks>
-    /// The order is fixed: sign-in, hooks, skills, agents, memory, configuration, MCP, sessions. Skills, agents and memory keep to
+    /// The order is fixed: sign-in, hooks, checkouts found, skills, agents, memory, configuration, MCP, sessions. Skills, agents and memory keep to
     /// the cluster the last <c>sync NAME</c> named, if any, and the cluster gets a line of its own. Agents follow skills with the same
     /// push-then-pull rules, for personal agents and the agents of the project <see cref="SetupRequest.ProjectStart"/> is in. Hooks go in before skills are pulled so a
     /// skill used the moment it lands is already captured; the pull records each skill in the ledger, so that capture
@@ -30,6 +33,15 @@ internal interface ISetupService
     /// as a local change. Memory is pushed, then pulled, after hooks for the same reason as skills: the pull records each file it
     /// writes in the memory ledger, so the hooks' background push does not send it back. A step that needs the registry is skipped when
     /// sign-in did not succeed. Every step runs even when an earlier one failed, so one run reports everything.
+    /// <para>
+    /// Checkouts of the registry's projects already on this machine are looked for under <see cref="SetupRequest.ProjectStart"/>
+    /// and each of <see cref="SetupRequest.Projects"/>, two levels down (<see cref="CheckoutFinder"/>), and each one found gets its
+    /// project's skills, agents and memory pulled into it by the same rules, so a local edit is never overwritten.
+    /// </para>
+    /// <para>
+    /// The configuration step backs up this machine's Claude Code setup, as <c>configs push</c> does, and names the named
+    /// configurations and the other machines' setups. It never applies one: which machine to copy is the user's choice, and <c>configs pull</c> shows what it would change first.
+    /// </para>
     /// </remarks>
     Task<SetupResult> RunAsync(SetupRequest request, SetupInteraction interaction, CancellationToken cancellationToken);
 }
@@ -42,7 +54,15 @@ internal interface ISetupService
 /// <param name="CanAsk">Whether there is a terminal to ask on; without one and without <paramref name="Yes"/>, the backup is skipped.</param>
 /// <param name="ProjectStart">The folder whose project skills and agents are pushed and pulled, as the <c>skills</c> and <c>agents</c> push and pull commands do; <c>null</c> syncs global skills and personal agents only.</param>
 internal sealed record SetupRequest(
-    string? Registry, string? HarnessHome, SignInOptions SignIn, bool Yes, bool CanAsk, string? ProjectStart);
+    string? Registry, string? HarnessHome, SignInOptions SignIn, bool Yes, bool CanAsk, string? ProjectStart)
+{
+    /// <summary>An access token to sign in with instead of the browser, from <c>--token</c> or <c>--token-stdin</c>; <c>null</c> for none.</summary>
+    /// <remarks>It replaces any session stored for the registry, as <c>auth login --token</c> does.</remarks>
+    public string? Token { get; init; }
+
+    /// <summary>More folders to look for checkouts in, from <c>--projects</c>, besides <see cref="ProjectStart"/>.</summary>
+    public IReadOnlyList<string> Projects { get; init; } = [];
+}
 
 /// <summary>The presentation side of a setup run, injected so the service never touches the console.</summary>
 /// <param name="StepFinished">Called once per step, in order, as soon as it finishes.</param>
@@ -64,6 +84,10 @@ internal enum SetupStep
     Hooks,
     /// <summary>What there is to say about the cluster this machine keeps to: after memory, or before skills when it cannot be used. Not reported without one.</summary>
     Cluster,
+
+    /// <summary>Checkouts of the registry's projects found on this machine, which then get their project's skills, agents and memory. Not reported when none was found and no folder was named.</summary>
+    Checkouts,
+
     Skills,
 
     /// <summary>Pushing this machine's agents (personal, and the folder's project's), then pulling the registry's, after skills and by the same rules.</summary>
@@ -72,7 +96,7 @@ internal enum SetupStep
     /// <summary>Pushing this machine's memory, then bringing the registry's to this machine's checkouts.</summary>
     Memory,
 
-    /// <summary>Harness configuration sync (epic E4); not available yet, so always skipped.</summary>
+    /// <summary>Backing up this machine's Claude Code setup, and naming the configurations and other machines' setups that could be applied here.</summary>
     Configuration,
 
     /// <summary>Registering <c>protostar mcp</c> with Claude Code, once; it needs no registry.</summary>
@@ -118,8 +142,6 @@ internal enum SetupSkip
     /// <summary>No supported harness was found on this machine.</summary>
     NoHarness,
 
-    /// <summary>The step's feature does not exist yet.</summary>
-    NotAvailableYet,
 
     /// <summary>The registry lacks the feature the step needs; updating the registry, not this machine, settles it.</summary>
     RegistryTooOld,
@@ -138,6 +160,9 @@ internal enum SetupSkip
 
     /// <summary>The cluster this machine keeps to cannot be used; the <see cref="SetupStep.Cluster"/> step says why.</summary>
     NoCluster,
+
+    /// <summary>No checkout of the registry's projects was found in the folders looked in; not a problem, as most folders hold none.</summary>
+    NoCheckouts,
 }
 
 /// <summary>Sessions on this machine the registry does not have yet.</summary>
@@ -160,8 +185,11 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The stored session's check, for <see cref="SetupStep.SignIn"/>.</summary>
     public SessionCheck? SessionCheck { get; init; }
 
-    /// <summary>The browser sign-in, for <see cref="SetupStep.SignIn"/> when one ran.</summary>
+    /// <summary>The browser or access-token sign-in, for <see cref="SetupStep.SignIn"/> when one ran.</summary>
     public SignInResult? SignIn { get; init; }
+
+    /// <summary>For <see cref="SetupStep.SignIn"/>: an access token was given, but the one in <c>PROTOSTAR_TOKEN</c> would still be used, so nothing was stored.</summary>
+    public bool TokenOverridden { get; init; }
 
     /// <summary>The hook install, for <see cref="SetupStep.Hooks"/>.</summary>
     public HookRunResult? Hooks { get; init; }
@@ -189,6 +217,15 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
 
     /// <summary>The memories pull, for <see cref="SetupStep.Memory"/> when signed in.</summary>
     public MemoryPullResult? MemoryPull { get; init; }
+
+    /// <summary>Where checkouts were looked for and which were found, for <see cref="SetupStep.Checkouts"/>, and for <see cref="SetupStep.Skills"/> and <see cref="SetupStep.Agents"/> to say where a decision in one is settled.</summary>
+    public CheckoutSearch? Checkouts { get; init; }
+
+    /// <summary>The backup of this machine's setup, for <see cref="SetupStep.Configuration"/>; <c>null</c> with a read-only access token, which backs nothing up.</summary>
+    public ConfigRun<ConfigPush>? ConfigPush { get; init; }
+
+    /// <summary>The other machines' setups and the named configurations, for <see cref="SetupStep.Configuration"/>.</summary>
+    public ConfigRun<ConfigListing>? OtherSetups { get; init; }
 
     /// <summary>The MCP server registration, for <see cref="SetupStep.Mcp"/>.</summary>
     public McpRegistrationResult? McpRegistration { get; init; }

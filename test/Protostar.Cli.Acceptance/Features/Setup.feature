@@ -9,6 +9,9 @@ Feature: Setting up a machine in one command
     And the output contains "--yes"
     And the output contains "--no-browser"
     And the output contains "--provider"
+    And the output contains "--token-stdin"
+    And the output contains "--projects"
+    And the output, with line breaks joined, contains "shell history"
 
   Scenario: An unreachable registry fails sign-in but hooks are still installed
     Given a fake claude-code harness
@@ -17,7 +20,7 @@ Feature: Setting up a machine in one command
     And the output contains "Sign-in: failed"
     And the output contains "Hooks: done"
     And the output contains "Skills: skipped. Needs the registry, which could not be reached."
-    And the output contains "Configuration: skipped"
+    And the output contains "Configuration: skipped. Needs the registry, which could not be reached."
     And the output contains "MCP server: skipped. The `claude` command was not found"
     And the output contains "claude mcp add --scope user protostar --"
     And the harness settings contain "capture --hook"
@@ -42,3 +45,44 @@ Feature: Setting up a machine in one command
     When I run protostar with "setup --registry not-a-url"
     Then the exit code is 1
     And the output contains "Invalid registry URL"
+
+  # cli#256. An access token, checkouts already cloned, and the configuration step. What each does against a registry that
+  # answers is in the unit tests (SetupServiceTests, CheckoutFinderTests) and the pull request's run against a real one.
+
+  Scenario: setup with an access token from standard input signs in without a browser, and a registry that does not answer saves nothing
+    Given a fake claude-code harness
+    When I run protostar with "setup --registry https://127.0.0.1:4 --harness-home {harnessHome} --token-stdin" and "protostar_pat_hunter4" on standard input
+    Then the exit code is 1
+    And the output contains "Sign-in: failed. Could not reach the registry"
+    And the output contains "Hooks: done"
+    And the output does not contain "hunter4"
+    And no stored session holds "hunter4"
+
+  Scenario: setup with a value that is no access token saves nothing and never prints it
+    Given a fake claude-code harness
+    When I run protostar with "setup --registry https://unused.invalid --harness-home {harnessHome} --token hunter5"
+    Then the exit code is 1
+    And the output, with line breaks joined, contains "not a protostar access token"
+    And the output does not contain "hunter5"
+    And no stored session holds "hunter5"
+
+  Scenario: setup with --token while PROTOSTAR_TOKEN is set says which token is used and stores nothing
+    Given a fake claude-code harness
+    And PROTOSTAR_TOKEN is "protostar_pat_fromenv"
+    When I run protostar with "setup --registry https://127.0.0.1:5 --harness-home {harnessHome} --token protostar_pat_hunter6"
+    Then the exit code is 1
+    And the output contains "PROTOSTAR_TOKEN is set"
+    And the output does not contain "hunter6"
+    And no stored session holds "hunter6"
+
+  Scenario Outline: setup refuses <arguments>
+    When I run protostar with "setup --registry https://unused.invalid <arguments>"
+    Then the exit code is 2
+    And the output contains "<message>"
+    And the output does not contain "hunter2"
+
+    Examples:
+      | arguments                                       | message                                   |
+      | --token protostar_pat_hunter2 --token-stdin     | with --token or --token-stdin             |
+      | --token protostar_pat_hunter2 --no-browser      | are for the browser sign-in               |
+      | --projects /no/such/folder/for/protostar        | --projects names a folder that does not exist |

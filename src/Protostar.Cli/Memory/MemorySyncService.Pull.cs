@@ -266,22 +266,8 @@ internal sealed partial class MemorySyncService
         return found;
     }
 
-    // A --scan folder and its direct subfolders that are git checkouts (a .git folder, or a .git file for a worktree). No deeper.
-    private static IEnumerable<string> Scanned(string folder)
-    {
-        var root = Path.GetFullPath(folder);
-        IEnumerable<string> children;
-        try
-        {
-            children = Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal).ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            children = [];
-        }
-
-        return new[] { root }.Concat(children).Where(d => Directory.Exists(Path.Combine(d, ".git")) || File.Exists(Path.Combine(d, ".git")));
-    }
+    // A --scan folder and its direct subfolders that are git checkouts. No deeper.
+    private static IEnumerable<string> Scanned(string folder) => CheckoutScan.Under(folder, depth: 1);
 
     // ── writing ───────────────────────────────────────────────────────────────────
 

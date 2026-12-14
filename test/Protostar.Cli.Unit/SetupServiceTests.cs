@@ -1,10 +1,12 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Memory;
+using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Setup;
@@ -33,6 +35,8 @@ public sealed class SetupServiceTests
     private readonly FakeAgentPull _agentPull = new();
     private readonly FakeMcp _mcp = new();
     private readonly FakeClusterChoice _clusters = new();
+    private readonly FakeCheckouts _checkouts = new();
+    private readonly FakeConfiguration _configuration = new();
     private readonly List<string> _calls = [];
     private readonly List<SetupStepResult> _reported = [];
     private bool _answer;
@@ -54,9 +58,8 @@ public sealed class SetupServiceTests
             [SetupStep.SignIn, SetupStep.Hooks, SetupStep.Skills, SetupStep.Agents, SetupStep.Memory, SetupStep.Configuration, SetupStep.Mcp, SetupStep.Sessions],
             result.Steps.Select(s => s.Step));
         Assert.Equal(
-            [SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Skipped, SetupOutcome.Done, SetupOutcome.Done],
+            [SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done, SetupOutcome.Done],
             result.Steps.Select(s => s.Outcome));
-        Assert.Equal(SetupSkip.NotAvailableYet, result.Steps[5].Skip);
         Assert.Equal(result.Steps, _reported);
         Assert.True(result.Succeeded);
         Assert.False(result.NothingChanged);
@@ -193,9 +196,11 @@ public sealed class SetupServiceTests
         _mcp.Outcome = McpRegistrationOutcome.AlreadyRegistered;
         _sessions.Pending(("s1", TranscriptKind.Session, null, 0));
 
+        _configuration.Created = false;
+
         var result = await Run(yes: true);
 
-        Assert.All(result.Steps.Where(s => s.Step != SetupStep.Configuration), s => Assert.Equal(SetupOutcome.AlreadyDone, s.Outcome));
+        Assert.All(result.Steps, s => Assert.Equal(SetupOutcome.AlreadyDone, s.Outcome));
         Assert.True(result.NothingChanged);
         Assert.DoesNotContain("sign-in", _calls);
         Assert.DoesNotContain("sync", _calls);
@@ -520,7 +525,7 @@ public sealed class SetupServiceTests
     [Fact]
     public async Task An_invalid_registry_stops_before_any_step()
     {
-        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration);
         var request = new SetupRequest("not a url", null, new SignInOptions(null, false, TimeSpan.FromMinutes(5)), true, false, null);
 
         var result = await service.RunAsync(request, Interaction(), CancellationToken.None);
@@ -733,7 +738,7 @@ public sealed class SetupServiceTests
         var (clean, lines) = SetupPresenter.Closing(result);
         Assert.True(clean);
         Assert.Contains("set up.", lines[0]);
-        Assert.Contains("Its token is read-only, so nothing is backed up.", lines);
+        Assert.Contains("nothing was backed up from here (the access token is read-only)", lines[^1]);
         Assert.Contains("read-only, so nothing is backed up from here. 1 session", StepText(SetupStep.Sessions, summaryFollows: false));
     }
 
@@ -963,6 +968,185 @@ public sealed class SetupServiceTests
         Assert.Equal("Skills: already done. Pushed: 1 not backed up.", StepText(SetupStep.Skills, summaryFollows: true));
     }
 
+    // ── #256: an access token, checkouts already cloned, and the configuration step ──────────────
+
+    [Fact]
+    public async Task An_access_token_signs_in_without_a_browser()
+    {
+        var result = await Run(yes: true, token: "protostar_pat_abc");
+
+        Assert.Equal("protostar_pat_abc", _signIn.GivenToken);
+        Assert.DoesNotContain("sign-in", _calls);
+        Assert.Equal(SetupOutcome.Done, result.Steps[0].Outcome);
+        Assert.Contains("with the access token 'laptop'", StepText(SetupStep.SignIn, summaryFollows: false));
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_read_only_access_token_pulls_only_and_the_last_line_says_nothing_was_backed_up()
+    {
+        _signIn.GivenReadOnly = true;
+
+        var result = await Run(yes: true, token: "protostar_pat_abc");
+
+        Assert.DoesNotContain(_calls, c => c.Contains("push"));
+        Assert.DoesNotContain("configs push", _configuration.Calls);
+        Assert.Contains("Not backed up: the access token is read-only.", StepText(SetupStep.Configuration, summaryFollows: false));
+        var (_, lines) = SetupPresenter.Closing(result);
+        Assert.Contains("nothing was backed up from here (the access token is read-only)", Spectre.Console.Markup.Remove(lines[^1]));
+    }
+
+    [Fact]
+    public async Task An_access_token_is_not_stored_while_PROTOSTAR_TOKEN_is_set()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _signIn.Token = new AccessTokenInfo { Name = "ci" };
+
+        var result = await Run(yes: true, token: "protostar_pat_abc");
+
+        Assert.Null(_signIn.GivenToken);
+        Assert.Equal(SetupOutcome.Failed, result.Steps[0].Outcome);
+        Assert.Contains("PROTOSTAR_TOKEN is set", StepText(SetupStep.SignIn, summaryFollows: false));
+        Assert.False(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Checkouts_are_looked_for_in_the_folder_setup_runs_in_and_each_named_folder()
+    {
+        await Run(yes: true, projectStart: "/home/me", projects: ["/srv/repos"]);
+
+        Assert.Equal(["/home/me", "/srv/repos"], Assert.Single(_checkouts.Roots));
+    }
+
+    [Fact]
+    public async Task A_found_checkout_gets_its_projects_skills_agents_and_memory()
+    {
+        _skills.ProjectSkills["acme-web"] = "deploy";
+        _checkouts.Found.Add(new FoundCheckout("/repos/acme-web", Guid.NewGuid(), "acme-web"));
+
+        var result = await Run(yes: true, projectStart: "/home/me");
+
+        Assert.Equal([SetupStep.SignIn, SetupStep.Hooks, SetupStep.Checkouts, SetupStep.Skills], result.Steps.Take(4).Select(s => s.Step));
+        Assert.Equal(["/home/me", "/repos/acme-web"], _skills.Requests.Select(r => r.ProjectStart));
+        Assert.Equal(["/home/me", "/repos/acme-web"], _agentPull.Requests.Select(r => r.ProjectStart));
+        Assert.Equal(["/repos/acme-web"], Assert.Single(_memory.Requests).Scan);
+
+        // The skill is listed once, as installed in the checkout, not also as another project's.
+        var skills = result.Steps.Single(s => s.Step == SetupStep.Skills).Skills!.Entries;
+        var deploy = Assert.Single(skills, e => e.Name == "deploy");
+        Assert.Equal(SkillPullStatus.Installed, deploy.Status);
+        Assert.Single(skills, e => e.Name == "greet");
+
+        Assert.Contains("Checkouts: found 1 checkout of your projects in /home/me", StepText(SetupStep.Checkouts, summaryFollows: false));
+        Assert.Contains("acme-web (/repos/acme-web)", StepText(SetupStep.Checkouts, summaryFollows: false));
+        var (_, lines) = SetupPresenter.Closing(result);
+        Assert.Contains(lines, l => l.Contains("untracked files"));
+    }
+
+    [Fact]
+    public async Task No_checkouts_found_is_not_reported_unless_a_folder_was_named()
+    {
+        var quiet = await Run(yes: true, projectStart: "/home/me");
+        Assert.DoesNotContain(quiet.Steps, s => s.Step == SetupStep.Checkouts);
+
+        var named = await Run(yes: true, projectStart: "/home/me", projects: ["/srv/repos"]);
+        var step = named.Steps.Single(s => s.Step == SetupStep.Checkouts);
+        Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoCheckouts), (step.Outcome, step.Skip));
+        Assert.True(named.Succeeded);
+        Assert.True(SetupPresenter.Closing(named).Clean);
+        Assert.Contains("--projects DIR", StepText(SetupStep.Checkouts, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task The_configuration_step_backs_up_this_machine_and_names_the_others_without_applying_one()
+    {
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "vm-dev-01", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+
+        var result = await Run(yes: true);
+
+        var step = result.Steps.Single(s => s.Step == SetupStep.Configuration);
+        Assert.Equal(SetupOutcome.Done, step.Outcome);
+        Assert.Equal(["configs push", "configs others"], _configuration.Calls);
+        var text = StepText(SetupStep.Configuration, summaryFollows: false);
+        Assert.Contains("Backed up this machine's Claude Code setup as version 3.", text);
+        Assert.Contains("In the registry: the setup of vm-dev-01.", text);
+        Assert.Contains("protostar configs pull --machine vm-dev-01", text);
+        Assert.Contains("1 other machine's setup in the registry, which setup never applies for you", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
+    }
+
+    [Fact]
+    public async Task A_named_configuration_is_named_first_and_is_the_example_to_pull()
+    {
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "vm-dev-01", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _configuration.Named!.Add(new RemoteConfiguration(Guid.NewGuid(), "global", "claude-code", 2, 1, "h", 9, 80, DateTimeOffset.UtcNow));
+
+        var result = await Run(yes: true);
+
+        var text = StepText(SetupStep.Configuration, summaryFollows: false);
+        Assert.Contains("In the registry: the configuration global; the setup of vm-dev-01.", text);
+        Assert.Contains("protostar configs pull global", text);
+        Assert.DoesNotContain("--machine", text);
+        Assert.Contains("1 configuration, 1 other machine's setup in the registry", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
+    }
+
+    [Fact]
+    public async Task A_registry_from_before_named_configurations_still_names_the_other_machines()
+    {
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "vm-dev-01", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _configuration.Named = null;
+
+        await Run(yes: true);
+
+        Assert.Contains("protostar configs pull --machine vm-dev-01", StepText(SetupStep.Configuration, summaryFollows: false));
+    }
+
+    [Fact]
+    public async Task The_configuration_step_is_skipped_without_sign_in_or_without_Claude_Code()
+    {
+        _signIn.Verification = SessionVerification.Unreachable;
+        var offline = await Run(yes: true);
+        Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryUnreachable), Outcome(offline, SetupStep.Configuration));
+        Assert.Empty(_configuration.Calls);
+
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.NoClaudeCode = true;
+        var noClaude = await Run(yes: true);
+        Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoHarness), Outcome(noClaude, SetupStep.Configuration));
+    }
+
+    [Fact]
+    public async Task The_last_line_says_what_is_on_this_machine_and_what_was_left()
+    {
+        _mcp.Outcome = McpRegistrationOutcome.NoClaudeCommand;
+        _memory.NotHere.Add(new MemoryPullAbsent(Guid.NewGuid(), "data-pipeline", 3));
+
+        var result = await Run(yes: true);
+
+        var last = Spectre.Console.Markup.Remove(SetupPresenter.Closing(result).Lines[^1]);
+        Assert.Equal("On this machine now: 1 skill, 1 agent and the memory of repo from the registry. " +
+            "Left: the MCP server (the `claude` command was not found); the memory of 1 project with no checkout here.", last);
+    }
+
+    [Fact]
+    public void A_decision_in_a_found_checkout_says_where_to_settle_it()
+    {
+        var kept = new SkillPullEntry(Harness, "deploy", SkillPullStatus.LocalChanges, 1, "/repos/acme-web/.claude/skills/deploy", null, "acme-web");
+        var step = new SetupStepResult(SetupStep.Skills, SetupOutcome.NeedsDecision)
+        {
+            Skills = new SkillPullRunResult(SkillPullRunFailure.None, null, new Uri(Registry), [kept]),
+            SkillPush = new SkillPushRunResult(SkillPushRunFailure.None, null, new Uri(Registry), []),
+            Checkouts = new CheckoutSearch(["/repos"], [new FoundCheckout("/repos/acme-web", Guid.NewGuid(), "acme-web")]),
+        };
+
+        var text = Spectre.Console.Markup.Remove(string.Join('\n', SetupPresenter.StepLines(step, new HarnessCatalog([]), $"protostar sessions push", summaryFollows: false)));
+
+        Assert.Contains("deploy (acme-web): kept", text);
+        Assert.Contains("\n    in /repos/acme-web:\n", text);
+    }
+
+    private static (SetupOutcome, SetupSkip) Outcome(SetupResult result, SetupStep step) =>
+        result.Steps.Single(s => s.Step == step) is var s ? (s.Outcome, s.Skip) : default;
+
     // A step of the last run as it is printed, without its styles.
     private string StepText(SetupStep step, bool summaryFollows) => Spectre.Console.Markup.Remove(string.Join('\n',
         SetupPresenter.StepLines(_reported.Single(s => s.Step == step), new HarnessCatalog([]), $"protostar sessions push", summaryFollows)));
@@ -991,12 +1175,16 @@ public sealed class SetupServiceTests
         return await service.RunAsync(new SyncScope(Registry, "/harness", projectStart), _reported.Add, CancellationToken.None);
     }
 
-    private async Task<SetupResult> Run(bool yes, bool canAsk = false, string? projectStart = null)
+    private async Task<SetupResult> Run(bool yes, bool canAsk = false, string? projectStart = null, string? token = null, string[]? projects = null)
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters);
-        var request = new SetupRequest(Registry, "/harness", new SignInOptions("dev", true, TimeSpan.FromMinutes(5)), yes, canAsk, projectStart);
+        var service = new SetupService(_signIn, _hooks, Steps(), _sessions, _defaultRegistry, _mcp, _clusters, _checkouts, _configuration);
+        var request = new SetupRequest(Registry, "/harness", new SignInOptions("dev", true, TimeSpan.FromMinutes(5)), yes, canAsk, projectStart)
+        {
+            Token = token,
+            Projects = projects ?? [],
+        };
         return await service.RunAsync(request, Interaction(), CancellationToken.None);
     }
 
@@ -1047,7 +1235,17 @@ public sealed class SetupServiceTests
             return Task.FromResult(new SessionCheck(registry, null, Verification, "dev") { FromEnvironment = Token is not null || Problem is not null, Token = Token, Problem = Problem });
         }
 
-        public Task<SignInResult> SignInWithTokenAsync(Uri registry, string value, CancellationToken cancellationToken) => throw new NotSupportedException();
+        /// <summary>The access token a token sign-in is given, and whether the token it names is read-only.</summary>
+        public string? GivenToken { get; private set; }
+        public bool GivenReadOnly { get; set; }
+
+        public Task<SignInResult> SignInWithTokenAsync(Uri registry, string value, CancellationToken cancellationToken)
+        {
+            Calls.Add("token sign-in");
+            GivenToken = value;
+            var token = new AccessTokenInfo { Name = "laptop", ReadOnly = GivenReadOnly };
+            return Task.FromResult(new SignInResult(Failure, null, registry, "dev") { Token = Failure == SignInFailure.None ? token : null });
+        }
 
 
         public Task<SignInResult> SignInAsync(Uri registry, SignInOptions options, CancellationToken cancellationToken)
@@ -1160,18 +1358,30 @@ public sealed class SetupServiceTests
         /// <summary>Marks the "greet" entry as dismissed (`skills dismiss`).</summary>
         public bool Dismissed { get; set; }
 
+        /// <summary>Every pull asked for, in order.</summary>
+        public List<SkillPullRequest> Requests { get; } = [];
+
+        /// <summary>Project skills, by the project name, each pull reports: installed into a checkout of it, or elsewhere.</summary>
+        public Dictionary<string, string> ProjectSkills { get; } = [];
+
         public Task<SkillPullRunResult> PullAsync(SkillPullRequest request, CancellationToken cancellationToken)
         {
             Calls.Add("pull");
+            Requests.Add(request);
             Assert.Empty(request.Names);
             Assert.False(request.Force);
             var registry = new Uri(Registry);
+            // A checkout's folder ends in its project's name here, as /repos/acme-web is acme-web.
+            var here = request.ProjectStart is { } start ? Path.GetFileName(start) : null;
             return Task.FromResult(Failure != SkillPullRunFailure.None
                 ? SkillPullRunResult.Fail(Failure, null, registry)
                 : new SkillPullRunResult(SkillPullRunFailure.None, null, registry,
                 [
                     new SkillPullEntry(Harness, "greet", Status, 1, "/harness/skills/greet", null, Dismissed: Dismissed),
                     .. Others.Select((status, i) => new SkillPullEntry(Harness, $"other{i}", status, 1, $"/harness/skills/other{i}", null)),
+                    .. ProjectSkills.Select(p => p.Key == here
+                        ? new SkillPullEntry(Harness, p.Value, SkillPullStatus.Installed, 1, $"{request.ProjectStart}/.claude/skills/{p.Value}", null, p.Key)
+                        : new SkillPullEntry(Harness, p.Value, SkillPullStatus.OtherProject, 1, $"/harness/skills/{p.Value}", null, p.Key)),
                 ]));
         }
     }
@@ -1266,5 +1476,64 @@ public sealed class SetupServiceTests
             HarnessHome = harnessHome;
             return new McpRegistrationResult(Outcome, "claude mcp add --scope user protostar -- /bin/protostar mcp");
         }
+    }
+
+    private sealed class FakeCheckouts : ICheckoutFinder
+    {
+        public List<FoundCheckout> Found { get; } = [];
+        public string? Error { get; set; }
+        public List<IReadOnlyList<string>> Roots { get; } = [];
+
+        public Task<CheckoutSearch> FindAsync(Uri registry, IReadOnlyList<string> roots, string? start, CancellationToken cancellationToken)
+        {
+            Roots.Add(roots);
+            return Task.FromResult(new CheckoutSearch(roots, Found, Error));
+        }
+    }
+
+    private sealed class FakeConfiguration : IConfigurationService
+    {
+        public List<string> Calls { get; } = [];
+        public bool Created { get; set; } = true;
+        public bool NoClaudeCode { get; set; }
+        public List<RemoteSnapshot> Others { get; } = [];
+
+        public Task<ConfigRun<ConfigPush>> PushAsync(string? registry, string? harnessHome, CancellationToken cancellationToken)
+        {
+            Calls.Add("configs push");
+            var url = new Uri(Registry);
+            return Task.FromResult(NoClaudeCode
+                ? new ConfigRun<ConfigPush>(null, false, SessionSyncFailure.None, null, null, new ConfigRefusal(ConfigurationService.NoHarness, "Claude Code was not found."))
+                : new ConfigRun<ConfigPush>(new ConfigPush(true, Created, 3, 12, [], [], new MachineInfo(Guid.NewGuid(), "this", "linux"), []), true, SessionSyncFailure.None, null, url, null));
+        }
+
+        /// <summary>The named configurations; <c>null</c> for a registry from before them.</summary>
+        public List<RemoteConfiguration>? Named { get; set; } = [];
+
+        public Task<ConfigRun<ConfigListing>> OtherSetupsAsync(string? registry, CancellationToken cancellationToken)
+        {
+            Calls.Add("configs others");
+            var listing = new ConfigListing(Others, Named is null ? null : new ConfigurationList(Named, []));
+            return Task.FromResult(new ConfigRun<ConfigListing>(listing, true, SessionSyncFailure.None, null, new Uri(Registry), null));
+        }
+
+        public bool Changed(string? registry, string? harnessHome) => true;
+        public Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<SnapshotContent>> ShowAsync(string? registry, string machine, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<RemoteSnapshot>> FindAsync(string? registry, string machine, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigDiff>> DiffAsync(string? registry, string? harnessHome, IReadOnlyList<ConfigSide> sides, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<PullPlan>> PlanPullAsync(string? registry, string? harnessHome, ConfigSide source, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public ConfigPulled ApplyPull(PullPlan plan, bool force, bool flagged) => throw new NotSupportedException();
+        public SecretsFound? FindSecrets(string? harnessHome) => throw new NotSupportedException();
+        public SecretsWritten WriteSecrets(SecretsFound found, IReadOnlyDictionary<string, string> values) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigListing>> ListAllAsync(string? registry, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigurationContent>> ShowConfigurationAsync(string? registry, string name, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<RemoteConfiguration>> FindConfigurationAsync(string? registry, string name, CancellationToken cancellationToken, bool write = false) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigSaved>> CreateAsync(string? registry, string name, string? fromMachine, byte[]? document, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigurationDraft>> StartEditAsync(string? registry, string name, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigSaved>> FinishEditAsync(string? registry, ConfigurationDraft draft, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<bool>> RenameAsync(string? registry, string name, string newName, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<bool>> DeleteConfigurationAsync(string? registry, string name, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

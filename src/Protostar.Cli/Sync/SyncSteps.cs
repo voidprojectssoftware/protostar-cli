@@ -1,6 +1,7 @@
 using Protostar.Cli.Agents;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Memory;
+using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Setup;
 using Protostar.Cli.Skills;
@@ -22,6 +23,10 @@ internal sealed record SyncScope(string? Registry, string? HarnessHome, string? 
 
     /// <summary>What the cluster this machine keeps to lets through; <c>null</c> for everything. The steps pass it on and never read it.</summary>
     public ClusterFilter? Cluster { get; init; }
+
+    /// <summary>Other checkouts of the registry's projects that setup found on this machine, besides the one <see cref="ProjectStart"/> is in.</summary>
+    /// <remarks>Each gets its project's skills, agents and memory pulled into it. Nothing is pushed from them: only <see cref="ProjectStart"/>'s checkout is pushed, as before.</remarks>
+    public IReadOnlyList<FoundCheckout> Checkouts { get; init; } = [];
 }
 
 /// <summary>Pushes then pulls skills, agents and memory, one module at a time, for <c>setup</c> and <c>sync</c>.</summary>
@@ -74,6 +79,14 @@ internal sealed class SyncSteps : ISyncSteps
             new SkillPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry) { Cluster = scope.Cluster }, cancellationToken);
         var pull = await _skillPull.PullAsync(
             new SkillPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
+        foreach (var checkout in pull.Failure == SkillPullRunFailure.None ? scope.Checkouts : [])
+        {
+            var there = await _skillPull.PullAsync(
+                new SkillPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, checkout.Directory) { Cluster = scope.Cluster }, cancellationToken);
+            pull = there.Failure != SkillPullRunFailure.None
+                ? there with { Entries = pull.Entries }
+                : pull with { Entries = [.. pull.Entries.Where(e => !Handled(e.Status == SkillPullStatus.OtherProject, e.Project, checkout)), .. there.Entries.Where(e => e.Status != SkillPullStatus.OtherProject && In(e.Path, e.Project, checkout))], Warning = pull.Warning ?? there.Warning };
+        }
 
         var outcome = pull switch
         {
@@ -102,6 +115,14 @@ internal sealed class SyncSteps : ISyncSteps
             new AgentPushRequest([], null, scope.HarnessHome, scope.ProjectStart, scope.Registry) { Cluster = scope.Cluster }, cancellationToken);
         var pull = await _agentPull.PullAsync(
             new AgentPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
+        foreach (var checkout in pull.Failure == AgentPullRunFailure.None ? scope.Checkouts : [])
+        {
+            var there = await _agentPull.PullAsync(
+                new AgentPullRequest([], null, scope.HarnessHome, scope.Registry, Force: false, checkout.Directory) { Cluster = scope.Cluster }, cancellationToken);
+            pull = there.Failure != AgentPullRunFailure.None
+                ? there with { Entries = pull.Entries }
+                : pull with { Entries = [.. pull.Entries.Where(e => !Handled(e.Status == AgentPullStatus.OtherProject, e.Project, checkout)), .. there.Entries.Where(e => e.Status != AgentPullStatus.OtherProject && In(e.Path, e.Project, checkout))], Warning = pull.Warning ?? there.Warning };
+        }
 
         var outcome = pull switch
         {
@@ -129,7 +150,7 @@ internal sealed class SyncSteps : ISyncSteps
     {
         var push = scope.PullOnly ? null : await _memory.PushAsync(
             new MemoryPushRequest(scope.Registry, scope.HarnessHome, Start: scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
-        var pull = await _memory.PullAsync(new MemoryPullRequest(scope.Registry, scope.HarnessHome, [], scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
+        var pull = await _memory.PullAsync(new MemoryPullRequest(scope.Registry, scope.HarnessHome, [.. scope.Checkouts.Select(c => c.Directory)], scope.ProjectStart) { Cluster = scope.Cluster }, cancellationToken);
         var outcome = pull switch
         {
             { NoHarness: true } => SetupOutcome.Skipped,
@@ -145,6 +166,14 @@ internal sealed class SyncSteps : ISyncSteps
         };
         return WithDecisions(step);
     }
+
+    // A pull run in a found checkout also reports the global items the first pull did, and every other project as elsewhere:
+    // only what it did in that checkout is kept, and the first pull's "elsewhere" line for that project goes, as it now has one.
+    private static bool In(string path, string? project, FoundCheckout checkout) =>
+        project is not null && CheckoutScan.Holds(checkout.Directory, path);
+
+    private static bool Handled(bool elsewhere, string? project, FoundCheckout checkout) =>
+        elsewhere && string.Equals(project, checkout.ProjectName, StringComparison.Ordinal);
 
     // A choice still open never reads as finished; a failure stays a failure.
     private static SetupStepResult WithDecisions(SetupStepResult step) =>
