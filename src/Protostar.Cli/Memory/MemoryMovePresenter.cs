@@ -37,7 +37,8 @@ internal static class MemoryMovePresenter
                 return 0;
 
             case MemoryMoveOutcome.PathTaken:
-                Theme.Line($"[{Theme.Fail}]Not moved: {Markup.Escape(result.Detail ?? "the project already has a file at that path.")}[/]");
+                // The registry's words name the file in the way and say nothing moved.
+                Theme.Line($"[{Theme.Fail}]{Markup.Escape(result.Detail ?? "Not moved: the project already has a file at that path.")}[/]");
                 AnsiConsole.MarkupLine(
                     $"Add {Markup.Escape("--merge")} to merge the two into that file, keeping every version of both, or give this one " +
                     $"another name with {Markup.Escape("--path <PATH>")}.");
