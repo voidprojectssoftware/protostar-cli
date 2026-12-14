@@ -27,7 +27,7 @@ internal interface IClusterService
     /// <summary>Deletes a cluster and none of its members.</summary>
     Task<ClusterRun<bool>> DeleteAsync(string? registry, string name, CancellationToken cancellationToken);
 
-    /// <summary>Adds every item in <paramref name="items"/> (see <see cref="ClusterItemSyntax"/>), or none.</summary>
+    /// <summary>Adds every item in <paramref name="items"/> (see <see cref="ClusterItemSyntax"/>), or none, creating the cluster when there is none of that name.</summary>
     /// <param name="directory">The folder <c>project:.</c> stands for.</param>
     Task<ClusterRun<ClusterChange>> AddAsync(string? registry, string name, IReadOnlyList<string> items, string directory, CancellationToken cancellationToken);
 
@@ -94,9 +94,27 @@ internal sealed class ClusterService : IClusterService
         RunAsync(registry, name, (url, token) => _api.DeleteClusterAsync(url, token, name, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// A cluster that does not exist yet is created first, as people expect of "add to" (cli#326). When the items are then
+    /// refused, the cluster just made is deleted again, so a refusal still changes nothing.
+    /// </remarks>
     public Task<ClusterRun<ClusterChange>> AddAsync(
         string? registry, string name, IReadOnlyList<string> items, string directory, CancellationToken cancellationToken) =>
-        ChangeAsync(registry, name, items, directory, (url, token, parsed) => _api.AddClusterMembersAsync(url, token, name, parsed, cancellationToken), cancellationToken);
+        ChangeAsync(registry, name, items, directory, async (url, token, parsed) =>
+        {
+            var added = await _api.AddClusterMembersAsync(url, token, name, parsed, cancellationToken);
+            if (added.Refusal?.Type != ClusterRefusal.UnknownCluster)
+                return added;
+
+            var created = await _api.CreateClusterAsync(url, token, name, cancellationToken);
+            if (!created.Ok)
+                return new ClusterReply<ClusterChange>(default, created.Refusal, false);
+            added = await _api.AddClusterMembersAsync(url, token, name, parsed, cancellationToken);
+            if (added is { Ok: true, Value: { } change })
+                return added with { Value = change with { Created = true } };
+            await _api.DeleteClusterAsync(url, token, name, cancellationToken);
+            return added;
+        }, cancellationToken);
 
     /// <inheritdoc />
     public Task<ClusterRun<ClusterChange>> RemoveAsync(

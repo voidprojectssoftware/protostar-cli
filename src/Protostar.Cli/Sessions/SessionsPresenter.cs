@@ -393,7 +393,7 @@ internal static class SessionsPresenter
             SessionSyncFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             SessionSyncFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             SessionSyncFailure.Incompatible or SessionSyncFailure.NoCluster => detail,
-            SessionSyncFailure.ReadOnlyToken => AccessTokenPresenter.ReadOnly,
+            SessionSyncFailure.ReadOnlyToken => AccessTokenPresenter.ReadOnlyRefused,
             _ => $"Could not reach the registry at {authority}." + (detail is null ? "" : $" {detail}"),
         };
     }

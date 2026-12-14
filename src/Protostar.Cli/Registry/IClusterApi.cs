@@ -128,4 +128,9 @@ internal sealed record RemoteClusterMember([property: JsonPropertyName("id")] Gu
 /// <param name="Cluster">The cluster afterwards.</param>
 /// <param name="Changed">The items added or removed.</param>
 /// <param name="Unchanged">The items that were in it already, or were not in it to remove.</param>
-internal sealed record ClusterChange(RemoteCluster Cluster, IReadOnlyList<ClusterItem> Changed, IReadOnlyList<ClusterItem> Unchanged);
+internal sealed record ClusterChange(RemoteCluster Cluster, IReadOnlyList<ClusterItem> Changed, IReadOnlyList<ClusterItem> Unchanged)
+{
+    /// <summary>Whether <c>clusters add</c> created the cluster first, because there was none of that name (cli#326).</summary>
+    [JsonIgnore]
+    public bool Created { get; init; }
+}

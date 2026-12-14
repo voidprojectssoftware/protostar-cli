@@ -24,7 +24,7 @@ internal static class SetupJson
         SessionsJson.WriteObject(Object(result, catalog, pushCommand));
         if (result.Succeeded)
             return 0;
-        var failed = result.Steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => s.Step.ToString()).ToList();
+        var failed = result.Steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => SetupPresenter.Part(s.Step)).ToList();
         return failed.Count > 0
             ? SessionsJson.Error(SessionsJson.Incomplete, $"Setup ran, but {string.Join(", ", failed)} failed; see the steps.")
             : SessionsJson.Error(SessionsJson.UnknownHarness, "No supported harness was found on this machine, so this machine is not set up.");

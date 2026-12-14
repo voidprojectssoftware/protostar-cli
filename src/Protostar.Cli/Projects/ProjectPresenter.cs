@@ -15,9 +15,9 @@ internal static class ProjectPresenter
     {
         if (json)
         {
-            Console.Out.WriteLine(JsonSerializer.Serialize(
+            SessionsJson.WriteObject(JsonSerializer.SerializeToNode(
                 new { facts = result.Facts, project = result.Project, registryError = result.Project is null ? Problem(result.Failure, result.Detail, result.Registry) : null },
-                TranscriptJson.Options));
+                TranscriptJson.Options)!);
             return result.Project is null ? 1 : 0;
         }
 

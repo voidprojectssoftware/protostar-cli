@@ -325,7 +325,7 @@ app.Configure(config =>
         cluster.AddCommand<ClusterDeleteCommand>("delete")
             .WithDescription("Delete a cluster. What is in it is never deleted.");
         cluster.AddCommand<ClusterAddCommand>("add")
-            .WithDescription("Add skills, agents and projects to a cluster, by name or as skill:NAME, agent:NAME or project:NAME.")
+            .WithDescription("Add skills, agents and projects to a cluster, by name or as skill:NAME, agent:NAME or project:NAME. Creates the cluster when you have none of that name.")
             .WithExample("clusters", "add", "laptop", "code-review", "agent:planner", "project:.");
         cluster.AddCommand<ClusterRemoveCommand>("remove")
             .WithDescription("Take items out of a cluster. They are not deleted.");
@@ -490,6 +490,7 @@ if (telemetry is not null)
 if ((OptionGuard.CheckRoot(args, commandNames) ?? OptionGuard.CheckLoneDash(args)) is { } misplaced)
 {
     var refused = UsageErrors.Refuse(args, misplaced);
+    UsageErrors.EndJsonOutput(args);
     telemetry?.Ended(refused);
     return refused;
 }
@@ -507,6 +508,7 @@ if (OperatingSystem.IsWindows() && RunningBuild.Current() is { IsRelease: true }
     new InstalledBinary(build.ExecutablePath).DeleteOldVersions();
 
 var exit = app.Run(args);
+UsageErrors.EndJsonOutput(args);
 Waiting.PrintNextStep();
 telemetry?.Ended(exit);
 return exit;

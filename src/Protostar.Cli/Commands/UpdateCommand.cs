@@ -34,7 +34,7 @@ internal sealed class UpdateCommand : AsyncCommand<UpdateCommand.Settings>
         public string? Channel { get; init; }
 
         [CommandOption("--version <VERSION>")]
-        [Description("Install exactly this release, such as 0.12.0, older or newer, after checking it as an update is checked. Asks first; --yes does not. A container image pins its version with the install script's --version instead (see the installation docs).")]
+        [Description("Install exactly this release, such as 0.12.0, older or newer, after checking it as an update is checked. Asks first; --yes does not. " + UpdatePresenter.PinHelp)]
         public string? Version { get; init; }
 
         [CommandOption("-y|--yes")]

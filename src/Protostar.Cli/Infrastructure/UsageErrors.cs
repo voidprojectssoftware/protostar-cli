@@ -10,9 +10,9 @@ namespace Protostar.Cli.Infrastructure;
 /// <para>
 /// Every way a command line is refused ends here: Spectre's own parse and validation errors (an unknown command, a missing
 /// argument, <c>--channel other</c>), <see cref="OptionGuard"/>'s refusals, and the checks <c>Program.cs</c> makes before
-/// Spectre parses. They go to standard error, never standard output, so <c>| jq</c> sees nothing rather than text; with
-/// <c>--json</c> anywhere on the line the message is the error object every <c>--json</c> command writes, with the code
-/// <see cref="Code"/>. The exit code is <see cref="ExitCode"/>, the usual one for a usage error.
+/// Spectre parses. The text for people goes to standard error, never standard output, so <c>| jq</c> never reads prose.
+/// With <c>--json</c> anywhere on the line the message is the error object every <c>--json</c> command writes, with the
+/// code <see cref="Code"/>: on standard error, and on standard output once the run ends (<see cref="EndJsonOutput"/>). The exit code is <see cref="ExitCode"/>, the usual one for a usage error.
 /// </para>
 /// <para>
 /// The one exception is <c>capture</c>, which only the harness's hooks run. Claude Code reads a hook's exit code 2 as
@@ -67,6 +67,14 @@ internal static class UsageErrors
             return SessionsJson.Error(FailedCode, exception.Message, FailedExitCode);
         StandardError().MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(exception.Message)}");
         return FailedExitCode;
+    }
+
+    /// <summary>With <c>--json</c> on the command line, puts the run's error object on standard output when nothing else went there.</summary>
+    /// <remarks>Called once, after the command or the refusal, so a refused command line is one JSON value on standard output too. See <see cref="SessionsJson.EndOutput"/>.</remarks>
+    public static void EndJsonOutput(IReadOnlyList<string> args)
+    {
+        if (WantsJson(args))
+            SessionsJson.EndOutput();
     }
 
     /// <summary>Whether the command line asks for JSON: <c>--json</c> anywhere, wherever it was meant to go.</summary>

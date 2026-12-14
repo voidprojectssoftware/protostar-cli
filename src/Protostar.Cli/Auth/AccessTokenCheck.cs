@@ -67,6 +67,15 @@ internal sealed class AccessTokenCheck : IAccessTokenCheck
     /// <inheritdoc />
     public AccessTokenInfo? Current { get; private set; }
 
+    /// <summary>Whether, in this run, an access token was not a token at all or the registry refused it.</summary>
+    /// <remarks>
+    /// What <see cref="Sessions.SessionsJson.ErrorObject"/> reads to call the failure <c>invalid_token</c> rather than
+    /// <c>session_expired</c> (cli#326): an access token has no session to expire, and is never refreshed. It is the one
+    /// process-wide fact here, because the commands' failure enums carry only "the sign-in cannot be used", and the code is
+    /// decided once, where the error object is made, rather than in each of them.
+    /// </remarks>
+    public static bool Unusable { get; private set; }
+
     /// <summary>Whether <paramref name="value"/> is shaped like a protostar access token.</summary>
     /// <remarks>Checked before the value reaches a header: .NET's error for a malformed header value quotes the value.</remarks>
     public static bool IsShapedLikeOne(string value) =>
@@ -106,5 +115,10 @@ internal sealed class AccessTokenCheck : IAccessTokenCheck
         return check;
     }
 
-    private static TokenCheck Fail(TokenCheckFailure failure, string? problem) => new(failure, problem, null, null);
+    private static TokenCheck Fail(TokenCheckFailure failure, string? problem)
+    {
+        if (failure is TokenCheckFailure.NotAToken or TokenCheckFailure.Refused)
+            Unusable = true;
+        return new(failure, problem, null, null);
+    }
 }

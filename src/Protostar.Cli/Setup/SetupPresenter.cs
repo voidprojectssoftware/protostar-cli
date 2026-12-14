@@ -214,8 +214,8 @@ internal static class SetupPresenter
         return left.Count == 0 ? $"{now} Nothing was left." : $"{now} Left: {string.Join("; ", left)}.";
     }
 
-    // A step as the closing line names it.
-    private static string Part(SetupStep step) => step switch
+    /// <summary>A step as people name it, in a closing line or an error message: "sign-in", never the enum's <c>SignIn</c>.</summary>
+    internal static string Part(SetupStep step) => step switch
     {
         SetupStep.SignIn => "sign-in",
         SetupStep.Hooks => "the capture hooks",

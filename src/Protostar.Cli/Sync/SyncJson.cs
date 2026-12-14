@@ -27,7 +27,7 @@ internal static class SyncJson
         SessionsJson.WriteObject(Object(result, catalog));
         if (result.Succeeded)
             return 0;
-        var failed = result.Steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => s.Step.ToString()).ToList();
+        var failed = result.Steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => SetupPresenter.Part(s.Step)).ToList();
         if (failed.Count > 0 || result.NotBackedUp.Count > 0)
         {
             var what = failed.Count > 0 ? $"{string.Join(", ", failed)} failed" : "some items were not backed up";

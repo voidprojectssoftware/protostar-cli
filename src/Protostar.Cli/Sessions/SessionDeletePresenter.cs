@@ -21,7 +21,7 @@ internal static class SessionDeletePresenter
         {
             SessionDeleteRefusal.Subagent =>
                 $"Not deleted: {target.Session.Key} is a subagent, and a subagent is deleted with its session. Delete the session {target.Session.ParentKey} instead.",
-            SessionDeleteRefusal.ReadOnlyToken => "Not deleted: the access token in use is read-only, so nothing can be deleted from here.",
+            SessionDeleteRefusal.ReadOnlyToken => "Not deleted: the access token in use is read-only, so nothing can be deleted from here. " + Auth.AccessTokenPresenter.WriteAccess,
             _ => null,
         };
         if (refused is null)
