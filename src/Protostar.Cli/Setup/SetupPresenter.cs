@@ -49,6 +49,10 @@ internal static class SetupPresenter
         ConfirmBackup,
         RunBackupAsync(catalog, registry));
 
+    /// <summary>The interaction of <c>setup --json</c>: nothing printed and nothing asked, only the records <c>status</c> reads.</summary>
+    /// <remarks>Sessions are backed up only with <c>--yes</c>, without a progress bar, since standard output holds the JSON alone.</remarks>
+    public static SetupInteraction Quiet(Action<CaptureRecord> record) => new(step => RecordSettled(step, record), _ => false, (_, sync) => sync(null));
+
     /// <summary>Records each backup <paramref name="step"/> ran that left nothing failed, as the push commands do, so <c>status</c> sees it.</summary>
     /// <remarks>
     /// Skills, agents, memory, this machine's setup and sessions: without it <c>status</c> said "no backup recorded yet" just
@@ -200,10 +204,13 @@ internal static class SetupPresenter
         if (result.Steps.SelectMany(s => s.MemoryPull?.NotHere ?? []).Count() is var absent and > 0)
             left.Add($"the memory of {Count(absent, "project")} with no checkout here");
         var carried = result.Steps.Select(s => s.CarriedConfiguration).FirstOrDefault(c => c is not null);
+        // An other machine's setup applied here is no longer left.
+        var appliedMachine = result.Steps.Select(s => s.Offer).FirstOrDefault(o => o is { Applied: true })?.Machine;
         if (result.Steps.Select(s => s.OtherSetups?.Value).OfType<ConfigListing>().FirstOrDefault() is { } listing &&
+            listing.Snapshots.Count(m => m.MachineName != appliedMachine) is var machines &&
             Theme.Counts((Named(listing, carried).Count, Named(listing, carried).Count == 1 ? "configuration" : "configurations", null),
-                (listing.Snapshots.Count, listing.Snapshots.Count == 1 ? "other machine's setup" : "other machines' setups", null)) is { } setups)
-            left.Add($"{setups} in the registry, which setup never applies for you");
+                (machines, machines == 1 ? "other machine's setup" : "other machines' setups", null)) is { } setups)
+            left.Add($"{setups} in the registry, not applied here");
         return left.Count == 0 ? $"{now} Nothing was left." : $"{now} Left: {string.Join("; ", left)}.";
     }
 
@@ -315,7 +322,16 @@ internal static class SetupPresenter
             _ => (Theme.Failed, $"[{Theme.Fail}]failed[/]"),
         };
 
-        var lines = step.Step switch
+        var lines = Body(step, catalog, pushCommand, summaryFollows);
+
+        // Finding checkouts changes nothing, so its line says what was found rather than "done".
+        var head = step.Step == SetupStep.Checkouts && step.Outcome != SetupOutcome.Failed ? "" : $"{outcome}. ";
+        return [$"{symbol}[bold]{label}[/]: {head}{lines[0]}", .. lines.Skip(1).Select(l => $"  {l}")];
+    }
+
+    /// <summary>What a step says after its label and outcome, as markup lines; also the <c>message</c> of <c>setup --json</c>.</summary>
+    internal static List<string> Body(SetupStepResult step, IHarnessCatalog catalog, FormattableString pushCommand, bool summaryFollows) =>
+        step.Step switch
         {
             SetupStep.SignIn => SignIn(step),
             SetupStep.Hooks => Hooks(step, catalog),
@@ -329,11 +345,6 @@ internal static class SetupPresenter
             SetupStep.Mcp => Mcp(step),
             _ => Sessions(step, catalog, pushCommand),
         };
-
-        // Finding checkouts changes nothing, so its line says what was found rather than "done".
-        var head = step.Step == SetupStep.Checkouts && step.Outcome != SetupOutcome.Failed ? "" : $"{outcome}. ";
-        return [$"{symbol}[bold]{label}[/]: {head}{lines[0]}", .. lines.Skip(1).Select(l => $"  {l}")];
-    }
 
     private static string Label(SetupStep step) => step switch
     {
@@ -388,12 +399,13 @@ internal static class SetupPresenter
             { Created: true } p => $"Backed up this machine's Claude Code setup as version {p.Version}.",
             var p => $"This machine's Claude Code setup is backed up (version {p.Version}).",
         };
+        var offered = OfferLines(step.Offer, catalog);
         var listing = others!.Value!;
         var named = Named(listing, step.CarriedConfiguration);
-        var machines = listing.Snapshots;
+        var machines = step.Offer is { Applied: true } offer ? [.. listing.Snapshots.Where(m => m.MachineName != offer.Machine)] : listing.Snapshots;
         if (named.Count + machines.Count == 0)
-            return [step.CarriedConfiguration is null
-                ? $"{backedUp} No configuration and no other machine's setup is in the registry yet."
+            return [.. offered, step.CarriedConfiguration is null
+                ? $"{backedUp} No {(offered.Count > 0 ? "other " : "")}configuration and no other machine's setup is in the registry{(offered.Count > 0 ? "" : " yet")}."
                 : $"{backedUp} No other configuration and no other machine's setup is in the registry."];
 
         string Names(IEnumerable<string> names) => JoinAnd(names.Select(n => $"[{Theme.Accent}]{Markup.Escape(n)}[/]"));
@@ -410,12 +422,43 @@ internal static class SetupPresenter
             : ShellWord.Line($"protostar configs pull --machine {machines.OrderByDescending(s => s.Entries).ThenByDescending(s => s.PushedAt).First().MachineName}") ?? "protostar configs pull --machine NAME";
         return
         [
+            .. offered,
             $"{backedUp} In the registry: {string.Join("; ", found)}.",
             step.CarriedConfiguration is { } carried
                 ? $"Setup applies only the configuration your cluster carries ([{Theme.Accent}]{Markup.Escape(carried)}[/]); another is yours to choose. To see what one would change here, then apply it:"
-                : $"Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:",
+                : step.Offer is { Answer: PullAnswer.Declined } ? "Not applied, as you chose. To see what one would change here, then apply it:"
+                : named.Count + machines.Count == 1 ? "Setup applies another machine's setup only when you say yes on a terminal. To see what it would change here, then apply it:"
+                : "Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:",
             $"  [{Theme.Accent}]{Markup.Escape(example)}[/]",
         ];
+    }
+
+    // What setup did with the other machine's setup it offered: what it wrote, what it could not, and the secrets still to set.
+    private static List<string> OfferLines(SetupOffer? offer, IHarnessCatalog catalog)
+    {
+        if (offer?.Planned is not { } planned)
+            return [];
+        var name = $"[{Theme.Accent}]{Markup.Escape(offer.Machine)}[/]";
+        if (planned.Value is not { } plan)
+            return [$"[{Theme.Warn}]Could not compare {name}'s setup with this machine:[/] {Markup.Escape(planned.Refusal?.Title ?? SessionsPresenter.FailureMessage(planned.Failure, planned.Detail, planned.Registry, catalog) ?? "")}"];
+        if (offer.Pulled is not { } pulled)
+            return offer.Answer is null ? [$"This machine already has {name}'s setup, version {plan.Version}, where it can."] : [];
+
+        var steps = plan.Items.ToDictionary(i => i.Key, i => i.Step, StringComparer.Ordinal);
+        var done = pulled.Outcomes.Where(o => o.Done).ToList();
+        var counts = Theme.Counts(
+            (done.Count(o => steps[o.Key] == ApplyStep.Add), "added", null),
+            (done.Count(o => steps[o.Key] is ApplyStep.Change or ApplyStep.Conflict), "changed", null),
+            (done.Count(o => steps[o.Key] == ApplyStep.Remove), "removed", null));
+        var lines = new List<string> { done.Count > 0 ? $"Applied {name}'s setup here, version {plan.Version}: {counts}." : $"Nothing of {name}'s setup was applied." };
+        foreach (var failed in pulled.Outcomes.Where(o => !o.Done))
+        {
+            lines.Add($"[{Theme.Fail}]Not applied: {Markup.Escape(failed.Key)}: {Markup.Escape(failed.Problem ?? "")}[/]");
+            lines.AddRange(failed.Commands.Select(c => $"  To apply it by hand: {Markup.Escape(c)}"));
+        }
+        if (plan.MissingSecrets.Count > 0)
+            lines.Add($"{Count(plan.MissingSecrets.Count, "secret value")} {name} has {(plan.MissingSecrets.Count == 1 ? "is" : "are")} not set here. Set them with [{Theme.Accent}]`protostar configs secrets`[/].");
+        return lines;
     }
 
     /// <summary>Every item in <paramref name="step"/> only the user can settle, each named with its kind, then the commands that settle it.</summary>
