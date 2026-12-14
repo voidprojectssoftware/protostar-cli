@@ -138,9 +138,14 @@ $ protostar sync laptop
 
 Summary (https://registry.example), cluster laptop
   Down: 1 skill.
+  This machine now keeps to the cluster laptop: this sync and every later sync, setup and hook bring only what is in it. To sync everything again:
+    `protostar sync --all`
   Left alone: 2 skills and 1 agent that were here already and not in the cluster.
 ✓ This machine is level with the cluster laptop.
 ```
+
+The line saying the machine now keeps to the cluster, and how to go back, is printed by every `sync NAME` that changes
+the cluster: from everything, or from another cluster.
 
 | On this machine | What happens |
 |---|---|
@@ -1375,7 +1380,8 @@ starts again at version 1.
 
 ## `protostar clusters`
 
-Group some of your skills, agents and projects under a name. A cluster holds references: a member that is renamed
+Group some of your skills, agents and projects under a name, so a machine syncs only those: `protostar sync NAME`
+makes the machine keep to the cluster from then on, and `protostar sync --all` goes back to everything. A cluster holds references: a member that is renamed
 stays in, and one that is deleted from the registry drops out. A new item that takes a deleted one's name does not join,
 and neither does one restored with `push --force`. A cluster cannot contain another cluster.
 
