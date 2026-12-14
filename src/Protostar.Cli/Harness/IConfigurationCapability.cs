@@ -19,7 +19,21 @@ internal interface IConfigurationCapability
 /// <param name="Home">The home folder the harness's paths are under, which a push stores as <c>~</c>.</param>
 /// <param name="Entries">The entries, in no particular order.</param>
 /// <param name="Notes">What was left out and why, for the person pushing: an unreadable file, a file too large.</param>
-internal sealed record HarnessConfiguration(string Home, IReadOnlyList<HarnessConfigurationEntry> Entries, IReadOnlyList<string> Notes);
+internal sealed record HarnessConfiguration(string Home, IReadOnlyList<HarnessConfigurationEntry> Entries, IReadOnlyList<string> Notes)
+{
+    /// <summary>The MCP servers configured for one folder only (Claude Code's local scope), with the folder as this machine has it.</summary>
+    /// <remarks>
+    /// Not entries yet: an entry is keyed by the folder's registry project, which only the registry can say, so
+    /// <see cref="Configurations.LocalMcpServers"/> places them once the registry has been asked.
+    /// </remarks>
+    public IReadOnlyList<HarnessLocalMcpServer> LocalMcpServers { get; init; } = [];
+}
+
+/// <summary>An MCP server configured for one folder only (Claude Code's local scope).</summary>
+/// <param name="Folder">The absolute folder path, as this machine has it; never sent.</param>
+/// <param name="Name">The server's name.</param>
+/// <param name="Definition">The server's definition, as on disk.</param>
+internal sealed record HarnessLocalMcpServer(string Folder, string Name, JsonObject Definition);
 
 /// <summary>One entry of a harness setup as it is on disk.</summary>
 /// <param name="Key">The entry key, such as <c>settings/model</c> or <c>file/CLAUDE.md</c>.</param>

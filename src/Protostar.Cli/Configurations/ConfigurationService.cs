@@ -1,5 +1,6 @@
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 
@@ -52,7 +53,10 @@ internal sealed record ConfigRun<T>(T? Value, bool Ok, SessionSyncFailure Failur
 /// <param name="HeldBack">Every value kept on this machine.</param>
 /// <param name="Notes">What the harness left out and why.</param>
 /// <param name="Machine">This machine.</param>
-internal sealed record ConfigPush(bool Sent, bool Created, int Version, int Entries, IReadOnlyList<HeldBackValue> HeldBack, IReadOnlyList<string> Notes, MachineInfo Machine);
+/// <param name="Skipped">Folders whose local-scope MCP servers were not backed up, because the registry has no project for them.</param>
+internal sealed record ConfigPush(
+    bool Sent, bool Created, int Version, int Entries, IReadOnlyList<HeldBackValue> HeldBack, IReadOnlyList<string> Notes, MachineInfo Machine,
+    IReadOnlyList<SkippedFolder> Skipped);
 
 /// <summary>Production <see cref="IConfigurationService"/>.</summary>
 internal sealed class ConfigurationService : IConfigurationService
@@ -71,11 +75,15 @@ internal sealed class ConfigurationService : IConfigurationService
     private readonly ITranscriptApi _machines;
     private readonly IMachineIdentity _machine;
     private readonly IHarnessCatalog _catalog;
+    private readonly IProjectFactsResolver _projects;
+    private readonly IProjectApi _projectApi;
 
     public ConfigurationService(
         IAccessTokenProvider tokens, IRegistryCapabilities capabilities, IConfigurationApi api, ITranscriptApi machines, IMachineIdentity machine,
-        IHarnessCatalog catalog)
+        IHarnessCatalog catalog, IProjectFactsResolver projects, IProjectApi projectApi)
     {
+        _projects = projects;
+        _projectApi = projectApi;
         _tokens = tokens;
         _capabilities = capabilities;
         _api = api;
@@ -91,7 +99,6 @@ internal sealed class ConfigurationService : IConfigurationService
             return Refused<ConfigPush>(null, $"Claude Code was not found on this machine, so there is no setup to back up.");
 
         var read = configuration.ReadConfiguration(location);
-        var document = ConfigurationDocument.Build(Harness, read, ignoreCase: OperatingSystem.IsWindows());
 
         return await RunAsync(registryOption, write: true, async (registry, token) =>
         {
@@ -99,7 +106,16 @@ internal sealed class ConfigurationService : IConfigurationService
             if (!_machine.IsRegisteredWith(registry) && !await RegisterAsync(registry, token, machine, cancellationToken))
                 return new ConfigReply<ConfigPush>(default, null, false);
 
-            ConfigPush Pushed(bool sent, bool created, int version) => new(sent, created, version, document.EntryCount, document.HeldBack, read.Notes, machine);
+            // Local-scope MCP servers are keyed by project, which only the registry can say.
+            var places = await PlaceFoldersAsync(registry, token, machine.Id, read.LocalMcpServers, cancellationToken);
+            if (places.Refusal is not null)
+                return new ConfigReply<ConfigPush>(default, places.Refusal, false);
+            var local = LocalMcpServers.Place(read.LocalMcpServers, places.Value!);
+            var document = ConfigurationDocument.Build(
+                Harness, read with { Entries = [.. read.Entries, .. local.Entries] }, ignoreCase: OperatingSystem.IsWindows());
+
+            ConfigPush Pushed(bool sent, bool created, int version) =>
+                new(sent, created, version, document.EntryCount, document.HeldBack, [.. read.Notes, .. local.Notes], machine, local.Skipped);
 
             // The registry's hash of its current version is this machine's own when nothing changed: then nothing is sent.
             var listed = await _api.ListSnapshotsAsync(registry, token, cancellationToken);
@@ -154,6 +170,41 @@ internal sealed class ConfigurationService : IConfigurationService
     /// <inheritdoc />
     public Task<ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken) =>
         RunAsync(registry, write: true, (url, token) => _api.DeleteSnapshotAsync(url, token, machineId, cancellationToken), cancellationToken);
+
+    // Asks the registry which project each folder with local-scope MCP servers is in. A folder that is gone is not asked:
+    // the resolver would walk up to an ancestor, whose project is not the folder's.
+    private async Task<ConfigReply<IReadOnlyDictionary<string, FolderPlace>>> PlaceFoldersAsync(
+        Uri registry, string token, Guid machineId, IReadOnlyList<HarnessLocalMcpServer> servers, CancellationToken cancellationToken)
+    {
+        var places = new Dictionary<string, FolderPlace>(StringComparer.Ordinal);
+        foreach (var folder in servers.Select(s => s.Folder).Distinct(StringComparer.Ordinal))
+        {
+            if (!Directory.Exists(folder))
+            {
+                places[folder] = new FolderPlace(folder, null, null, false, "the folder is not on this machine any more");
+                continue;
+            }
+
+            var facts = _projects.Resolve(folder);
+            var resolved = await _projectApi.ResolveProjectAsync(registry, token, machineId, facts, cancellationToken);
+            if (!resolved.Ok)
+            {
+                return new ConfigReply<IReadOnlyDictionary<string, FolderPlace>>(default,
+                    new ConfigRefusal(null, $"Could not ask the registry which project {folder} is in, so nothing was sent: {resolved.Error}"), false);
+            }
+
+            var main = facts.MainWorktree is { } mainWorktree && SamePath(mainWorktree, facts.Directory);
+            places[folder] = resolved.Value!.ProjectId is { } id
+                ? new FolderPlace(folder, id, resolved.Value.Name, main, null)
+                : new FolderPlace(folder, null, null, main, "the registry has no project for it yet; backing up a session from it makes one");
+        }
+
+        return new ConfigReply<IReadOnlyDictionary<string, FolderPlace>>(places, null, true);
+    }
+
+    private static bool SamePath(string a, string b) => string.Equals(
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private async Task<bool> RegisterAsync(Uri registry, string token, MachineInfo machine, CancellationToken cancellationToken)
     {

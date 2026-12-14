@@ -40,13 +40,31 @@ internal sealed partial class ClaudeCodeHarness : IConfigurationCapability
         if (ReadJson(location.SettingsPath, notes) is { } settings)
             entries.AddRange(SettingsEntries(settings, commands));
 
-        var statePath = UserStatePath(location);
-        if (ReadJson(statePath, notes) is { } state && state["mcpServers"] is JsonObject servers)
+        var local = new List<HarnessLocalMcpServer>();
+        if (ReadJson(UserStatePath(location), notes) is { } state)
         {
-            foreach (var (name, server) in servers)
+            if (state["mcpServers"] is JsonObject servers)
             {
-                if (server is JsonObject definition && !IsProtostarServer(definition))
-                    entries.Add(new HarnessConfigurationEntry($"mcp/{name}", "mcp-server", definition.DeepClone()));
+                foreach (var (name, server) in servers)
+                {
+                    if (server is JsonObject definition && !IsProtostarServer(definition))
+                        entries.Add(new HarnessConfigurationEntry($"mcp/{name}", "mcp-server", definition.DeepClone()));
+                }
+            }
+
+            // Local scope: projects.<absolute folder>.mcpServers. Nothing else under projects is read.
+            if (state["projects"] is JsonObject projects)
+            {
+                foreach (var (folder, project) in projects)
+                {
+                    if (project?["mcpServers"] is not JsonObject folderServers)
+                        continue;
+                    foreach (var (name, server) in folderServers)
+                    {
+                        if (server is JsonObject definition && !IsProtostarServer(definition))
+                            local.Add(new HarnessLocalMcpServer(folder, name, definition.DeepClone().AsObject()));
+                    }
+                }
             }
         }
 
@@ -86,7 +104,7 @@ internal sealed partial class ClaudeCodeHarness : IConfigurationCapability
             }
         }
 
-        return new HarnessConfiguration(_home, entries, notes);
+        return new HarnessConfiguration(_home, entries, notes) { LocalMcpServers = local };
     }
 
     /// <summary>The file holding Claude Code's user state, <c>mcpServers</c> among it.</summary>
