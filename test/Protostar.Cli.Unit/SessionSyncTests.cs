@@ -778,6 +778,44 @@ public sealed class SessionSyncServiceTests : IDisposable
         Assert.Empty((await List(project: "other")).Sessions);
     }
 
+    private void LooksProjectsUp(bool listed)
+    {
+        _registry.Capabilities = listed ? [RegistryCapability.Sessions, RegistryCapability.ProjectLookup] : [RegistryCapability.Sessions];
+        // "protostar" is a whole short name here, and text in the other project's name too.
+        _registry.Projects.AddRange([(_registry.Resolves.ProjectId!.Value, "protostar", "github.com/me/protostar"), (Guid.NewGuid(), "protostar-docs", "github.com/me/protostar-docs")]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_project_filter_is_looked_up_once_and_both_lists_filtered_by_its_id_where_the_registry_lists_project_lookup(bool listed)
+    {
+        await ArrangeHistoryAsync();
+        LooksProjectsUp(listed);
+        _registry.ListQueries.Clear();
+
+        var result = await List(project: "protostar");
+
+        Assert.Equal(5, result.Sessions.Count);
+        Assert.Equal(listed ? ["protostar"] : [], _registry.LookedUp);
+        Assert.Equal(listed ? _registry.Resolves.ProjectId.ToString() : "protostar", Assert.Single(_registry.ListQueries).Project);
+    }
+
+    [Fact]
+    public async Task Text_several_projects_share_stops_with_them_where_the_registry_lists_project_lookup()
+    {
+        await ArrangeHistoryAsync();
+        LooksProjectsUp(listed: true);
+        _registry.ListQueries.Clear();
+
+        var result = await List(project: "proto");
+
+        Assert.Equal(NameLookupOutcome.Ambiguous, result.Refused);
+        Assert.Equal(["protostar", "protostar-docs"], result.Candidates.Select(c => c.Name));
+        Assert.Empty(result.Sessions);
+        Assert.Empty(_registry.ListQueries);
+    }
+
     [Fact]
     public async Task Another_machine_s_list_has_no_local_pending_rows()
     {
@@ -1392,7 +1430,7 @@ public sealed class SessionSyncServiceTests : IDisposable
         public Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken)
         {
             Calls++;
-            return Task.FromResult(Offline ? null : new RegistryMeta { ApiMajors = [1] });
+            return Task.FromResult(Offline ? null : new RegistryMeta { ApiMajors = [1], Capabilities = Capabilities });
         }
 
         public Task<SkillPushOutcome> PushSkillAsync(
@@ -1513,6 +1551,21 @@ public sealed class SessionSyncServiceTests : IDisposable
                 .Take(query.Limit)
                 .ToList();
             return Task.FromResult(ApiResult<IReadOnlyList<RemoteTranscript>>.Success(page));
+        }
+
+        /// <summary>What <c>/v1/meta</c> lists; <c>null</c> for a registry from before the list.</summary>
+        public string[]? Capabilities { get; set; }
+
+        /// <summary>The projects <c>POST /v1/projects/lookup</c> chooses among.</summary>
+        public List<(Guid Id, string Name, string? Origin)> Projects { get; } = [];
+
+        public List<string> LookedUp { get; } = [];
+
+        public Task<ProjectLookupResult> LookUpProjectAsync(Uri registry, string accessToken, string project, bool withMemory, CancellationToken cancellationToken)
+        {
+            Calls++;
+            LookedUp.Add(project);
+            return Task.FromResult(FakeProjectLookup.Of(Projects, project));
         }
 
         /// <summary>The project <c>POST /v1/projects/resolve</c> answers for every folder.</summary>

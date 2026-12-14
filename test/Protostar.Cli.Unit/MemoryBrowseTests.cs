@@ -361,6 +361,75 @@ public sealed class MemoryBrowseTests : IDisposable
         Assert.Equal(Beta, result.Content!.ProjectId);
     }
 
+    private void LooksProjectsUp() =>
+        _registry.Capabilities = ["memory", "memory-content", "memory-redacted-read", "project-lookup"];
+
+    [Fact]
+    public async Task Show_asks_the_registrys_lookup_among_projects_with_memory_where_it_lists_project_lookup()
+    {
+        LooksProjectsUp();
+        _registry.ShortNames = true;
+        _registry.File(Alpha, "dns.md", versions: 1);
+        _registry.File(Beta, "dns.md", versions: 1);
+
+        var found = await Show("dns.md", "WEB");
+        var ambiguous = await Show("dns.md", "we");
+        var unknown = await Show("dns.md", "nothing-like-it");
+
+        Assert.Equal((MemoryReadOutcome.Found, Alpha), (found.Outcome, found.Content!.ProjectId));
+        Assert.Equal(MemoryReadOutcome.Ambiguous, ambiguous.Outcome);
+        Assert.Equal([Alpha, Beta], ambiguous.Candidates.Select(c => c.ProjectId).Order());
+        Assert.Equal(MemoryReadOutcome.NotFound, unknown.Outcome);
+        Assert.Equal(2, unknown.Candidates.Count);
+        Assert.Equal([("WEB", true), ("we", true), ("nothing-like-it", true)], _registry.LookUps);
+        Assert.DoesNotContain("GET /v1/memory", _registry.Asked);
+    }
+
+    [Fact]
+    public async Task Show_matches_projects_itself_where_the_registry_does_not_list_project_lookup()
+    {
+        _registry.ShortNames = true;
+        _registry.File(Alpha, "dns.md", versions: 1);
+
+        var result = await Show("dns.md", "WEB");
+
+        Assert.Equal(MemoryReadOutcome.Found, result.Outcome);
+        Assert.Empty(_registry.LookUps);
+        Assert.Contains("GET /v1/memory", _registry.Asked);
+    }
+
+    [Fact]
+    public async Task List_resolves_its_project_with_the_lookup_and_stops_on_text_several_projects_share()
+    {
+        LooksProjectsUp();
+        _registry.ShortNames = true;
+        _registry.File(Alpha, "dns.md", versions: 1);
+        _registry.File(Beta, "dns.md", versions: 1);
+
+        var whole = await List(project: "Web");
+        var shared = await List(project: "we");
+
+        Assert.Equal([Alpha], whole.Projects.Select(p => p.ProjectId));
+        Assert.Null(whole.Refused);
+        Assert.Equal(NameLookupOutcome.Ambiguous, shared.Refused);
+        Assert.Equal(2, shared.Candidates.Count);
+        Assert.Empty(shared.Projects);
+        Assert.Equal([("Web", false), ("we", false)], _registry.LookUps);
+    }
+
+    [Fact]
+    public async Task List_of_a_project_with_no_memory_lists_nothing_rather_than_no_match()
+    {
+        LooksProjectsUp();
+        _registry.File(Alpha, "dns.md", versions: 1);
+        _registry.WithoutMemory.Add(Beta);
+
+        var result = await List(project: Beta.ToString());
+
+        Assert.Null(result.Refused);
+        Assert.Empty(result.Projects);
+    }
+
     // The registry's project and memory routes, answering as it does on the wire; records each request as "GET /path?query".
     private sealed class FakeRegistry : HttpMessageHandler
     {
@@ -420,6 +489,28 @@ public sealed class MemoryBrowseTests : IDisposable
                 return Json(new JsonObject { ["projectId"] = id, ["name"] = id is { } known ? Name(known) : Path.GetFileName(folder), ["folder"] = folder });
             }
 
+            if (url.AbsolutePath == "/v1/projects/lookup")
+            {
+                var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
+                var withMemory = body["withMemory"]?.GetValue<bool>() == true;
+                LookUps.Add((body["project"]!.GetValue<string>(), withMemory));
+                var considered = _files.Keys.Concat(withMemory ? [] : WithoutMemory).Select(id => (id, Name(id), Origin(id)));
+                var found = FakeProjectLookup.Of(considered, body["project"]!.GetValue<string>());
+                if (found.Project is { } looked)
+                    return Json(new JsonObject { ["id"] = looked.Id, ["name"] = looked.Name, ["origin"] = looked.Origin, ["folders"] = new JsonArray() });
+                var ambiguous = found.Outcome == NameLookupOutcome.Ambiguous;
+                var problem = new JsonObject
+                {
+                    ["type"] = ambiguous ? "https://protostar.dev/problems/ambiguous-project" : "https://protostar.dev/problems/unknown-project",
+                    ["title"] = found.Error,
+                    ["candidates"] = new JsonArray([.. found.Candidates.Select(c => (JsonNode)new JsonObject { ["id"] = c.Id, ["name"] = c.Name, ["origin"] = c.Origin })]),
+                };
+                return new HttpResponseMessage(ambiguous ? HttpStatusCode.Conflict : HttpStatusCode.NotFound)
+                {
+                    Content = new StringContent(problem.ToJsonString(), Encoding.UTF8, "application/problem+json"),
+                };
+            }
+
             if (url.AbsolutePath == "/v1/memory")
                 return Json(new JsonArray([.. _files.Select(f => (JsonNode)new JsonObject { ["projectId"] = f.Key, ["projectName"] = Name(f.Key), ["projectOrigin"] = Origin(f.Key), ["files"] = f.Value.Count })]));
 
@@ -455,6 +546,12 @@ public sealed class MemoryBrowseTests : IDisposable
                 : _files[project].DeepClone();
             return Json(new JsonObject { ["projectId"] = project, ["projectName"] = Name(project), ["files"] = files });
         }
+
+        /// <summary>Each project lookup: the text and whether only projects with memory were considered.</summary>
+        public List<(string Project, bool WithMemory)> LookUps { get; } = [];
+
+        /// <summary>Projects with no memory, which a lookup without <c>withMemory</c> considers too.</summary>
+        public List<Guid> WithoutMemory { get; } = [];
 
         /// <summary>Answers as a registry with project names (ADR 0010): Alpha is <c>web</c> and Beta <c>website</c>, each with its origin.</summary>
         public bool ShortNames { get; set; }

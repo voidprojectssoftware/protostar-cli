@@ -109,6 +109,53 @@ public sealed class SearchTests
         Assert.Null(_search.Last);
     }
 
+    private void LooksProjectsUp(bool listed)
+    {
+        _meta = new() { ApiMajors = [1], Capabilities = listed ? ["sessions", "memory", "search", "project-lookup"] : ["sessions", "memory", "search"] };
+        _projects.Projects.AddRange([(ProjectId, "demo", "github.com/example/demo"), (Guid.NewGuid(), "demo-app", "github.com/example/demo-app")]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_whole_short_name_is_looked_up_and_sent_as_its_id_where_the_registry_lists_project_lookup_and_passed_through_otherwise(bool listed)
+    {
+        LooksProjectsUp(listed);
+
+        var result = await Sut().SearchAsync(Request("demo"), CancellationToken.None);
+
+        Assert.Equal(SessionSyncFailure.None, result.Failure);
+        Assert.Equal(listed ? ProjectId.ToString() : "demo", _search.Last!.Project);
+        Assert.Equal(listed ? [("demo", false)] : [], _projects.LookedUp);
+    }
+
+    [Fact]
+    public async Task Text_several_projects_share_stops_with_them_and_searches_nothing_where_the_registry_lists_project_lookup()
+    {
+        LooksProjectsUp(listed: true);
+        _projects.Projects.Add((Guid.NewGuid(), "other", "github.com/example/other"));
+
+        var ambiguous = await Sut().SearchAsync(Request("exam"), CancellationToken.None);
+        var unknown = await Sut().SearchAsync(Request("nothing-like-it"), CancellationToken.None);
+
+        Assert.Equal(NameLookupOutcome.Ambiguous, ambiguous.Refused);
+        Assert.Equal(3, ambiguous.Candidates.Count);
+        Assert.Equal(NameLookupOutcome.NotFound, unknown.Refused);
+        Assert.Null(_search.Last);
+    }
+
+    [Fact]
+    public async Task Dot_is_never_looked_up_but_resolved_from_this_folder()
+    {
+        LooksProjectsUp(listed: true);
+        _projects.Resolved = new RemoteProject { ProjectId = ProjectId, Name = "demo" };
+
+        await Sut().SearchAsync(Request("."), CancellationToken.None);
+
+        Assert.Empty(_projects.LookedUp);
+        Assert.Equal(ProjectId.ToString(), _search.Last!.Project);
+    }
+
     [Fact]
     public async Task A_project_name_is_passed_through_for_the_registry_to_match()
     {
@@ -224,6 +271,16 @@ public sealed class SearchTests
     {
         public RemoteProject Resolved { get; set; } = new() { Name = "none" };
         public string? AskedFor { get; private set; }
+
+        public List<(Guid Id, string Name, string? Origin)> Projects { get; } = [];
+
+        public List<(string Text, bool WithMemory)> LookedUp { get; } = [];
+
+        public Task<ProjectLookupResult> LookUpProjectAsync(Uri registry, string accessToken, string project, bool withMemory, CancellationToken cancellationToken)
+        {
+            LookedUp.Add((project, withMemory));
+            return Task.FromResult(FakeProjectLookup.Of(Projects, project));
+        }
 
         public Task<ApiResult<RemoteProject>> ResolveProjectAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, CancellationToken cancellationToken)
         {
