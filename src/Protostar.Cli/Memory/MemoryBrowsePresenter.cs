@@ -81,7 +81,7 @@ internal static class MemoryBrowsePresenter
                 table.AddRow(
                     // Named once on a terminal, where the rows below are read together; a script wants it on each.
                     index == 0 || Console.IsOutputRedirected ? Markup.Escape(project.Name) : "",
-                    Markup.Escape(file.Path) + (file.Erased ? $"\n[{Theme.Warn}]erased from the registry[/]" : file.DeletedAt is not null ? $"\n[{Theme.Warn}]deleted from the registry[/]" : ""),
+                    Markup.Escape(file.Path) + (file.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : "") + (file.Erased ? $"\n[{Theme.Warn}]erased from the registry[/]" : file.DeletedAt is not null ? $"\n[{Theme.Warn}]deleted from the registry[/]" : ""),
                     file.Versions?.ToString(CultureInfo.InvariantCulture) ?? "-",
                     string.Join('\n', file.Copies.Select(c => Describe(c, file.Copies))));
             }
@@ -125,7 +125,8 @@ internal static class MemoryBrowsePresenter
         writer.Line(new Span(file.Path, "bold"));
         writer.Line(new Span(
             $"{project.ProjectName} · v{file.Version}{(file.Current ? "" : ", not the current version")}" +
-            $" · from {file.MachineName ?? "a machine no longer registered"}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}", Theme.Muted));
+            $" · from {file.MachineName ?? "a machine no longer registered"}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}" +
+            (file.Id is { } id ? $" · id {id}" : ""), Theme.Muted));
         writer.Line();
         foreach (var line in Encoding.UTF8.GetString(file.Content).TrimEnd('\n').Split('\n'))
             writer.Line(new Span(line.TrimEnd('\r')));

@@ -23,7 +23,8 @@ internal interface IMemoryReader
 /// <param name="Path">Only this file, by its path in the memory folder; <c>null</c> for every file.</param>
 /// <param name="Version">That version of <paramref name="Path"/>, which it needs; <c>null</c> for the current one.</param>
 /// <param name="Directory">The folder <c>.</c> stands for; <c>null</c> when the caller has none, and <c>.</c> is then text like any other.</param>
-internal sealed record MemoryReadRequest(string? Registry, string Project, string? Path, int? Version = null, string? Directory = null);
+/// <param name="Id">One file by its id (registry ADR 0009) instead of <paramref name="Project"/> and <paramref name="Path"/>; <c>null</c> to name it by those.</param>
+internal sealed record MemoryReadRequest(string? Registry, string Project, string? Path, int? Version = null, string? Directory = null, Guid? Id = null);
 
 /// <summary>Whether <see cref="IMemoryReader.ReadAsync"/> found what it was asked for.</summary>
 internal enum MemoryReadOutcome
@@ -93,14 +94,28 @@ internal sealed class MemoryReader : IMemoryReader
             return MemoryReadResult.Fail(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry);
 
         // Strict: a registry too old to list capabilities is refused too, since it cannot say that it redacts.
-        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.MemoryRedactedRead);
+        var check = await _capabilities.RequireListedAsync(
+            registry, cancellationToken, request.Id is null ? [RegistryCapability.MemoryRedactedRead] : [RegistryCapability.MemoryRedactedRead, RegistryCapability.MemoryFileIds]);
         if (!check.Ok)
             return MemoryReadResult.Fail(SessionSyncService.CheckFailure(check), check.Detail, registry);
 
-        var (project, stopped) = await MemoryProjects.FindAsync(
-            _api, _projects, _facts, _machine.Get().Id, registry, stored.AccessToken, request.Project, request.Directory, cancellationToken);
-        if (stopped is not null)
-            return stopped;
+        (Guid Id, string Name) project;
+        if (request.Id is { } id)
+        {
+            var (located, missing) = await MemoryProjects.LocateAsync(_api, registry, stored.AccessToken, id, cancellationToken);
+            if (missing is not null)
+                return missing;
+            project = (located!.ProjectId, located.ProjectName);
+            request = request with { Path = located.Path };
+        }
+        else
+        {
+            var (found, stopped) = await MemoryProjects.FindAsync(
+                _api, _projects, _facts, _machine.Get().Id, registry, stored.AccessToken, request.Project, request.Directory, cancellationToken);
+            if (stopped is not null)
+                return stopped;
+            project = found;
+        }
 
         var content = await _api.GetRedactedMemoryContentAsync(registry, stored.AccessToken, project.Id, request.Path, request.Version, cancellationToken);
         if (content.Ok)
@@ -116,6 +131,19 @@ internal sealed class MemoryReader : IMemoryReader
 /// <summary>Finds the project a memory command names, as <c>memory show</c>, <c>create</c> and <c>edit</c> take it.</summary>
 internal static class MemoryProjects
 {
+    /// <summary>Where the memory file <paramref name="id"/> names is filed now, or the result to stop with when the registry has no file by it.</summary>
+    /// <remarks>An id absorbed when a stand-in was replaced (registry ADR 0009) finds the file it was taken into.</remarks>
+    public static async Task<(RemoteMemoryFileLocation? Located, MemoryReadResult? Stopped)> LocateAsync(
+        IMemoryApi api, Uri registry, string token, Guid id, CancellationToken cancellationToken)
+    {
+        var located = await api.LocateMemoryFileAsync(registry, token, id, cancellationToken);
+        if (located.Ok)
+            return (located.Value, null);
+        return (null, located.MemoryUnknown
+            ? MemoryReadResult.NotFound($"No memory file has the id {id}.", registry)
+            : MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, located.Error, registry));
+    }
+
     /// <summary>The project <paramref name="project"/> names, or the result to stop with when there is none, or more than one.</summary>
     /// <param name="project">Its id, or text in its name, matched against the projects that have memory; or <c>.</c>, with <paramref name="directory"/>.</param>
     /// <param name="directory">The folder <c>.</c> stands for; <c>null</c> when the caller has none, and <c>.</c> is then text like any other.</param>

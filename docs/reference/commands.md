@@ -1630,6 +1630,8 @@ machine the files on disk are used, pulled ones included, with a note when one i
 backed up, changed since it was synced, deleted, too large, a conflict copy from a
 pull, or missing from the registry. A file deleted from the registry with `memory delete` is listed only
 while this machine still has it, marked "deleted from the registry" or "erased from the registry".
+Each file the registry has is followed by its id (registry ADR 0009), which `memory show`, `edit` and
+`delete` take with `--id` instead of the path and project.
 
 When the registry cannot be reached, or you are not signed in, it lists the files on
 this machine under their folder's name, says why the rest are missing, and exits `1`.
@@ -1642,7 +1644,7 @@ whatever the filter.
 | `--local` | Only the files on this machine, without contacting the registry. Exits `0`. |
 | `--json` | Print one JSON record per file instead of the table. See [JSON output](json-output.md#memory-list). |
 
-### `protostar memory show <PATH>`
+### `protostar memory show [PATH]`
 
 Print a memory file as the registry has it now. `PATH` is its path in the project's
 memory folder, as `memory list` shows it. The project does not need to be checked out
@@ -1651,7 +1653,7 @@ here.
 ```console
 $ protostar memory show dns.md --project alpha
 dns.md
-github.com/example/alpha · v2 · from desktop
+github.com/example/alpha · v2 · from desktop · id 3c1e542b-8170-46ce-adc4-39b9d47ecb34
 
 # DNS
 
@@ -1666,6 +1668,7 @@ refused, and nothing is read from it (see
 | Option | Description |
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | The project: its id, text in its name, or `.` for the project this folder belongs to (the default). A name that matches several projects with memory lists them and exits `1`. |
+| `--id <ID>` | The file's id, as `memory list` and `memory show` print it, instead of `PATH` and `--project`. The id never changes, so it finds the file after its project was renamed, or after a stand-in for its folder was replaced by the real project, even when that merged it into the real project's file at the same path. Needs a registry that lists `memory-file-ids`. |
 | `--version <N>` | Show version N instead of the current one. |
 | `--json` | Print one JSON object instead of the text. See [JSON output](json-output.md#memory-show). |
 
@@ -1673,7 +1676,7 @@ The exit code is `0` when the file was printed, and `1` otherwise.
 
 ### `protostar memory create <PATH>`
 
-### `protostar memory edit <PATH>`
+### `protostar memory edit [PATH]`
 
 Create a memory file in the registry, or change the registry's version of one. Neither
 needs the project checked out here. Both open a text editor, as `skills edit` does:
@@ -1710,13 +1713,14 @@ refused.
 | Option | Description |
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | The project, as for `memory show`. `.` (the default) also finds a project that has no memory yet. |
+| `--id <ID>` | `edit` only: the file's id instead of `PATH` and `--project`, as for `memory show`. |
 | `--from <FILE>` | Take the new content from this file, or from standard input with `--from=-` (one word: a separate `-` is not read as its value), and open no editor. |
 | `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
 
 The exit code is `0` when the file was stored or nothing needed sending, and `1`
 otherwise.
 
-### `protostar memory delete <PATH>`
+### `protostar memory delete [PATH]`
 
 Delete a memory file from the registry for every machine. The project does not need to
 be checked out here, and no machine's file is deleted, this one's included. It asks
@@ -1761,6 +1765,7 @@ write.
 | Option | Description |
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | The project, as for `memory show`. |
+| `--id <ID>` | The file's id instead of `PATH` and `--project`, as for `memory show`. |
 | `--all-versions` | Erase every version for good, rather than keep them. |
 | `-y, --yes` | Delete without asking. Needed when input is not a terminal. |
 | `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |

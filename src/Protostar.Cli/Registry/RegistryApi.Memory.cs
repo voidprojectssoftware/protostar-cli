@@ -81,6 +81,16 @@ internal sealed partial class RegistryApi : IMemoryApi
     }
 
     /// <inheritdoc />
+    public async Task<ApiResult<RemoteMemoryFileLocation>> LocateMemoryFileAsync(Uri registry, string accessToken, Guid id, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Get, registry, $"/v1/memories/{id}", accessToken);
+        return await SendAsync(
+            request,
+            async response => await response.Content.ReadFromJsonAsync<RemoteMemoryFileLocation>(TranscriptJson.Options) ?? throw new System.Text.Json.JsonException("Empty response."),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<ApiResult<RemoteMemoryContent>> GetRedactedMemoryContentAsync(
         Uri registry, string accessToken, Guid projectId, string? path, int? version, CancellationToken cancellationToken)
     {

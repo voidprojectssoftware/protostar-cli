@@ -371,6 +371,8 @@ internal sealed class HistoryTools
         foreach (var file in content.Files)
         {
             var record = new JsonObject { ["path"] = file.Path, ["version"] = file.Version, ["machineId"] = file.MachineId };
+            if (file.Id is { } id)
+                record["id"] = id;
             if (file.MachineName is { } machine)
                 record["machineName"] = machine;
             if (file.DeletedEverywhere)
