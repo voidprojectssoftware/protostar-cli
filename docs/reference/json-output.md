@@ -45,13 +45,23 @@ codes. The output without `--json` is unchanged.
 
 ## The rules
 
+- **Every outcome is exactly one JSON value on standard output.** Success is the
+  command's documented shape, in the table above. A failure is the
+  [error object](#errors), whatever went wrong: a refused command line (exit `2`),
+  a sign-in that cannot be used, a registry that did not answer. A command whose
+  documented object records a failure itself (`setup`, `sync`, `status`,
+  `auth status`, `update`) prints that object, and a list that failed prints the
+  error object with what this machine holds ([A list that failed](#a-list-that-failed)).
+  So a script parses standard output once and branches on `.error.code`; there is
+  no empty output to handle. The one exception is `sessions show`, which prints
+  one record per line as the session downloads, and stops where it failed.
 - **Standard output holds data and nothing else.** There are no colour codes,
   table borders, progress lines or messages on it, so it can be piped straight
-  into `jq` or a JSON parser. Each command prints its result on one line, except
-  `sessions show`, which prints one record per line.
+  into `jq` or a JSON parser. Each command prints its result on one line.
 - **Standard error holds at most one error object**, on one line, when the
-  command could not do all it was asked (see [Errors](#errors)). Anything else a
-  command has to say is left out under `--json`.
+  command could not do all it was asked (see [Errors](#errors)): the same object
+  standard output has for a failure. Anything else a command has to say is left
+  out under `--json`.
 - **Names are camelCase. Absent values are left out**, never written as `null`.
   Enum values are camelCase strings (`neverBackedUp`, `upToDate`). Sizes are
   bytes, as integers. Times are ISO 8601 with an offset
@@ -314,7 +324,7 @@ order of the table. There is no progress display.
 | `message` | string | Why it was refused, skipped, stale, removed or failed, or a note on a success. |
 
 When the push could not start (not signed in, a read-only access token
-(`read_only_token`), no such skill), standard output is empty and the error object
+(`read_only_token`), no such skill), standard output is the error object, which
 says why. When it ran but anything other than `created`, `unchanged`, `skipped` or
 `offDefaultBranch` happened, the array is printed and the error object is
 `incomplete`. The exit code is `1` in both cases.
@@ -344,7 +354,7 @@ when a folder has an `error`.
 
 One object, printed when the sync has run its steps. A sync that stopped before them
 (not signed in, the registry unreachable, no harness, the cluster unusable) prints
-nothing on standard output and the error object on standard error.
+the error object instead, on both outputs.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -384,8 +394,8 @@ write no error object, as pending work in `protostar status` does not.
 
 ## `setup`
 
-One object, printed when setup has run its steps. An invalid registry URL prints nothing on standard output and the
-error object `invalid_registry` on standard error. Nothing is asked: `--yes` backs up the sessions and applies the
+One object, printed when setup has run its steps. An invalid registry URL prints the error object `invalid_registry`
+instead, on both outputs. Nothing is asked: `--yes` backs up the sessions and applies the
 cluster's configuration, and without it they are left. Another machine's setup is never applied.
 
 | Field | Type | Meaning |
@@ -686,7 +696,7 @@ has it). With a read-only access token nothing is sent: the error is
 
 ## Errors
 
-When a command fails, standard error holds one object:
+When a command fails, standard output holds one object, and standard error holds the same:
 
 ```json
 {"error":{"code":"not_signed_in","message":"Not signed in to https://registry.example. Run `protostar setup` to sign in and set this machine up."}}
@@ -704,11 +714,11 @@ codes add fields of their own, listed below.
 | `config_unusable` | `config.json` could not be read as JSON or could not be written. Nothing was saved. | `telemetry endpoint` |
 | `telemetry_off` | No usable endpoint is configured, or `OTEL_SDK_DISABLED` is true, so no test span was sent. | `telemetry test` |
 | `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memories list`, `show`; `clusters list`, `show`; `search` |
-| `session_expired` | The sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the registry refuses the access token in `PROTOSTAR_TOKEN` (expired, revoked, unknown), or the credentials file could not be read; the message says why. | as above |
-| `invalid_token` | `PROTOSTAR_TOKEN` holds something that is not a protostar access token at all (one starts with `protostar_pat_`), such as a truncated or mistyped value. | every command that has `session_expired` |
+| `session_expired` | The browser sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the credentials file could not be read; the message says why. | as above |
+| `invalid_token` | The access token in use cannot be used: the registry refused it (expired, revoked, unknown, which it does not tell apart), or `PROTOSTAR_TOKEN` holds something that is not a protostar access token at all (one starts with `protostar_pat_`), such as a truncated or mistyped value. For a token in `PROTOSTAR_TOKEN` or one stored by `auth login --token`. The message says how to get a new one. Until cli#326 a token the registry refused was `session_expired`. | every command that has `session_expired` |
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
 | `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memories list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memories show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
-| `read_only_token` | The access token in use is read-only, so there is no push. | `sessions push`, `skills push`, `agents push`, `memories push`, `projects rename` |
+| `read_only_token` | The access token in use is read-only, so there is no push. The message names the fix: create one with write access where you are signed in through the browser, `protostar auth token create --name NAME`. | `sessions push`, `skills push`, `agents push`, `memories push`, `projects rename` |
 | `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. | `auth token list` |
 | `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show`; `projects rename` |
 | `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
@@ -724,9 +734,10 @@ codes add fields of their own, listed below.
 | `invalid_usage` | The command line was refused before anything ran: an unknown command or option, a misplaced option, a missing argument, or an invalid value such as `search --kind other`. Exit code `2`. | every command, when `--json` is anywhere on the command line |
 | `failed` | Something no command expected went wrong; the message says what. | every command |
 
-A refused command line goes to standard error, never standard output, with exit
-code `2`. With `--json` anywhere on the command line, wherever it was meant to go, the
-message is the error object `invalid_usage`; without it, the text for people.
+A refused command line exits `2`. With `--json` anywhere on the command line, wherever
+it was meant to go, it is the error object `invalid_usage`, on standard output and on
+standard error, as for any failure. Without `--json` the text for people goes to standard
+error and standard output is empty. Until cli#326 standard output was empty with `--json` too.
 
 ## A list that failed {#a-list-that-failed}
 
@@ -742,7 +753,7 @@ It is the error object, with this machine's records beside `error` as `local`:
 
 The error object alone is on standard error too, as for every command, and the exit
 code is `1`. `local` is empty when this machine has none. A failure before anything was
-read, such as an unusable `--registry`, prints nothing on standard output. Read the
+read, such as an unusable `--registry`, prints the error object alone, as any failure does. Read the
 list with `jq '.local'` when part of it will do, and `.error.code` to know why it is
 part. Before cli#308 these commands printed the array, with `"complete": false` on each
 record.

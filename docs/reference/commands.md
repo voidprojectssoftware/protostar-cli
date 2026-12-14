@@ -227,7 +227,9 @@ never applies a configuration, and the capture hooks never do.
 
 Answer "is this machine syncing?" in one place: the registry in use and where it
 came from, whether you are signed in, whether each harness has the capture hooks,
-when skills, sessions and memory were last backed up (by the hooks in the background, or by a `sync`, `setup` or push you ran), the
+where skills, agents and memory stand with the registry in both directions (how many are here in step with it and
+how many of those came down, and when; and when they were last backed up from here, by the hooks in the background or
+by a `sync`, `setup` or push you ran), when sessions and this machine's setup were last backed up, the
 failures since then with the newest error, the newest note about a backup that
 worked but needs telling (such as a skill filed in a different project after
 `projects unlink`), sessions whose backup failed and wait
@@ -251,10 +253,13 @@ you run `protostar sync`. Once hooks have been installed, or have backed somethi
 $ protostar status
 Registry   https://registry.example (from ~/.protostar/config.json (saved by setup or auth login))
 Sign-in    signed in as octocat
-Hooks      claude-code: installed (~/.claude/settings.json)
-Skills     last backed up 3 min ago (2026-11-20 10:40)
+Hooks      claude-code: installed in
+             ~/.claude/settings.json
+Skills     5 skills in step with the registry; 5 came down 2 min ago (2026-11-20 10:41); backed up from here 3 min ago (2026-11-20 10:40)
 Sessions   2 failures since the last backup 1 h ago (2026-11-20 09:12); newest 3 min ago (2026-11-20 10:40): session not backed up: the registry could not be reached. ...
-Memory     last backed up 1 h ago (2026-11-20 09:12)
+Memory     12 memory files in step with the registry; 12 came down 2 min ago (2026-11-20 10:41)
+Agents     nothing here yet
+Setup      backed up from here 2 min ago (2026-11-20 10:41)
 Pending    130 B in 1 transcript (goes with the next hook, or run `protostar sessions push`)
 Telemetry  on, to http://localhost:4318 (from telemetry.endpoint in ~/.protostar/config.json)
 
@@ -269,12 +274,22 @@ Needs attention:
 | `--offline` | Do not ask the registry whether the sign-in is still good. |
 | `--json` | Print one JSON object instead of the report. |
 
+Each of the Skills, Agents and Memory rows says where that kind stands both ways, because one direction alone reads as
+a contradiction: right after a `setup` that pulled everything, "no backup recorded yet" is true (nothing went up from
+here) but sounds like nothing synced. What is here and what came down comes from the sync ledgers
+(`~/.protostar/skill-ledger.json`, `agent-ledger.json` and `memory/`), which record when a pull wrote each item; what
+went up comes from the capture records. A row with neither says "nothing here yet". Sessions and the setup only go up,
+so their rows say when they were last backed up from here, or "nothing backed up from here yet". A settings path is a
+line of its own, shortened from its start on a narrow terminal rather than broken mid-word.
+
 With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
 (`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`,
 `unreadable` when the credentials file could not be read; `login`; `problem` saying why for `unreadable`; with an access token in use also `accessToken`, with `name`, `readOnly`, `expiresAt`, `problem` and `source`, `environment` for `PROTOSTAR_TOKEN` or `stored` for `auth login --token`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `hooksChosen` (whether this machine took hooks on, so their absence is `hooksMissing`), `backups` (one
-per `kind`: `skills`, `sessions`, `memory`, `agents`, `configuration` (the **Setup** row), with `failing`, `lastSuccessAt`,
-`lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
+per `kind`: `skills`, `sessions`, `memory`, `agents`, `configuration` (the **Setup** row), with `failing`, `lastSuccessAt` (the last backup from here),
+`lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`, and for `skills`, `agents`
+and `memory` also `synced` (how many are here in step with the registry), `cameDown` (how many of those a pull wrote here,
+unchanged since) and `lastPulledAt` (when the newest of them came down, left out when none did)),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
 `transcripts`), `telemetry` (`on`, `source`, `endpoint`, and `reason` when off; see [`protostar telemetry`](#protostar-telemetry); never a problem) and `problems`, the stable reasons for a non-zero exit:
 `notSignedIn`, `sessionRejected`, `registryUnreachable`, `noHarness`,
@@ -321,9 +336,19 @@ and to. When it is already the newest, it says so and exits `0`.
 $ protostar update --check
 protostar 0.14.0 is available (you have 0.13.0). To install it:
   protostar update
+
+To pin 0.14.0 in a container image or on a CI runner:
+  curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.sh | sh -s -- --version 0.14.0
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.ps1))) -Version 0.14.0 (PowerShell)
+More in https://docs.voidprojects.ai/cli/get-started/installation
 $ protostar update --check
 ✓ You have the latest (0.14.0).
+...
 ```
+
+Every `--check` ends with the two lines that install exactly that version, so a Dockerfile
+can be written where there is no browser. `update --help` ends with the same lines, with
+`VERSION` to fill in, under `PIN A VERSION`.
 
 `--version` goes up or down to one release, and asks first:
 
@@ -1791,7 +1816,9 @@ not allowed, since it would be confused with everything you have.
 
 ### `protostar clusters add <NAME> <ITEM...>`
 
-Add items to a cluster. An item is one of your personal skills, one of your personal agents, or a project:
+Add items to a cluster. When you have no cluster of that name, it is created first and the output says so; if the
+items are then refused, the new cluster is deleted again, so nothing changed. An item is one of your personal skills,
+one of your personal agents, or a project:
 
 | `ITEM` | Means |
 |---|---|
