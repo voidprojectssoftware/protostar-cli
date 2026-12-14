@@ -1,0 +1,157 @@
+using Protostar.Cli.Auth;
+using Protostar.Cli.Projects;
+using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
+using Xunit;
+
+namespace Protostar.Cli.Unit;
+
+/// <summary>
+/// How setup finds checkouts already on a machine (cli#256): where it looks, how deep, and which it keeps. Checkouts are folders
+/// with a <c>.git</c> entry; git itself and the registry are faked.
+/// </summary>
+public sealed class CheckoutFinderTests : IDisposable
+{
+    private static readonly Uri Registry = new("https://registry.test");
+
+    private readonly string _root = Directory.CreateTempSubdirectory("pstar-checkouts-").FullName;
+    private readonly Projects _projects = new();
+    private SessionLookup _session = SessionLookups.Of(new StoredToken { Registry = Registry.ToString(), AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) });
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private string Checkout(string relative, bool worktree = false)
+    {
+        var folder = Path.Combine(_root, relative);
+        Directory.CreateDirectory(folder);
+        if (worktree)
+            File.WriteAllText(Path.Combine(folder, ".git"), "gitdir: elsewhere");
+        else
+            Directory.CreateDirectory(Path.Combine(folder, ".git"));
+        return folder;
+    }
+
+    private Task<CheckoutSearch> Find(string? start = null, params string[] roots) =>
+        new CheckoutFinder(new Tokens(() => _session), new Facts(), _projects, new Machine())
+            .FindAsync(Registry, roots.Length == 0 ? [_root] : roots, start, CancellationToken.None);
+
+    [Fact]
+    public async Task Checkouts_two_levels_down_are_found_and_deeper_ones_are_not()
+    {
+        var near = Checkout("acme-web");
+        var grouped = Checkout(Path.Combine("work", "acme-api"));
+        Checkout(Path.Combine("deep", "er", "acme-old"));
+
+        var search = await Find();
+
+        Assert.Equal([near, grouped], search.Found.Select(f => f.Directory));
+        Assert.Equal(["acme-web", "acme-api"], search.Found.Select(f => f.ProjectName));
+        Assert.Equal([_root], search.Roots);
+        Assert.Null(search.Error);
+    }
+
+    [Fact]
+    public async Task A_worktree_counts_and_a_repo_the_registry_does_not_know_is_left_out()
+    {
+        var worktree = Checkout("acme-web-feature", worktree: true);
+        Checkout("dotfiles");
+
+        var search = await Find();
+
+        Assert.Equal([worktree], search.Found.Select(f => f.Directory));
+    }
+
+    [Fact]
+    public async Task The_checkout_setup_runs_in_is_left_out_as_it_already_gets_everything()
+    {
+        var here = Checkout("acme-web");
+        var other = Checkout("acme-api");
+
+        var search = await Find(start: here);
+
+        Assert.Equal([other], search.Found.Select(f => f.Directory));
+    }
+
+    [Fact]
+    public async Task No_checkouts_asks_the_registry_nothing()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "notes"));
+
+        var search = await Find();
+
+        Assert.Empty(search.Found);
+        Assert.Equal(0, _projects.Calls);
+    }
+
+    [Fact]
+    public async Task A_registry_that_does_not_answer_is_reported()
+    {
+        Checkout("acme-web");
+        _projects.Down = true;
+
+        var search = await Find();
+
+        Assert.Equal("registry down", search.Error);
+    }
+
+    [Fact]
+    public async Task Without_a_session_nothing_is_found_and_it_says_why()
+    {
+        Checkout("acme-web");
+        _session = new SessionLookup(SessionState.None, null);
+
+        var search = await Find();
+
+        Assert.Empty(search.Found);
+        Assert.NotNull(search.Error);
+    }
+
+    // A folder with .git is a checkout whose top folder is itself.
+    private sealed class Facts : IProjectFactsResolver
+    {
+        public ProjectFacts Resolve(string workingDirectory) =>
+            Directory.Exists(Path.Combine(workingDirectory, ".git")) || File.Exists(Path.Combine(workingDirectory, ".git"))
+                ? new ProjectFacts(workingDirectory, workingDirectory, true, false, "c1", ["c1"], "main", [], workingDirectory, workingDirectory, "")
+                : ProjectFacts.NotGit(workingDirectory, workingDirectory);
+    }
+
+    // The registry knows every repo whose folder starts with "acme-", by that name.
+    private sealed class Projects : IProjectApi
+    {
+        public int Calls { get; private set; }
+        public bool Down { get; set; }
+
+        public Task<ApiResult<RemoteProject>> ResolveProjectAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, CancellationToken cancellationToken)
+        {
+            Calls++;
+            if (Down)
+                return Task.FromResult(ApiResult<RemoteProject>.Fail("registry down"));
+            var name = Path.GetFileName(facts.Directory).Replace("-feature", "", StringComparison.Ordinal);
+            return Task.FromResult(ApiResult<RemoteProject>.Success(name.StartsWith("acme-", StringComparison.Ordinal)
+                ? new RemoteProject { ProjectId = Guid.NewGuid(), Name = name }
+                : new RemoteProject { Name = name }));
+        }
+
+        public Task<ApiResult<ProjectLinkChange>> LinkFolderAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, string project, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<ApiResult<ProjectLinkChange>> UnlinkFolderAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class Tokens(Func<SessionLookup> session) : IAccessTokenProvider
+    {
+        public Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken) => Task.FromResult(session());
+    }
+
+    private sealed class Machine : IMachineIdentity
+    {
+        public MachineInfo Get() => new(Guid.Parse("11111111-2222-3333-4444-555555555555"), "test", "linux");
+
+        public bool IsRegisteredWith(Uri registry) => true;
+
+        public void MarkRegistered(Uri registry)
+        {
+        }
+    }
+}
