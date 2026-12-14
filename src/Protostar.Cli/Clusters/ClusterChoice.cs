@@ -412,7 +412,7 @@ internal sealed class ClusterChoice : IClusterChoice
     {
         { Refusal: { Type: ClusterRefusal.UnknownCluster } refusal } => new ClusterProblem(SessionSyncFailure.NoCluster, refusal.Title,
         [
-            ("protostar cluster list", "shows the ones you have"),
+            ("protostar clusters list", "shows the ones you have"),
             .. command.Equals("sync all", StringComparison.OrdinalIgnoreCase) ? new[] { ("protostar sync --all", "syncs everything") } : [],
         ]),
         { Refusal: { } refusal } => new ClusterProblem(SessionSyncFailure.RegistryUnreachable, refusal.Title, []),

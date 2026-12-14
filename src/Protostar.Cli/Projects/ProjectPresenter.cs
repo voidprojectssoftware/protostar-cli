@@ -53,7 +53,7 @@ internal static class ProjectPresenter
         {
             "linked" => $"Linked this folder to [bold]{Markup.Escape(change.Project.Name)}[/]. Its sessions moved with it.",
             "unlinked" => $"Unlinked this folder. It now belongs to [bold]{Markup.Escape(change.Project.Name)}[/].",
-            "separated" => $"This folder shared its project with other copies of the repo. It now has its own: [bold]{Markup.Escape(change.Project.Name)}[/]. Run `protostar project unlink` again to rejoin.",
+            "separated" => $"This folder shared its project with other copies of the repo. It now has its own: [bold]{Markup.Escape(change.Project.Name)}[/]. Run `protostar projects unlink` again to rejoin.",
             "nothingToUnlink" => "This folder is not linked and is already its own project. Nothing changed.",
             _ => Markup.Escape(change.Outcome),
         });
@@ -202,13 +202,13 @@ internal static class ProjectPresenter
         foreach (var suggestion in project.Suggestions)
         {
             AnsiConsole.MarkupLine($"  [bold]{Markup.Escape(suggestion.Name)}[/] [{Theme.Muted}]({suggestion.ProjectId}): {Markup.Escape(suggestion.Reason)}[/]");
-            AnsiConsole.MarkupLine($"    protostar project link {suggestion.ProjectId}");
+            AnsiConsole.MarkupLine($"    protostar projects link {suggestion.ProjectId}");
         }
     }
 
     private static string Recognition(string recognisedBy, ProjectFacts facts) => recognisedBy switch
     {
-        "link" => "a link you made from this folder (`protostar project unlink` removes it)",
+        "link" => "a link you made from this folder (`protostar projects unlink` removes it)",
         "rootCommit" => $"the repo's root commit {Short(facts.RootCommit)}",
         "previousRootCommit" => "a root commit this checkout had before its history changed",
         "remote" => "its remote: a shallow clone's own root commit cannot be trusted",

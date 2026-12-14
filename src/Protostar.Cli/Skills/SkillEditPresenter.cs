@@ -162,7 +162,7 @@ internal static class SkillEditPresenter
         if (result.Cluster is { } cluster)
         {
             AnsiConsole.MarkupLine($"Backed up, but not in the cluster {Markup.Escape(cluster)}. To add it:");
-            Theme.Line($"  {Paste($"protostar cluster add {cluster} {"skill:" + name}")}");
+            Theme.Line($"  {Paste($"protostar clusters add {cluster} {"skill:" + name}")}");
         }
 
         AnsiConsole.MarkupLine($"{Theme.Done}Created [{Theme.Accent}]{Markup.Escape(name)}[/] and backed it up as v{entry.Outcome.Version}.");

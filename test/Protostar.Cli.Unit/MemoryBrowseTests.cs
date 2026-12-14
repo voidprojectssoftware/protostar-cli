@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Protostar.Cli.Unit;
 
-/// <summary>Contract tests for <c>memory list</c> and <c>memory show</c>, over a fixture Claude Code home and the real <see cref="RegistryApi"/> against a fake HTTP handler.</summary>
+/// <summary>Contract tests for <c>memories list</c> and <c>memories show</c>, over a fixture Claude Code home and the real <see cref="RegistryApi"/> against a fake HTTP handler.</summary>
 public sealed class MemoryBrowseTests : IDisposable
 {
     private const string Registry = "https://registry.test";
@@ -39,11 +39,11 @@ public sealed class MemoryBrowseTests : IDisposable
         return sut.ListAsync(new MemoryListRequest(Registry, _root, project, local, directory), CancellationToken.None);
     }
 
-    private Task<MemoryReadResult> Show(string path, string project = ".", int? version = null, string directory = "/src/alpha")
+    private Task<MemoryReadResult> Show(string path, string project = ".", int? version = null, string directory = "/src/alpha", Guid? id = null)
     {
         var api = new RegistryApi(_registry);
         var sut = new MemoryReader(new Tokens(() => SessionLookups.Of(_token)), new RegistryCapabilities(api), api, new NotGit(), api, _machine);
-        return sut.ReadAsync(new MemoryReadRequest(Registry, project, path, version, directory), CancellationToken.None);
+        return sut.ReadAsync(new MemoryReadRequest(Registry, project, path, version, directory, id), CancellationToken.None);
     }
 
     // A memory file of `directory`'s project folder, whose one transcript records the directory unless `matched` is false.
@@ -245,6 +245,53 @@ public sealed class MemoryBrowseTests : IDisposable
     }
 
     [Fact]
+    public async Task Each_listed_file_carries_its_registry_id_into_the_json_record()
+    {
+        var id = _registry.File(Alpha, "dns.md", versions: 1, (Laptop, "laptop", "/home/a/alpha", 1, false));
+
+        var result = await List();
+
+        var file = Assert.Single(Assert.Single(result.Projects).Files);
+        Assert.Equal(id, file.Id);
+        Assert.Equal(id, MemoryJson.FileRecord(result.Projects[0], file)["id"]!.GetValue<Guid>());
+    }
+
+    [Fact]
+    public async Task Show_by_id_asks_where_the_file_is_filed_and_reads_it_there()
+    {
+        _registry.Capabilities = ["memory", "memory-content", "memory-redacted-read", "memory-file-ids"];
+        var id = _registry.File(Beta, "dns.md", versions: 2);
+
+        var result = await Show("", id: id);
+
+        Assert.Equal(MemoryReadOutcome.Found, result.Outcome);
+        Assert.Equal(
+            ["GET /v1/meta", $"GET /v1/memories/{id}", $"GET /v1/memory/{Beta}/content?redacted=true&path=dns.md"],
+            _registry.Asked);
+    }
+
+    [Fact]
+    public async Task Show_by_an_id_nobody_has_is_not_found()
+    {
+        _registry.Capabilities = ["memory", "memory-content", "memory-redacted-read", "memory-file-ids"];
+
+        var result = await Show("", id: Guid.NewGuid());
+
+        Assert.Equal(MemoryReadOutcome.NotFound, result.Outcome);
+        Assert.StartsWith("No memory file has the id", result.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Show_by_id_refuses_a_registry_without_ids_and_asks_it_for_no_memory()
+    {
+        var result = await Show("", id: Guid.NewGuid());
+
+        Assert.Equal(SessionSyncFailure.Incompatible, result.Failure);
+        Assert.Contains("naming memory files by id", result.Detail, StringComparison.Ordinal);
+        Assert.Equal(["GET /v1/meta"], _registry.Asked);
+    }
+
+    [Fact]
     public async Task Show_in_a_folder_the_registry_has_no_project_for_is_not_found()
     {
         var result = await Show("dns.md", directory: "/src/unknown");
@@ -291,12 +338,15 @@ public sealed class MemoryBrowseTests : IDisposable
 
         public void Resolve(string folder, Guid? project) => _folders[folder] = project;
 
-        public void File(Guid project, string path, int versions, params (Guid Id, string Name, string Folder, int Version, bool Deleted)[] copies)
+        /// <summary>Adds a file to the project and returns its id.</summary>
+        public Guid File(Guid project, string path, int versions, params (Guid Id, string Name, string Folder, int Version, bool Deleted)[] copies)
         {
             if (!_files.TryGetValue(project, out var files))
                 _files[project] = files = [];
+            var id = Guid.NewGuid();
             files.Add(new JsonObject
             {
+                ["id"] = id,
                 ["path"] = path,
                 ["updatedAt"] = "2026-11-19T10:00:00Z",
                 ["versions"] = new JsonArray([.. Enumerable.Range(1, versions).Select(v => (JsonNode)new JsonObject { ["version"] = v })]),
@@ -306,6 +356,7 @@ public sealed class MemoryBrowseTests : IDisposable
                     ["deletedAt"] = c.Deleted ? "2026-11-19T10:00:00Z" : null,
                 })]),
             });
+            return id;
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -333,6 +384,22 @@ public sealed class MemoryBrowseTests : IDisposable
 
             if (url.AbsolutePath == "/v1/memory")
                 return Json(new JsonArray([.. _files.Select(f => (JsonNode)new JsonObject { ["projectId"] = f.Key, ["projectName"] = Name(f.Key), ["files"] = f.Value.Count })]));
+
+            if (url.AbsolutePath.StartsWith("/v1/memories/", StringComparison.Ordinal))
+            {
+                var id = Guid.Parse(url.AbsolutePath.Split('/')[3]);
+                var held = _files.SelectMany(f => f.Value.Select(file => (Project: f.Key, File: file!))).Where(f => f.File["id"]!.GetValue<Guid>() == id).ToList();
+                if (held.Count == 0)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.NotFound)
+                    {
+                        Content = new StringContent(
+                            $$"""{"type":"https://protostar.dev/problems/unknown-memory-file","title":"No memory file {{id}}."}""", Encoding.UTF8, "application/problem+json"),
+                    };
+                }
+                var (owner, found) = held[0];
+                return Json(new JsonObject { ["id"] = id, ["projectId"] = owner, ["projectName"] = Name(owner), ["path"] = found["path"]!.GetValue<string>() });
+            }
 
             var project = Guid.Parse(url.AbsolutePath.Split('/')[3]);
             if (project == Broken)

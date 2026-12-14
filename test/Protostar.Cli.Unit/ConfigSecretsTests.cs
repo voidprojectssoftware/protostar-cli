@@ -12,7 +12,7 @@ using Xunit;
 namespace Protostar.Cli.Unit;
 
 /// <summary>
-/// Tests for <c>config secrets</c>: which held-back values a pulled source had, which of them this machine lacks, and that
+/// Tests for <c>configs secrets</c>: which held-back values a pulled source had, which of them this machine lacks, and that
 /// a typed value reaches only this machine's files and <c>claude</c>'s standard input, never an argument or an outcome.
 /// </summary>
 public sealed class ConfigSecretsTests : IDisposable
@@ -223,16 +223,16 @@ public sealed class ConfigSecretsTests : IDisposable
 
     private ClaudeCodeHarness Harness() => new(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), _claude, _home);
 
-    // Only the catalog and the ledger are used: config secrets asks no registry.
+    // Only the catalog and the ledger are used: configs secrets asks no registry.
     private ConfigurationService Service() => new(null!, null!, null!, null!, null!, new HarnessCatalog([Harness()]), null!, null!, _ledger);
 
     private sealed class MemoryLedger : IConfigLedger
     {
         public Dictionary<string, ConfigLedgerSource> Records { get; } = new(StringComparer.Ordinal);
 
-        public ConfigLedgerSource? Get(Uri registry, string configDir, string source) => throw new InvalidOperationException("config secrets reads by folder.");
+        public ConfigLedgerSource? Get(Uri registry, string configDir, string source) => throw new InvalidOperationException("configs secrets reads by folder.");
 
-        public bool Record(Uri registry, string configDir, string source, ConfigLedgerSource record) => throw new InvalidOperationException("config secrets records by key.");
+        public bool Record(Uri registry, string configDir, string source, ConfigLedgerSource record) => throw new InvalidOperationException("configs secrets records by key.");
 
         public IReadOnlyDictionary<string, ConfigLedgerSource> InFolder(string configDir) =>
             Records.Where(p => p.Key.Contains($"|{configDir}|", StringComparison.Ordinal)).ToDictionary(p => p.Key, p => p.Value);

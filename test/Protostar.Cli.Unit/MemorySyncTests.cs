@@ -32,7 +32,7 @@ public sealed class MemorySyncTests : IDisposable
 
     private readonly string? _configDir = Environment.GetEnvironmentVariable("PROTOSTAR_CONFIG_DIR");
 
-    // memory edit keeps the file it opens under protostar's own folder.
+    // memories edit keeps the file it opens under protostar's own folder.
     public MemorySyncTests()
     {
         Environment.SetEnvironmentVariable("PROTOSTAR_CONFIG_DIR", Path.Combine(_root, "config"));
@@ -1432,7 +1432,7 @@ public sealed class MemorySyncTests : IDisposable
 
     // ── fakes ──────────────────────────────────────────────────────────────────────
 
-    // ── memory delete ─────────────────────────────────────────────────────────────
+    // ── memories delete ─────────────────────────────────────────────────────────────
 
     private Task<MemoryDeleteStart> FindDelete(string path, string directory, bool allVersions = false) =>
         Sut().FindDeleteAsync(new MemoryDeleteRequest(Registry, _root, ".", path, allVersions, directory), CancellationToken.None);
@@ -1504,6 +1504,55 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_delete_by_id_finds_the_file_wherever_it_is_filed_and_deletes_it_there()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        var elsewhere = _registry.RemoteProject("beta", "/src/beta", ("port.md", "port 1234"));
+        var id = _registry.IdOf(elsewhere, "port.md");
+        WithFileIds();
+
+        var found = await Sut().FindDeleteAsync(new MemoryDeleteRequest(Registry, _root, ".", "", false, here, id), CancellationToken.None);
+        var result = await Sut().DeleteAsync(found.Target!, CancellationToken.None);
+
+        Assert.Equal((elsewhere, "beta", "port.md"), (found.Target!.ProjectId, found.Target.ProjectName, found.Target.Request.Path));
+        Assert.Equal(("port.md", false), Assert.Single(_registry.Deletes));
+        Assert.Equal((MemoryDeleteOutcome.Deleted, "port.md"), (result.Outcome, result.Path));
+    }
+
+    [Fact]
+    public async Task An_id_the_registry_has_no_file_by_deletes_nothing()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        WithFileIds();
+
+        var found = await Sut().FindDeleteAsync(new MemoryDeleteRequest(Registry, _root, ".", "", false, here, Guid.NewGuid()), CancellationToken.None);
+
+        Assert.Equal(MemoryDeleteOutcome.NotFound, found.Stopped!.Outcome);
+        Assert.Empty(_registry.Deletes);
+    }
+
+    [Fact]
+    public async Task Naming_a_file_by_id_on_a_registry_without_ids_says_to_update_it()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        var alpha = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite, RegistryCapability.MemoryDelete];
+
+        var found = await Sut().FindDeleteAsync(new MemoryDeleteRequest(Registry, _root, ".", "", false, here, _registry.IdOf(alpha, "port.md")), CancellationToken.None);
+
+        Assert.Equal(MemoryDeleteOutcome.Failed, found.Stopped!.Outcome);
+        Assert.Contains("naming memory files by id", found.Stopped.Detail);
+        Assert.Empty(_registry.Deletes);
+    }
+
+    private void WithFileIds() => _registry.Capabilities =
+        [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite, RegistryCapability.MemoryDelete, RegistryCapability.MemoryFileIds];
+
+    [Fact]
     public async Task A_push_the_registry_refuses_as_erased_is_reported_and_stays_not_backed_up()
     {
         var folder = Project("/src/alpha", "/src/alpha");
@@ -1518,7 +1567,7 @@ public sealed class MemorySyncTests : IDisposable
         Assert.False(Sut().Status(Registry, _root).FullySynced);
     }
 
-    // ── memory create and edit ────────────────────────────────────────────────────
+    // ── memories create and edit ────────────────────────────────────────────────────
 
     /// <summary>Runs a create or edit as the command does: start, then <paramref name="from"/> or the editor on the draft, then finish.</summary>
     private async Task<MemoryChangeResult> Change(string path, string directory, bool create = false, string? from = null, ITextEditor? editor = null)
@@ -1654,6 +1703,26 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task An_edit_by_an_absorbed_id_edits_the_file_it_was_taken_into()
+    {
+        var here = Checkout("alpha");
+        Project(here, here);
+        var alpha = _registry.RemoteProject("alpha", here, ("MEMORY.md", "- index"));
+        var absorbed = Guid.NewGuid();
+        _registry.Absorbed[absorbed] = (alpha, "MEMORY.md");
+        WithFileIds();
+        var sut = Sut();
+
+        var start = await sut.StartChangeAsync(new MemoryChangeRequest(Registry, _root, ".", "", false, here, absorbed), CancellationToken.None);
+        File.WriteAllText(start.Draft!.Path, "- index\n- by id");
+        var result = await sut.FinishChangeAsync(start.Draft, CancellationToken.None);
+
+        Assert.Equal((alpha, "MEMORY.md"), (start.Draft.ProjectId, start.Draft.Request.Path));
+        Assert.Equal((MemoryChangeOutcome.Written, 2), (result.Outcome, result.Version));
+        Assert.Equal(("MEMORY.md", "- index\n- by id", (int?)1), Assert.Single(_registry.Writes));
+    }
+
+    [Fact]
     public async Task Editing_a_file_the_registry_does_not_have_says_to_create_it()
     {
         var here = Checkout("alpha");
@@ -1663,7 +1732,7 @@ public sealed class MemorySyncTests : IDisposable
         var result = await Change("missing.md", here, from: "x");
 
         Assert.Equal(MemoryChangeOutcome.NotFound, result.Outcome);
-        Assert.Contains("memory create missing.md", result.Detail);
+        Assert.Contains("memories create missing.md", result.Detail);
     }
 
     [Fact]
@@ -1800,12 +1869,34 @@ public sealed class MemorySyncTests : IDisposable
             return Task.FromResult(ApiResult<RemoteMemoryContent>.Success(new RemoteMemoryContent { ProjectId = projectId, ProjectName = name, Files = files }));
         }
 
-        // A pull never reads redacted memory; only protostar mcp and memory show do.
+        // A pull never reads redacted memory; only protostar mcp and memories show do.
         public Task<ApiResult<RemoteMemoryContent>> GetRedactedMemoryContentAsync(
             Uri registry, string accessToken, Guid projectId, string? path, int? version, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("A pull must read the stored bytes, never redacted memory.");
 
-        // Only memory list asks for it (MemoryBrowseTests).
+        private readonly Dictionary<(Guid Project, string Path), Guid> _ids = [];
+
+        /// <summary>The id of the project's file at <paramref name="path"/>, made the first time it is asked for, as the registry's never changes.</summary>
+        public Guid IdOf(Guid project, string path) =>
+            _ids.TryGetValue((project, path), out var id) ? id : _ids[(project, path)] = Guid.NewGuid();
+
+        /// <summary>Ids that once named another file and now find this one, as a stand-in's absorbed file's id does.</summary>
+        public Dictionary<Guid, (Guid Project, string Path)> Absorbed { get; } = [];
+
+        public Task<ApiResult<RemoteMemoryFileLocation>> LocateMemoryFileAsync(Uri registry, string accessToken, Guid id, CancellationToken cancellationToken)
+        {
+            Calls++;
+            var found = _ids.Where(i => i.Value == id).Select(i => ((Guid, string)?)i.Key).FirstOrDefault()
+                ?? (Absorbed.TryGetValue(id, out var absorbed) ? absorbed : null);
+            return Task.FromResult(found is { } at
+                ? ApiResult<RemoteMemoryFileLocation>.Success(new RemoteMemoryFileLocation
+                {
+                    Id = IdOf(at.Item1, at.Item2), ProjectId = at.Item1, ProjectName = _remote[at.Item1].Name, Path = at.Item2,
+                })
+                : ApiResult<RemoteMemoryFileLocation>.UnknownMemory($"No memory file {id}."));
+        }
+
+        // Only memories list asks for it (MemoryBrowseTests).
         public Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken)
         {
             Calls++;
@@ -1816,6 +1907,7 @@ public sealed class MemorySyncTests : IDisposable
                 ProjectName = name,
                 Files = [.. files.Select(f => new RemoteMemoryListedFile
                 {
+                    Id = IdOf(projectId, f.Path),
                     Path = f.Path,
                     Versions = Erased.Contains(f.Path) ? [] : [.. Enumerable.Range(1, f.Version).Select(v => new RemoteMemoryVersion { Version = v })],
                     DeletedAt = DeletedPaths.Contains(f.Path) || Erased.Contains(f.Path) ? DateTimeOffset.UnixEpoch : null,

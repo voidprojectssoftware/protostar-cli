@@ -81,7 +81,7 @@ internal sealed record MemoryPullFolder(
 /// <summary>A project with memory in the registry and no checkout on this machine.</summary>
 internal sealed record MemoryPullAbsent(Guid ProjectId, string ProjectName, int Files);
 
-/// <summary>The result of a memory pull.</summary>
+/// <summary>The result of a memories pull.</summary>
 /// <param name="Projects">How many projects the registry has memory for.</param>
 /// <param name="Folders">One entry per local checkout written to.</param>
 /// <param name="NotHere">Projects skipped because no checkout of them was found on this machine.</param>
@@ -217,7 +217,7 @@ internal sealed partial class MemorySyncService
                 folders.Add(written);
                 if (!recordPulls)
                     continue;
-                // So memory list names this machine as holding them (registry#101). Not worth failing a pull over: the
+                // So memories list names this machine as holding them (registry#101). Not worth failing a pull over: the
                 // files are written, and the next pull, which finds them up to date, reports them again.
                 foreach (var batch in taken.Chunk(MaxPulledPerReport))
                     await _api.RecordPulledMemoryAsync(registry, session.AccessToken, session.MachineId, project.ProjectId, target.Facts, batch, cancellationToken);

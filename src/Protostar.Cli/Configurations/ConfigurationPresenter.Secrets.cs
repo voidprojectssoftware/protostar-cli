@@ -4,7 +4,7 @@ using Spectre.Console;
 
 namespace Protostar.Cli.Configurations;
 
-/// <summary>The console face of <c>config secrets</c>: the list, the hidden questions and what was set.</summary>
+/// <summary>The console face of <c>configs secrets</c>: the list, the hidden questions and what was set.</summary>
 /// <remarks>Names only, everywhere: no value typed here is printed, put in <c>--json</c>, or echoed as it is typed.</remarks>
 internal static partial class ConfigurationPresenter
 {
@@ -50,7 +50,7 @@ internal static partial class ConfigurationPresenter
         if (!found.Pulled)
         {
             AnsiConsole.MarkupLine($"{Theme.Done}Nothing to fill in: no setup has been pulled onto this machine.");
-            Theme.Line($"{Command("protostar config pull --machine NAME")} applies another machine's.");
+            Theme.Line($"{Command("protostar configs pull --machine NAME")} applies another machine's.");
             return 0;
         }
 
@@ -72,7 +72,7 @@ internal static partial class ConfigurationPresenter
         if (inputRedirected)
         {
             AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Nothing was asked: a value is typed at a hidden prompt, and there is no terminal here.[/]");
-            Theme.Line($"Run {Command("protostar config secrets")} in a terminal.");
+            Theme.Line($"Run {Command("protostar configs secrets")} in a terminal.");
             return 1;
         }
 
@@ -124,7 +124,7 @@ internal static partial class ConfigurationPresenter
         if (written.Skipped.Count > 0)
         {
             Theme.Line($"{Theme.Warning}[{Theme.Warn}]Skipped, still missing: {Markup.Escape(string.Join(", ", written.Skipped))}.[/]");
-            Theme.Line($"Run {Command("protostar config secrets")} again to set {(written.Skipped.Count == 1 ? "it" : "them")}.");
+            Theme.Line($"Run {Command("protostar configs secrets")} again to set {(written.Skipped.Count == 1 ? "it" : "them")}.");
         }
 
         if (written.Set.Count == 0 && failed.Count == 0)

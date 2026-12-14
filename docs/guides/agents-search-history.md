@@ -18,7 +18,7 @@ anything.
   `protostar auth login`). The server uses that sign-in and the same registry the
   other commands use.
 - Your sessions and memory are backed up (`protostar sessions push`,
-  `protostar memory push`, or the capture hooks do it as you work).
+  `protostar memories push`, or the capture hooks do it as you work).
 - The registry is recent enough: it lists `search`, `redacted-read`,
   `session-skills` and `memory-redacted-read` in its capabilities, and for your
   custom agents, `agent-search` and `agent-content`. A tool that needs one the registry

@@ -239,7 +239,7 @@ public sealed class SetupServiceTests
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryUnreachable), (result.Steps[2].Outcome, result.Steps[2].Skip));
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryUnreachable), (result.Steps[4].Outcome, result.Steps[4].Skip));
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryUnreachable), (result.Steps[7].Outcome, result.Steps[7].Skip));
-        Assert.DoesNotContain("memory pull", _calls);
+        Assert.DoesNotContain("memories pull", _calls);
         Assert.DoesNotContain("pull", _calls);
         Assert.DoesNotContain("push", _calls);
         Assert.DoesNotContain("sync", _calls);
@@ -369,8 +369,8 @@ public sealed class SetupServiceTests
     {
         await Run(yes: true);
 
-        Assert.True(_calls.IndexOf("hooks") < _calls.IndexOf("memory pull"), string.Join(", ", _calls));
-        Assert.True(_calls.IndexOf("pull") < _calls.IndexOf("memory pull"), string.Join(", ", _calls));
+        Assert.True(_calls.IndexOf("hooks") < _calls.IndexOf("memories pull"), string.Join(", ", _calls));
+        Assert.True(_calls.IndexOf("pull") < _calls.IndexOf("memories pull"), string.Join(", ", _calls));
         Assert.Equal("/harness", Assert.Single(_memory.Requests).HarnessHome);
     }
 
@@ -396,7 +396,7 @@ public sealed class SetupServiceTests
 
         var result = await Run(yes: true);
 
-        Assert.True(_calls.IndexOf("memory push") < _calls.IndexOf("memory pull"), string.Join(", ", _calls));
+        Assert.True(_calls.IndexOf("memories push") < _calls.IndexOf("memories pull"), string.Join(", ", _calls));
         Assert.Equal(SetupOutcome.Done, result.Steps[4].Outcome);
     }
 
@@ -408,7 +408,7 @@ public sealed class SetupServiceTests
         var result = await Run(yes: true);
 
         Assert.Equal(SetupOutcome.Failed, result.Steps[4].Outcome);
-        Assert.Contains("memory pull", _calls);
+        Assert.Contains("memories pull", _calls);
     }
 
     [Theory]
@@ -557,7 +557,7 @@ public sealed class SetupServiceTests
 
         Assert.Equal([SetupStep.Memory, SetupStep.Cluster], result.Steps.Skip(4).Take(2).Select(s => s.Step));
         Assert.Contains("keep to the cluster laptop", StepText(SetupStep.Cluster, summaryFollows: false));
-        Assert.Contains("`protostar cluster add laptop skill:fresh`", StepText(SetupStep.Cluster, summaryFollows: false));
+        Assert.Contains("`protostar clusters add laptop skill:fresh`", StepText(SetupStep.Cluster, summaryFollows: false));
     }
 
     // ── protostar sync: the same steps, without sign-in, hooks, MCP or sessions ───────
@@ -581,7 +581,7 @@ public sealed class SetupServiceTests
 
         var result = await Sync();
 
-        Assert.Equal(["check", "pull", "agents pull", "memory pull"], _calls);
+        Assert.Equal(["check", "pull", "agents pull", "memories pull"], _calls);
         Assert.True(result.Succeeded);
         var summary = string.Join('\n', SyncPresenter.Summary(result));
         Assert.Equal(2, summary.Split("read-only").Length);
@@ -702,7 +702,7 @@ public sealed class SetupServiceTests
 
         var result = await Sync(projectStart: "/src/demo-app");
 
-        Assert.Equal(["check", "push", "pull", "agents push", "agents pull", "memory push", "memory pull"], _calls);
+        Assert.Equal(["check", "push", "pull", "agents push", "agents pull", "memories push", "memories pull"], _calls);
         Assert.Equal([SetupStep.Skills, SetupStep.Agents, SetupStep.Memory], result.Steps.Select(s => s.Step));
         Assert.Equal(result.Steps, _reported);
         Assert.Equal("/src/demo-app", Assert.Single(_push.Requests).ProjectStart);
@@ -719,7 +719,7 @@ public sealed class SetupServiceTests
         var result = await Sync();
 
         Assert.Equal(SetupOutcome.Failed, result.Steps[0].Outcome);
-        Assert.Contains("memory pull", _calls);
+        Assert.Contains("memories pull", _calls);
         Assert.False(result.Succeeded);
     }
 
@@ -853,7 +853,7 @@ public sealed class SetupServiceTests
         foreach (var text in new[] { summary, setupStep })
         {
             Assert.Contains("alpha, beta, gamma and 2 more.", text);
-            Assert.Contains("`protostar memory list` names them all", text);
+            Assert.Contains("`protostar memories list` names them all", text);
         }
         Assert.DoesNotContain("alpha", syncStep);
     }
@@ -1168,7 +1168,7 @@ public sealed class SetupServiceTests
 
         public Task<MemoryPushResult> PushAsync(MemoryPushRequest request, CancellationToken cancellationToken)
         {
-            Calls.Add("memory push");
+            Calls.Add("memories push");
             PushRequests.Add(request);
             var folder = new MemoryFolderOutcome("-src-repo", "/src/repo", "repo", Uploaded, 0, 1, [], null) { MemoryFolder = "/harness/projects/-src-repo/memory", Conflicts = OpenConflicts };
             return Task.FromResult(PushFailure != SessionSyncFailure.None
@@ -1182,7 +1182,7 @@ public sealed class SetupServiceTests
 
         public Task<MemoryPullResult> PullAsync(MemoryPullRequest request, CancellationToken cancellationToken)
         {
-            Calls.Add("memory pull");
+            Calls.Add("memories pull");
             Requests.Add(request);
             var notes = Kept ? new[] { new MemoryPullNote("notes.md", MemoryPullNoteKind.Conflicted, ["laptop"], "notes.from-laptop.md") } : [];
             var folder = new MemoryPullFolder("repo", "/src/repo", "/harness/projects/-src-repo/memory", Written, 0, 1, notes, Error);

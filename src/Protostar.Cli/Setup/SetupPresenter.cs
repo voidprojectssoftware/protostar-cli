@@ -447,7 +447,7 @@ internal static class SetupPresenter
             ? $"Pull: [{Theme.Fail}]{Markup.Escape(pullFailure)}[/]"
             : Counts("Pulled", (pull.Written, "written", null), (pull.Updated, "updated", null));
 
-        // A file deleted on purpose stays deleted on every run, so only `memory pull` mentions it. The summary of sync
+        // A file deleted on purpose stays deleted on every run, so only `memories pull` mentions it. The summary of sync
         // lists conflicts, refused files and what was left out.
         bool Show(MemoryPullNote note) => note.Kind is not (MemoryPullNoteKind.DeletedHere or MemoryPullNoteKind.DeletedEverywhere) &&
             !(summaryFollows && note.Kind is MemoryPullNoteKind.Conflicted or MemoryPullNoteKind.Refused);

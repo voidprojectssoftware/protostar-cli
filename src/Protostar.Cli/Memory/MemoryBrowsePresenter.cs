@@ -7,7 +7,7 @@ using Spectre.Console;
 
 namespace Protostar.Cli.Memory;
 
-/// <summary>The console face of <c>memory list</c> and <c>memory show</c>, as text or as <see cref="MemoryJson"/> records.</summary>
+/// <summary>The console face of <c>memories list</c> and <c>memories show</c>, as text or as <see cref="MemoryJson"/> records.</summary>
 internal static class MemoryBrowsePresenter
 {
     /// <summary>Renders the listing and returns the exit code: 0, or 1 when the registry could not be asked.</summary>
@@ -50,7 +50,7 @@ internal static class MemoryBrowsePresenter
             AnsiConsole.MarkupLine(
                 request.Project is { } project ? $"[{Theme.Muted}]No memory matches --project {Markup.Escape(project)}. Leave it out to see every project.[/]"
                 : request.LocalOnly ? $"[{Theme.Muted}]No agent memory found on this machine.[/]"
-                : $"[{Theme.Muted}]No memory backed up yet. Run `protostar memory push`.[/]");
+                : $"[{Theme.Muted}]No memory backed up yet. Run `protostar memories push`.[/]");
         }
         return 0;
     }
@@ -60,7 +60,7 @@ internal static class MemoryBrowsePresenter
     {
         MemoryReadOutcome.Found => ShowFile(result.Content!, result.Content!.Files.Single(), json),
         MemoryReadOutcome.NotFound => ShowError(
-            SessionsJson.NotFound, $"{result.Detail} Run `protostar memory list` to see your projects and their files.", result.Candidates, json),
+            SessionsJson.NotFound, $"{result.Detail} Run `protostar memories list` to see your projects and their files.", result.Candidates, json),
         MemoryReadOutcome.Ambiguous => ShowError(
             MemoryJson.AmbiguousProject, $"'{request.Project}' matches more than one project with memory. Give its id.", result.Candidates, json),
         _ => ShowError(
@@ -81,7 +81,7 @@ internal static class MemoryBrowsePresenter
                 table.AddRow(
                     // Named once on a terminal, where the rows below are read together; a script wants it on each.
                     index == 0 || Console.IsOutputRedirected ? Markup.Escape(project.Name) : "",
-                    Markup.Escape(file.Path) + (file.Erased ? $"\n[{Theme.Warn}]erased from the registry[/]" : file.DeletedAt is not null ? $"\n[{Theme.Warn}]deleted from the registry[/]" : ""),
+                    Markup.Escape(file.Path) + (file.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : "") + (file.Erased ? $"\n[{Theme.Warn}]erased from the registry[/]" : file.DeletedAt is not null ? $"\n[{Theme.Warn}]deleted from the registry[/]" : ""),
                     file.Versions?.ToString(CultureInfo.InvariantCulture) ?? "-",
                     string.Join('\n', file.Copies.Select(c => Describe(c, file.Copies))));
             }
@@ -125,7 +125,8 @@ internal static class MemoryBrowsePresenter
         writer.Line(new Span(file.Path, "bold"));
         writer.Line(new Span(
             $"{project.ProjectName} · v{file.Version}{(file.Current ? "" : ", not the current version")}" +
-            $" · from {file.MachineName ?? "a machine no longer registered"}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}", Theme.Muted));
+            $" · from {file.MachineName ?? "a machine no longer registered"}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}" +
+            (file.Id is { } id ? $" · id {id}" : ""), Theme.Muted));
         writer.Line();
         foreach (var line in Encoding.UTF8.GetString(file.Content).TrimEnd('\n').Split('\n'))
             writer.Line(new Span(line.TrimEnd('\r')));

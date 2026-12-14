@@ -7,7 +7,7 @@ namespace Protostar.Cli.Projects;
 /// <summary>Works out the <see cref="ProjectFacts"/> of a working directory by running git there.</summary>
 /// <remarks>
 /// The one place the CLI decides what a directory is. Session backups send its answer with each transcript,
-/// and <c>protostar project</c> shows it, so the two can never disagree.
+/// and <c>protostar projects</c> shows it, so the two can never disagree.
 /// </remarks>
 internal interface IProjectFactsResolver
 {

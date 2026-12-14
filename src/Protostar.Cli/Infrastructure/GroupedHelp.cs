@@ -1,0 +1,87 @@
+using Spectre.Console;
+using Spectre.Console.Cli;
+using Spectre.Console.Cli.Help;
+using Spectre.Console.Rendering;
+
+namespace Protostar.Cli.Infrastructure;
+
+/// <summary>A heading in the root help and the top-level commands listed under it, in order.</summary>
+internal sealed record HelpGroup(string Heading, IReadOnlyList<string> Commands);
+
+/// <summary>Spectre's help, with the root's commands listed under headings instead of in one block.</summary>
+/// <remarks>
+/// Spectre.Console.Cli has no command groups, so only the commands section of the root help is drawn here; every other
+/// section, and the help of every subcommand, is Spectre's own. A visible command no group names is listed under
+/// "Other" rather than left out, so a new command is never missing from help. Hidden commands and aliases stay out.
+/// </remarks>
+internal sealed class GroupedHelp : HelpProvider
+{
+    private readonly IReadOnlyList<HelpGroup> _groups;
+    private readonly CommandStyle? _style;
+    private readonly bool _trimTrailingPeriod;
+
+    public GroupedHelp(ICommandAppSettings settings, IReadOnlyList<HelpGroup> groups)
+        : base(settings)
+    {
+        _groups = groups;
+        _style = settings.HelpProviderStyles?.Commands;
+        _trimTrailingPeriod = settings.TrimTrailingPeriod;
+    }
+
+    public override IEnumerable<IRenderable> GetCommands(ICommandModel model, ICommandInfo? command)
+    {
+        // The root help comes with no command, or with the root's default command when the app has one.
+        if (command is not null && (command.Parent is not null || !command.IsDefaultCommand))
+            return base.GetCommands(model, command);
+
+        var visible = model.Commands.Where(c => !c.IsHidden).ToList();
+        var grouped = _groups
+            .Select(g => (g.Heading, Commands: g.Commands
+                .Select(name => visible.Find(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
+                .OfType<ICommandInfo>()
+                .ToList()))
+            .ToList();
+        var other = visible.Where(c => !grouped.Any(g => g.Commands.Contains(c))).ToList();
+        if (other.Count > 0)
+            grouped.Add(("Other", other));
+
+        // One width for every group's names, so the descriptions line up down the whole list.
+        var width = visible.Count == 0 ? 0 : visible.Max(c => Name(c).Length);
+        var result = new List<IRenderable>();
+        foreach (var (heading, commands) in grouped.Where(g => g.Commands.Count > 0))
+        {
+            result.Add(Text.NewLine);
+            result.Add(new Text($"{heading.ToUpperInvariant()}:", _style?.Header));
+            result.Add(Text.NewLine);
+            var grid = new Grid();
+            grid.AddColumn(new GridColumn { Padding = new Padding(4, 0, 4, 0), NoWrap = true, Width = width });
+            grid.AddColumn(new GridColumn { Padding = new Padding(0) });
+            foreach (var child in commands)
+                grid.AddRow(NameText(child), new Text(Description(child)));
+            result.Add(grid);
+        }
+
+        return result;
+    }
+
+    // What Spectre's own list shows for a command: its name and the placeholders of its required arguments.
+    private static string Name(ICommandInfo command) =>
+        string.Join(' ', RequiredArguments(command).Select(a => $"<{a}>").Prepend(command.Name));
+
+    private Paragraph NameText(ICommandInfo command)
+    {
+        var text = new Paragraph().Append(command.Name, _style?.ChildCommand);
+        foreach (var argument in RequiredArguments(command))
+            text.Append(" ").Append($"<{argument}>", _style?.RequiredArgument);
+        return text;
+    }
+
+    private static IEnumerable<string> RequiredArguments(ICommandInfo command) =>
+        command.Parameters.OfType<ICommandArgument>().Where(a => a.IsRequired && !a.IsHidden).OrderBy(a => a.Position).Select(a => a.Value);
+
+    private string Description(ICommandInfo command)
+    {
+        var description = command.Description?.TrimEnd() ?? " ";
+        return _trimTrailingPeriod ? description.TrimEnd('.') : description;
+    }
+}

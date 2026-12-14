@@ -57,7 +57,7 @@ Protostar is built incrementally. Here is what the CLI does right now:
 | Sign in to a registry | `protostar auth login` | [Authenticate](./get-started/authenticate.md) |
 | Back up skills, pull them on another machine, rename or delete them | `protostar skills list`, `push`, `pull`, `rename`, `delete` | [Command reference](./reference/commands.md#protostar-skills) |
 | Back up session transcripts and list them from every machine | `protostar sessions push`, `status`, `list` | [Command reference](./reference/commands.md#protostar-sessions) |
-| See which project a folder belongs to, and fix it | `protostar project` | [Projects](./guides/projects.md) |
+| See which project a folder belongs to, and fix it | `protostar projects` | [Projects](./guides/projects.md) |
 | Follow the stable or edge release track | install `--channel` | [Choose a channel](./guides/choose-a-channel.md) |
 
 :::info Where the loop is today

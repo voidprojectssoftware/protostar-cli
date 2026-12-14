@@ -1,30 +1,30 @@
 Feature: Grouping skills, agents and projects into clusters
   As the owner of many skills and agents
-  I want protostar cluster
+  I want protostar clusters
   So that I can group some of them under a name
 
-  Scenario: cluster --help lists its commands
-    When I run protostar with "cluster --help"
+  Scenario: clusters --help lists its commands
+    When I run protostar with "clusters --help"
     Then the exit code is 0
     And the output contains "create"
     And the output contains "remove"
 
   Scenario: A registry without clusters is refused by name
     Given I am signed in to a registry whose capabilities are "skills,projects"
-    When I run protostar with "cluster add laptop notes --registry {registry}"
+    When I run protostar with "clusters add laptop notes --registry {registry}"
     Then the exit code is 1
     And the output contains "This registry is too old for clusters"
     And the registry was asked only for its capabilities
 
   Scenario: Showing a cluster needs a sign-in
-    When I run protostar with "cluster show laptop --registry https://unused.invalid"
+    When I run protostar with "clusters show laptop --registry https://unused.invalid"
     Then the exit code is 1
     And the output contains "Not logged in"
 
   Scenario: An item needs a name after its kind
-    When I run protostar with "cluster add laptop skill:"
+    When I run protostar with "clusters add laptop skill:"
     Then the output contains "An item needs a name"
 
   Scenario: Adding needs an item
-    When I run protostar with "cluster add laptop"
+    When I run protostar with "clusters add laptop"
     Then the output contains "ITEM"

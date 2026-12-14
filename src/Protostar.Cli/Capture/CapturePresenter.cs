@@ -309,7 +309,7 @@ internal static class CapturePresenter
     /// <summary>Reports what a hook's background push did with its session's project memory; logs only failures, and never contents.</summary>
     public static void RenderBackgroundMemoryPush(MemoryPushResult result, TextWriter output, Action<string> log, Action<CaptureRecord> record)
     {
-        var line = "protostar memory push (background): " + (result.Failure != SessionSyncFailure.None
+        var line = "protostar memories push (background): " + (result.Failure != SessionSyncFailure.None
             ? $"memory not backed up: {result.Detail ?? MemoryFailure(result.Failure)}"
             : result.Folders.FirstOrDefault(f => f.Error is not null) is { } failed
                 ? $"memory of {failed.Directory} not backed up: {failed.Error}"

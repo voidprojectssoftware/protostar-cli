@@ -41,6 +41,6 @@ Feature: Release notes
 
     Examples:
       | command                         |
-      | project show                    |
+      | projects show                   |
       | sessions status --json          |
       | changelog --since 0.9.0 --json  |

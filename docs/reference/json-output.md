@@ -5,7 +5,7 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar skills list` and `show`, `protostar agents list` and `show`, `protostar memory list` and `show`, `protostar cluster list` and `show`,
+The `protostar sessions` commands, `protostar skills list` and `show`, `protostar agents list` and `show`, `protostar memories list` and `show`, `protostar clusters list` and `show`,
 `protostar search`, `protostar status` and `protostar changelog` take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
@@ -23,10 +23,10 @@ codes. The output without `--json` is unchanged.
 | `protostar agents list` | One JSON array of [agent records](#skills-list-and-agents-list). |
 | `protostar skills show` | One JSON object, the [skill](#skills-show-and-agents-show). |
 | `protostar agents show` | One JSON object, the [agent](#skills-show-and-agents-show). |
-| `protostar memory list` | One JSON array of [memory file records](#memory-list). |
-| `protostar memory show` | One JSON object, the [memory file](#memory-show). |
-| `protostar cluster list` | One JSON array of [cluster records](#cluster-list-and-cluster-show). |
-| `protostar cluster show` | One JSON object, the [cluster](#cluster-list-and-cluster-show). |
+| `protostar memories list` | One JSON array of [memory file records](#memory-list). |
+| `protostar memories show` | One JSON object, the [memory file](#memory-show). |
+| `protostar clusters list` | One JSON array of [cluster records](#cluster-list-and-cluster-show). |
+| `protostar clusters show` | One JSON object, the [cluster](#cluster-list-and-cluster-show). |
 | `protostar search` | One JSON array of [search hits](#search). |
 | `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status). |
 | `protostar changelog` | One JSON object, the [release notes](#changelog). |
@@ -209,7 +209,7 @@ pushed by the time the session ended; absent when none was), `deleted` and
 renamed; absent once deleted, or from a registry too old to say). A name another
 agent took over after the session reads as `deleted: true`, never as that agent.
 
-## `memory list`
+## `memories list`
 
 One record per memory file, by project name and then path, followed by one per memory
 folder on this machine that was skipped. `type` tells them apart.
@@ -217,13 +217,14 @@ folder on this machine that was skipped. `type` tells them apart.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `file`, or `skippedFolder` for a folder that could not be matched to a project of its own. |
+| `id` | string (UUID) | The file's id in the registry, which never changes and which `memories show --id` takes. Absent for a file only on this machine, and from a registry without `memory-file-ids`. |
 | `projectId` | string (UUID) | The project. Absent when the registry has no such project yet or was not asked. |
 | `project` | string | The project's name, or its folder's name when the registry was not asked. |
-| `path` | string | The file's path in the project's memory folder, which `memory show` takes. |
+| `path` | string | The file's path in the project's memory folder, which `memories show` takes. |
 | `versions` | integer | How many versions the registry keeps, numbered from 1, or after the erased ones for a file created again after an erase. Absent when it has none of the file or was not asked. |
 | `updatedAt` | time | When the registry last recorded a change to the file on any machine. Absent as for `versions`. |
-| `deletedAt` | time | When the file was deleted from the registry for every machine (`memory delete`). Absent while it is not. Such a file is listed only while this machine has a copy. |
-| `erased` | boolean | `true` when every version was erased (`memory delete --all-versions`), else absent. |
+| `deletedAt` | time | When the file was deleted from the registry for every machine (`memories delete`). Absent while it is not. Such a file is listed only while this machine has a copy. |
+| `erased` | boolean | `true` when every version was erased (`memories delete --all-versions`), else absent. |
 | `copies` | array | One object per machine and checkout: see below. |
 | `kind` | string | Only for `skippedFolder`: `unknown` when the folder's project could not be found (a recorded checkout that is gone, or any unplaced folder from a registry without stand-ins), `shared` for a worktree's folder whose checkout's memory is backed up from its main worktree's folder, so nothing in it is lost. |
 | `folder`, `reason` | string | Only for `skippedFolder`: the harness's name for the folder, and why it was skipped. |
@@ -287,18 +288,18 @@ machine's file as it is.
 | `content` | string | Agents only: the file's text. |
 | `files` | array | Skills only: one object per file, `SKILL.md` first by path order, with `path`, `size` in bytes, and `content` as text, or `binary: true` and no content for a file that is not text. |
 
-## `memory show`
+## `memories show`
 
 | Field | Type | Meaning |
 |---|---|---|
-| `projectId`, `project`, `path` | string | As in [`memory list`](#memory-list). |
+| `id`, `projectId`, `project`, `path` | string | As in [`memories list`](#memory-list). `id` is the file's own: when `--id` named an id absorbed into another file, this is that file's. |
 | `version` | integer | The version shown. |
 | `current` | boolean | Whether it is the file's current version. |
 | `machineId`, `machineName` | string | The machine that first sent this version. `machineName` is absent once it is no longer registered. |
 | `deletedEverywhere` | boolean | `true` when every machine that had the file deleted it, else absent. |
 | `content` | string | The file's text, with secrets redacted by the registry. |
 
-## `cluster list` and `cluster show` {#cluster-list-and-cluster-show}
+## `clusters list` and `clusters show` {#cluster-list-and-cluster-show}
 
 `list` prints an array of clusters by name, and `show` prints one.
 
@@ -310,7 +311,7 @@ machine's file as it is.
 | `skills`, `agents` | array | The personal skills and personal agents in it: `id` and current `name` for each. |
 | `projects` | array | The projects in it, in the same form. Each brings its own skills, agents and memory, which are not listed here. |
 
-## `config list` and `config show` {#config-list-and-config-show}
+## `configs list` and `configs show` {#config-list-and-config-show}
 
 `list` prints `{"snapshots": [...]}`, one record per machine's snapshot:
 
@@ -343,7 +344,7 @@ Entries are sorted by `key`. `kind` is `setting`, `env`, `hook`, `mcp-server` or
 `content`. A file's `content` is base64. A name that fits no machine is `not_found`, and one that fits several is
 `ambiguous_id`; both add `candidates`, records as `list` prints them.
 
-## `config diff` {#config-diff}
+## `configs diff` {#config-diff}
 
 The registry's comparison, as it answers it:
 
@@ -358,19 +359,19 @@ Each entry:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `key`, `kind` | string | As in `config show`. |
+| `key`, `kind` | string | As in `configs show`. |
 | `change` | string | `only-left`, `only-right` or `changed`. |
-| `left`, `right` | object or `null` | The entry on each side as `config show` prints it, without a file's `content`; `null` on the side that lacks it. Redacted. |
+| `left`, `right` | object or `null` | The entry on each side as `configs show` prints it, without a file's `content`; `null` on the side that lacks it. Redacted. |
 | `textDiff` | string or `null` | For a file that is UTF-8 text of at most 64 KiB on both sides, a unified diff from left to right. |
 | `machineSpecific` | array | `{"side": "left" or "right", "reason": "..."}` for each value tied to its machine compared with the other side. |
 
 Held-back values compare by name: `{"heldBack": true}` on both sides is equal. A machine that fits no snapshot is
-`not_found` and one that fits several is `ambiguous_id`, with `candidates`, as for `config show`.
+`not_found` and one that fits several is `ambiguous_id`, with `candidates`, as for `configs show`.
 
-## `config secrets` {#config-secrets}
+## `configs secrets` {#config-secrets}
 
 One object with the held-back values this machine lacks, by name. It never holds a value. Exit code `0`; a script
-decides from `missing` whether a person has to run `protostar config secrets` in a terminal.
+decides from `missing` whether a person has to run `protostar configs secrets` in a terminal.
 
 ```json
 {"missing":[{"key":"mcp/github/env/GITHUB_TOKEN","place":"mcpEnv","name":"GITHUB_TOKEN","entry":"mcp/github","server":"github","source":"laptop"}],
@@ -384,7 +385,7 @@ decides from `missing` whether a person has to run `protostar config secrets` in
 | `key` | string | The value: `settings/env/NAME`, or the server's entry key with `/env/NAME` or `/headers/NAME`. |
 | `place` | string | `settingsEnv`, `mcpEnv` or `mcpHeader`. |
 | `name` | string | The variable's or header's name. |
-| `entry` | string | The entry it belongs to, as in `config show`. |
+| `entry` | string | The entry it belongs to, as in `configs show`. |
 | `server` | string | For an MCP value, the server's name. |
 | `folder` | string | For a local-scope server, the checkout on this machine it is configured in. |
 | `source` | string | The machine whose pull held it back. |
@@ -452,17 +453,17 @@ codes add fields of their own, listed below.
 |---|---|---|
 | `invalid_registry` | The registry URL (from `--registry`, the environment or the saved default) is not usable. | all |
 | `unknown_harness` | `--harness` names no harness that keeps sessions. | `sessions` |
-| `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memory list`, `show`; `cluster list`, `show`; `search` |
+| `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memories list`, `show`; `clusters list`, `show`; `search` |
 | `session_expired` | The sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the access token in `PROTOSTAR_TOKEN` cannot be used, or the credentials file could not be read; the message says why. | as above |
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
-| `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memory list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memory show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
+| `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memories list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memories show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
 | `read_only_token` | The access token in use is read-only, so there is no push. | `sessions push` |
 | `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. | `auth token list` |
-| `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `cluster list`, `show` |
-| `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memory show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `cluster show`, you have no cluster of that name. | `sessions show`; `memory show`; `cluster show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
+| `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show` |
+| `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
 | `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
-| `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` and `files`. Give the id. | `memory show`; MCP `get_memory` |
+| `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` and `files`. Give the id. | `memories show`; MCP `get_memory` |
 | `ambiguous_agent` | More than one of your agents has that name (a personal and a project agent, or several projects). The error adds `agents`: objects with `name`, `projectId`, `project` and `version`. Give `project`. | MCP `get_agent` |
 | `incomplete` | The push ran, but some transcripts failed or were left part way; their records say which. | `sessions push` |
 | `interrupted` | Stopped with Ctrl+C. Nothing is lost; push again to carry on. | `sessions push` |

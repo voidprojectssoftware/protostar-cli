@@ -5,7 +5,7 @@ using Spectre.Console;
 
 namespace Protostar.Cli.Memory;
 
-/// <summary>Renders memory push and status results to the console and picks the exit code.</summary>
+/// <summary>Renders memories push and status results to the console and picks the exit code.</summary>
 /// <remarks>Shows paths, counts and sizes only, never a file's content: memory can hold sensitive notes.</remarks>
 internal static class MemoryPresenter
 {
@@ -66,7 +66,7 @@ internal static class MemoryPresenter
         return result.Complete ? 0 : 1;
     }
 
-    /// <summary>Renders memory status and returns the exit code: 0 when nothing is pending, 1 otherwise.</summary>
+    /// <summary>Renders memories status and returns the exit code: 0 when nothing is pending, 1 otherwise.</summary>
     public static int RenderStatus(MemoryStatusResult result, IHarnessCatalog catalog)
     {
         if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } message)
@@ -102,7 +102,7 @@ internal static class MemoryPresenter
         var conflicts = conflicted.Sum(f => f.Conflicts.Count);
         AnsiConsole.MarkupLine(
             $"Memory for {SessionsPresenter.Count(result.Folders.Count, "project")} on this machine, {SessionsPresenter.Count(files, "file")}. " +
-            (pending.Count == 0 ? $"[{Theme.Ok}]All backed up.[/]" : $"[{Theme.Warn}]{SessionsPresenter.Count(pending.Sum(f => f.Pending), "file")} not backed up yet.[/] Run `protostar memory push`.") +
+            (pending.Count == 0 ? $"[{Theme.Ok}]All backed up.[/]" : $"[{Theme.Warn}]{SessionsPresenter.Count(pending.Sum(f => f.Pending), "file")} not backed up yet.[/] Run `protostar memories push`.") +
             (conflicts > 0 ? $" [{Theme.Warn}]{SessionsPresenter.Count(conflicts, "conflict")} to resolve.[/]" : ""));
         return result.FullySynced ? 0 : 1;
     }
@@ -177,7 +177,7 @@ internal static class MemoryPresenter
 
     /// <summary>Where to see the names <see cref="Names"/> left out; empty when it left out none.</summary>
     public static string AllNames(IReadOnlyList<MemoryPullAbsent> projects) =>
-        projects.Count > FewNames ? $" [{Theme.Accent}]`protostar memory list`[/] names them all." : "";
+        projects.Count > FewNames ? $" [{Theme.Accent}]`protostar memories list`[/] names them all." : "";
 
     private static string Describe(MemoryPullNote note) => note.Kind switch
     {
@@ -198,7 +198,7 @@ internal static class MemoryPresenter
     private static string Machines(MemoryPullNote note) => Markup.Escape(string.Join(", ", note.Machines));
 
     /// <summary>One muted line counting the worktree memory folders not sent because their checkout's memory is backed up from its main worktree's; <c>null</c> when none were.</summary>
-    /// <remarks>Only <c>memory push</c> and <c>memory status</c> print it: nothing is lost, so <c>setup</c> and <c>sync</c> say nothing.</remarks>
+    /// <remarks>Only <c>memories push</c> and <c>memories status</c> print it: nothing is lost, so <c>setup</c> and <c>sync</c> say nothing.</remarks>
     public static string? SharedLine(IReadOnlyList<SkippedMemoryFolder> skipped) =>
         skipped.Count(s => s.Shared) is var shared and > 0
             ? $"[{Theme.Muted}]Memory of {SessionsPresenter.Count(shared, "worktree")} is backed up from {(shared == 1 ? "its" : "their")} main worktree's folder.[/]"
@@ -209,7 +209,7 @@ internal static class MemoryPresenter
         ProblemLines(result.Folders.SelectMany(f => f.Oversized.Select(o => (f.Folder, o))), result.Skipped)
             .Concat(result.Folders.SelectMany(f => f.Erased.Select(path =>
                 $"[{Theme.Warn}]Not backed up[/] {Markup.Escape(f.Folder)}/memory/{Markup.Escape(path)}: it was erased from the registry with every version, " +
-                $"which refuses it. Remove it here, or start it afresh with {Markup.Escape(ShellWord.Inline($"protostar memory create {path}"))}.")));
+                $"which refuses it. Remove it here, or start it afresh with {Markup.Escape(ShellWord.Inline($"protostar memories create {path}"))}.")));
 
     private static IEnumerable<string> ProblemLines(IEnumerable<(string Folder, OversizedMemoryFile File)> oversized, IReadOnlyList<SkippedMemoryFolder> skipped)
     {

@@ -15,7 +15,8 @@ namespace Protostar.Cli.Memory;
 /// <param name="Path">The file's path in the project's memory folder.</param>
 /// <param name="Create">Create the file, which must not exist; otherwise edit it, which must.</param>
 /// <param name="Directory">The folder the command runs in: what <c>.</c> stands for, and a checkout whose memory follows.</param>
-internal sealed record MemoryChangeRequest(string? Registry, string? HarnessHome, string Project, string Path, bool Create, string? Directory);
+/// <param name="Id">For an edit, the file's id (registry ADR 0009) instead of <paramref name="Project"/> and <paramref name="Path"/>, which are then filled in from the registry.</param>
+internal sealed record MemoryChangeRequest(string? Registry, string? HarnessHome, string Project, string Path, bool Create, string? Directory, Guid? Id = null);
 
 /// <summary>A create or edit under way: the <see cref="Draft"/> the user changes, and what finishing it needs.</summary>
 /// <param name="Path">The draft file (<see cref="Draft.Create"/>), named as the memory file is.</param>
@@ -36,7 +37,7 @@ internal sealed record MemoryCopyHere(string Root, string File, Projects.Project
 /// <summary>The start of a create or edit: the draft, or the result to stop with.</summary>
 internal sealed record MemoryChangeStart(MemoryDraft? Draft, MemoryChangeResult? Stopped);
 
-/// <summary>How a memory create or edit ended.</summary>
+/// <summary>How a memories create or edit ended.</summary>
 internal enum MemoryChangeOutcome
 {
     /// <summary>The registry stored the new content as <see cref="MemoryChangeResult.Version"/>.</summary>
@@ -70,7 +71,7 @@ internal enum MemoryChangeOutcome
     Failed,
 }
 
-/// <summary>How a memory create or edit ended, from <see cref="IMemorySyncService.StartChangeAsync"/> or <see cref="IMemorySyncService.FinishChangeAsync"/>.</summary>
+/// <summary>How a memories create or edit ended, from <see cref="IMemorySyncService.StartChangeAsync"/> or <see cref="IMemorySyncService.FinishChangeAsync"/>.</summary>
 /// <remarks>Carries paths and versions, never the file's content: it may hold a secret.</remarks>
 internal sealed record MemoryChangeResult(MemoryChangeOutcome Outcome, SessionSyncFailure Failure, string? Detail, Uri? Registry)
 {
@@ -130,13 +131,30 @@ internal sealed partial class MemorySyncService
         if (MemoryIndex.IsConflictCopy(path))
             return Stop(MemoryChangeResult.Fail(SessionSyncFailure.None, $"{path} is a conflict copy a pull wrote beside a file; it is never backed up. Edit the file it sits beside.", registry, path));
 
-        var connected = await ConnectAsync(registry, push: true, cancellationToken, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite);
+        var connected = await ConnectAsync(
+            registry, push: true, cancellationToken,
+            request.Id is null ? [RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite] : [RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite, RegistryCapability.MemoryFileIds]);
         if (connected.Failure != SessionSyncFailure.None)
             return Stop(MemoryChangeResult.Fail(connected.Failure, connected.Detail, registry, path));
         var session = connected.Session!;
 
-        var (project, stopped) = await MemoryProjects.FindAsync(
-            _api, _projectApi, _projects, session.MachineId, registry, session.AccessToken, request.Project, request.Directory, cancellationToken);
+        (Guid Id, string Name) project;
+        MemoryReadResult? stopped = null;
+        if (request.Id is { } id)
+        {
+            // Named by id: the rest of the edit works on the project and path the registry has it under now.
+            var (located, missing) = await MemoryProjects.LocateAsync(_api, registry, session.AccessToken, id, cancellationToken);
+            stopped = missing;
+            project = located is null ? default : (located.ProjectId, located.ProjectName);
+            if (located is not null)
+                (request, path) = (request with { Project = located.ProjectId.ToString(), Path = located.Path }, located.Path);
+        }
+        else
+        {
+            (project, stopped) = await MemoryProjects.FindAsync(
+                _api, _projectApi, _projects, session.MachineId, registry, session.AccessToken, request.Project, request.Directory, cancellationToken);
+        }
+
         if (stopped is not null)
         {
             var outcome = stopped.Outcome switch
@@ -156,7 +174,7 @@ internal sealed partial class MemorySyncService
             {
                 return Stop(file.MemoryUnknown || file.Refused
                     ? new MemoryChangeResult(MemoryChangeOutcome.NotFound, SessionSyncFailure.None,
-                        $"{project.Name} has no memory file {path}. Create it with {ShellWord.Inline($"protostar memory create {path}")}.", registry) { Path = path, ProjectName = project.Name }
+                        $"{project.Name} has no memory file {path}. Create it with {ShellWord.Inline($"protostar memories create {path}")}.", registry) { Path = path, ProjectName = project.Name }
                     : MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, file.Error, registry, path) with { ProjectName = project.Name });
             }
 

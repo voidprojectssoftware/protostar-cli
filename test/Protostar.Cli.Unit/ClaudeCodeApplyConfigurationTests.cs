@@ -12,7 +12,7 @@ using Xunit;
 namespace Protostar.Cli.Unit;
 
 /// <summary>
-/// Tests for Claude Code's half of <c>config pull</c>: <c>settings.json</c> changed key by key with protostar's hooks kept,
+/// Tests for Claude Code's half of <c>configs pull</c>: <c>settings.json</c> changed key by key with protostar's hooks kept,
 /// files written only under the config folder with their executable bit, and MCP servers through <c>claude mcp</c>.
 /// </summary>
 public sealed class ClaudeCodeApplyConfigurationTests : IDisposable

@@ -4,7 +4,7 @@ using Spectre.Console;
 
 namespace Protostar.Cli.Configurations;
 
-/// <summary>The console face of <c>config pull</c>: the preview, the questions and what was done.</summary>
+/// <summary>The console face of <c>configs pull</c>: the preview, the questions and what was done.</summary>
 internal static partial class ConfigurationPresenter
 {
     /// <summary>Shows what the pull would do, entry by entry; returns the exit code when there is nothing to go on with.</summary>
@@ -60,7 +60,7 @@ internal static partial class ConfigurationPresenter
             AnsiConsole.MarkupLine($"Secret values {Markup.Escape(source)} has and this machine does not (the registry never holds them):");
             foreach (var key in plan.MissingSecrets)
                 Theme.Line($"  {Markup.Escape(key)}");
-            Theme.Line($"Set them here with {Command("protostar config secrets")}.");
+            Theme.Line($"Set them here with {Command("protostar configs secrets")}.");
         }
 
         var counts = new[]
@@ -166,7 +166,7 @@ internal static partial class ConfigurationPresenter
         if (conflicts > 0 && !pulled.Force)
         {
             Theme.Line($"{Theme.Decision}{conflicts} conflict{(conflicts == 1 ? " is" : "s are")} left as {(conflicts == 1 ? "it is" : "they are")} here. To write {Markup.Escape(source)}'s side:");
-            Theme.Line($"  {Command(ShellWord.Line($"protostar config pull --machine {source} --force") ?? "protostar config pull --machine NAME --force")}");
+            Theme.Line($"  {Command(ShellWord.Line($"protostar configs pull --machine {source} --force") ?? "protostar configs pull --machine NAME --force")}");
             exit = 1;
         }
 

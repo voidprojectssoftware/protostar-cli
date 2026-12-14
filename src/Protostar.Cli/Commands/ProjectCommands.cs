@@ -4,7 +4,7 @@ using Spectre.Console.Cli;
 
 namespace Protostar.Cli.Commands;
 
-/// <summary>Options shared by the <c>protostar project</c> commands.</summary>
+/// <summary>Options shared by the <c>protostar projects</c> commands.</summary>
 internal class ProjectSettings : CommandSettings
 {
     [CommandOption("--registry <URL>")]
@@ -18,7 +18,7 @@ internal class ProjectSettings : CommandSettings
     public string Folder => Directory ?? Environment.CurrentDirectory;
 }
 
-/// <summary><c>protostar project</c>: which project this folder belongs to, and how it was recognised.</summary>
+/// <summary><c>protostar projects</c>: which project this folder belongs to, and how it was recognised.</summary>
 internal sealed class ProjectShowCommand : AsyncCommand<ProjectShowCommand.Settings>
 {
     private readonly IProjectService _projects;
@@ -36,7 +36,7 @@ internal sealed class ProjectShowCommand : AsyncCommand<ProjectShowCommand.Setti
         ProjectPresenter.RenderShow(await Waiting.ForAsync($"Looking up this folder on {Waiting.Registry(settings.Registry)}", () => _projects.ShowAsync(settings.Registry, settings.Folder, cancellation)), settings.Json);
 }
 
-/// <summary><c>protostar project link &lt;project&gt;</c>: links this folder to a project.</summary>
+/// <summary><c>protostar projects link &lt;project&gt;</c>: links this folder to a project.</summary>
 internal sealed class ProjectLinkCommand : AsyncCommand<ProjectLinkCommand.Settings>
 {
     private readonly IProjectService _projects;
@@ -46,7 +46,7 @@ internal sealed class ProjectLinkCommand : AsyncCommand<ProjectLinkCommand.Setti
     public sealed class Settings : ProjectSettings
     {
         [CommandArgument(0, "<PROJECT>")]
-        [Description("The project's id, or its full name as `protostar project` or `sessions list` shows it.")]
+        [Description("The project's id, or its full name as `protostar projects` or `sessions list` shows it.")]
         public string Project { get; init; } = "";
     }
 
@@ -54,7 +54,7 @@ internal sealed class ProjectLinkCommand : AsyncCommand<ProjectLinkCommand.Setti
         ProjectPresenter.RenderChange(await Waiting.ForAsync($"Linking this folder on {Waiting.Registry(settings.Registry)}", () => _projects.LinkAsync(settings.Registry, settings.Folder, settings.Project, cancellation)));
 }
 
-/// <summary><c>protostar project unlink</c>: removes this folder's link, or gives a fork's folder a project of its own.</summary>
+/// <summary><c>protostar projects unlink</c>: removes this folder's link, or gives a fork's folder a project of its own.</summary>
 internal sealed class ProjectUnlinkCommand : AsyncCommand<ProjectSettings>
 {
     private readonly IProjectService _projects;

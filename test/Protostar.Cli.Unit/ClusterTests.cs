@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Protostar.Cli.Unit;
 
-/// <summary>How <c>cluster add</c> and <c>remove</c> read items, what they send, and the commands they suggest.</summary>
+/// <summary>How <c>clusters add</c> and <c>remove</c> read items, what they send, and the commands they suggest.</summary>
 public sealed class ClusterTests
 {
     private const string Url = "https://registry.example";
@@ -46,7 +46,7 @@ public sealed class ClusterTests
 
         var line = typed.With(new ClusterItem(null, "reviewer"), new ClusterCandidate(ClusterItemKind.Agent, ProjectId, "reviewer", true));
 
-        Assert.Equal($"protostar cluster add laptop notes agent:reviewer 'agent:two words' --registry {Url}", ShellWord.Line(line));
+        Assert.Equal($"protostar clusters add laptop notes agent:reviewer 'agent:two words' --registry {Url}", ShellWord.Line(line));
     }
 
     [Fact]

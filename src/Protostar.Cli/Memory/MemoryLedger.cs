@@ -12,7 +12,7 @@ namespace Protostar.Cli.Memory;
 /// One small file per memory folder, holding an entry per memory file, plus a lock file per folder so two processes
 /// (a manual push and a hook's) never push the same folder at once. A memory folder is tens of small notes, so one
 /// file per folder keeps a status of hundreds of projects to hundreds of reads, not thousands. The ledger is what lets
-/// <c>memory status</c> work offline and lets an unchanged file cost a stat, not a read or a network call.
+/// <c>memories status</c> work offline and lets an unchanged file cost a stat, not a read or a network call.
 /// </remarks>
 internal interface IMemoryLedger
 {

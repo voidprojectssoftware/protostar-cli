@@ -9,11 +9,11 @@ Every `protostar` command and its options. Run `protostar --help` or
 `protostar <command> --help` for the same information at the terminal.
 
 Options go after the command they belong to: `protostar sessions list --json`,
-`protostar project show --dir ../other`. An option written before a subcommand
+`protostar projects show --dir ../other`. An option written before a subcommand
 (`protostar skills --global-only push`) is refused, and the error gives the
 command line with the option moved after it. A command with no subcommand keeps
 its options where they are: `protostar skills --global-only` and
-`protostar project --dir ../other` work.
+`protostar projects --dir ../other` work.
 
 An option the command does not have (`protostar skills pull --forse`) is refused
 before anything runs, and the error names the closest option it does have
@@ -32,8 +32,8 @@ $ protostar --version, -v   # print the version (e.g. 0.1.0)
 
 Set up this machine in one step: sign in, install capture hooks, back up this
 machine's skills and then pull the registry's, do the same for your personal
-custom agents and for your agents' memory (as [`memory push`](#protostar-memory-push)
-and [`memory pull`](#protostar-memory-pull) do, and always for the checkout you
+custom agents and for your agents' memory (as [`memories push`](#protostar-memories-push)
+and [`memories pull`](#protostar-memories-pull) do, and always for the checkout you
 run it in, even one just cloned), register the MCP server with
 Claude Code (see below), and offer to back up existing sessions. Prints one line
 per step (done, already done, needs a decision, skipped, or failed) and is safe
@@ -105,7 +105,7 @@ Summary (https://registry.example)
 
 ### Sync one cluster {#sync-one-cluster}
 
-`protostar sync NAME` brings only what is in that [cluster](#protostar-cluster): its skills, its agents, and everything
+`protostar sync NAME` brings only what is in that [cluster](#protostar-clusters): its skills, its agents, and everything
 of its projects (skills, agents and memory) in their checkouts. The machine then keeps to the cluster: plain `sync`,
 `setup` and the capture hooks all do, and each `sync` says which one it used. `protostar sync --all` goes back to
 everything.
@@ -127,8 +127,8 @@ Summary (https://registry.example), cluster laptop
 |---|---|
 | A skill or agent in the cluster | Pushed and pulled by the usual rules. |
 | A personal skill or agent that was here before and is not in the cluster | Left alone: not pushed, not pulled. Counted once. Naming another cluster, or `--all`, decides this again. |
-| A personal skill or agent you make later | Backed up, but not added to the cluster. `sync` prints the `cluster add` command once. |
-| A project that is not in the cluster | Nothing of it is pushed or pulled. `sync` in its checkout prints the `cluster add` command. |
+| A personal skill or agent you make later | Backed up, but not added to the cluster. `sync` prints the `clusters add` command once. |
+| A project that is not in the cluster | Nothing of it is pushed or pulled. `sync` in its checkout prints the `clusters add` command. |
 | Something taken out of the cluster | Stays on the machine and is no longer synced. `sync` says so once. |
 | Session history | Always backed up, whatever the cluster. |
 
@@ -152,7 +152,7 @@ came from, whether you are signed in, whether each harness has the capture hooks
 when the hooks last backed up skills, sessions and memory in the background, the
 failures since then with the newest error, the newest note about a backup that
 worked but needs telling (such as a skill filed in a different project after
-`project unlink`), sessions whose backup failed and wait
+`projects unlink`), sessions whose backup failed and wait
 for a retry, and the session bytes not backed up yet. On a machine that keeps to a [cluster](#sync-one-cluster), it says which one.
 
 It works offline. Everything comes from this machine except one quick check that
@@ -403,7 +403,7 @@ each skill you see one of:
 
 A project skill (one in a project's `.claude/skills`) is backed up as that
 project's skill: protostar works out the project from the folder the skill's
-`.claude` is in, the same way it files sessions (see `protostar project`). So a
+`.claude` is in, the same way it files sessions (see `protostar projects`). So a
 global `deploy` and a project's `deploy`, or two projects' `deploy`, are separate
 skills in the registry with separate versions. The scope column shows which
 project the registry filed it under.
@@ -449,7 +449,7 @@ usual, and its versions are numbered after the deleted skill's, so no old copy i
 mistaken for it: a copy of the deleted skill is reported, not pushed over the new
 one, and `pull` leaves it alone unless you pass `--force`. A skill that is gone from a registry that does not remember why
 (an older registry) is backed up again as a new skill, and its row says so. A
-project skill that `protostar project link` moved to another project is followed
+project skill that `protostar projects link` moved to another project is followed
 there, not pushed again. The [capture hook](#protostar-capture) does not list, so an
 unchanged skill still costs it no network call; an edited copy of a removed skill
 is refused once, and the hook does not send that same content again. Use `--force`
@@ -911,8 +911,8 @@ a decision"; [`protostar agents dismiss`](#protostar-agents-dismiss-name) is the
 say "keep it here, stop asking".
 
 Project agents follow the folder's project exactly as project skills do,
-including after `protostar project link`. That includes agents pulled while the folder
-was linked and left behind by an unlink (see [`project unlink`](#protostar-project-unlink)). Like project skills, they are written
+including after `protostar projects link`. That includes agents pulled while the folder
+was linked and left behind by an unlink (see [`projects unlink`](#protostar-projects-unlink)). Like project skills, they are written
 into the checkout, where git sees them; whether to commit them is yours to decide.
 Exit code 1 when an agent failed or conflicted.
 
@@ -1022,11 +1022,11 @@ still backs a dismissed copy up as a separate agent.
 | `--personal-only` | Only personal agents. |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
-## `protostar config`
+## `protostar configs`
 
 Back up this machine's Claude Code setup to the registry as this machine's **snapshot**: its settings, its hooks, its MCP
 servers and its instruction files, entry by entry. Each machine has its own snapshot, and every change to it is a new
-version. Secret values never leave the machine: only their names do, and `config secrets` fills in what a machine lacks. The
+version. Secret values never leave the machine: only their names do, and `configs secrets` fills in what a machine lacks. The
 commands that use the registry need one that lists the `config-snapshots` capability, refuse one that lists none, and take `--registry <URL>`. With a read-only
 access token, only `list`, `show`, `diff` and `pull` work, and `secrets`, which asks no registry.
 
@@ -1038,7 +1038,7 @@ What a snapshot holds, from Claude Code's files:
 | `settings/env/NAME` | the `env` block of the settings | The name only. The value is never read into the snapshot, whatever it is. |
 | `hooks/EVENT/MATCHER` | the `hooks` block of the settings | One entry per event and matcher (empty for a hook with no matcher). Protostar's own capture hooks are left out: `setup` manages them on each machine. |
 | `mcp/NAME` | the `mcpServers` object of `~/.claude.json` | Every `env` and `headers` value is held back, by name. The server that runs `protostar mcp` is left out. Nothing else in that file is read, and it is never written. |
-| `mcp/PROJECT/NAME` | `projects.FOLDER.mcpServers` in `~/.claude.json`: servers added with `--scope local`, for one folder | Keyed by the folder's registry project id (the one `protostar project` shows), never by its path, so the same checkout on another machine gets the same key. The folder path is not sent. A folder the registry has no project for yet, or that is gone from disk, is skipped and listed; backing up a session from it gives it a project. When two folders of one project (worktrees) set a server differently, the main worktree's is kept and a note says so. Held back as for `mcp/NAME`. |
+| `mcp/PROJECT/NAME` | `projects.FOLDER.mcpServers` in `~/.claude.json`: servers added with `--scope local`, for one folder | Keyed by the folder's registry project id (the one `protostar projects` shows), never by its path, so the same checkout on another machine gets the same key. The folder path is not sent. A folder the registry has no project for yet, or that is gone from disk, is skipped and listed; backing up a session from it gives it a project. When two folders of one project (worktrees) set a server differently, the main worktree's is kept and a note says so. Held back as for `mcp/NAME`. |
 | `file/PATH` | under `~/.claude/` | `CLAUDE.md`, `keybindings.json`, `commands/**/*.md`, `output-styles/**/*.md`, and any file under `~/.claude/` that a hook or the status line names. A command naming a file outside `~/.claude/` is kept as a command; that file is not taken. A file over 1 MiB is left out, with a note. |
 
 Never taken: `settings.local.json`, `.credentials.json`, `skills/` and `agents/` (they have their own commands),
@@ -1061,18 +1061,18 @@ Before anything is sent:
 
 The registry checks every value again and refuses, by entry and pattern type, anything that should have been held back.
 
-### `protostar config push`
+### `protostar configs push`
 
 Back up this machine's setup as its snapshot. When the registry already holds the same entries, nothing is sent. To
 key local-scope MCP servers by project, the registry is asked which project each of their folders is in; if it cannot
 answer, nothing is sent:
 
 ```console
-$ protostar config push
+$ protostar configs push
 ✓ Backed up this machine's Claude Code setup as version 3, 17 entries.
   Kept on this machine, sent by name only: file/hooks/deploy.sh (github-token), mcp/github/env/GITHUB_TOKEN (env), settings/env/EDITOR (env).
 ! Not backed up: the MCP servers of /home/me/scratch (notes), because the registry has no project for it yet; backing up a session from it makes one.
-$ protostar config push
+$ protostar configs push
 ✓ Already backed up: this machine's Claude Code setup is version 3, 17 entries.
 ```
 
@@ -1080,18 +1080,18 @@ $ protostar config push
 |---|---|
 | `--harness-home <DIR>` | Read Claude Code's setup from this folder instead of `~/.claude`. `.claude.json` is then read from inside it. |
 
-### `protostar config list`
+### `protostar configs list`
 
 List every machine's snapshot: the machine, its operating system, the version and how many entries it has. This machine
 is marked. `--json` prints [one record per snapshot](json-output.md#config-list-and-config-show).
 
-### `protostar config show --machine <MACHINE>`
+### `protostar configs show --machine <MACHINE>`
 
 Show a machine's snapshot, entry by entry, with held-back values as `held back` and secrets redacted. `MACHINE` is a
 name or an id, as `list` shows them; a name more than one machine has is refused, with their ids. `--version N` shows an
 earlier version. `--json` prints the [document](json-output.md#config-list-and-config-show).
 
-### `protostar config diff --machine <MACHINE> [--machine <MACHINE>]`
+### `protostar configs diff --machine <MACHINE> [--machine <MACHINE>]`
 
 Compare two machines' snapshots, or, with one `--machine`, that machine's snapshot with this machine's setup as it is now.
 This machine's side is read from disk and built as `push` builds it, values held back, and sent only to be compared: the
@@ -1107,7 +1107,7 @@ every client (it needs the `config-diff` capability). A read-only access token m
   other machine runs Windows, a PowerShell script when it does not.
 
 ```console
-$ protostar config diff --machine laptop --machine desktop
+$ protostar configs diff --machine laptop --machine desktop
 Comparing laptop (linux, version 1) with desktop (windows, version 1).
 
 Only on laptop:
@@ -1136,11 +1136,11 @@ Different:
 | `--harness-home <DIR>` | Read this machine's setup from this folder instead of `~/.claude`, when it is a side. |
 | `--json` | Print the [registry's comparison](json-output.md#config-diff). |
 
-### `protostar config pull --machine <MACHINE>` {#config-pull}
+### `protostar configs pull --machine <MACHINE>` {#config-pull}
 
 Apply another machine's setup to this one. It first shows every entry it would add, change or remove, the conflicts, and
 what it cannot write, then asks. Nothing is written before you answer. It overlays: an entry only this machine has is kept.
-The registry decides what differs, as for `config diff` (it needs the `config-diff` capability); this machine decides what
+The registry decides what differs, as for `configs diff` (it needs the `config-diff` capability); this machine decides what
 to do about it, from its own files and its record of earlier pulls. A read-only access token may pull, since nothing is
 written to the registry.
 
@@ -1153,7 +1153,7 @@ written to the registry.
   Markdown files (`CLAUDE.md`, commands, output styles) are written as stored.
 - **Secrets:** no secret value comes from the registry, which never has one. An MCP server keeps this machine's `env` and
   `headers` values, those the other machine does not name included. One this machine lacks is left out, and listed with
-  every other missing value for `protostar config secrets`. A file the other machine held back whole, or a value the
+  every other missing value for `protostar configs secrets`. A file the other machine held back whole, or a value the
   registry redacted, is not written.
 - **Tied to the other machine:** an absolute path outside the home folder, a Windows drive path on Linux or macOS, a `.sh`
   script on Windows or a `.ps1` one elsewhere. These are marked, and in a terminal a second question asks about them
@@ -1174,7 +1174,7 @@ registry places in that project, the main worktree first. With no such checkout 
 `claude` command, MCP servers are listed with the commands to run, secret values shown as placeholders.
 
 ```console
-$ protostar config pull --machine laptop
+$ protostar configs pull --machine laptop
 Pulling laptop (linux, version 3) onto this machine (windows).
 
 To add:
@@ -1189,7 +1189,7 @@ To change:
 
 Secret values laptop has and this machine does not (the registry never holds them):
   settings/env/GITHUB_TOKEN
-Set them here with `protostar config secrets`.
+Set them here with `protostar configs secrets`.
 
 2 to add, 1 to change, 9 already the same.
 Write these 2 changes to this machine? [y/n] (n): y
@@ -1210,7 +1210,7 @@ conflict is left unwritten or an MCP server could not be written. What each pull
 | `-y`, `--yes` | Write without asking, the entries tied to the other machine included. Needed without a terminal. |
 | `--force` | In a conflict, write the other machine's side. |
 
-### `protostar config secrets` {#config-secrets}
+### `protostar configs secrets` {#config-secrets}
 
 Type in the secret values a pulled setup held back and this machine lacks, one at a time, at a hidden prompt. Each is
 asked by name, with where it goes: the `env` block of `settings.json`, or an MCP server's `env` or `headers`. A value is
@@ -1223,7 +1223,7 @@ values each source held back, never a value. A value is missing when its place i
 did not write it) is not asked about. A pull made by an older protostar recorded no names: pull again first.
 
 ```console
-$ protostar config secrets
+$ protostar configs secrets
 Secret values this machine has none for (the registry never holds them):
   mcp/api/headers/Authorization  MCP server api's headers, from laptop
   mcp/github/env/GITHUB_TOKEN  MCP server github's env, from laptop
@@ -1242,14 +1242,14 @@ API_KEY for the env block of settings.json:
     ran claude mcp remove --scope user github
     ran claude mcp add-json --scope user github -  (the JSON on standard input)
 ! Skipped, still missing: mcp/api/headers/Authorization.
-Run `protostar config secrets` again to set it.
+Run `protostar configs secrets` again to set it.
 ```
 
 - **Hidden:** nothing typed is shown, not even as `*`. No value is printed, logged, or put in `--json`.
 - **An empty answer skips** the value. It stays listed for the next run.
-- **Settings `env` values** go into `settings.json` the way `config pull` writes it: read, changed, and written through a
+- **Settings `env` values** go into `settings.json` the way `configs pull` writes it: read, changed, and written through a
   temporary file, keeping every other key.
-- **MCP values** go through Claude Code's own command, as `config pull` writes a server: the server as this machine has
+- **MCP values** go through Claude Code's own command, as `configs pull` writes a server: the server as this machine has
   it, with the new values added, is removed and added again with `claude mcp add-json --scope user NAME -` (or
   `--scope local`, in the checkout the pull wrote it in), the JSON on standard input, so no value is ever in the process
   list. If `claude` fails, the server is put back as it was and the command to run yourself is printed, with each value
@@ -1257,7 +1257,7 @@ Run `protostar config secrets` again to set it.
 - **A file held back whole** (a script with a secret in it), or a value a secret pattern found elsewhere, cannot be
   typed in: putting the secret back would leave a script that holds it again. It is listed with the advice to move the
   secret into an environment variable the script reads.
-- A later `config pull` keeps every value set here, as it keeps all of this machine's secret values.
+- A later `configs pull` keeps every value set here, as it keeps all of this machine's secret values.
 
 Without a terminal it lists what is missing, asks nothing and exits `1`. It also exits `1` when a value could not be
 written. Otherwise it exits `0`, values skipped included.
@@ -1267,12 +1267,12 @@ written. Otherwise it exits `0`, values skipped included.
 | `--harness-home <DIR>` | Fill in the setup in this folder instead of `~/.claude`. `.claude.json` is then read, and `claude` run, with this folder as `CLAUDE_CONFIG_DIR`. |
 | `--json` | Print the [missing values' names](json-output.md#config-secrets) and ask nothing. Never prints a value. |
 
-### `protostar config delete --machine <MACHINE>`
+### `protostar configs delete --machine <MACHINE>`
 
 Delete a machine's snapshot and every version of it, after asking (`--yes` to skip the question). The machine stays
 registered, its own files are not touched, and its next push starts again at version 1.
 
-## `protostar cluster`
+## `protostar clusters`
 
 Group some of your skills, agents and projects under a name. A cluster holds references: a member that is renamed
 stays in, and one that is deleted from the registry drops out. A new item that takes a deleted one's name does not join,
@@ -1283,17 +1283,17 @@ Clusters live in the registry, so these commands change nothing on this machine.
 `clusters` capability. All of them take `--registry <URL>`, as elsewhere. With a read-only access token, only `list` and
 `show` work.
 
-### `protostar cluster list`
+### `protostar clusters list`
 
 List your clusters and how many skills, agents and projects each holds. `--json` prints
 [one record per cluster](json-output.md#cluster-list-and-cluster-show), with its members.
 
-### `protostar cluster show <NAME>`
+### `protostar clusters show <NAME>`
 
 Show what is in a cluster, under each item's current name:
 
 ```console
-$ protostar cluster show laptop
+$ protostar clusters show laptop
 laptop holds 2 skills, 1 project.
 ╭─────────┬─────────────────────────╮
 │ Kind    │ Name                    │
@@ -1306,12 +1306,12 @@ laptop holds 2 skills, 1 project.
 
 `--json` prints the same [record](json-output.md#cluster-list-and-cluster-show).
 
-### `protostar cluster create <NAME>`
+### `protostar clusters create <NAME>`
 
 Create an empty cluster. A name is up to 64 letters, digits, `.`, `_` and `-`, starting with a letter or digit. `all` is
 not allowed, since it would be confused with everything you have.
 
-### `protostar cluster add <NAME> <ITEM...>`
+### `protostar clusters add <NAME> <ITEM...>`
 
 Add items to a cluster. An item is one of your personal skills, one of your personal agents, or a project:
 
@@ -1320,32 +1320,32 @@ Add items to a cluster. An item is one of your personal skills, one of your pers
 | `NAME` | Whatever has that name, when only one skill, agent or project does. |
 | `skill:NAME` | The personal skill. |
 | `agent:NAME` | The personal agent. |
-| `project:NAME` | The project, by its full name as `protostar project` shows it, or by its id. |
+| `project:NAME` | The project, by its full name as `protostar projects` shows it, or by its id. |
 | `project:.` | The project of the current folder. |
 
 A name that fits more than one item is never guessed. Nothing is added, and the command to run for each is printed:
 
 ```console
-$ protostar cluster add laptop notes reviewer
+$ protostar clusters add laptop notes reviewer
 'reviewer' fits more than one item: the skill reviewer, the agent reviewer. Say which. Nothing changed.
 Run the one you mean:
-  protostar cluster add laptop notes skill:reviewer
-  protostar cluster add laptop notes agent:reviewer
+  protostar clusters add laptop notes skill:reviewer
+  protostar clusters add laptop notes agent:reviewer
 ```
 
 A project brings its own skills, agents and memory, so one of its skills or agents cannot be added by itself. The command
 says which project to add. Either every item is added or none is. Adding one that is already in the cluster is not an error.
 
-### `protostar cluster remove <NAME> <ITEM...>`
+### `protostar clusters remove <NAME> <ITEM...>`
 
 Take items out of a cluster, named as for `add`. The items are not deleted. A name is looked up among the cluster's members
 only, and one that is not a member is reported but is not an error.
 
-### `protostar cluster rename <OLD> <NEW>`
+### `protostar clusters rename <OLD> <NEW>`
 
 Rename a cluster. What is in it stays.
 
-### `protostar cluster delete <NAME>`
+### `protostar clusters delete <NAME>`
 
 Delete a cluster, never what is in it. It says how many members stay and asks first. `-y` or `--yes` answers yes, and is
 needed when input is not a terminal.
@@ -1484,7 +1484,7 @@ $ protostar sessions list --json -n 1
 [{"id":"00000000-0000-0000-0000-000000001113","harness":"claude-code","key":"00000000-0000-0000-0000-000000001113","kind":"session","title":"hello 2","firstPrompt":"hello 2","projectId":"84ae7ab4-363a-4328-b80c-81c5f6495764","project":"github.com/example/demo-app","workingDirectory":"/home/alice/src/demo-app","machineId":"e43c5bac-e1ac-4493-b2fb-21abbca63a1b","machineName":"vm-dev-01","sourcePath":"/home/alice/.claude/projects/-home-alice-src-demo-app/00000000-0000-0000-0000-000000001113.jsonl","userMessages":1,"assistantMessages":1,"length":2511,"subagentCount":0}]
 ```
 
-## `protostar memory`
+## `protostar memories`
 
 Back up the memory your agents keep about each project, browse it across projects
 and machines, and bring it to the same project on another machine. Claude Code keeps it in
@@ -1492,7 +1492,7 @@ and machines, and bring it to the same project on another machine. Claude Code k
 `MEMORY.md` index. Each memory folder is filed under the
 [project](../guides/projects.md) of the checkout it belongs to, found from the
 working directory a session transcript in the same folder records (the folder's
-name is never decoded), so memory and sessions share a project. `protostar memory`
+name is never decoded), so memory and sessions share a project. `protostar memories`
 on its own prints its help.
 
 Every subcommand takes these, except that `show` reads only the registry and has no
@@ -1506,8 +1506,8 @@ Every subcommand takes these, except that `show` reads only the registry and has
 Memory whose project cannot be known is still backed up, under a stand-in project
 of its own named after the folder, for example `home-alice-tmp-scratch (folder not found)`.
 One folder on one machine always lands on the same stand-in; the same folder name on
-another machine is another folder. `memory list` shows its files under it, and
-`memory pull` never writes it anywhere, since it has no checkout. If protostar later
+another machine is another folder. `memories list` shows its files under it, and
+`memories pull` never writes it anywhere, since it has no checkout. If protostar later
 finds where the folder belongs (a transcript appears, or the directory is created
 again), the next push sends every file once more with the checkout, and the registry
 moves the stand-in's memory to the checkout's project and removes the stand-in. A
@@ -1519,7 +1519,7 @@ How a memory folder's project is found:
 
 - A folder with no transcript of its own
   borrows one from a worktree or subfolder session only when that session's
-  checkout is the one the folder is named after. A folder that `memory pull` (or
+  checkout is the one the folder is named after. A folder that `memories pull` (or
   `sync`) wrote, or that a push once backed up, is recognised without a
   transcript: protostar records which git checkout it was for, and that record is
   used while the checkout is still there and still the same repo (same root
@@ -1539,13 +1539,13 @@ Some memory folders are reported as skipped rather than backed up:
 - a folder whose recorded checkout was moved, deleted or replaced, as above;
 - a second memory folder of the same checkout: worktrees share their main
   worktree's memory, which is backed up once. Nothing is lost, so these are not
-  named one by one: `memory push` and `memory status` count them on one line,
-  `setup` and `sync` say nothing, and `memory list --json` lists them with
+  named one by one: `memories push` and `memories status` count them on one line,
+  `setup` and `sync` say nothing, and `memories list --json` lists them with
   `kind` `shared`;
 - any file over 256 KiB. Memory notes are a few KiB; the limit only stops something
   that is not a note.
 
-### `protostar memory push`
+### `protostar memories push`
 
 Back up the memory files that are new, changed or deleted since the last backup.
 An unchanged file costs a stat and no network call, so a second push sends
@@ -1554,7 +1554,7 @@ versions are kept. A file deleted on this machine is never deleted from the
 registry: it is marked deleted on this machine and keeps its versions.
 
 ```console
-$ protostar memory push
+$ protostar memories push
 ╭─────────┬────────────────────────┬──────────┬─────────┬───────────╮
 │ Project │ Folder                 │ Uploaded │ Deleted │ Result    │
 ├─────────┼────────────────────────┼──────────┼─────────┼───────────┤
@@ -1570,7 +1570,7 @@ otherwise. Skipped folders and files are reported but do not fail the push.
 When a push places a folder that was backed up under a stand-in, it says so:
 
 ```console
-$ protostar memory push
+$ protostar memories push
 Memory of -home-alice-src-zoe, backed up when nobody could place it, is filed
 under github.com/example/zoe now.
 Memory for 1 project was already up to date in https://localhost:7443.
@@ -1579,25 +1579,25 @@ Memory for 1 project was already up to date in https://localhost:7443.
 The capture hooks' background push (see [`capture`](#protostar-capture)) also backs
 up the memory of the session's project, so memory goes up as agents write it.
 
-### `protostar memory status`
+### `protostar memories status`
 
 Show which memory files are not backed up, and which conflicts a pull left for you
 to resolve. It works offline: it compares the files on disk with what this machine
 last recorded as sent.
 
 ```console
-$ protostar memory status
+$ protostar memories status
 Memory for 2 projects on this machine, 5 files. All backed up.
 ```
 
 A conflict stays listed while its copy (`<name>.from-<machine>.md`, see
-[`memory pull`](#protostar-memory-pull)) is in the memory folder. Merge what is
+[`memories pull`](#protostar-memories-pull)) is in the memory folder. Merge what is
 worth keeping into the file it is beside, then delete the copy.
 
 The exit code is `0` when nothing is pending and no conflict is left, and `1`
 otherwise.
 
-### `protostar memory list`
+### `protostar memories list`
 
 List the memory files of every project, and which machines hold each one at which
 version. No project needs to be checked out here, and nothing is changed. It
@@ -1605,7 +1605,7 @@ compares no content: two machines at different versions are shown side by side, 
 what to do about it is up to you.
 
 ```console
-$ protostar memory list
+$ protostar memories list
 ╭──────────────────────────┬───────────┬──────────┬────────────────────────────╮
 │ Project                  │ File      │ Versions │ Machines                   │
 ├──────────────────────────┼───────────┼──────────┼────────────────────────────┤
@@ -1619,8 +1619,8 @@ $ protostar memory list
 ```
 
 **Versions** is how many versions the registry keeps, numbered from 1 (a file created again after
-[`memory delete --all-versions`](#protostar-memory-delete-path) is numbered after the erased ones). Read any of
-them with [`memory show --version`](#protostar-memory-show-path). **Machines** shows
+[`memories delete --all-versions`](#protostar-memories-delete-path) is numbered after the erased ones). Read any of
+them with [`memories show --version`](#protostar-memories-show-path). **Machines** shows
 the version each machine last sent or pulled. A pull tells the registry which files it
 took, when the registry supports it (and not with a read-only access token); a machine that pulled with
 an older protostar or registry is shown only once it sends the file. Other machines that
@@ -1628,8 +1628,10 @@ share a name are followed by the start of their id. On a terminal a project is n
 first row only; piped output names it on every row. For this
 machine the files on disk are used, pulled ones included, with a note when one is not
 backed up, changed since it was synced, deleted, too large, a conflict copy from a
-pull, or missing from the registry. A file deleted from the registry with `memory delete` is listed only
+pull, or missing from the registry. A file deleted from the registry with `memories delete` is listed only
 while this machine still has it, marked "deleted from the registry" or "erased from the registry".
+Each file the registry has is followed by its id (registry ADR 0009), which `memories show`, `edit` and
+`delete` take with `--id` instead of the path and project.
 
 When the registry cannot be reached, or you are not signed in, it lists the files on
 this machine under their folder's name, says why the rest are missing, and exits `1`.
@@ -1642,16 +1644,16 @@ whatever the filter.
 | `--local` | Only the files on this machine, without contacting the registry. Exits `0`. |
 | `--json` | Print one JSON record per file instead of the table. See [JSON output](json-output.md#memory-list). |
 
-### `protostar memory show <PATH>`
+### `protostar memories show [PATH]`
 
 Print a memory file as the registry has it now. `PATH` is its path in the project's
-memory folder, as `memory list` shows it. The project does not need to be checked out
+memory folder, as `memories list` shows it. The project does not need to be checked out
 here.
 
 ```console
-$ protostar memory show dns.md --project alpha
+$ protostar memories show dns.md --project alpha
 dns.md
-github.com/example/alpha · v2 · from desktop
+github.com/example/alpha · v2 · from desktop · id 3c1e542b-8170-46ce-adc4-39b9d47ecb34
 
 # DNS
 
@@ -1661,31 +1663,32 @@ Records go in through the API, with token [redacted:github-token].
 The registry redacts the secrets it recognises. One that cannot redact memory is
 refused, and nothing is read from it (see
 [Troubleshooting](troubleshooting.md#registry-too-old)). To get the stored bytes, use
-[`memory pull`](#protostar-memory-pull).
+[`memories pull`](#protostar-memories-pull).
 
 | Option | Description |
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | The project: its id, text in its name, or `.` for the project this folder belongs to (the default). A name that matches several projects with memory lists them and exits `1`. |
+| `--id <ID>` | The file's id, as `memories list` and `memories show` print it, instead of `PATH` and `--project`. The id never changes, so it finds the file after its project was renamed, or after a stand-in for its folder was replaced by the real project, even when that merged it into the real project's file at the same path. Needs a registry that lists `memory-file-ids`. |
 | `--version <N>` | Show version N instead of the current one. |
 | `--json` | Print one JSON object instead of the text. See [JSON output](json-output.md#memory-show). |
 
 The exit code is `0` when the file was printed, and `1` otherwise.
 
-### `protostar memory create <PATH>`
+### `protostar memories create <PATH>`
 
-### `protostar memory edit <PATH>`
+### `protostar memories edit [PATH]`
 
 Create a memory file in the registry, or change the registry's version of one. Neither
 needs the project checked out here. Both open a text editor, as `skills edit` does:
 `$VISUAL`, then `$EDITOR`, then the system's default (nano or vi, Notepad, TextEdit),
 which is only used on a terminal. An editor that saves by writing a new file and
 renaming it over the old one works too. `create` starts from an empty note, and `edit`
-starts from the file's stored bytes, never the redacted text `memory show` prints. The
+starts from the file's stored bytes, never the redacted text `memories show` prints. The
 file you edit is in a new folder under the system's temporary folder that only you can
 open; it is removed once the edit is stored or nothing changed.
 
 ```console
-$ protostar memory edit notes/deploy.md
+$ protostar memories edit notes/deploy.md
 ✓ Saved notes/deploy.md in github.com/example/alpha as version 4.
   Updated this machine's copy /home/me/.claude/projects/-home-me-src-alpha/memory/notes/deploy.md
 ```
@@ -1693,7 +1696,7 @@ $ protostar memory edit notes/deploy.md
 - Close the editor without a change and nothing is sent. A new note left empty is not
   created.
 - If the file changed in the registry while you edited it, nothing is stored. Your edit
-  is kept, its path is printed, and you run `memory pull` and then edit again. There is
+  is kept, its path is printed, and you run `memories pull` and then edit again. There is
   no `--force`.
 - If a copy of the file on this machine has changes not backed up yet, the command stops
   before the editor opens. Push them or drop them first.
@@ -1701,7 +1704,7 @@ $ protostar memory edit notes/deploy.md
   records it, so the next `push` or `sync` has nothing to send.
 - `create` refuses a path the registry already has. A file deleted on every machine can
   be created again. It does not add the new file to `MEMORY.md`: run
-  `memory edit MEMORY.md` for that.
+  `memories edit MEMORY.md` for that.
 
 Without a terminal, give the content with `--from`. Both commands need a registry with
 the `memory-write` capability, and a sign-in that can write: a read-only access token is
@@ -1709,14 +1712,15 @@ refused.
 
 | Option | Description |
 |---|---|
-| `-p, --project <ID\|NAME\|.>` | The project, as for `memory show`. `.` (the default) also finds a project that has no memory yet. |
+| `-p, --project <ID\|NAME\|.>` | The project, as for `memories show`. `.` (the default) also finds a project that has no memory yet. |
+| `--id <ID>` | `edit` only: the file's id instead of `PATH` and `--project`, as for `memories show`. |
 | `--from <FILE>` | Take the new content from this file, or from standard input with `--from=-` (one word: a separate `-` is not read as its value), and open no editor. |
 | `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
 
 The exit code is `0` when the file was stored or nothing needed sending, and `1`
 otherwise.
 
-### `protostar memory delete <PATH>`
+### `protostar memories delete [PATH]`
 
 Delete a memory file from the registry for every machine. The project does not need to
 be checked out here, and no machine's file is deleted, this one's included. It asks
@@ -1724,34 +1728,34 @@ first, naming the file, its project, how many versions go and the copies on this
 machine.
 
 ```console
-$ protostar memory delete notes/old.md
+$ protostar memories delete notes/old.md
 This deletes notes/old.md in github.com/example/alpha from registry.example for every
 machine. Its 3 versions stay in the registry, and an edit on any machine brings the
 file back. Read one with:
-  `protostar memory show notes/old.md --version 3`
+  `protostar memories show notes/old.md --version 3`
 Anything secret written in it stays too. To erase every version instead, add
 --all-versions.
 This machine keeps its copy at /home/me/.claude/projects/-home-me-src-alpha/memory/notes/old.md.
 No machine's local file is deleted: only the registry's copy is marked deleted.
 Delete notes/old.md? [y/n] (n): y
 ✓ Deleted notes/old.md in github.com/example/alpha for every machine. Its 3 versions are kept.
-  Read the last with `protostar memory show notes/old.md --version 3`.
+  Read the last with `protostar memories show notes/old.md --version 3`.
   This machine's copy is untouched: /home/me/.claude/projects/-home-me-src-alpha/memory/notes/old.md
 ```
 
-By default the versions are kept. `memory list` and `memory pull` stop offering the file
+By default the versions are kept. `memories list` and `memories pull` stop offering the file
 (a machine that still has it sees it marked "deleted from the registry"), search stops
-finding it, and `memory show --version N` still reads each version. A machine that sends
+finding it, and `memories show --version N` still reads each version. A machine that sends
 the old file again, whether or not it remembers syncing it, does not bring it back. New
-content does: an edit on any machine that is then pushed, `memory edit`, or
-`memory create`.
+content does: an edit on any machine that is then pushed, `memories edit`, or
+`memories create`.
 
 `--all-versions` erases every version instead, for a note a secret was written into. It
 cannot be undone. Nothing of the content stays in the registry, its search entries
 included; only the path, the version numbers used and a hash of each erased version
 remain, so the registry can refuse them. A push of the path is then refused, and `memory
 push` names the file and says so; a push of any erased content is refused even after the
-file starts again. `memory create` starts it again, numbered after the erased versions.
+file starts again. `memories create` starts it again, numbered after the erased versions.
 Machines that still hold the file keep it: remove those copies yourself.
 
 Without a terminal, `--yes` is needed, and without it nothing changes and the exit code
@@ -1760,7 +1764,8 @@ write.
 
 | Option | Description |
 |---|---|
-| `-p, --project <ID\|NAME\|.>` | The project, as for `memory show`. |
+| `-p, --project <ID\|NAME\|.>` | The project, as for `memories show`. |
+| `--id <ID>` | The file's id instead of `PATH` and `--project`, as for `memories show`. |
 | `--all-versions` | Erase every version for good, rather than keep them. |
 | `-y, --yes` | Delete without asking. Needed when input is not a terminal. |
 | `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
@@ -1768,7 +1773,7 @@ write.
 The exit code is `0` when the file is deleted, now or before, or you answer no, and `1`
 otherwise.
 
-### `protostar memory pull`
+### `protostar memories pull`
 
 Bring the registry's memory to each project checked out on this machine, so a new
 agent session there starts with what was learned elsewhere, even at a different
@@ -1795,13 +1800,13 @@ things: the file here, the registry's current version, and the version this mach
 last synced (what it last pushed or pulled):
 
 - **New on either side:** a file only the registry has is written; a file only
-  this machine has is left for `memory push`.
+  this machine has is left for `memories push`.
 - **Changed elsewhere only:** a file unchanged here since this machine last synced
   it is updated to the newer version, when that version was edited from the one
-  this machine has (`memory push` tells the registry which version each file was
+  this machine has (`memories push` tells the registry which version each file was
   edited from). The version it had stays in the registry. A version another
   machine made without ever having this one counts as changed on both sides.
-- **Changed here only:** left as it is for the next `memory push`.
+- **Changed here only:** left as it is for the next `memories push`.
 - **Changed on both sides:** this machine's file is kept, and the other machine's
   version is written beside it as `<name>.from-<machine>.md` (for example
   `notes/port.from-laptop.md`; the machine name keeps letters, digits, `-` and `_`,
@@ -1825,23 +1830,23 @@ The merge happens on the machine that pulls. The other machine receives the merg
 file the next time this one pushes (the capture hooks push at the end of each
 session) and it pulls.
 
-Conflict copies stay on this machine. `memory push` never sends them, and their
+Conflict copies stay on this machine. `memories push` never sends them, and their
 pointer lines are left out of the `MEMORY.md` it sends, so another machine is never
 handed a pointer to a file it does not have. A note of your own whose name has the
 same shape (`x.from-name.md`, no dot in the name) is treated as a copy too.
 
 Files are written through a temporary file and a move, never through a symbolic
 link, and only inside the memory folder. Each file written is recorded as backed
-up, so the next `memory push` does not send it back. The pull then tells the
+up, so the next `memories push` does not send it back. The pull then tells the
 registry which files each checkout now holds at its version (written, updated, or
 already equal; not the ones it kept its own version of), so
-[`memory list`](#protostar-memory-list) on another machine shows this one holding
+[`memories list`](#protostar-memories-list) on another machine shows this one holding
 them. That needs a registry with the `memory-pulled-copies` capability, and is
 skipped with a read-only access token, which may not write. Projects with memory but no
 checkout here are named, the first few and then a count.
 
 ```console
-$ protostar memory pull
+$ protostar memories pull
 Pulled memory for 1 project: 1 written, 1 updated, 1 conflicted.
   alpha: 1 written, 1 updated (/home/alice/.claude/projects/-home-alice-work-alpha/memory)
     MEMORY.md: changed here and on laptop; merged line by line, 1 line added.
@@ -2026,7 +2031,7 @@ No match exits `0`. A registry too old for search says so, and the command exits
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
 `--project .` resolves this folder the way a backup files its sessions (see
-`protostar project`), and prints which project that is first. A folder with
+`protostar projects`), and prints which project that is first. A folder with
 nothing backed up yet has no project, so it finds nothing.
 
 ```console
@@ -2055,11 +2060,11 @@ standard output for the protocol alone. See
 |---|---|
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
-## `protostar project`
+## `protostar projects`
 
 See which [project](../guides/projects.md) a folder belongs to, and link or unlink
 it. A project is what sessions and project skills are filed under, the same on
-every machine. With no subcommand, `protostar project` is `protostar project show`.
+every machine. With no subcommand, `protostar projects` is `protostar projects show`.
 
 These options are shared by `push`, `status` and `list` (`show` takes `--registry`
 and `--harness`, since it reads only the registry):
@@ -2069,12 +2074,12 @@ and `--harness`, since it reads only the registry):
 | `--registry <URL>` | Registry to ask. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-C, --dir <DIR>` | The folder to ask about. Defaults to the current directory. |
 
-### `protostar project show`
+### `protostar projects show`
 
 Show the folder's project and how it was recognised:
 
 ```console
-$ protostar project
+$ protostar projects
 Folder         /home/alice/src/demo-app
 Project        github.com/example/demo-app
 Id             84ae7ab4-363a-4328-b80c-81c5f6495764
@@ -2085,7 +2090,7 @@ Git            root 720d3077c24b on refs/heads/main, origin
 
 A folder no backup has reported yet shows `none yet: the first backup from here
 creates it` as its id. When the registry suggests the folder may belong to
-another project, the suggestions are listed with the `protostar project link`
+another project, the suggestions are listed with the `protostar projects link`
 command for each; nothing is linked until you run it.
 
 If the registry cannot be reached, or you are not signed in, it shows what can be
@@ -2096,39 +2101,39 @@ why, and exits `1`. Otherwise it exits `0`.
 |---|---|
 | `--json` | Print JSON instead of text, for agents and scripts: the local `facts`, the registry's `project`, and a `registryError` when the registry could not answer. |
 
-### `protostar project link <PROJECT>`
+### `protostar projects link <PROJECT>`
 
 Link the folder, on this machine, to a project. `<PROJECT>` is the project's id,
-or its full name as `protostar project` or `protostar sessions list` shows it. The
+or its full name as `protostar projects` or `protostar sessions list` shows it. The
 folder's sessions move with it, and any project skills that move too are listed
 under **Skills moved**:
 
 ```console
 $ cd ~/notes
-$ protostar project link github.com/example/demo-app
+$ protostar projects link github.com/example/demo-app
 Linked this folder to github.com/example/demo-app. Its sessions moved with it.
 Folder         /home/alice/notes
 Project        github.com/example/demo-app
 Id             84ae7ab4-363a-4328-b80c-81c5f6495764
-Recognised by  a link you made from this folder (`protostar project unlink`
+Recognised by  a link you made from this folder (`protostar projects unlink`
                removes it)
 Skills moved   none
 ```
 
 A project the registry does not know is an error (exit `1`).
 
-### `protostar project unlink`
+### `protostar projects unlink`
 
 Remove the folder's link, so it is recognised the usual way again:
 
 ```console
-$ protostar project unlink
+$ protostar projects unlink
 Unlinked this folder. It now belongs to notes.
 ```
 
 In a copy of a repo that shares its project with other copies (a fork, or a
 second clone), with no link to remove, `unlink` gives this folder a project of its
-own instead. Run `protostar project unlink` again to rejoin. A folder that is not
+own instead. Run `protostar projects unlink` again to rejoin. A folder that is not
 linked and is already its own project is left alone (`Nothing changed.`).
 
 Project skills you pulled into the folder while it was linked stay the linked
@@ -2143,7 +2148,7 @@ and `skills push` backs it up as a new skill of this folder's project.
 what becomes of each, in place of **Skills moved** when none moved:
 
 ```console
-$ protostar project unlink
+$ protostar projects unlink
 Unlinked this folder. It now belongs to notes.
 Folder         /home/alice/notes
 Project        notes
@@ -2287,7 +2292,7 @@ worked (`ok`), the `registry`, how many `items` it handled, the session `bytes`
 sent, and for a failure the `reason` (`notSignedIn`, `sessionExpired`,
 `registryUnreachable`, `refused`, `other`) and the `error` message. A skill backup
 that worked but filed a copy in a project other than the one it last synced in
-(after a `project unlink`) also carries a `note`, the hook's line, which `status`
+(after a `projects unlink`) also carries a `note`, the hook's line, which `status`
 shows under the **Skills** row. An agent push fails when it meets a refusal for
 the first time; a copy refused earlier and not sent again until it changes (a
 stale edit, a same-name duplicate, a `name:` edit waiting for `agents rename`) does

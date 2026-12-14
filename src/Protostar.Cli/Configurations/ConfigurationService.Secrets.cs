@@ -2,7 +2,7 @@ using Protostar.Cli.Harness;
 
 namespace Protostar.Cli.Configurations;
 
-/// <summary>What <c>config secrets</c> found: the held-back values this machine lacks, and those it cannot fill in.</summary>
+/// <summary>What <c>configs secrets</c> found: the held-back values this machine lacks, and those it cannot fill in.</summary>
 /// <param name="Missing">Values to ask for, sorted by key.</param>
 /// <param name="CannotFill">Values a secret pattern found, whose entry this machine lacks: listed with advice, never asked.</param>
 /// <param name="Pulled">Whether any setup was pulled onto this harness folder, so a ledger was there to read.</param>
@@ -15,7 +15,7 @@ internal sealed record SecretsFound(IReadOnlyList<MissingSecret> Missing, IReadO
     internal required IConfigurationCapability Harness { get; init; }
 }
 
-/// <summary>What <c>config secrets</c> wrote.</summary>
+/// <summary>What <c>configs secrets</c> wrote.</summary>
 /// <param name="Found">What was asked.</param>
 /// <param name="Set">The keys written.</param>
 /// <param name="Skipped">The keys left without a value, as answered.</param>

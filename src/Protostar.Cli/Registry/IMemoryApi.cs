@@ -26,7 +26,7 @@ internal interface IMemoryApi
     Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory/{projectId}/content</c>: every memory file of the project with its current version's bytes.</summary>
-    /// <remarks>A registry from before memory pull answers with an error that says to update it.</remarks>
+    /// <remarks>A registry from before memories pull answers with an error that says to update it.</remarks>
     Task<ApiResult<RemoteMemoryContent>> GetMemoryContentAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory/{projectId}/content?redacted=true</c>: the project's memory files, or the one at <paramref name="path"/>, with secrets redacted.</summary>
@@ -41,8 +41,16 @@ internal interface IMemoryApi
         Uri registry, string accessToken, Guid projectId, string? path, int? version, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory/{projectId}/content?path=</c>: one memory file's current version, its stored bytes.</summary>
-    /// <remarks>What <c>memory edit</c> opens: never the redacted text, which would save markers over real values. An unknown project or path comes back with <see cref="ApiResult{T}.MemoryUnknown"/> set.</remarks>
+    /// <remarks>What <c>memories edit</c> opens: never the redacted text, which would save markers over real values. An unknown project or path comes back with <see cref="ApiResult{T}.MemoryUnknown"/> set.</remarks>
     Task<ApiResult<RemoteMemoryFile>> GetMemoryFileAsync(Uri registry, string accessToken, Guid projectId, string path, CancellationToken cancellationToken);
+
+    /// <summary><c>GET /v1/memories/{id}</c>: where the memory file <paramref name="id"/> names is filed now (registry ADR 0009).</summary>
+    /// <remarks>
+    /// Needs the <c>memory-file-ids</c> capability. An id the file absorbed when a stand-in was replaced finds it too, and the
+    /// answer's <see cref="RemoteMemoryFileLocation.Id"/> is then the file's own. An id the user has no file by comes back with
+    /// <see cref="ApiResult{T}.MemoryUnknown"/> set.
+    /// </remarks>
+    Task<ApiResult<RemoteMemoryFileLocation>> LocateMemoryFileAsync(Uri registry, string accessToken, Guid id, CancellationToken cancellationToken);
 
     /// <summary><c>POST /v1/memory/{projectId}/pulled</c>: records the files one checkout took in a pull, each at the version it downloaded.</summary>
     /// <param name="facts">The checkout's facts, which name the folder its copy is filed by, as for a push.</param>
@@ -65,7 +73,7 @@ internal interface IMemoryApi
         Uri registry, string accessToken, Guid projectId, string path, bool allVersions, CancellationToken cancellationToken);
 }
 
-/// <summary>What the registry answered to a memory delete.</summary>
+/// <summary>What the registry answered to a memories delete.</summary>
 internal sealed record MemoryDeleteAnswer
 {
     /// <summary><c>deleted</c> (versions kept), <c>erased</c> (every version removed), or <c>unchanged</c> (it already was).</summary>
@@ -108,6 +116,16 @@ internal sealed record RemoteMemoryProject
     [JsonPropertyName("standIn")] public bool StandIn { get; init; }
 }
 
+/// <summary>Where a memory file is filed now, as <c>GET /v1/memories/{id}</c> answers.</summary>
+internal sealed record RemoteMemoryFileLocation
+{
+    /// <summary>The file's own id, which differs from the one asked for when that one was absorbed.</summary>
+    [JsonPropertyName("id")] public Guid Id { get; init; }
+    [JsonPropertyName("projectId")] public Guid ProjectId { get; init; }
+    [JsonPropertyName("projectName")] public string ProjectName { get; init; } = "";
+    [JsonPropertyName("path")] public string Path { get; init; } = "";
+}
+
 /// <summary>A project's memory files without their content, as the registry lists them.</summary>
 internal sealed record RemoteMemoryProjectFiles
 {
@@ -119,6 +137,9 @@ internal sealed record RemoteMemoryProjectFiles
 /// <summary>One memory file as the registry lists it: what it keeps of it, and which machines sent it.</summary>
 internal sealed record RemoteMemoryListedFile
 {
+    /// <summary>The file's own id (registry ADR 0009); <c>null</c> from a registry without <c>memory-file-ids</c>.</summary>
+    [JsonPropertyName("id")] public Guid? Id { get; init; }
+
     [JsonPropertyName("path")] public string Path { get; init; } = "";
 
     /// <summary>Every version the registry keeps, oldest first.</summary>
@@ -131,10 +152,10 @@ internal sealed record RemoteMemoryListedFile
     /// <summary>When a version was added or a copy changed.</summary>
     [JsonPropertyName("updatedAt")] public DateTimeOffset UpdatedAt { get; init; }
 
-    /// <summary>When the file was deleted from the registry for every machine (<c>memory delete</c>); <c>null</c> while it is not, and from a registry without <c>memory-delete</c>.</summary>
+    /// <summary>When the file was deleted from the registry for every machine (<c>memories delete</c>); <c>null</c> while it is not, and from a registry without <c>memory-delete</c>.</summary>
     [JsonPropertyName("deletedAt")] public DateTimeOffset? DeletedAt { get; init; }
 
-    /// <summary>Whether every version was erased (<c>memory delete --all-versions</c>): the file is then a marker with no versions.</summary>
+    /// <summary>Whether every version was erased (<c>memories delete --all-versions</c>): the file is then a marker with no versions.</summary>
     [JsonPropertyName("erased")] public bool Erased { get; init; }
 }
 
@@ -155,6 +176,9 @@ internal sealed record RemoteMemoryContent
 /// <summary>One memory file's current version, with its bytes.</summary>
 internal sealed record RemoteMemoryFile
 {
+    /// <summary>The file's own id (registry ADR 0009); <c>null</c> from a registry without <c>memory-file-ids</c>.</summary>
+    [JsonPropertyName("id")] public Guid? Id { get; init; }
+
     /// <summary>Its path within the memory folder, with <c>/</c> separators. Checked before anything is written.</summary>
     [JsonPropertyName("path")] public string Path { get; init; } = "";
 
@@ -226,7 +250,7 @@ internal sealed record MemoryHarnessFolder(string Harness, string Name);
 /// <param name="BaseVersion">The version this machine last synced for the file, which it was edited from; <c>null</c> for a file new here.</param>
 internal sealed record MemoryUpload(string Path, byte[] Content, int? BaseVersion = null);
 
-/// <summary>What a memory push did, as the registry answers it.</summary>
+/// <summary>What a memories push did, as the registry answers it.</summary>
 internal sealed record MemoryPushResponse
 {
     [JsonPropertyName("projectId")] public Guid ProjectId { get; init; }
