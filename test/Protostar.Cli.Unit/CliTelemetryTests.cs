@@ -226,7 +226,7 @@ public sealed class CliTelemetryTests
     {
         // 10.255.255.1 is not routed: the connection neither succeeds nor is refused, as with a black-holed collector.
         var deadline = TimeSpan.FromMilliseconds(300);
-        var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri("http://10.255.255.1:4318"), false), deadline, hasRoot: true);
+        var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri("http://10.255.255.1:4318"), false), deadline, hasRoot: true, isHook: true);
         session.Begin();
         CliLog.CommandExited(session.Loggers.CreateLogger(CliLog.Category), "test", 1);
         session.Ended(1);
@@ -235,6 +235,47 @@ public sealed class CliTelemetryTests
         session.Dispose();
 
         Assert.InRange(started.Elapsed, TimeSpan.Zero, deadline + TimeSpan.FromMilliseconds(150));
+    }
+
+    [Fact]
+    public void A_collector_that_accepts_and_never_answers_gets_half_a_deadline_at_exit_once_the_deadline_from_start_up_has_passed()
+    {
+        // cli#268: the process used to wait the whole deadline at exit on top of everything before it.
+        using var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        silent.Start();
+        var port = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port;
+        var deadline = TimeSpan.FromSeconds(2);
+        var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri($"http://127.0.0.1:{port}"), false), deadline, hasRoot: true, isHook: true);
+        session.Begin();
+        session.Ended(0);
+        Thread.Sleep(deadline + TimeSpan.FromMilliseconds(200));
+
+        var started = Stopwatch.StartNew();
+        session.Dispose();
+
+        // Half the deadline from exit, since the deadline from start-up has passed; never the whole deadline.
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromMilliseconds(1500));
+    }
+
+    [Theory]
+    [InlineData("capture --hook Stop", true)]
+    [InlineData("capture", true)]
+    [InlineData("sessions push --session x", false)]
+    [InlineData("skills push capture", false)]
+    [InlineData("", false)]
+    public void Only_capture_is_a_hook(string commandLine, bool expected)
+    {
+        Assert.Equal(expected, CliTelemetry.IsHook(commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("a=1", "a:1")]
+    [InlineData(" a = 1 , b=two%20words ", "a:1|b:two words")]
+    [InlineData("novalue,=nokey,c=", "c:")]
+    public void A_header_list_is_read_as_the_exporter_reads_it(string? list, string expected)
+    {
+        Assert.Equal(expected, string.Join('|', TelemetryPipeline.HeaderPairs(list).Select(h => $"{h.Name}:{h.Value}")));
     }
 
     private static Exception Thrown(Exception exception)

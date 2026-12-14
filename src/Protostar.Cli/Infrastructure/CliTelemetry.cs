@@ -106,6 +106,9 @@ internal static class CliTelemetry
         return CommandDeadline;
     }
 
+    /// <summary>Whether this process is a hook (<c>capture</c>), which asks the collector first so a dead one does not hold it (cli#268).</summary>
+    internal static bool IsHook(IReadOnlyList<string> args) => args.Count > 0 && args[0] == "capture";
+
     /// <summary>Whether this process gets a root span: every command but <c>mcp</c>, whose requests are traces of their own.</summary>
     internal static bool HasRoot(IReadOnlyList<string> args) => args.Count == 0 || args[0] != "mcp";
 
@@ -131,7 +134,7 @@ internal static class CliTelemetry
     {
         try
         {
-            return TelemetryPipeline.Start(endpoint, Deadline(args), HasRoot(args));
+            return TelemetryPipeline.Start(endpoint, Deadline(args), HasRoot(args), IsHook(args));
         }
         catch (Exception)
         {

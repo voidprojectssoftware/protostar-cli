@@ -89,3 +89,24 @@ jobs:
           name: e2e-telemetry
           path: test/Protostar.Cli.EndToEnd/bin/Release/net10.0/e2e-artifacts/
           if-no-files-found: ignore
+
+  # Issue #268: ADR 0006's hook cost budget. Publishes the CLI as edge.yml does and times `--version` and an ignored
+  # hook with telemetry off, on with a local receiver that answers, and on with a collector that never answers, then
+  # prints the table (also in the job summary). Report-only to start (continue-on-error); the orchestrator decides when
+  # it becomes required. Ubuntu only: ADR 0006 measures the budget there, and a slow Windows runner may miss the
+  # hook's 300 ms flush deadline, which ADR 0006 allows (the span is dropped).
+  hook-cost:
+    name: hook cost (ubuntu-latest)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0          # MinVer needs full history to compute the version.
+
+      - uses: actions/setup-dotnet@9a946fdbd5fb07b82b2f5a4466058b876ab72bb2 # v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Hook cost check
+        run: node scripts/check-hook-cost.mjs --baseline-ref origin/main
