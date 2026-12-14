@@ -28,7 +28,7 @@ internal static partial class ConfigurationPresenter
     internal static PlanView PlanView(PullPlan plan, bool force)
     {
         var view = new PlanView(
-            $"Pulling [{Theme.Accent}]{Markup.Escape(plan.Source.Name)}[/] ({Markup.Escape(plan.Source.Describe)}, version {plan.Version}) " +
+            $"This pulls [{Theme.Accent}]{Markup.Escape(plan.Source.Name)}[/] ({Markup.Escape(plan.Source.Describe)}, version {plan.Version}) " +
             $"onto this machine ({Markup.Escape(plan.ThisMachine.OperatingSystem)}).");
         AddPlan(view, plan, force);
         return view.Note(Markup.Escape(string.Join(", ", PlanCounts(plan)) + "."));
