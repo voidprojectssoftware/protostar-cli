@@ -70,7 +70,7 @@ internal sealed record ApplyItems(IReadOnlyList<ApplyItem> Items, IReadOnlyList<
 internal static partial class ConfigApply
 {
     /// <summary>The placeholder a printed command carries where this machine's secret value goes.</summary>
-    public const string SecretPlaceholder = "<this machine's value>";
+    public const string SecretPlaceholder = "<value on this machine>";
 
     private static readonly JsonSerializerOptions Canonical = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
