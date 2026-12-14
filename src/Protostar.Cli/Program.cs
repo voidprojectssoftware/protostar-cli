@@ -75,6 +75,8 @@ services.AddSingleton<IRegistryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IAccessTokenApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ITranscriptApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IRegistryCapabilities, RegistryCapabilities>();
+services.AddSingleton<ISyncStateApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<ISyncStateAnswers, SyncStateAnswers>();
 services.AddSingleton<ISessionLedger, SessionLedger>();
 services.AddSingleton<IMachineIdentity, MachineIdentity>();
 services.AddSingleton<IMachineRegistration, MachineRegistration>();

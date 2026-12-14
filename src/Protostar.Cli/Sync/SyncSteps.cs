@@ -1,4 +1,5 @@
 using Protostar.Cli.Agents;
+using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Configurations;
 using Protostar.Cli.Memory;
@@ -38,6 +39,14 @@ internal sealed record SyncScope(string? Registry, string? HarnessHome, string? 
 /// </remarks>
 internal interface ISyncSteps
 {
+    /// <summary>Asks the registry once how every skill and agent copy in <paramref name="scope"/> stands, so the steps that follow need not ask.</summary>
+    /// <remarks>
+    /// Only a registry that lists <c>sync-state</c> is asked (registry ADR 0007); with an older one, or no session, this does
+    /// nothing and each step decides with the CLI's own rules, as before. Never fails: a step that finds no answer decides
+    /// the old way. A fake that does not prime does nothing.
+    /// </remarks>
+    Task PrimeAsync(SyncScope scope, CancellationToken cancellationToken) => Task.CompletedTask;
+
     /// <summary>Pushes this machine's skills, then pulls the registry's, as <c>skills push</c> and <c>skills pull</c> do.</summary>
     Task<SetupStepResult> SkillsAsync(SyncScope scope, CancellationToken cancellationToken);
 
@@ -67,16 +76,54 @@ internal sealed class SyncSteps : ISyncSteps
     private readonly IAgentPullService _agentPull;
     private readonly IMemorySyncService _memory;
     private readonly IConfigurationService _configurations;
+    private readonly IAccessTokenProvider _tokens;
+    private readonly ISyncStateAnswers _answers;
 
     public SyncSteps(ISkillPushService skillPush, ISkillPullService skillPull, IAgentPushService agentPush, IAgentPullService agentPull,
-        IMemorySyncService memory, IConfigurationService configurations)
+        IMemorySyncService memory, IConfigurationService configurations, IAccessTokenProvider tokens, ISyncStateAnswers answers)
     {
+        _tokens = tokens;
+        _answers = answers;
         _skillPush = skillPush;
         _skillPull = skillPull;
         _agentPush = agentPush;
         _agentPull = agentPull;
         _memory = memory;
         _configurations = configurations;
+    }
+
+    // One question per copy the skills and agents steps will look at: this folder's and each other checkout's, global and
+    // personal ones included (the same question twice is asked once). Asked before either step pushes, so the push and
+    // the pull of both modules find every answer here and the whole sync sends one sync-state request.
+    /// <inheritdoc />
+    public async Task PrimeAsync(SyncScope scope, CancellationToken cancellationToken)
+    {
+        Uri registry;
+        try
+        {
+            registry = RegistryEndpoint.Resolve(scope.Registry);
+        }
+        catch (FormatException)
+        {
+            return;
+        }
+
+        if (!await _answers.DecidesAsync(registry, cancellationToken))
+            return;
+        var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
+        if (lookup is not { State: SessionState.Current, Session: { } session })
+            return;
+
+        var questions = new List<SyncStateQuestion>();
+        foreach (var start in (string?[])[scope.ProjectStart, .. scope.Checkouts.Select(c => c.Directory)])
+        {
+            questions.AddRange(await _skillPush.SyncStateQuestionsAsync(
+                new SkillPushRequest([], null, scope.HarnessHome, start, scope.Registry) { Cluster = scope.Cluster }, session.AccessToken, cancellationToken));
+            questions.AddRange(await _agentPush.SyncStateQuestionsAsync(
+                new AgentPushRequest([], null, scope.HarnessHome, start, scope.Registry) { Cluster = scope.Cluster }, session.AccessToken, cancellationToken));
+        }
+
+        await _answers.AskAsync(registry, session.AccessToken, questions, cancellationToken);
     }
 
     // Push before pull, so a skill changed here is backed up before the pull compares it: otherwise the pull would

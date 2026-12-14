@@ -49,11 +49,13 @@ internal sealed class AgentPullService : IAgentPullService
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
     private readonly ICheckoutBranches _branches;
+    private readonly ISyncStateAnswers _answers;
 
     public AgentPullService(
         IHarnessCatalog catalog, IAccessTokenProvider tokens, IAgentApi api, IRegistryCapabilities capabilities, IAgentLedger ledger,
-        IProjectFactsResolver facts, IProjectApi projects, IMachineIdentity machine, ICheckoutBranches branches)
+        IProjectFactsResolver facts, IProjectApi projects, IMachineIdentity machine, ICheckoutBranches branches, ISyncStateAnswers answers)
     {
+        _answers = answers;
         _catalog = catalog;
         _tokens = tokens;
         _api = api;
@@ -234,8 +236,25 @@ internal sealed class AgentPullService : IAgentPullService
         return new AgentPullRunResult(AgentPullRunFailure.None, null, registry, entries);
     }
 
+    // The record of a copy the registry says a link moved, pointed at the project it moved to and saved, when that is the
+    // registry agent the copy matched here; otherwise the record unchanged (MovedAgentLedger.FollowAsync, decided by the registry).
+    private AgentLedgerEntry FollowMove(Uri registry, string path, AgentLedgerEntry recorded, SyncStateAnswer answer, RegistryAgent remote)
+    {
+        if (answer is not { State: RegistrySyncState.MovedToProject, Current: { } moved } || moved.ProjectId != remote.ProjectId ||
+            !string.Equals(moved.Name, remote.Name, StringComparison.Ordinal))
+        {
+            return recorded;
+        }
+
+        var followed = recorded with { ProjectId = moved.ProjectId };
+        _ledger.Record(registry, path, followed);
+        return followed;
+    }
+
     /// <summary>Decides how a local copy whose bytes hash to <paramref name="hash"/> compares with <paramref name="remote"/>, given the last recorded sync.</summary>
     /// <remarks>
+    /// The CLI's own copy of the registry's rule, for a registry without <c>sync-state</c> (ADR 0007): one that has it answers
+    /// instead (<see cref="AgentSyncQuestions.State"/>). Delete it when the oldest supported registry has <c>sync-state</c>.
     /// <paramref name="recorded"/> is only passed when it was synced as this agent (same name and project). The rules are
     /// <see cref="Skills.SkillPullService.Classify"/>'s, plus one: a copy unedited since it synced at the registry's current
     /// version is up to date even when its bytes differ from the registry's, because a pull wrote it with the agent's
@@ -394,16 +413,27 @@ internal sealed class AgentPullService : IAgentPullService
 
         // A record only speaks for the registry agent it was synced as: the same name and the same project. A record of the
         // same agent under the project a link moved it out of follows it first.
-        var recorded = await MovedAgentLedger.FollowAsync(
-            _api, _ledger, registry, context.AccessToken!, installed.Path, _ledger.Get(registry, installed.Path), current, context.Agents, cancellationToken);
+        var inProject = target.Scope == AgentScope.Project;
+        var copyHash = HashOrNull(installed.Path);
+        var recorded = _ledger.Get(registry, installed.Path);
+        var asked = context.Book is { } book && copyHash is not null && recorded is { ContentHash.Length: > 0 }
+            ? book.Of(AgentSyncQuestions.Recorded(recorded, copyHash, inProject, target.ProjectId))
+            : null;
+        if (asked is not null)
+            recorded = FollowMove(registry, installed.Path, recorded!, asked, current);
+        else
+            recorded = await MovedAgentLedger.FollowAsync(_api, _ledger, registry, context.AccessToken!, installed.Path, recorded, current, context.Agents, cancellationToken);
         if (recorded is not null && (!string.Equals(recorded.Name, current.Name, StringComparison.Ordinal) || recorded.ProjectId != current.ProjectId))
             recorded = null;
 
         // Unreadable means it cannot be shown to be safe to overwrite.
-        if (HashOrNull(installed.Path) is not { } hash)
+        if (copyHash is not { } hash)
             return new AgentComparison(harness, installed.Name!, AgentSyncState.LocalChanges, remote, installed.Path, recorded?.Version, Project: project);
 
-        var state = Classify(hash, current, recorded);
+        // The registry's answer about this copy against this agent: as the version its record names, or as never synced. A copy
+        // it was not asked about (one a pull renamed to follow a rename in this run) is decided by the CLI's rules, as before.
+        var answer = context.Book?.Of(AgentSyncQuestions.For(current.Name, current.ProjectId, recorded?.Version ?? 0, hash, inProject, target.ProjectId));
+        var state = answer is not null ? AgentSyncQuestions.State(answer) : Classify(hash, current, recorded);
         if (pinned is not null)
         {
             // Against an earlier version: already there, or safe to replace only when nothing here is unsaved work.
@@ -431,14 +461,23 @@ internal sealed class AgentPullService : IAgentPullService
         if (context.Listing is not { } listing)
             return null;
         if (_ledger.Get(context.Registry!, local.Path) is not { } recorded)
-            return context.MatchByContent ? UnsyncedCopyOf(listing, target, local) : null;
+            return context.MatchByContent || context.Book is not null ? UnsyncedCopyOf(context.Book, listing, target, local) : null;
         if (recorded.ProjectId is null != (target.Scope == AgentScope.Personal))
-            return null;
-        if (listing.RemovalOf(recorded.Name, recorded.ProjectId, recorded.Version) is not { } removal)
             return null;
 
         var hash = HashOrNull(local.Path);
-        return new RemovedCopy(local, recorded, removal, hash != recorded.ContentHash) { Hash = hash };
+        var answer = context.Book is { } book && hash is not null && recorded.ContentHash.Length > 0
+            ? book.Of(AgentSyncQuestions.Recorded(recorded, hash, target.Scope == AgentScope.Project, target.ProjectId))
+            : null;
+        var removal = answer is not null
+            ? AgentSyncQuestions.Removal(answer, recorded.Name, recorded.ProjectId)
+            : listing.RemovalOf(recorded.Name, recorded.ProjectId, recorded.Version);
+        if (removal is null)
+            return null;
+
+        // The registry says whether the copy differs from the version it synced; it cannot for a tombstone from before it kept
+        // version hashes, and then this machine's record of what it synced does, as before.
+        return new RemovedCopy(local, recorded, removal, answer?.Edited ?? hash != recorded.ContentHash) { Hash = hash };
     }
 
     // The local file at `current`'s registry path when it is `current` under another name: an unedited copy from before a
@@ -465,15 +504,31 @@ internal sealed class AgentPullService : IAgentPullService
     // A copy the ledger has no record of (a restored backup, dotfiles, a lost sync history) whose content is a version of an
     // agent deleted or renamed in this target's scope: a copy of that agent, unedited since that version (cli#141). The
     // record it would have had is returned, not written; following a rename, or a dismiss, records it.
-    private static RemovedCopy? UnsyncedCopyOf(RegistryAgentList listing, Target target, DiscoveredAgent local)
+    private static RemovedCopy? UnsyncedCopyOf(SyncStateBook? book, RegistryAgentList listing, Target target, DiscoveredAgent local)
     {
         var inProject = target.Scope == AgentScope.Project;
-        if (inProject && target.ProjectId is null || !UnsyncedAgentCopy.Possible(listing, local.Name!, inProject))
+        if (inProject && target.ProjectId is null || HashOrNull(local.Path) is not { } hash)
             return null;
-        if (HashOrNull(local.Path) is not { } hash ||
-            UnsyncedAgentCopy.Recognise(listing, local.Name!, inProject ? target.ProjectId : null, hash) is not { Removal: var removal, Recorded: var recorded })
+
+        var scope = inProject ? target.ProjectId : null;
+        RegistryRemovedAgent removal;
+        AgentLedgerEntry recorded;
+        if (book?.Of(AgentSyncQuestions.Unsynced(local.Name!, hash, inProject, target.ProjectId)) is { } answer)
+        {
+            // The registry recognised the copy by its content, or did not.
+            if (answer is not { State: RegistrySyncState.CopyOfRemoved, CopyOfVersion: { } of })
+                return null;
+            removal = new RegistryRemovedAgent(local.Name!, scope, answer.LastVersion ?? of, answer.RenamedTo);
+            recorded = new AgentLedgerEntry(hash, of, removal.Name, removal.ProjectId);
+        }
+        else if (!UnsyncedAgentCopy.Possible(listing, local.Name!, inProject) ||
+                 UnsyncedAgentCopy.Recognise(listing, local.Name!, scope, hash) is not { Removal: var found, Recorded: var synced })
         {
             return null;
+        }
+        else
+        {
+            (removal, recorded) = (found, synced);
         }
 
         return new RemovedCopy(local, recorded, removal, Edited: false, Unsynced: true) { Hash = hash };
@@ -728,16 +783,32 @@ internal sealed class AgentPullService : IAgentPullService
             {
                 var branch = _branches.Of(root);
                 foreach (var personal in targets.ToList())
-                    AddProjectTarget(personal, here, root, targets, registry, agents, branch);
+                    AddProjectTarget(personal, here, root, targets, branch);
             }
+        }
+
+        // One request for every copy here, from a registry that decides sync state (ADR 0007); null from an older one, whose
+        // states the CLI's own rules decide below, as before.
+        var book = await _answers.AskAsync(registry, session.AccessToken, targets.SelectMany(t => Questions(registry, t)), cancellationToken);
+        for (var i = 0; i < targets.Count; i++)
+        {
+            if (targets[i].Scope == AgentScope.Project)
+                targets[i] = targets[i] with { Held = Held(targets[i].Local, here!.ProjectId, registry, agents, book) };
         }
 
         // A copy with no sync record is matched by content only when the registry says its tombstones carry the hashes.
         return new Context(AgentPullRunFailure.None, null, registry, targets, agents, session.AccessToken, here, list)
         {
             MatchByContent = check.Supports(RegistryCapability.AgentTombstoneHashes) == CapabilitySupport.Listed,
+            Book = book,
         };
     }
+
+    // What the registry is asked about each copy in a target, so every lookup below finds its answer (AgentSyncQuestions).
+    private IEnumerable<SyncStateQuestion> Questions(Uri registry, Target target) =>
+        target.Local.SelectMany(l => HashOrNull(l.Path) is { } hash
+            ? AgentSyncQuestions.AllFor(_ledger.Get(registry, l.Path), l.Name!, hash, target.Scope == AgentScope.Project, target.ProjectId)
+            : []);
 
     // Which project the folder is in, and the checkout root its project agents live under: the repo top level of this
     // checkout (so a worktree is its own root), or the folder itself outside git. The same resolution project skills use.
@@ -763,7 +834,7 @@ internal sealed class AgentPullService : IAgentPullService
     // The folder's project agents in one harness. Discovery walks up to the nearest project config, which may be above the
     // checkout (a fresh clone has none of its own yet), so only agents found under this root count. A root whose project
     // agents folder is the personal one (the home folder) is not a project.
-    private void AddProjectTarget(Target personal, Here here, string root, List<Target> targets, Uri registry, IReadOnlyList<RegistryAgent> agents, CheckoutBranch branch)
+    private static void AddProjectTarget(Target personal, Here here, string root, List<Target> targets, CheckoutBranch branch)
     {
         var directory = personal.Capability.ProjectAgentsDirectory(root);
         if (SamePath(directory, personal.AgentsDirectory))
@@ -775,18 +846,23 @@ internal sealed class AgentPullService : IAgentPullService
         targets.Add(personal with
         {
             AgentsDirectory = directory, Scope = AgentScope.Project, ProjectId = here.ProjectId, ProjectName = here.Name, Local = local, Branch = branch,
-            Held = Held(local, here.ProjectId, registry, agents),
         });
     }
 
     // The other projects' agents that copies among `local`, in a folder of project `folderProject`, still belong to: those
     // pulled while the folder was linked elsewhere and left alone since (LinkedAgentCopy). Reads only copies whose record
     // names another project.
-    private List<RegistryAgent> Held(IReadOnlyList<DiscoveredAgent> local, Guid? folderProject, Uri registry, IReadOnlyList<RegistryAgent> agents) =>
+    // The registry says which, when it decides sync state (its answer's left-behind fate).
+    private List<RegistryAgent> Held(IReadOnlyList<DiscoveredAgent> local, Guid? folderProject, Uri registry, IReadOnlyList<RegistryAgent> agents, SyncStateBook? book) =>
         local
             .Select(l => (Copy: l, Recorded: _ledger.Get(registry, l.Path)))
             .Where(c => LinkedAgentCopy.NamesOtherProject(c.Recorded, folderProject))
-            .Select(c => LinkedAgentCopy.StillOf(c.Recorded, HashOrNull(c.Copy.Path), folderProject, agents))
+            .Select(c => book is not null && HashOrNull(c.Copy.Path) is { } hash &&
+                         book.Of(AgentSyncQuestions.Recorded(c.Recorded!, hash, inProject: true, folderProject)) is { } answer
+                ? answer is { LeftBehind: LeftBehindFate.StillLinked, Current: { } owner }
+                    ? agents.FirstOrDefault(a => a.ProjectId == owner.ProjectId && string.Equals(a.Name, owner.Name, StringComparison.Ordinal))
+                    : null
+                : LinkedAgentCopy.StillOf(c.Recorded, HashOrNull(c.Copy.Path), folderProject, agents))
             .OfType<RegistryAgent>()
             .Distinct()
             .ToList();
@@ -829,6 +905,9 @@ internal sealed class AgentPullService : IAgentPullService
         AgentPullRunFailure Failure, string? Detail, Uri? Registry, IReadOnlyList<Target> Targets, IReadOnlyList<RegistryAgent> Agents, string? AccessToken,
         Here? Here = null, RegistryAgentList? Listing = null)
     {
+        /// <summary>The registry's answers about this machine's copies; <c>null</c> from a registry without <c>sync-state</c>.</summary>
+        public SyncStateBook? Book { get; init; }
+
         /// <summary>The registry lists <c>agent-tombstone-hashes</c>, so a copy with no sync record can be recognised (<see cref="UnsyncedAgentCopy"/>).</summary>
         public bool MatchByContent { get; init; }
 

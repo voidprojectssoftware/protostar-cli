@@ -98,6 +98,7 @@ internal static class RegistryCapability
     public const string SkillVersions = "skill-versions";
     public const string AgentVersions = "agent-versions";
     public const string ClusterConfigurations = "cluster-configurations";
+    public const string SyncState = "sync-state";
 
     /// <summary>A rename can set the item's own <c>name:</c> line in the same step (registry#181).</summary>
     public const string RenameRewritesName = "rename-rewrites-name";

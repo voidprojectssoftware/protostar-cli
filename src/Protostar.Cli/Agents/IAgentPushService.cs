@@ -33,6 +33,15 @@ internal interface IAgentPushService
     /// </remarks>
     Task<AgentPushRunResult> PushAsync(AgentPushRequest request, CancellationToken cancellationToken);
 
+    /// <summary>What the registry is asked about this machine's agents, so a whole sync asks once: one question per copy.</summary>
+    /// <remarks>
+    /// Discovers and hashes the agents <paramref name="request"/> names, as <see cref="PushAsync"/> would, and resolves each
+    /// project folder once. Sync passes the result to <see cref="ISyncStateAnswers.AskAsync"/> with the skills' before
+    /// pushing or pulling either; the push and the pull then find their answers there. Empty for a fake that has none.
+    /// </remarks>
+    Task<IReadOnlyList<SyncStateQuestion>> SyncStateQuestionsAsync(AgentPushRequest request, string accessToken, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<SyncStateQuestion>>([]);
+
     /// <summary>The agents the push would upload: those whose bytes differ from their ledger record. Local only: no network.</summary>
     /// <remarks>
     /// What the capture hook asks at <c>SessionEnd</c> before starting a background push, so a session that changed no agent

@@ -110,6 +110,10 @@ internal sealed class SetupService : ISetupService
                 }, search is { Error: null, Found.Count: 0 } ? SetupSkip.NoCheckouts : SetupSkip.None) { Checkouts = search });
         }
 
+        // One sync-state request for both steps and every checkout, as in sync.
+        if (whyNoSync == SetupSkip.None)
+            await _sync.PrimeAsync(scope, cancellationToken);
+
         interaction.StepStarted(SetupStep.Skills);
         // The found checkouts go with the steps, so a decision in one can say where to settle it.
         Finish(whyNoSync == SetupSkip.None

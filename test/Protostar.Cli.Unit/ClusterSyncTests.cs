@@ -38,6 +38,7 @@ public sealed class ClusterSyncTests : IDisposable
     private readonly Store _store = new();
     private readonly SignedIn _signIn = new();
     private readonly FakeConfigurations _configurations = new();
+    private ISyncStateAnswers _answers = NoSyncState.Instance;
 
     public ClusterSyncTests()
     {
@@ -520,6 +521,30 @@ public sealed class ClusterSyncTests : IDisposable
         Assert.Single(_configurations.Applied);
     }
 
+    [Fact]
+    public async Task With_a_registry_that_decides_sync_state_each_sync_asks_it_once_for_skills_and_agents_together()
+    {
+        var registry = new FakeSyncStateApi
+        {
+            Answer = q => q.BaseVersion == 0 ? new SyncStateAnswer(RegistrySyncState.NotInRegistry, null) : new SyncStateAnswer(RegistrySyncState.UpToDate, false),
+        };
+        _answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+        WriteSkill("mine", "x");
+        WriteAgent("bot", "x");
+
+        var first = await Sync();
+        var afterFirst = registry.Requests.Count;
+        var second = await Sync();
+
+        Assert.True(first.Succeeded);
+        Assert.True(second.Succeeded);
+        Assert.Equal((1, 2), (afterFirst, registry.Requests.Count));
+        Assert.Equal([(SyncItemKind.Skill, "mine"), (SyncItemKind.Agent, "bot")], registry.Requests[0].Select(q => (q.Kind, q.Name)).Order().ToArray());
+        Assert.Equal(
+            [(SyncItemKind.Skill, "brew"), (SyncItemKind.Skill, "secret"), (SyncItemKind.Agent, "other"), (SyncItemKind.Agent, "reviewer")],
+            registry.Requests[1].Select(q => (q.Kind, q.Name)).Order().ToArray());
+    }
+
     // ── this machine ──────────────────────────────────────────────────────────────
 
     private ClusterChoice Choice() => new(
@@ -530,16 +555,16 @@ public sealed class ClusterSyncTests : IDisposable
     private static RegistryCapabilities Capabilities => new(new MetaOnlyRegistry());
 
     private SkillPushService SkillPush() => new(
-        new SkillService(Catalog), new Tokens(), _skills, Capabilities, _skillLedger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration());
+        new SkillService(Catalog), new Tokens(), _skills, Capabilities, _skillLedger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), _answers);
 
-    private AgentPushService AgentPush() => new(Catalog, new Tokens(), _agents, Capabilities, _agentLedger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration());
+    private AgentPushService AgentPush() => new(Catalog, new Tokens(), _agents, Capabilities, _agentLedger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), _answers);
 
     private async Task<SyncResult> Sync(string? name = null, string? project = null, bool all = false, Func<PullPlan, PullAnswer>? ask = null)
     {
         var steps = new SyncSteps(
-            SkillPush(), new SkillPullService(Catalog, new Tokens(), _skills, Capabilities, _skillLedger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches()),
-            AgentPush(), new AgentPullService(Catalog, new Tokens(), _agents, Capabilities, _agentLedger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches()),
-            new NoMemory(), _configurations);
+            SkillPush(), new SkillPullService(Catalog, new Tokens(), _skills, Capabilities, _skillLedger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), _answers),
+            AgentPush(), new AgentPullService(Catalog, new Tokens(), _agents, Capabilities, _agentLedger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), _answers),
+            new NoMemory(), _configurations, new Tokens(), _answers);
         return await new SyncService(_signIn, steps, Catalog, Choice()).RunAsync(
             new SyncScope(RegistryUrl, Home, project) { Pick = new ClusterPick(name, all) }, _ => { }, CancellationToken.None, confirmConfiguration: ask);
     }

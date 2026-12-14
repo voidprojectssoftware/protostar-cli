@@ -100,9 +100,12 @@ The rules:
   failed export is dropped, never retried and never printed. `scripts/check-hook-cost.mjs` holds the budget in ADR 0006
   (CI job `hook cost (ubuntu-latest)`).
 - **A hook's failure is in its trace, not its exit code.** `capture` and the pushes it starts exit 0 whatever happened.
-  They record their outcome with `CaptureRecords.AppendFromHook`, which marks the root span Error with `error.type`
-  when a backup failed; a new hook mode does the same, and its detached child writes nothing to standard output (cli#296).
-- **Checks** (they land with stories 11.6 to 11.12): `TelemetryArchitectureTests`, the hook cost check, and the
+  Each hook mode runs in a method marked `[HookMode("--option")]`, records its outcome only with
+  `CaptureRecords.AppendFromHook` (which marks the root span Error with `error.type` when a backup failed), and writes
+  nothing to standard output but `capture`'s one transcript line (cli#296). `HookModeArchitectureTests` checks every
+  method a hook mode can reach, and fails on a `--hook`, `--from-hook` or hidden `--session` option with no `[HookMode]`
+  method, so a new hook mode is declared or the build is red (cli#304).
+- **Checks** (they land with stories 11.6 to 11.12): `TelemetryArchitectureTests`, `HookModeArchitectureTests`, the hook cost check, and the
   end-to-end test (`test/Protostar.Cli.EndToEnd`, CI job `e2e (ubuntu-latest)`), whose canary scenario fails when any
   exported attribute or log holds content or a token. Run it after any change to telemetry, `RegistryApi` or
   `BackgroundPush`.

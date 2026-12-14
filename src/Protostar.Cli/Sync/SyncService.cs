@@ -133,6 +133,7 @@ internal sealed class SyncService : ISyncService
             return new SyncResult(registry, SyncStop.NoCluster, null, []) { ClusterProblem = cluster.Problem };
 
         scope = scope with { PullOnly = pullOnly, Cluster = cluster.Filter };
+        await _steps.PrimeAsync(scope, cancellationToken);
         var steps = new List<SetupStepResult>();
         foreach (var (step, run) in new (SetupStep, Func<SyncScope, CancellationToken, Task<SetupStepResult>>)[]
         {
