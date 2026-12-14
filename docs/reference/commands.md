@@ -184,7 +184,7 @@ never applies a configuration, and the capture hooks never do.
   named once as taken out: what it wrote here stays, and nothing more is applied.
 - With a read-only access token the configuration is still applied: applying only reads the registry.
 
-`setup` does the same on a machine that keeps to a cluster, and its `--yes` also answers this question.
+`setup` does the same on a machine that keeps to a cluster, just before it backs up this machine's setup (so the backup holds what was applied), and its `--yes` also answers this question. With `sync --json` nothing is previewed or asked: `--yes` applies, and without it nothing is written and the summary's `decisions` say so.
 
 | Argument or option | Description |
 |---|---|
