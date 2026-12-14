@@ -34,10 +34,8 @@ public sealed class ResourceIdOptionTests
     }
 
     [Fact]
-    public void A_session_is_named_by_its_id_or_its_registry_id_and_a_snapshot_by_its_machine_or_its_id()
+    public void A_snapshot_is_named_by_its_machine_or_its_id()
     {
-        Assert.True(new SessionsShowCommand.Settings { RegistryId = Id }.Validate().Successful);
-        Assert.False(new SessionsDeleteCommand.Settings { Id = "7d3c", RegistryId = Id }.Validate().Successful);
         Assert.True(new ConfigShowCommand.Settings { Id = Id }.Validate().Successful);
         Assert.False(new ConfigDeleteCommand.Settings { Id = Id, Machine = "laptop" }.Validate().Successful);
         Assert.Equal(Id, new ConfigShowCommand.Settings { Id = Id }.Snapshot);

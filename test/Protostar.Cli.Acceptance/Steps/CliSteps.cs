@@ -201,11 +201,11 @@ public sealed partial class CliSteps : IDisposable
     }
 
     // The --json contract (docs/reference/json-output.md): data alone on stdout, at most one error object on stderr.
-    [Then("standard output is a JSON array whose records have ids {string}")]
-    public void ThenStandardOutputIsAJsonArrayWithIds(string ids)
+    [Then("standard output is a JSON array whose records have keys {string}")]
+    public void ThenStandardOutputIsAJsonArrayWithKeys(string keys)
     {
         var records = JsonNode.Parse(Result.StandardOutput)!.AsArray();
-        Assert.Equal(ids.Split(',', StringSplitOptions.RemoveEmptyEntries), records.Select(r => r!["id"]!.GetValue<string>()));
+        Assert.Equal(keys.Split(',', StringSplitOptions.RemoveEmptyEntries), records.Select(r => r!["key"]!.GetValue<string>()));
         Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
     }
 

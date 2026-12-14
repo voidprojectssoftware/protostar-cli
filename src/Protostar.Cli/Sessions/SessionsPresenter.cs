@@ -296,7 +296,7 @@ internal static class SessionsPresenter
                 .Column("Prompts", drop: 2, right: true)
                 .Column("Size", drop: 3, right: true)
                 .Column("Backup")
-                .Column("Id");
+                .Column("Key");
             foreach (var row in result.Sessions)
             {
                 var s = row.Session;

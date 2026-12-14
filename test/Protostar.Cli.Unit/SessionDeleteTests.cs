@@ -123,9 +123,6 @@ public sealed class SessionDeleteTests : IDisposable
                 SessionOpenOutcome.Found, SessionSyncFailure.None, null, new Uri(Registry),
                 new OpenedSession(new Uri(Registry), "tok", new TranscriptDetail(found(), []), Harness), []));
 
-        public Task<SessionOpenResult> OpenByIdAsync(string? registry, Guid id, CancellationToken cancellationToken) =>
-            OpenAsync(registry, null, id.ToString(), cancellationToken);
-
         public IAsyncEnumerable<ShownEntry> ReadAsync(OpenedSession session, bool full, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

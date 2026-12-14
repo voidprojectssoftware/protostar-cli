@@ -92,8 +92,8 @@ internal static class SessionDeletePresenter
             $"Deleted the session [{Theme.Accent}]{Markup.Escape(session.Key)}[/] and {SessionsPresenter.Count(result.Target.Subagents.Count, "subagent transcript")} " +
             $"from [{Theme.Muted}]{Markup.Escape(Authority(result.Target))}[/].");
         AnsiConsole.MarkupLine(result.Target.Local.Count > 0
-            ? "The transcript on this machine is untouched. No machine backs the session up again: the registry keeps only its id."
-            : "No machine backs the session up again: the registry keeps only its id.");
+            ? "The transcript on this machine is untouched. No machine backs the session up again: the registry keeps only its key."
+            : "No machine backs the session up again: the registry keeps only its key.");
         return 0;
     }
 

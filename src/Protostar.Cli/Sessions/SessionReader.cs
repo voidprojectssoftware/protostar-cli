@@ -8,19 +8,17 @@ namespace Protostar.Cli.Sessions;
 /// <summary>Finds a backed-up session by id or id prefix and reads it back as a conversation, for <c>protostar sessions show</c>.</summary>
 internal interface ISessionReader
 {
-    /// <summary>Finds the transcript <paramref name="id"/> names: a whole key, or the start of one session's key.</summary>
+    /// <summary>Finds the transcript <paramref name="id"/> names: the id the registry gave it, a whole key, or the start of one session's key.</summary>
     /// <param name="harnessId">Only this harness; <c>null</c> for every harness that keeps sessions.</param>
     /// <remarks>
-    /// A whole key is found directly, subagent keys included. Anything else is matched, ignoring case, against the
+    /// A whole GUID is first tried as the registry's id for a transcript (registry ADR 0009), on a registry that lists
+    /// <c>transcript-ids</c>; one that is no transcript's id is then a key, since a Claude Code key is a GUID too. A whole
+    /// key is found directly, subagent keys included. Anything else is matched, ignoring case, against the
     /// start of the session keys in the registry; one match is opened, several are refused with the candidates.
     /// A registry that does not list <c>redacted-read</c> is refused before anything is asked, a registry too old to
     /// list capabilities included, since every read of the session is requested redacted and must come back so.
     /// </remarks>
     Task<SessionOpenResult> OpenAsync(string? registry, string? harnessId, string id, CancellationToken cancellationToken);
-
-    /// <summary>Finds the transcript with the id the registry gave it (<c>--id</c>, registry ADR 0009), subagents included.</summary>
-    /// <remarks>Needs <c>transcript-ids</c>; refuses a registry that does not list <c>redacted-read</c>, as <see cref="OpenAsync"/> does.</remarks>
-    Task<SessionOpenResult> OpenByIdAsync(string? registry, Guid id, CancellationToken cancellationToken);
 
     /// <summary>The session's conversation, in order, read from the registry as it downloads.</summary>
     /// <param name="full">
@@ -131,44 +129,6 @@ internal sealed class SessionReader : ISessionReader
     }
 
     /// <inheritdoc />
-    public async Task<SessionOpenResult> OpenByIdAsync(string? registryOption, Guid id, CancellationToken cancellationToken)
-    {
-        Uri registry;
-        try
-        {
-            registry = RegistryEndpoint.Resolve(registryOption);
-        }
-        catch (FormatException ex)
-        {
-            return SessionOpenResult.Fail(SessionSyncFailure.InvalidRegistry, ex.Message);
-        }
-
-        var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
-        if (lookup is not { State: SessionState.Current, Session: { } stored })
-            return SessionOpenResult.Fail(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry);
-
-        var check = await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Sessions, RegistryCapability.TranscriptIds);
-        if (check.Ok)
-            check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.RedactedRead);
-        if (!check.Ok)
-            return SessionOpenResult.Fail(SessionSyncService.CheckFailure(check), check.Detail, registry);
-
-        var got = await _api.GetByIdAsync(registry, stored.AccessToken, id, cancellationToken);
-        if (!got.Ok)
-        {
-            return got.TranscriptUnknown
-                ? new SessionOpenResult(SessionOpenOutcome.NotFound, SessionSyncFailure.None, null, registry, null, [])
-                : SessionOpenResult.Fail(SessionSyncFailure.RegistryUnreachable, got.Error, registry);
-        }
-
-        // Only a harness this machine knows can read the lines back.
-        var harness = _catalog.All.FirstOrDefault(h => h is ISessionCapability && h.Id == got.Value!.Transcript.Harness);
-        return harness is null
-            ? SessionOpenResult.Fail(SessionSyncFailure.UnknownHarness, got.Value!.Transcript.Harness, registry)
-            : Found(registry, stored.AccessToken, harness, got.Value!);
-    }
-
-    /// <inheritdoc />
     public async Task<SessionOpenResult> OpenAsync(string? registryOption, string? harnessId, string id, CancellationToken cancellationToken)
     {
         Uri registry;
@@ -198,6 +158,17 @@ internal sealed class SessionReader : ISessionReader
             check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.RedactedRead);
         if (!check.Ok)
             return SessionOpenResult.Fail(SessionSyncService.CheckFailure(check), check.Detail, registry);
+
+        // The registry's id wins over a key that is the same GUID: it is what every record gives as `id`. A GUID that is no
+        // transcript's id goes on as a key.
+        if (Guid.TryParse(id, out var registryId) && check.Supports(RegistryCapability.TranscriptIds) == CapabilitySupport.Listed)
+        {
+            var got = await _api.GetByIdAsync(registry, token, registryId, cancellationToken);
+            if (got.Ok && harnesses.FirstOrDefault(h => h.Id == got.Value!.Transcript.Harness) is { } harness)
+                return Found(registry, token, harness, got.Value!);
+            if (!got.Ok && !got.TranscriptUnknown)
+                return SessionOpenResult.Fail(SessionSyncFailure.RegistryUnreachable, got.Error, registry);
+        }
 
         // One request when the registry can look a prefix up itself; a whole subagent key is no session's prefix, so
         // nothing found that way still tries the id as a whole key. So does a prefix the registry refuses (400): no

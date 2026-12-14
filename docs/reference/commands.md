@@ -1608,7 +1608,7 @@ Verified 5 transcripts against the registry: 5 confirmed, 0 missing, 0 short.
 List the sessions the registry holds from every machine, newest activity first,
 plus this machine's sessions that are not fully backed up yet. Each row shows when
 it was last active, its title, project, machine, harness, number of prompts, size,
-backup state and a short id.
+backup state and the start of its key.
 
 ```console
 $ protostar sessions list --project nomatch
@@ -2069,8 +2069,8 @@ skipped projects do not fail the pull.
 ### `protostar sessions show`
 
 Read a backed-up session as a conversation, from any machine you are signed in on.
-Give its id from `protostar sessions list`, or enough of the start of it to name
-one session (case does not matter); a subagent's full id works too. Prompts and
+Give its id or its key from `protostar sessions list`, or enough of the start of the
+key to name one session (case does not matter); a subagent's id or whole key works too. Prompts and
 replies are shown in order. Each tool call is one line (the tool and what it acted
 on), and so is each subagent, through the call that started it:
 
@@ -2078,7 +2078,7 @@ on), and so is each subagent, through the call that started it:
 $ protostar sessions show 7d3c9a52
 List files and summarise README
 github.com/example/demo-app · vm-dev-01 · claude-code · 2026-11-19 04:00 to 2026-11-19 04:01
-7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d
+id 92ce5737-9b3f-4180-9bbb-09e6c3759562 · key 7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d
 Skills used
   code-review                   2 uses  v3?
   user-stories                   1 use  v1?  not installed here
@@ -2203,11 +2203,16 @@ is matched by reading the session list a page at a time.
 | `--full` | Also show each tool call in full: its input and result (an edit or write as the lines it changed), and subagents' conversations where they ran. |
 | `--harness-home <DIR>` | Look for this machine's skills under this harness config root instead of the default (`~/.claude`). |
 | `--json` | Print a session record, then one JSON record per message (JSON Lines), instead of the conversation. See [JSON output](json-output.md#sessions-show). |
-| `--registry-id <ID>` | The id the registry gave the session (registry ADR 0009) instead of its id: `registryId` in `sessions list --json`, and after the key in the header here. It stays the same when the session is backed up from another machine or its folder is linked to another project. Needs a registry that lists `transcript-ids`. `sessions delete` takes it too, and as a whole id it is enough for `--yes`. |
 
-A session's id in protostar is its harness's key, as it always was; the registry's
-own id is named `registryId` (as the registry's MCP session tools name it) so the
-two are never mistaken for each other.
+`ID` is the session's id or its key ([Ids](json-output.md#ids)). The id is the one
+the registry gave the session (registry ADR 0009), `id` in `sessions list --json`
+and first in the header here; it stays the same when the session is backed up from
+another machine or its folder is linked to another project. The key is the
+harness's, `key` in the JSON. A Claude Code key is a UUID too, so a whole UUID is
+tried as the registry's id first and as a key when it is no session's id (on a
+registry that lists `transcript-ids`; an older one only knows keys). The start of a
+key still works. `sessions delete` takes the same, and a whole id is enough for
+`--yes`, as a whole key is.
 
 ## `protostar search <QUERY>`
 

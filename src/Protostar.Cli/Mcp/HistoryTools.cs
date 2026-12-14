@@ -71,7 +71,7 @@ internal sealed class HistoryTools
 
     [McpServerTool(Name = "search", Title = "Search history and memory", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Search the developer's backed-up sessions and memory, from every project and machine, by what they say. Returns hits best first: " +
-        "kind (session or memory), id (a session's id, for get_session), project, machineName, date and a snippet with each match between « and ». " +
+        "kind (session or memory), id (a session's key, for get_session), project, machineName, date and a snippet with each match between « and ». " +
         "With kind agent, searches the developer's custom agents (Claude Code subagent definitions) by what they do instead: each hit has name, " +
         "version, description and project, for get_agent. Secrets are redacted by the registry.")]
     public async Task<CallToolResult> SearchAsync(
@@ -100,7 +100,7 @@ internal sealed class HistoryTools
     }
 
     [McpServerTool(Name = "list_sessions", Title = "List sessions", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("List the developer's backed-up sessions from every machine, newest activity first: id (for get_session), title, firstPrompt, " +
+    [Description("List the developer's backed-up sessions from every machine, newest activity first: id (the registry's id for the session, for get_session), key (the harness's own key for it, which get_session also takes), title, firstPrompt, " +
         "project, machineName, gitBranch, startedAt, lastActivityAt, message counts and subagentCount.")]
     public async Task<CallToolResult> ListSessionsAsync(
         [Description("Only sessions in this project: its name or id, or text in its name.")] string? project = null,
@@ -138,7 +138,7 @@ internal sealed class HistoryTools
         "inputs and results, and each subagent's conversation nested where it ran). Each message has an index. A long session comes in pages: " +
         "when nextOffset is present, call again with offset set to it. A field longer than 4,000 characters is cut, and its message has truncated: true.")]
     public async Task<CallToolResult> GetSessionAsync(
-        [Description("The session's id, or enough of its start to name one session. A subagent's full id works too.")] string id,
+        [Description("The session's id, its key, or enough of its key's start to name one session; an id wins over a key that is the same. A subagent's id or whole key works too.")] string id,
         [Description("Also tool inputs and results, and subagents' conversations. Defaults to false.")] bool full = false,
         [Description("The index of the first message to return, from a previous page's nextOffset. Defaults to 0.")] int offset = 0,
         CancellationToken cancellationToken = default)
@@ -178,7 +178,7 @@ internal sealed class HistoryTools
         "repeated with the same skills: name, uses, firstUsedAt, lastUsedAt, and the registry skill it matched (skillId) with the version " +
         "inferred from when versions were pushed (version, versionInferred). deleted: true for a skill since deleted from the registry.")]
     public async Task<CallToolResult> GetSessionSkillsAsync(
-        [Description("The session's id, or enough of its start to name one session.")] string id,
+        [Description("The session's id, its key, or enough of its key's start to name one session; an id wins over a key that is the same.")] string id,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(id))
@@ -203,7 +203,7 @@ internal sealed class HistoryTools
         "version inferred from when versions were pushed (version, versionInferred). deleted: true for an agent since deleted from the registry. " +
         "Built-in and plugin agent types are never listed.")]
     public async Task<CallToolResult> GetSessionAgentsAsync(
-        [Description("The session's id, or enough of its start to name one session.")] string id,
+        [Description("The session's id, its key, or enough of its key's start to name one session; an id wins over a key that is the same.")] string id,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(id))

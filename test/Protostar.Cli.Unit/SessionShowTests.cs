@@ -148,29 +148,30 @@ public sealed class SessionReaderTests
     private static RegistryMeta WithoutPrefixLookup => new() { ApiMajors = [1], Capabilities = [RegistryCapability.Sessions, RegistryCapability.RedactedRead] };
 
     [Fact]
-    public async Task A_registry_id_opens_the_session_it_names()
+    public async Task A_registry_id_opens_its_session_and_wins_over_a_key_that_is_the_same()
     {
         _meta.Meta = new() { ApiMajors = [1], Capabilities = [RegistryCapability.Sessions, RegistryCapability.RedactedRead, RegistryCapability.TranscriptIds] };
-        var registryId = Guid.NewGuid();
-        _api.Add(Session(SessionId) with { Id = registryId }, Conversation);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        _api.Add(Session(SessionId) with { Id = first }, Conversation);
+        // Another session whose harness key happens to be the first session's registry id.
+        _api.Add(Session(first.ToString()) with { Id = second }, Conversation);
 
-        var opened = await Sut().OpenByIdAsync(Registry, registryId, CancellationToken.None);
-
-        Assert.Equal(SessionOpenOutcome.Found, opened.Outcome);
-        Assert.Equal((SessionId, registryId), (opened.Session!.Detail.Transcript.Key, opened.Session.Detail.Transcript.Id));
-        Assert.Equal(SessionOpenOutcome.NotFound, (await Sut().OpenByIdAsync(Registry, Guid.NewGuid(), CancellationToken.None)).Outcome);
+        Assert.Equal(SessionId, (await Sut().OpenAsync(Registry, null, first.ToString(), CancellationToken.None)).Session!.Detail.Transcript.Key);
+        Assert.Equal(first.ToString(), (await Sut().OpenAsync(Registry, null, second.ToString(), CancellationToken.None)).Session!.Detail.Transcript.Key);
+        Assert.Equal(first, (await Sut().OpenAsync(Registry, null, SessionId, CancellationToken.None)).Session!.Detail.Transcript.Id);
     }
 
     [Fact]
-    public async Task A_registry_id_is_refused_by_name_on_a_registry_without_transcript_ids()
+    public async Task A_whole_key_is_a_key_on_a_registry_without_transcript_ids()
     {
         _meta.Meta = WithoutPrefixLookup;
         _api.Add(Session(SessionId), Conversation);
 
-        var opened = await Sut().OpenByIdAsync(Registry, Guid.NewGuid(), CancellationToken.None);
+        var opened = await Sut().OpenAsync(Registry, null, SessionId, CancellationToken.None);
 
-        Assert.Equal(0, _api.Gets);
-        Assert.Contains("naming sessions by id", opened.Detail);
+        Assert.Equal(SessionOpenOutcome.Found, opened.Outcome);
+        Assert.Equal(0, _api.ByIdGets);
     }
 
     [Fact]
@@ -585,9 +586,11 @@ public sealed class SessionReaderTests
         public Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public int ByIdGets { get; private set; }
+
         public Task<ApiResult<TranscriptDetail>> GetByIdAsync(Uri registry, string accessToken, Guid id, CancellationToken cancellationToken)
         {
-            Gets++;
+            ByIdGets++;
             var transcript = _sessions.FirstOrDefault(s => s.Id == id);
             return Task.FromResult(transcript is null
                 ? ApiResult<TranscriptDetail>.UnknownTranscript("No transcript with that id.")

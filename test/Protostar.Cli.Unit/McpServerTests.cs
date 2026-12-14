@@ -74,7 +74,7 @@ public sealed class McpServerTests
         var messages = Body(result)["messages"]!.AsArray();
         Assert.Equal(["prompt", "reply"], messages.Select(m => m!["type"]!.GetValue<string>()));
         Assert.Equal([0, 1], messages.Select(m => m!["index"]!.GetValue<int>()));
-        Assert.Equal(SessionId, Body(result)["session"]!["id"]!.GetValue<string>());
+        Assert.Equal(SessionId, Body(result)["session"]!["key"]!.GetValue<string>());
     }
 
     [Fact]
@@ -300,7 +300,7 @@ public sealed class McpServerTests
 
         Assert.NotEqual(true, result.IsError);
         Assert.Contains(_registry.Asked, u => u.AbsolutePath == $"/v1/transcripts/claude-code/{SessionId}/skills");
-        Assert.Equal(SessionId, Body(result)["session"]!["id"]!.GetValue<string>());
+        Assert.Equal(SessionId, Body(result)["session"]!["key"]!.GetValue<string>());
         var skills = Body(result)["skills"]!.AsArray();
         Assert.Equal(["aspire", "plugin:review"], skills.Select(s => s!["name"]!.GetValue<string>()));
         Assert.Equal(3, skills[0]!["version"]!.GetValue<int>());
@@ -328,7 +328,7 @@ public sealed class McpServerTests
 
         Assert.NotEqual(true, result.IsError);
         Assert.Contains(_registry.Asked, u => u.AbsolutePath == $"/v1/transcripts/claude-code/{SessionId}/agents");
-        Assert.Equal(SessionId, Body(result)["session"]!["id"]!.GetValue<string>());
+        Assert.Equal(SessionId, Body(result)["session"]!["key"]!.GetValue<string>());
         var agents = Body(result)["agents"]!.AsArray();
         Assert.Equal(["migrator", "tester"], agents.Select(a => a!["name"]!.GetValue<string>()));
         Assert.Equal("ef-migrator", agents[0]!["currentName"]!.GetValue<string>());

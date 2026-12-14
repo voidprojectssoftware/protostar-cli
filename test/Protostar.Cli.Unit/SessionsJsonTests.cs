@@ -25,14 +25,15 @@ public sealed class SessionsJsonTests
     }
 
     [Fact]
-    public void A_status_record_names_the_transcript_by_its_key_and_its_session_by_parent_id()
+    public void A_status_record_names_the_transcript_by_its_key_and_its_session_by_parent_key()
     {
         var status = new TranscriptStatus(Subagent, 300, 100, 200, false, null, DateTimeOffset.Parse("2026-11-19T10:00:00Z"));
 
         var record = SessionsJson.StatusRecord(status).AsObject();
 
-        Assert.Equal($"{SessionId}.agent-a1", (string?)record["id"]);
-        Assert.Equal(SessionId, (string?)record["parentId"]);
+        Assert.Equal($"{SessionId}.agent-a1", (string?)record["key"]);
+        Assert.Equal(SessionId, (string?)record["parentKey"]);
+        Assert.False(record.ContainsKey("id"));
         Assert.Equal("subagent", (string?)record["kind"]);
         Assert.Equal("newContent", (string?)record["state"]);
         Assert.Equal(200, (long?)record["bytesPending"]);
@@ -55,27 +56,28 @@ public sealed class SessionsJsonTests
     }
 
     [Fact]
-    public void A_list_record_puts_the_id_first_and_keeps_the_registry_fields()
+    public void A_list_record_from_a_registry_without_ids_names_the_session_by_its_key()
     {
         var row = new ListedSession(new RemoteTranscript { Harness = "claude-code", Key = SessionId, Kind = "session", Title = "t" }, null);
 
         var record = SessionsJson.ListRecord(row).AsObject();
 
-        Assert.Equal("id", record.First().Key);
-        Assert.Equal(SessionId, (string?)record["id"]);
+        // A registry too old to give the id: the key alone names it.
+        Assert.False(record.ContainsKey("id"));
         Assert.Equal(SessionId, (string?)record["key"]);
         Assert.False(record.ContainsKey("pending"));
     }
 
     [Fact]
-    public void A_list_record_keeps_the_key_as_its_id_and_gives_the_registry_id_as_registryId()
+    public void A_list_record_gives_the_registry_id_first_as_id_and_the_harness_key_as_key()
     {
         var registryId = Guid.NewGuid();
         var row = new ListedSession(new RemoteTranscript { Id = registryId, Harness = "claude-code", Key = SessionId, Kind = "session" }, null);
 
         var record = SessionsJson.ListRecord(row).AsObject();
 
-        Assert.Equal(("id", SessionId), (record.First().Key, (string?)record["id"]));
-        Assert.Equal(registryId, record["registryId"]!.GetValue<Guid>());
+        Assert.Equal(("id", registryId), (record.First().Key, record["id"]!.GetValue<Guid>()));
+        Assert.Equal(SessionId, (string?)record["key"]);
+        Assert.False(record.ContainsKey("registryId"));
     }
 }

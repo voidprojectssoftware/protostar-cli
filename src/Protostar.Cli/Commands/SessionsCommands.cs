@@ -205,13 +205,9 @@ internal sealed class SessionsDeleteCommand : AsyncCommand<SessionsDeleteCommand
 
     public sealed class Settings : SessionsSettings
     {
-        [CommandArgument(0, "[ID]")]
-        [Description("The session's id from `protostar sessions list`, or enough of its start to name one session. With --yes, the whole id. Not given with --registry-id.")]
+        [CommandArgument(0, "<ID>")]
+        [Description("The session's id or its key, as `protostar sessions list` shows them, or enough of the key's start to name one session. A whole id that is the registry's id for a session wins over a key that is the same. With --yes, a whole id or key.")]
         public string Id { get; init; } = "";
-
-        [CommandOption("--registry-id <ID>")]
-        [Description("The id the registry gave the session, as `sessions list --json` and `sessions show` print it (`registryId`), instead of ID. It stays the same when the session is backed up from another machine or its folder moves to another project.")]
-        public string? RegistryId { get; init; }
 
         [CommandOption("-H|--harness <ID>")]
         [Description("Only look in this harness's sessions.")]
@@ -226,23 +222,18 @@ internal sealed class SessionsDeleteCommand : AsyncCommand<SessionsDeleteCommand
         public bool Yes { get; init; }
 
         public override ValidationResult Validate() =>
-            RegistryId is not null
-                ? !Guid.TryParse(RegistryId, out _) ? ValidationResult.Error($"--registry-id needs a session's full registry id, such as {Guid.Empty}; `protostar sessions list --json` prints them.")
-                : !string.IsNullOrWhiteSpace(Id) ? ValidationResult.Error("--registry-id names the session on its own: give it without an ID.")
-                : ValidationResult.Success()
-            : string.IsNullOrWhiteSpace(Id) ? ValidationResult.Error("Give a session id, or its --registry-id. Run `protostar sessions list` to see them.") : ValidationResult.Success();
+            string.IsNullOrWhiteSpace(Id) ? ValidationResult.Error("Give a session id. Run `protostar sessions list` to see them.") : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var registryId = settings.RegistryId is { } given ? Guid.Parse(given) : (Guid?)null;
-        var id = registryId?.ToString() ?? settings.Id.Trim();
-        var found = await Waiting.ForAsync($"Looking for the session on {Waiting.Registry(settings.Registry)}",
-            () => _delete.FindAsync(settings.Registry, settings.Harness, settings.HarnessHome, id, cancellation, registryId));
+        var id = settings.Id.Trim();
+        var found = await Waiting.ForAsync($"Looking for the session on {Waiting.Registry(settings.Registry)}", () => _delete.FindAsync(settings.Registry, settings.Harness, settings.HarnessHome, id, cancellation));
         if (SessionDeletePresenter.RenderFind(found, id, _catalog) is { } failed)
             return failed;
-        // A registry id is whole, as --yes asks, so it stands for the session's whole key.
-        if (SessionDeletePresenter.Confirm(found, registryId is null ? id : found.Session.Key, settings.Yes, Console.IsInputRedirected) is { } declined)
+        // The session's whole id is as whole as its key, which --yes asks for.
+        var named = found.Session.Id is { } registryId && Guid.TryParse(id, out var given) && given == registryId ? found.Session.Key : id;
+        if (SessionDeletePresenter.Confirm(found, named, settings.Yes, Console.IsInputRedirected) is { } declined)
             return declined;
         return SessionDeletePresenter.RenderDelete(await Waiting.ForAsync($"Deleting the session from {Waiting.Registry(settings.Registry)}", () => _delete.DeleteAsync(found, cancellation)));
     }
@@ -272,13 +263,9 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
         [Description("Override the harness config root whose skills count as installed here (testing or a non-default location).")]
         public string? HarnessHome { get; init; }
 
-        [CommandArgument(0, "[ID]")]
-        [Description("The session's id from `protostar sessions list`, or enough of its start to name one session. A subagent's full id works too. Not given with --registry-id.")]
+        [CommandArgument(0, "<ID>")]
+        [Description("The session's id or its key, as `protostar sessions list` shows them, or enough of the key's start to name one session. A whole id that is the registry's id for a session wins over a key that is the same. A subagent's id or whole key works too.")]
         public string Id { get; init; } = "";
-
-        [CommandOption("--registry-id <ID>")]
-        [Description("The id the registry gave the session, as `sessions list --json` and `sessions show` print it (`registryId`), instead of ID. It stays the same when the session is backed up from another machine or its folder moves to another project.")]
-        public string? RegistryId { get; init; }
 
         [CommandOption("-H|--harness <ID>")]
         [Description("Only look in this harness's sessions.")]
@@ -293,19 +280,14 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
-            RegistryId is not null
-                ? !Guid.TryParse(RegistryId, out _) ? ValidationResult.Error($"--registry-id needs a session's full registry id, such as {Guid.Empty}; `protostar sessions list --json` prints them.")
-                : !string.IsNullOrWhiteSpace(Id) ? ValidationResult.Error("--registry-id names the session on its own: give it without an ID.")
-                : ValidationResult.Success()
-            : string.IsNullOrWhiteSpace(Id) ? ValidationResult.Error("Give a session id, or its --registry-id. Run `protostar sessions list` to see them.") : ValidationResult.Success();
+            string.IsNullOrWhiteSpace(Id) ? ValidationResult.Error("Give a session id. Run `protostar sessions list` to see them.") : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var registryId = settings.RegistryId is { } given ? Guid.Parse(given) : (Guid?)null;
-        var id = registryId?.ToString() ?? settings.Id.Trim();
+        var id = settings.Id.Trim();
         var opened = await Waiting.ForAsync($"Looking for the session on {Waiting.Registry(settings.Registry)}",
-            () => registryId is { } byId ? _reader.OpenByIdAsync(settings.Registry, byId, cancellation) : _reader.OpenAsync(settings.Registry, settings.Harness, id, cancellation));
+            () => _reader.OpenAsync(settings.Registry, settings.Harness, id, cancellation));
         if (SessionShowPresenter.RenderOpen(opened, id, _catalog, settings.Json) is { } exit)
             return exit;
 
