@@ -1951,6 +1951,28 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task With_relations_answered_a_pull_dates_what_came_down_and_a_pull_with_nothing_new_keeps_the_date()
+    {
+        // cli#326: status reads PulledAt to say what came down; the relations path (registry#133) must set it as the old one did.
+        AnswersRelations(listed: true);
+        var here = Checkout("alpha");
+        Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
+        await Pull();
+        var first = _ledger.All(new Uri(Registry)).Single(e => !e.Deleted).PulledAt;
+
+        await Pull();
+        var again = _ledger.All(new Uri(Registry)).Single(e => !e.Deleted).PulledAt;
+        _registry.Change(project, "port.md", "port 5678", "laptop");
+        await Pull();
+        var updated = _ledger.All(new Uri(Registry)).Single(e => !e.Deleted).PulledAt;
+
+        Assert.NotNull(first);
+        Assert.Equal(first, again);
+        Assert.True(updated > first);
+    }
+
+    [Fact]
     public async Task A_relations_request_that_fails_leaves_the_decision_to_the_cli()
     {
         AnswersRelations(listed: true);
