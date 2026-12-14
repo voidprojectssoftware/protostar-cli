@@ -217,6 +217,7 @@ folder on this machine that was skipped. `type` tells them apart.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `file`, or `skippedFolder` for a folder that could not be matched to a project of its own. |
+| `id` | string (UUID) | The file's id in the registry, which never changes and which `memory show --id` takes. Absent for a file only on this machine, and from a registry without `memory-file-ids`. |
 | `projectId` | string (UUID) | The project. Absent when the registry has no such project yet or was not asked. |
 | `project` | string | The project's name, or its folder's name when the registry was not asked. |
 | `path` | string | The file's path in the project's memory folder, which `memory show` takes. |
@@ -291,7 +292,7 @@ machine's file as it is.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `projectId`, `project`, `path` | string | As in [`memory list`](#memory-list). |
+| `id`, `projectId`, `project`, `path` | string | As in [`memory list`](#memory-list). `id` is the file's own: when `--id` named an id absorbed into another file, this is that file's. |
 | `version` | integer | The version shown. |
 | `current` | boolean | Whether it is the file's current version. |
 | `machineId`, `machineName` | string | The machine that first sent this version. `machineName` is absent once it is no longer registered. |
