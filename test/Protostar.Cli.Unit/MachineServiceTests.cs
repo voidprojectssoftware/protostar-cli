@@ -219,5 +219,7 @@ public sealed class MachineServiceTests
         public Task<ApiResult<bool>> RecordPulledMemoryAsync(Uri registry, string accessToken, Guid machineId, Guid projectId, ProjectFacts facts, IReadOnlyList<PulledMemoryFile> files, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ApiResult<MemoryWriteAnswer>> WriteMemoryFileAsync(Uri registry, string accessToken, Guid machineId, Guid projectId, string path, byte[] content, int? baseVersion, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ApiResult<MemoryDeleteAnswer>> DeleteMemoryFileAsync(Uri registry, string accessToken, Guid projectId, string path, bool allVersions, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<ApiResult<MemoryMoveAnswer>> MoveMemoryFileAsync(Uri registry, string accessToken, Guid id, string project, string? path, bool merge, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

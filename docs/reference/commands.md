@@ -1921,7 +1921,8 @@ Move one memory file to the project it is about, keeping its id and every versio
 a note filed under the wrong project, such as one in a parent folder's memory that is
 about one product, or one that came along when a folder was
 [linked](#protostar-projects-link-project). Name the file by its id, as
-`memories list` shows it, and the project by its id or full name.
+`memories list` shows it, and the project by its name or id, as
+`protostar projects list` shows them.
 
 ```console
 $ protostar memories move 3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10 --to protostar
@@ -1948,7 +1949,7 @@ It needs a registry with the `memory-move` capability and a sign-in that can wri
 
 | Option | Description |
 |---|---|
-| `--to <ID\|NAME>` | The project to move it to. Required. |
+| `--to <NAME\|ID>` | The project to move it to: its name or id. Required. |
 | `--path <PATH>` | A new path in that project's memory folder. |
 | `--merge` | Merge into a file already at the path, instead of stopping. |
 
