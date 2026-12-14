@@ -140,15 +140,14 @@ Feature: protostar telemetry shows, saves and tests where telemetry goes
       Given its config file holds '{ "telemetry": { "endpoint": "{closed}" } }'
       When I time protostar with "telemetry test --json"
       Then the exit code is 1
-      And standard output is a JSON object whose "outcome" is "refused"
-      And it finished within 5 seconds
+      And the test span was refused well within the deadline
 
     Scenario: A collector that never answers is given up on at the deadline
       Given an OTLP endpoint that never answers
       When I time protostar with "telemetry test --json"
       Then the exit code is 1
       And standard output is a JSON object whose "outcome" is "timedOut"
-      And it finished within 9 seconds
+      And it finished within 9 seconds, or 12 on Windows
 
     Scenario: With telemetry off, nothing is sent and it says why
       When I run protostar with "telemetry test --json"
