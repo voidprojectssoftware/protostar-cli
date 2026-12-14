@@ -148,6 +148,9 @@ app.Configure(config =>
     // the closest real one, instead of either being silently dropped. See OptionGuard.
     config.SetInterceptor(new OptionGuard());
 
+    // A refused command line goes to standard error, as JSON with --json, and exits 2. See UsageErrors.
+    config.SetExceptionHandler((exception, _) => UsageErrors.Handle(exception, args));
+
     config.AddCommand<SetupCommand>(Named("setup"))
         .WithDescription("Set up this machine in one step: sign in, install hooks, push and pull skills, agents and memory, register the MCP server with Claude Code, and back up sessions. Safe to run again.");
     config.AddCommand<SyncCommand>(Named("sync"))
@@ -370,10 +373,7 @@ AnsiConsole.Profile.Width = CliTable.OutputWidth(
 
 // Spectre fails on an option before the first command, and on a lone `-` value, while parsing, before the interceptor could run.
 if ((OptionGuard.CheckRoot(args, commandNames) ?? OptionGuard.CheckLoneDash(args)) is { } misplaced)
-{
-    AnsiConsole.MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(misplaced)}");
-    return -1;
-}
+    return UsageErrors.Refuse(args, misplaced);
 
 // On a terminal the version comes with the mark. Anywhere else the framework prints the bare version, which scripts read.
 if (Theme.Decorated && args is ["--version" or "-v"])
