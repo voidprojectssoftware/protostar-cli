@@ -74,7 +74,10 @@ curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.ps1))) -Version 0.12.0
 ```
 
-A version with no release fails the download and installs nothing. Set
+A version with no release fails the download and installs nothing. Where protostar is
+already installed, `protostar update --version 0.12.0 --yes` moves it to that release,
+up or down, with the same checks as an update (see
+[`protostar update`](../reference/commands.md#protostar-update)). Set
 `PROTOSTAR_NO_UPDATE_CHECK=1` in the image too, so the pinned protostar does not tell
 each run that a newer one exists.
 

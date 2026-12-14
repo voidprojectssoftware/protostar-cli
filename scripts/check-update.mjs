@@ -41,17 +41,22 @@ const server = http.createServer(async (req, res) => {
     await sleep(mode.lookupDelay);
     if (mode.status !== 200) return res.writeHead(mode.status).end('{}');
     const edge = url.endsWith('/tags/edge');
-    const digest = mode.digest === undefined ? `sha256:${sha256(files[NEW])}` : mode.digest;
+    // A release by its tag, as `update --version` asks for one: only the two published here exist.
+    const pinned = /\/tags\/v([^/]+)$/.exec(url)?.[1];
+    if (pinned && !files[pinned]) return res.writeHead(404).end('{}');
+    const file = files[pinned ?? NEW];
+    const digest = mode.digest === undefined ? `sha256:${sha256(file)}` : mode.digest;
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({
-      tag_name: edge ? 'edge' : `v${mode.stable}`,
+      tag_name: edge ? 'edge' : `v${pinned ?? mode.stable}`,
       body: edge ? `Version: ${mode.edge}\n\nRolling prerelease.` : 'Notes.',
-      assets: [{ name: asset, state: 'uploaded', size: fs.statSync(files[NEW]).size, digest }],
+      assets: [{ name: asset, state: 'uploaded', size: fs.statSync(file).size, digest }],
     }));
   }
   if (url.startsWith(`${repo}/releases/download/`)) {
     gh.downloads++;
-    const bytes = fs.readFileSync(files[NEW]);
+    const tag = decodeURIComponent(url.split('/').at(-2));
+    const bytes = fs.readFileSync(files[tag.replace(/^v/, '')] ?? files[NEW]);
     if (mode.short) return res.writeHead(200).end(bytes.subarray(0, mode.short));
     res.writeHead(200, { 'content-length': bytes.length });
     if (mode.cut) return res.write(bytes.subarray(0, mode.cut), () => setTimeout(() => res.destroy(), 100));
@@ -181,13 +186,62 @@ const scenarios = {
     const { code, output } = await run(it.bin, ['update', '--check']);
     // 100, not 0: a newer version is there, which a script acts on; 1 would be a failure to check.
     assert.equal(code, 100, output);
+    // It only looked, so it says what it found, never "Not updated" (cli#308).
+    assert.match(output, /protostar 1\.1\.0 is available \(you have 1\.0\.0\)/);
+    assert.doesNotMatch(output, /Not updated/);
     assert.match(output, /protostar update/);
     const json = await run(it.bin, ['update', '--check', '--json']);
     assert.equal(json.code, 100, json.output);
     assert.deepEqual(JSON.parse(json.output), { outcome: 'available', channel: 'stable', from: '1.0.0', to: NEW });
     assert.equal(gh.downloads, before);
     await expectUntouched(it);
-    return `${output}\n${json.output}`;
+    const newest = await run(install(NEW).bin, ['update', '--check']);
+    assert.equal(newest.code, 0, newest.output);
+    assert.match(newest.output, /You have the latest \(1\.1\.0\)\./);
+    return `${output}\n${json.output}\n${newest.output}`;
+  },
+
+  async 'a chosen version: down, again, one that does not exist, then up'() {
+    const it = install(NEW);
+    // Without a terminal it asks nothing and changes nothing until --yes says so.
+    const asked = await run(it.bin, ['update', '--version', OLD]);
+    assert.equal(asked.code, 1, asked.output);
+    assert.match(asked.output, /Not installed: confirmation is needed .* Pass --yes to install 1\.0\.0/s);
+    assert.equal(await version(it.bin), NEW);
+
+    const down = await run(it.bin, ['update', '--version', OLD, '--yes']);
+    assert.equal(down.code, 0, down.output);
+    assert.match(down.output, /Installed protostar 1\.0\.0 in place of 1\.1\.0, an older version/);
+    assert.equal(sha256(it.bin), sha256(files[OLD]));
+    assert.equal(await version(it.bin), OLD);
+
+    const again = await run(it.bin, ['update', '--version', OLD, '--yes', '--json']);
+    assert.equal(again.code, 0, again.output);
+    assert.equal(JSON.parse(again.output).outcome, 'alreadyInstalled');
+
+    const missing = await run(it.bin, ['update', '--version', '9.9.9', '--yes']);
+    assert.equal(missing.code, 1, missing.output);
+    assert.match(missing.output, /There is no release 9\.9\.9/);
+    assert.equal(await version(it.bin), OLD);
+
+    const up = await run(it.bin, ['update', '--version', NEW, '--yes', '--json']);
+    assert.equal(up.code, 0, up.output);
+    const { path: replaced, ...rest } = JSON.parse(up.output);
+    assert.deepEqual(rest, { outcome: 'updated', channel: 'stable', from: OLD, to: NEW });
+    // Windows may spell the temp folder in its short 8.3 form on one side, so compare the files, not the strings.
+    assert.equal(fs.realpathSync.native(replaced), fs.realpathSync.native(it.bin));
+    await expectUpdated(it);
+    return [asked, down, again, missing, up].map(r => r.output).join('\n');
+  },
+
+  async 'a chosen version is verified as any update is'() {
+    const it = install(NEW);
+    mode.digest = `sha256:${'0'.repeat(64)}`;
+    const { code, output } = await run(it.bin, ['update', '--version', OLD, '--yes']);
+    assert.equal(code, 1, output);
+    assert.match(output.replace(/\s+/g, ' '), /digest does not match.*protostar 1\.1\.0 is still installed/);
+    assert.equal(sha256(it.bin), sha256(files[NEW]));
+    return output;
   },
 
   async 'a wrong digest'() {
@@ -390,16 +444,16 @@ const scenarios = {
     // The server's only new binary says 1.1.0, so edge is checked without installing it.
     const it = install();
     const plain = await run(it.bin, ['update', '--check']);
-    assert.match(plain.output, /newest stable version is 1\.1\.0/);
+    assert.match(plain.output, /protostar 1\.1\.0 is available \(you have 1\.0\.0\)/);
     const edge = await run(it.bin, ['update', '--check', '--channel', 'edge']);
-    assert.match(edge.output, /newest edge version is 1\.1\.1-alpha\.0\.2/);
+    assert.match(edge.output, /protostar 1\.1\.1-alpha\.0\.2 is available on edge \(you have 1\.0\.0\)/);
     assert.match(edge.output, /protostar update --channel edge/);
     mode.stable = '0.9.0';
     const back = await run(it.bin, ['update', '--check']);
-    assert.match(back.output, /Already newer than the newest stable version/);
+    assert.match(back.output, /You have the latest \(1\.0\.0\)\. The newest stable release is 0\.9\.0\./);
     assert.equal(back.code, 0, back.output);
     const chosen = await run(it.bin, ['update', '--check', '--channel', 'stable']);
-    assert.match(chosen.output, /newest stable version is 0\.9\.0/);
+    assert.match(chosen.output, /protostar 0\.9\.0 is available on stable \(you have 1\.0\.0\)/);
     return [edge, back, chosen].map(r => r.output).join('\n');
   },
 

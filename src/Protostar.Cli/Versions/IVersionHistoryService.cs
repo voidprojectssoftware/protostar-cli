@@ -28,6 +28,16 @@ internal interface IVersionHistoryService
     /// <param name="to">The newer side; <c>null</c> for the current version.</param>
     /// <param name="cancellationToken">Cancels the requests.</param>
     Task<DiffResult> DiffAsync(HistoryRequest request, int? from, int? to, CancellationToken cancellationToken);
+
+    /// <summary>Compares the registry's current version of the skill or agent <paramref name="request"/> names with this machine's copy.</summary>
+    /// <remarks>
+    /// Sends nothing: it downloads the current version as <c>pull</c> does, reads the copy as <c>show --local</c> does, and
+    /// compares the two here. Neither side is redacted, since the copy on this machine is shown as it is by <c>show --local</c>.
+    /// </remarks>
+    /// <param name="request">Which skill or agent.</param>
+    /// <param name="harnessHome">The <c>--harness-home</c> option, where this machine's copy is looked for.</param>
+    /// <param name="cancellationToken">Cancels the requests.</param>
+    Task<DiffResult> DiffLocalAsync(HistoryRequest request, string? harnessHome, CancellationToken cancellationToken);
 }
 
 /// <summary>Which skill or agent's versions to read.</summary>
@@ -36,7 +46,8 @@ internal interface IVersionHistoryService
 /// <param name="Registry">The <c>--registry</c> option; <c>null</c> falls back to the environment, the saved default, then the built-in one.</param>
 /// <param name="ProjectStart">The folder whose project's skill or agent is meant; <c>null</c> means the global skill or personal agent only.</param>
 /// <param name="ProjectOnly">For an agent, only the project's (<c>--project</c> given).</param>
-internal sealed record HistoryRequest(HistoryKind Kind, string Name, string? Registry, string? ProjectStart, bool ProjectOnly = false);
+/// <param name="Id">The skill's or agent's own id, from <c>--id</c>, instead of <paramref name="Name"/>; <c>null</c> to go by the name.</param>
+internal sealed record HistoryRequest(HistoryKind Kind, string Name, string? Registry, string? ProjectStart, bool ProjectOnly = false, Guid? Id = null);
 
 /// <summary>The skill or agent whose versions were read.</summary>
 /// <param name="Name">Its name, or the name it was deleted under.</param>
@@ -62,7 +73,14 @@ internal sealed record HistoryResult(HistoryFind Find, RegistryHistory? History,
 /// <param name="To">The newer version compared.</param>
 /// <param name="Files">Every file added, removed or changed, the main file (<c>SKILL.md</c>, or the agent's file) first.</param>
 /// <param name="Error">Why there is no comparison; <c>null</c> otherwise.</param>
-internal sealed record DiffResult(HistoryFind Find, int From, int To, IReadOnlyList<FileDiff> Files, string? Error);
+internal sealed record DiffResult(HistoryFind Find, int From, int To, IReadOnlyList<FileDiff> Files, string? Error)
+{
+    /// <summary>For <c>diff --local</c>, this machine's copy, the newer side: <see cref="To"/> is then the registry's version too.</summary>
+    public string? LocalPath { get; init; }
+
+    /// <summary>For <c>diff --local</c>, whether the copy is as this machine last synced it, so the registry's is simply newer.</summary>
+    public bool LocalUnedited { get; init; }
+}
 
 /// <summary>One file that differs between two versions.</summary>
 /// <param name="Path">Its path in the newer version (in the older one for a removed file).</param>

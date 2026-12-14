@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
@@ -18,22 +19,24 @@ internal static class MemoryBrowsePresenter
         if (json)
         {
             // An unusable --registry lists nothing at all: even this machine's files are known per registry.
-            if (result.Failure != SessionSyncFailure.InvalidRegistry)
-            {
-                var records = result.Projects.SelectMany(p => p.Files.Select(f => MemoryJson.FileRecord(p, f))).Concat(result.Skipped.Select(MemoryJson.SkippedRecord));
-                if (failure is null)
-                    SessionsJson.WriteArray(records);
-                else
-                    SessionsJson.WriteIncompleteArray(records);
-            }
-            return failure is null ? 0 : SessionsJson.Error(SessionsJson.Code(result.Failure)!, failure);
+            if (result.Failure == SessionSyncFailure.InvalidRegistry)
+                return SessionsJson.Error(SessionsJson.InvalidRegistry, failure!);
+            var records = result.Projects.SelectMany(p => p.Files.Select(f => MemoryJson.FileRecord(p, f))).Concat(result.Skipped.Select(MemoryJson.SkippedRecord));
+            if (failure is not null)
+                return SessionsJson.FailedList(SessionsJson.Code(result.Failure)!, failure, records);
+            SessionsJson.WriteArray(records);
+            return 0;
         }
 
         if (result.FolderProject is { } folder)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]In {Markup.Escape(folder)}, this folder's project.[/]");
 
         if (result.Projects.Count > 0)
+        {
             Table(result.Projects).Write();
+            if (result.Projects.Any(p => p.Files.Any(f => f.Copies.Count > 1)))
+                Theme.Line($"[{Theme.Muted}]{Markup.Escape(ShellWord.Inline($"protostar memories list --json"))} lists each machine's copy.[/]");
+        }
 
         foreach (var skipped in result.Skipped.Where(s => !s.Shared))
             AnsiConsole.MarkupLine($"[{Theme.Warn}]Skipped[/] memory folder {Markup.Escape(skipped.Folder)}: {Markup.Escape(skipped.Reason)}");
@@ -70,13 +73,16 @@ internal static class MemoryBrowsePresenter
             SessionsJson.Code(result.Failure)!, SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog)!, [], json),
     };
 
+    // One row per file. Its copies are counted when there are several, with this machine's state when it needs saying;
+    // --json lists each copy.
     private static CliTable Table(IReadOnlyList<MemoryListedProject> projects)
     {
         var table = new CliTable()
             .Column("Project", CellFit.Path, min: 10)
             .Column("File")
-            .Column("Versions", drop: 1, right: true)
-            .Column("Machines", CellFit.Text, min: 20);
+            .Column("Id", drop: 1)
+            .Column("Versions", drop: 2, right: true)
+            .Column("Copies", CellFit.Text, min: 20);
         foreach (var project in projects)
         {
             foreach (var (index, file) in project.Files.Index())
@@ -84,12 +90,27 @@ internal static class MemoryBrowsePresenter
                 table.AddRow(
                     // Named once on a terminal, where the rows below are read together; a script wants it on each.
                     index == 0 || Console.IsOutputRedirected ? Markup.Escape(project.Name) : "",
-                    Markup.Escape(file.Path) + (file.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : "") + (file.Erased ? $"\n[{Theme.Warn}]erased from the registry[/]" : file.DeletedAt is not null ? $"\n[{Theme.Warn}]deleted from the registry[/]" : ""),
+                    Markup.Escape(file.Path) + (file.Erased ? $" [{Theme.Warn}]erased from the registry[/]" : file.DeletedAt is not null ? $" [{Theme.Warn}]deleted from the registry[/]" : ""),
+                    file.Id is { } id ? $"[{Theme.Muted}]{id}[/]" : "",
                     file.Versions?.ToString(CultureInfo.InvariantCulture) ?? "-",
-                    string.Join('\n', file.Copies.Select(c => Describe(c, file.Copies))));
+                    Copies(file.Copies));
             }
         }
         return table;
+    }
+
+    /// <summary>A file's copies in one line: the copy itself when there is one, otherwise how many machines hold it.</summary>
+    /// <remarks>This machine's copy is named when its state needs the user, such as changed and not backed up.</remarks>
+    internal static string Copies(IReadOnlyList<MemoryCopy> copies)
+    {
+        if (copies.Count == 1)
+            return Describe(copies[0], copies);
+        var live = copies.Where(c => c.DeletedAt is null).ToList();
+        var machines = live.Select(c => c.MachineId).Distinct().Count();
+        var text = machines == 0 ? $"[{Theme.Muted}]deleted on every machine[/]" : SessionsPresenter.Count(machines, "machine");
+        if (live.FirstOrDefault(c => c.ThisMachine) is { } here)
+            text += $" [{Theme.Muted}](this one {(here.Version is { } v ? $"v{v}" : "new")})[/]" + State(here.State);
+        return text;
     }
 
     // "laptop v2", with the checkout named when the machine has more than one copy of the file.
@@ -104,18 +125,20 @@ internal static class MemoryBrowsePresenter
             text += $" [{Theme.Muted}]{Markup.Escape(CliTable.FromHome(copy.Folder))}[/]";
         if (copy.DeletedAt is not null)
             return text + $" [{Theme.Muted}]deleted there[/]";
-        return text + copy.State switch
-        {
-            MemoryLocalState.New => $" [{Theme.Warn}]not backed up[/]",
-            MemoryLocalState.Changed => $" [{Theme.Warn}]changed since, not backed up[/]",
-            MemoryLocalState.DeletedHere => $" [{Theme.Warn}]deleted here, not recorded yet[/]",
-            MemoryLocalState.TooLarge => $" [{Theme.Warn}]too large to back up[/]",
-            MemoryLocalState.ConflictCopy => $" [{Theme.Warn}]conflict copy from a pull[/]",
-            MemoryLocalState.MovedAway => $" [{Theme.Warn}]moved to another project; changed here, not backed up[/]",
-            MemoryLocalState.Missing => $" [{Theme.Fail}]missing from the registry[/]",
-            _ => "",
-        };
+        return text + State(copy.State);
     }
+
+    private static string State(MemoryLocalState? state) => state switch
+    {
+        MemoryLocalState.New => $" [{Theme.Warn}]not backed up[/]",
+        MemoryLocalState.Changed => $" [{Theme.Warn}]changed since, not backed up[/]",
+        MemoryLocalState.DeletedHere => $" [{Theme.Warn}]deleted here, not recorded yet[/]",
+        MemoryLocalState.TooLarge => $" [{Theme.Warn}]too large to back up[/]",
+        MemoryLocalState.ConflictCopy => $" [{Theme.Warn}]conflict copy from a pull[/]",
+        MemoryLocalState.MovedAway => $" [{Theme.Warn}]moved to another project; changed here, not backed up[/]",
+        MemoryLocalState.Missing => $" [{Theme.Fail}]missing from the registry[/]",
+        _ => "",
+    };
 
     private static int ShowFile(RemoteMemoryContent project, RemoteMemoryFile file, bool json)
     {

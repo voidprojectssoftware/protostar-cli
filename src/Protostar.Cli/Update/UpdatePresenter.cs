@@ -46,7 +46,7 @@ internal static class UpdatePresenter
     /// <summary>The exit code for <paramref name="result"/>: 0 updated or already the newest, 100 a newer version found by <c>--check</c>, 3 refused here, 1 failed or stopped.</summary>
     public static int ExitCode(UpdateResult result) => result.Outcome switch
     {
-        UpdateOutcome.Updated or UpdateOutcome.AlreadyNewest => 0,
+        UpdateOutcome.Updated or UpdateOutcome.AlreadyNewest or UpdateOutcome.AlreadyInstalled => 0,
         UpdateOutcome.Available => UpdateAvailable,
         UpdateOutcome.Refused => CannotUpdate,
         _ => 1,
@@ -63,7 +63,7 @@ internal static class UpdatePresenter
             to = result.To?.Text,
             path = result.Path,
             problem = result.Problem,
-            installer = result.OfferInstaller ? Installer(result.Channel, OperatingSystem.IsWindows()) : null,
+            installer = result.OfferInstaller ? Installer(result.Channel, OperatingSystem.IsWindows(), result.Asked) : null,
         }, TranscriptJson.Options)!);
         var exit = ExitCode(result);
         return result.Outcome switch
@@ -76,7 +76,9 @@ internal static class UpdatePresenter
     }
 
     /// <param name="chosen">The track given with <c>--channel</c>, which the printed command has to repeat.</param>
-    public static int Render(UpdateResult result, ReleaseChannel? chosen)
+    /// <param name="check">Whether only a check was asked for (<c>--check</c>), so nothing is said to be "not updated".</param>
+    /// <param name="pinned">Whether a version was asked for with <c>--version</c>, which the printed command has to repeat.</param>
+    public static int Render(UpdateResult result, ReleaseChannel? chosen, bool check, bool pinned = false)
     {
         var exit = ExitCode(result);
         var track = ReleaseFeed.Name(result.Channel);
@@ -84,8 +86,18 @@ internal static class UpdatePresenter
         switch (result.Outcome)
         {
             case UpdateOutcome.Updated:
-                Theme.Line($"{Theme.Done}Updated [{Theme.Accent}]protostar[/] from {result.From} to {result.To} [{Theme.Muted}]({Markup.Escape(result.Path!)})[/]");
+                Theme.Line(result.To!.CompareTo(ReleaseVersion.Parse(result.From)) < 0
+                    ? $"{Theme.Done}Installed [{Theme.Accent}]protostar[/] {result.To} in place of {result.From}, an older version [{Theme.Muted}]({Markup.Escape(result.Path!)})[/]"
+                    : $"{Theme.Done}Updated [{Theme.Accent}]protostar[/] from {result.From} to {result.To} [{Theme.Muted}]({Markup.Escape(result.Path!)})[/]");
                 ReleaseNotesPresenter.RenderUpdateNews(ReleaseVersion.Parse(result.From)!, result.News);
+                return exit;
+            case UpdateOutcome.AlreadyInstalled:
+                AnsiConsole.MarkupLine($"{Theme.Done}protostar {result.From} is already installed. Nothing to do.");
+                return exit;
+            case UpdateOutcome.AlreadyNewest when check:
+                AnsiConsole.MarkupLine(result.To!.Text == result.From
+                    ? $"{Theme.Done}You have the latest ({result.From})."
+                    : $"{Theme.Done}You have the latest ({result.From}). The newest {track} release is {result.To}.");
                 return exit;
             case UpdateOutcome.AlreadyNewest:
                 AnsiConsole.MarkupLine(result.To!.Text == result.From
@@ -93,23 +105,46 @@ internal static class UpdatePresenter
                     : $"{Theme.Done}Already newer than the newest {track} version: this is {result.From}, that is {result.To}.");
                 return exit;
             case UpdateOutcome.Available:
-                AnsiConsole.MarkupLine($"The newest {track} version is {result.To}. This is {result.From}. To install it:");
-                Theme.Line($"  [{Theme.Accent}]protostar update{(chosen is null ? "" : $" --channel {track}")}[/]");
+                AnsiConsole.MarkupLine($"protostar {result.To} is available{(chosen is null ? "" : $" on {track}")} (you have {result.From}). To install it:");
+                Theme.Line($"  [{Theme.Accent}]protostar update{(pinned ? $" --version {result.To}" : chosen is null ? "" : $" --channel {track}")}[/]");
                 return exit;
             case UpdateOutcome.Stopped:
                 AnsiConsole.MarkupLine($"{Theme.Warning}Stopped. {stillHere}");
                 return exit;
             default:
                 var symbol = result.Outcome == UpdateOutcome.Refused ? Theme.Warning : Theme.Failed;
-                AnsiConsole.MarkupLine($"{symbol}[{Theme.Fail}]Not updated.[/] {Markup.Escape(result.Problem!)} {(result.Outcome == UpdateOutcome.Failed ? stillHere : "")}".TrimEnd());
+                var what = !check ? "Not updated."
+                    : result.Outcome == UpdateOutcome.Refused ? "Cannot check for a newer version here."
+                    : "Could not check for a newer version.";
+                AnsiConsole.MarkupLine($"{symbol}[{Theme.Fail}]{what}[/] {Markup.Escape(result.Problem!)} {(result.Outcome == UpdateOutcome.Failed && !check ? stillHere : "")}".TrimEnd());
                 if (result.OfferInstaller)
                 {
-                    AnsiConsole.MarkupLine("To install the newest release in your own folder instead:");
-                    Theme.Line($"  [{Theme.Accent}]{Markup.Escape(Installer(result.Channel, OperatingSystem.IsWindows()))}[/]");
+                    AnsiConsole.MarkupLine($"To install {(result.Asked is null ? "the newest release" : result.Asked.Text)} in your own folder instead:");
+                    Theme.Line($"  [{Theme.Accent}]{Markup.Escape(Installer(result.Channel, OperatingSystem.IsWindows(), result.Asked))}[/]");
                 }
 
                 return exit;
         }
+    }
+
+    /// <summary>
+    /// Asks before <c>update --version</c> installs <paramref name="found"/>'s version; returns the exit code to stop with, or
+    /// <c>null</c> to go ahead.
+    /// </summary>
+    /// <remarks>Without a terminal nothing changes and the exit code is 1, as for a delete without <c>--yes</c>; a "no" is 0.</remarks>
+    public static int? ConfirmPinned(UpdateResult found, bool inputRedirected)
+    {
+        var older = found.To!.CompareTo(ReleaseVersion.Parse(found.From)) < 0;
+        if (inputRedirected)
+        {
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]Not installed: confirmation is needed and there is no terminal to ask on.[/] Pass --yes to install {found.To} without asking.");
+            return 1;
+        }
+
+        if (AnsiConsole.Confirm($"Install protostar {found.To} in place of {found.From}{(older ? ", an older version" : "")}?", defaultValue: false))
+            return null;
+        AnsiConsole.MarkupLine($"Not installed. protostar {found.From} is still installed.");
+        return 0;
     }
 
     /// <summary>Writes the notice to standard error, so it never mixes with what the command printed.</summary>
@@ -119,9 +154,11 @@ internal static class UpdatePresenter
         console.MarkupLine($"[{Theme.Muted}]protostar {newest} is available, this is {current}. Run[/] [{Theme.Accent}]protostar update[/]");
     }
 
-    /// <summary>The install one-liner from the docs for a track.</summary>
-    internal static string Installer(ReleaseChannel channel, bool windows) => (windows, channel) switch
+    /// <summary>The install one-liner from the docs for a track, or for exactly <paramref name="version"/> when one was asked for.</summary>
+    internal static string Installer(ReleaseChannel channel, bool windows, ReleaseVersion? version = null) => (windows, channel) switch
     {
+        (true, _) when version is not null => $"& ([scriptblock]::Create((irm {Scripts}/install.ps1))) -Version {version}",
+        (_, _) when version is not null => $"curl -fsSL {Scripts}/install.sh | sh -s -- --version {version}",
         (true, ReleaseChannel.Edge) => $"& ([scriptblock]::Create((irm {Scripts}/install.ps1))) -Channel edge",
         (true, _) => $"irm {Scripts}/install.ps1 | iex",
         (_, ReleaseChannel.Edge) => $"curl -fsSL {Scripts}/install.sh | sh -s -- --channel edge",

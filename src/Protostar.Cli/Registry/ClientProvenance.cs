@@ -261,11 +261,13 @@ internal sealed record RegistryProvenance(
 
     /// <summary>Where it came from in a few words: <c>alice-laptop (ubuntu 24.04)</c>; <c>null</c> when neither is known.</summary>
     /// <remarks>A machine with no name known is named by the start of its id.</remarks>
-    public static string? Compact(RegistryProvenance? provenance)
+    /// <param name="provenance">The record.</param>
+    /// <param name="currentName">The machine's name now, where the answer gives it, which wins over its name when it pushed.</param>
+    public static string? Compact(RegistryProvenance? provenance, string? currentName = null)
     {
         if (provenance is null)
             return null;
-        var machine = provenance.MachineName ?? (provenance.MachineId is { } id ? id.ToString()[..8] : null);
+        var machine = currentName ?? provenance.MachineName ?? (provenance.MachineId is { } id ? $"unregistered machine {id.ToString()[..8]}" : null);
         return (machine, provenance.System) switch
         {
             ({ } m, { } s) => $"{m} ({s})",

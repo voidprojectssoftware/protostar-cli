@@ -88,7 +88,7 @@ public sealed class SessionShowRenderTests
     }
 
     [Fact]
-    public async Task The_header_names_the_machine_and_system_the_session_came_from()
+    public async Task The_header_names_the_machine_by_its_name_now_with_the_system_the_session_came_from()
     {
         var output = new StringWriter();
         var writer = new ConversationWriter(Terminal(new StringWriter(), 120), output, plain: true);
@@ -99,7 +99,9 @@ public sealed class SessionShowRenderTests
             {
                 Transcript = opened.Detail.Transcript with
                 {
-                    Provenance = new RegistryProvenance(Guid.NewGuid(), "alice-laptop", "linux", "ubuntu 24.04", "x64", "0.31.0", "claude-code", null, null),
+                    // Renamed since the session was registered: the name now is the one every other command shows (cli#309).
+                    MachineName = "alice-laptop",
+                    Provenance = new RegistryProvenance(Guid.NewGuid(), "vm-dev-01", "linux", "ubuntu 24.04", "x64", "0.31.0", "claude-code", null, null),
                 },
             },
         };

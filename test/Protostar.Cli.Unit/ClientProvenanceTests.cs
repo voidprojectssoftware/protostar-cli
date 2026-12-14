@@ -108,11 +108,18 @@ public sealed class ClientProvenanceTests
         Assert.Equal(expected, RegistryProvenance.Compact(new RegistryProvenance(Guid.NewGuid(), "alice-laptop", os, release, null, null, null, null, null)));
 
     [Fact]
-    public void A_version_from_before_provenance_reads_as_the_start_of_its_machine_id()
+    public void A_version_from_a_machine_with_no_name_says_so_with_the_start_of_its_id()
     {
         var id = Guid.Parse("6f1c2a8e-0b7d-4c1e-9f3a-2d4b5c6e7f80");
-        Assert.Equal("6f1c2a8e", RegistryProvenance.Compact(new RegistryProvenance(id, null, null, null, null, null, null, null, null)));
+        Assert.Equal("unregistered machine 6f1c2a8e", RegistryProvenance.Compact(new RegistryProvenance(id, null, null, null, null, null, null, null, null)));
         Assert.Null(RegistryProvenance.Compact(null));
+    }
+
+    [Fact]
+    public void The_machines_name_now_wins_over_its_name_when_it_pushed()
+    {
+        var provenance = new RegistryProvenance(Guid.NewGuid(), "old-name", "linux", "ubuntu 24.04", null, null, null, null, null);
+        Assert.Equal("new-name (ubuntu 24.04)", RegistryProvenance.Compact(provenance, "new-name"));
     }
 
     private sealed class Recording(List<(HttpMethod, string?)> seen) : HttpMessageHandler

@@ -267,10 +267,10 @@ internal static class SessionsPresenter
         if (json)
         {
             if (partial)
-                SessionsJson.WriteIncompleteArray(result.Sessions.Select(SessionsJson.ListRecord));
-            else
-                SessionsJson.WriteArray(result.Sessions.Select(SessionsJson.ListRecord));
-            return partial ? JsonFailure(result.Failure, result.Detail, result.Registry, catalog) : 0;
+                return SessionsJson.FailedList(
+                    SessionsJson.Code(result.Failure)!, FailureMessage(result.Failure, result.Detail, result.Registry, catalog)!, result.Sessions.Select(SessionsJson.ListRecord));
+            SessionsJson.WriteArray(result.Sessions.Select(SessionsJson.ListRecord));
+            return 0;
         }
 
         // With a filter, an empty list says nothing about whether anything is backed up, only that nothing matched.
@@ -297,6 +297,7 @@ internal static class SessionsPresenter
                 .Column("Size", drop: 3, right: true)
                 .Column("Backup")
                 .Column("Key");
+            var machine = Machines.MachineLabels.For(result.Sessions.Select(r => (r.Session.MachineId, r.Session.MachineName)));
             foreach (var row in result.Sessions)
             {
                 var s = row.Session;
@@ -307,7 +308,7 @@ internal static class SessionsPresenter
                     fromFile ? CliCell.Path($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(row.Pending!.Path))}[/]")
                         : Markup.Escape(s.Title ?? "(untitled)"),
                     Markup.Escape(s.Project ?? "-") + (s.ProjectSubpath is { } sub ? $" [{Theme.Muted}]{Markup.Escape(sub)}[/]" : ""),
-                    Markup.Escape(s.MachineName ?? "-"),
+                    Markup.Escape(machine(s.MachineId, s.MachineName)),
                     Markup.Escape(s.Harness),
                     fromFile ? "-" : s.UserMessages.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Bytes(s.Length),
@@ -363,9 +364,6 @@ internal static class SessionsPresenter
         AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");
         return 1;
     }
-
-    private static int JsonFailure(SessionSyncFailure failure, string? detail, Uri? registry, IHarnessCatalog catalog) =>
-        SessionsJson.Error(SessionsJson.Code(failure)!, FailureMessage(failure, detail, registry, catalog)!);
 
     /// <summary>What a transcript's backup state is, as the status table words it and its JSON names it.</summary>
     /// <remarks>Checked in this order, so a verify's finding outranks what the ledger alone says.</remarks>

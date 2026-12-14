@@ -20,3 +20,13 @@ Feature: Renaming and deleting custom agents in the registry
     When I run protostar with "agents delete migrator --yes --personal-only --registry https://unused.invalid"
     Then the exit code is 1
     And the output contains "Not signed in"
+
+  Scenario: delete says what happens to this machine's copies with --local or --keep-local, not both
+    When I run protostar with "agents delete reviewer --local --keep-local"
+    Then the exit code is not 0
+    And the output contains "Give --local or --keep-local, not both"
+    When I run protostar with "skills delete notes --local --keep-local"
+    Then the exit code is not 0
+    And the output contains "Give --local or --keep-local, not both"
+    When I run protostar with "agents delete --help"
+    Then the output contains "--keep-local"

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 
@@ -34,11 +35,14 @@ internal static class MachinesPresenter
             return 0;
         }
 
-        var table = new CliTable().Column("Machine").Column("System", drop: 1).Column("Last seen").Column("Sessions").Column("Setup").Column("Memory");
+        // Memory is what each machine backed up; what it only pulled is counted apart, so a copy is never credited as a backup.
+        var table = new CliTable().Column("Machine").Column("System", drop: 1).Column("Last seen").Column("Sessions").Column("Setup").Column("Memory")
+            .Column("Memory pulled", drop: 2);
+        var label = MachineLabels.For(machines.Select(m => (m.Machine.Id, (string?)m.Machine.Name)));
         foreach (var m in machines)
         {
             table.AddRow(
-                Markup.Escape(m.Machine.Name) + (m.ThisMachine ? $" [{Theme.Muted}](this machine)[/]" : ""),
+                Markup.Escape(label(m.Machine.Id, m.Machine.Name)) + (m.ThisMachine ? $" [{Theme.Muted}](this machine)[/]" : ""),
                 Markup.Escape(m.Machine.OperatingSystem),
                 Markup.Escape(SessionsPresenter.Ago(m.Machine.LastSeenAt)),
                 Sessions(m),
@@ -48,13 +52,41 @@ internal static class MachinesPresenter
                     null => Unknown,
                     0 => None,
                     var files => SessionsPresenter.Count(files.Value, "file"),
-                });
+                },
+                m.MemoryFiles is null ? Unknown : m.MemoryPulled == 0 ? None : SessionsPresenter.Count(m.MemoryPulled, "file"));
         }
 
         // Counts only, so the table reads at 80 columns; --json has the times and the projects.
         table.Write();
         Theme.Line($"{SessionsPresenter.Count(machines.Count, "machine")} on [{Theme.Muted}]{registry}[/]. " +
             $"[{Theme.Accent}]`protostar machines --json`[/] gives their ids, for [{Theme.Accent}]`protostar sessions list --machine ID`[/].");
+        return 0;
+    }
+
+    /// <summary>Renders a rename and returns the exit code: 0 when the registry has the new name, otherwise 1.</summary>
+    public static int RenderRename(MachineRenameResult result, IHarnessCatalog catalog)
+    {
+        if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } failure)
+        {
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(failure)}[/]");
+            return 1;
+        }
+
+        if (result.NoMatch)
+        {
+            AnsiConsole.MarkupLine($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(result.Detail!)}[/] Name one by its id:");
+            var label = MachineLabels.For(result.Candidates.Select(m => (m.Id, (string?)m.Name)));
+            foreach (var m in result.Candidates)
+                Theme.Line($"  [{Theme.Accent}]{Markup.Escape(label(m.Id, m.Name))}[/]  [{Theme.Muted}]{m.Id}[/]");
+            return 1;
+        }
+
+        var name = $"[{Theme.Accent}]{Markup.Escape(result.Name)}[/]";
+        var which = result.ThisMachine ? "This machine" : "The machine";
+        AnsiConsole.MarkupLine(result.Before is { } before && before.Name != result.Name
+            ? $"{Theme.Done}{which} is now {name} in the registry, not {Markup.Escape(before.Name)}."
+            : $"{Theme.Done}{which} is {name} in the registry.");
+        Theme.Line($"[{Theme.Muted}]History, sessions and search show the new name. {Markup.Escape(ShellWord.Inline($"protostar machines"))} lists them all.[/]");
         return 0;
     }
 
@@ -93,7 +125,7 @@ internal static class MachinesPresenter
         if (m.Snapshot is { } s)
             record["snapshot"] = new JsonObject { ["version"] = s.Version, ["entries"] = s.Entries, ["pushedAt"] = Time(s.PushedAt) };
         if (m.MemoryFiles is { } files)
-            record["memory"] = new JsonObject { ["files"] = files, ["projects"] = m.MemoryProjects };
+            record["memory"] = new JsonObject { ["files"] = files, ["projects"] = m.MemoryProjects, ["pulled"] = m.MemoryPulled };
         return record;
     }
 

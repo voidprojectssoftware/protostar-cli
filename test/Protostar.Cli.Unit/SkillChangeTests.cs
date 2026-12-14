@@ -159,7 +159,7 @@ public sealed class SkillChangeServiceTests : IDisposable
         var found = await Build().FindAsync(new SkillTargetRequest("", Registry, null, RegistryCapability.SkillDelete, Guid.NewGuid()), CancellationToken.None);
 
         Assert.Equal(SkillPullRunFailure.SkillNotFound, found.Failure);
-        Assert.Contains("protostar skills remote", found.Detail);
+        Assert.Contains("protostar skills list --json", found.Detail);
     }
 
     [Fact]

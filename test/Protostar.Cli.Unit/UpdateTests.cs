@@ -51,10 +51,62 @@ public sealed class UpdateTests : IDisposable
         _feed.Newest = newest;
         var service = new UpdateService(Build(current), _feed);
 
-        var result = await service.RunAsync(chosen is null ? null : Enum.Parse<ReleaseChannel>(chosen), checkOnly: true, null, CancellationToken.None);
+        var result = await service.RunAsync(chosen is null ? null : Enum.Parse<ReleaseChannel>(chosen), null, checkOnly: true, null, CancellationToken.None);
 
         Assert.Equal(outcome, result.Outcome.ToString());
         Assert.Equal(track, _feed.Asked.Single().ToString());
+    }
+
+    [Theory]
+    [InlineData("0.5.0", "0.4.0", "Available", "Stable")]
+    [InlineData("0.5.0", "0.6.0", "Available", "Stable")]
+    [InlineData("0.5.0", "0.5.0", "AlreadyInstalled", "Stable")]
+    [InlineData("0.5.1-alpha.0.2", "0.5.0", "Available", "Stable")]
+    public async Task A_chosen_version_is_looked_up_by_itself_up_or_down(string current, string wanted, string outcome, string track)
+    {
+        var result = await new UpdateService(Build(current), _feed).RunAsync(null, Version(wanted), checkOnly: true, null, CancellationToken.None);
+
+        Assert.Equal(outcome, result.Outcome.ToString());
+        Assert.Equal(track, result.Channel.ToString());
+        Assert.Equal(wanted, Assert.Single(_feed.AskedFor).Text);
+        Assert.Empty(_feed.Asked);
+    }
+
+    // Each script's own parameter: install.ps1 declares -Version, install.sh reads --version.
+    [Theory]
+    [InlineData(true, "install.ps1))) -Version 0.12.0")]
+    [InlineData(false, "install.sh | sh -s -- --version 0.12.0")]
+    public void The_installer_for_a_chosen_version_is_each_systems_own_one_liner(bool windows, string ending) =>
+        Assert.EndsWith(ending, UpdatePresenter.Installer(ReleaseChannel.Stable, windows, Version("0.12.0")));
+
+    // The same checks as any update: a trial run of the downloaded file that must report the version asked for.
+    [Fact]
+    public async Task A_chosen_older_version_replaces_the_running_file_and_brings_no_news()
+    {
+        if (OperatingSystem.IsWindows())
+            return; // The release is a shell script here; scripts/check-update.mjs goes back on Windows with real binaries.
+        var path = Installed("#!/bin/sh\necho 0.5.0\n");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var result = await new UpdateService(Build("0.5.0") with { ExecutablePath = path }, _feed).RunAsync(null, Version("0.4.0"), false, null, CancellationToken.None);
+
+        Assert.Equal((UpdateOutcome.Updated, "0.4.0"), (result.Outcome, result.To?.Text));
+        Assert.Contains("echo 0.4.0", File.ReadAllText(path));
+        Assert.Null(result.News);
+    }
+
+    // `update` and `changelog` name a build's track from its version alone, so one never says stable while the other says edge.
+    [Theory]
+    [InlineData("0.12.1-alpha.0.17", "Edge")]
+    [InlineData("0.12.0", "Stable")]
+    public async Task A_development_build_is_on_the_track_its_version_names(string version, string track)
+    {
+        var development = await new UpdateService(Build(version) with { IsRelease = false }, _feed).RunAsync(null, null, true, null, CancellationToken.None);
+
+        Assert.Equal(UpdateOutcome.Refused, development.Outcome);
+        Assert.Equal(track, development.Channel.ToString());
+        Assert.Equal(Version(version).Channel, development.Channel);
+        Assert.Equal(track == "Edge" ? "edge" : "stable", ReleaseFeed.Name(development.Channel));
     }
 
     [Fact]
@@ -68,7 +120,7 @@ public sealed class UpdateTests : IDisposable
         Assert.Contains("linux-arm64", arm.Problem);
         Assert.Empty(_feed.Asked);
 
-        Task<UpdateResult> Run(RunningBuild build) => new UpdateService(build, _feed).RunAsync(null, false, null, CancellationToken.None);
+        Task<UpdateResult> Run(RunningBuild build) => new UpdateService(build, _feed).RunAsync(null, null, false, null, CancellationToken.None);
     }
 
     [Fact]
@@ -151,13 +203,22 @@ public sealed class UpdateTests : IDisposable
 
         public List<ReleaseChannel> Asked { get; } = [];
 
+        public List<ReleaseVersion> AskedFor { get; } = [];
+
         public Task<Release> FindAsync(ReleaseChannel channel, CancellationToken cancellationToken)
         {
             Asked.Add(channel);
             return Task.FromResult(new Release(Version(Newest), "tag", "asset", 1, ""));
         }
 
+        public Task<Release> FindVersionAsync(ReleaseVersion version, CancellationToken cancellationToken)
+        {
+            AskedFor.Add(version);
+            return Task.FromResult(new Release(version, $"v{version}", "asset", 1, ""));
+        }
+
+        // The "release" is a script that says its version, which is all the trial run before the swap asks of it.
         public Task DownloadAsync(Release release, string path, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            File.WriteAllTextAsync(path, $"#!/bin/sh\necho {release.Version}\n", cancellationToken);
     }
 }
