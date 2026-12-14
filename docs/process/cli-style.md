@@ -178,9 +178,10 @@ The warmth is in being clear about what you now have, not in adjectives.
 ### When to celebrate
 
 A milestone is a run in which something real happened and nothing failed, was left out or needs a decision. Today:
-`sync` and `setup` that moved something, and `skills pull` and `agents pull` that installed or updated something. It ends
-with `Theme.Milestone`: the star (`Theme.Star`, the brightest frame of `Waiting.Star`, in the accent), a bold line of
-what changed in counts, then one indented next step:
+`sync` that moved something, `setup` that changed something (beside the mark, with what is on the machine now and what
+was left), and `skills pull` and `agents pull` that installed or updated something. It ends with `Theme.Milestone`: the
+star (`Theme.Star`, the brightest frame of `Waiting.Star`, in the accent), a bold line of what changed, in counts, then
+one indented next step:
 
 ```
 ✦ This machine is level with the registry: 2 skills and 1 agent came down.
