@@ -20,7 +20,9 @@ internal static class SkillPullPresenter
     /// registry could not be asked, and returns the exit code: 0, or 1 when there is a failure.
     /// </summary>
     /// <param name="names">Only these skills, matched ignoring case; empty lists every one.</param>
-    public static int RenderLocal(SkillDiscoveryResult here, IReadOnlyList<string> names, SkillRemoteResult? failure, IHarnessCatalog catalog, bool json)
+    /// <param name="backups">How each skill stands against what this machine backed up, by directory; see <see cref="SkillsPresenter.Render"/>.</param>
+    public static int RenderLocal(SkillDiscoveryResult here, IReadOnlyList<string> names, SkillRemoteResult? failure, IHarnessCatalog catalog, bool json,
+        IReadOnlyDictionary<string, Sync.LocalBackup>? backups = null)
     {
         var skills = here.Skills.Where(s => names.Count == 0 || names.Contains(s.Name, StringComparer.OrdinalIgnoreCase)).ToList();
         var problem = failure is null ? null : FailureMessage(failure.Failure, failure.Detail, failure.Registry, catalog);
@@ -41,7 +43,7 @@ internal static class SkillPullPresenter
         }
 
         if (skills.Count > 0)
-            SkillsPresenter.Render(here with { Skills = skills }, catalog);
+            SkillsPresenter.Render(here with { Skills = skills }, catalog, backups);
 
         if (problem is not null)
         {

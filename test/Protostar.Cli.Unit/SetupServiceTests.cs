@@ -999,6 +999,19 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
+    public async Task Another_projects_skill_already_in_its_checkout_here_is_not_left_out_and_level_is_claimed()
+    {
+        _skills.Others.Add(SkillPullStatus.OtherProject);
+        _skills.InACheckout = true;
+
+        var summary = await QuietSummary();
+
+        Assert.DoesNotContain("other projects", summary);
+        Assert.DoesNotContain("left out", summary);
+        Assert.Contains("level with the registry", summary);
+    }
+
+    [Fact]
     public async Task A_refused_skill_is_named_and_sync_does_not_succeed()
     {
         _push.Status = SkillPushStatus.Refused;
@@ -1719,6 +1732,9 @@ public sealed class SetupServiceTests
         public List<SkillPullStatus> Others { get; } = [];
         public SkillPullRunFailure Failure { get; set; } = SkillPullRunFailure.None;
 
+        /// <summary>Marks every entry in <see cref="Others"/> as already in a checkout on this machine.</summary>
+        public bool InACheckout { get; set; }
+
         public Task<SkillRemoteResult> CompareAsync(SkillRemoteRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<SkillPullRunResult> DismissAsync(SkillPullRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -1746,7 +1762,7 @@ public sealed class SetupServiceTests
                 : new SkillPullRunResult(SkillPullRunFailure.None, null, registry,
                 [
                     new SkillPullEntry(Harness, "greet", Status, 1, "/harness/skills/greet", null, Dismissed: Dismissed),
-                    .. Others.Select((status, i) => new SkillPullEntry(Harness, $"other{i}", status, 1, $"/harness/skills/other{i}", null)),
+                    .. Others.Select((status, i) => new SkillPullEntry(Harness, $"other{i}", status, 1, $"/harness/skills/other{i}", null, InACheckout: InACheckout)),
                     .. ProjectSkills.Select(p => p.Key == here
                         ? new SkillPullEntry(Harness, p.Value, SkillPullStatus.Installed, 1, $"{request.ProjectStart}/.claude/skills/{p.Value}", null, p.Key)
                         : new SkillPullEntry(Harness, p.Value, SkillPullStatus.OtherProject, 1, $"/harness/skills/{p.Value}", null, p.Key)),

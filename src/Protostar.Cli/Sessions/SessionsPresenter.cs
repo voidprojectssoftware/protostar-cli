@@ -288,12 +288,14 @@ internal static class SessionsPresenter
 
         if (result.Sessions.Count > 0)
         {
-            // Left out first when there is no room: the harness, the prompt count, the size, then the machine.
-            // The time, the title, the project, whether it is backed up and the id, which `sessions show` takes, always stay.
+            // Left out first when there is no room: the harness, the prompt count and the size. Then the title and the project
+            // give way, down to ten characters each, so an 80-column terminal keeps the machine (council wave 4); the machine
+            // goes only after that. The day, the title, the project, whether it is backed up and the id, which `sessions show`
+            // takes, always stay. The day is enough beside a title: `sessions show` and --json have the time.
             var table = new CliTable()
                 .Column("Last active")
-                .Column("Title", CellFit.Text, max: 48)
-                .Column("Project", CellFit.Path, min: 10)
+                .Column("Title", CellFit.Text, min: 10, max: 48, shortenAfter: 3)
+                .Column("Project", CellFit.Path, min: 10, shortenAfter: 3)
                 .Column("Machine", drop: 4)
                 .Column("Harness", drop: 1)
                 .Column("Prompts", drop: 2, right: true)
@@ -306,7 +308,7 @@ internal static class SessionsPresenter
                 var s = row.Session;
                 var fromFile = row.Pending is { FromFile: true };
                 table.AddRow(
-                    Markup.Escape(row.When?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-"),
+                    Markup.Escape(row.When?.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "-"),
                     // Only the registry knows a title; for a session it has none of, the file says where it is.
                     fromFile ? CliCell.Path($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(row.Pending!.Path))}[/]")
                         : Markup.Escape(s.Title ?? "(untitled)"),

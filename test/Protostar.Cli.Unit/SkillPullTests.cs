@@ -1218,6 +1218,25 @@ public sealed class SkillPullServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Another_projects_skill_already_pulled_into_its_checkout_here_is_marked_in_a_checkout_until_it_is_edited()
+    {
+        // Council wave 4: setup installed acme-web's skill into its checkout, then every sync from outside it warned.
+        var a = Repo("a");
+        var b = Repo("b");
+        PublishProject(a, "deploy", 1);
+
+        var before = await Build().PullAsync(Pull() with { ProjectStart = b }, CancellationToken.None);
+        await Build().PullAsync(Pull() with { ProjectStart = a }, CancellationToken.None);
+        var after = await Build().PullAsync(Pull() with { ProjectStart = b }, CancellationToken.None);
+        File.AppendAllText(Path.Combine(ProjectSkill(a, "deploy"), "SKILL.md"), "an edit not backed up\n");
+        var edited = await Build().PullAsync(Pull() with { ProjectStart = b }, CancellationToken.None);
+
+        Assert.False(Assert.Single(before.Entries, e => e.Status == SkillPullStatus.OtherProject).InACheckout);
+        Assert.True(Assert.Single(after.Entries, e => e.Status == SkillPullStatus.OtherProject).InACheckout);
+        Assert.False(Assert.Single(edited.Entries, e => e.Status == SkillPullStatus.OtherProject).InACheckout);
+    }
+
+    [Fact]
     public async Task A_global_and_a_project_skill_of_the_same_name_install_into_their_own_folders()
     {
         var a = Repo("a");

@@ -133,6 +133,77 @@ public class ReleaseNotesTests
         Assert.True(ReleaseNotes.FromJson(output) is null or { Count: 0 });
     }
 
+    private const string EdgeCommits = """
+        feat(cli): history is one row per version (#215) (#332)
+        test(cli): flaky Windows unit tests wait on signals (#282) (#313)
+        fix(cli): a hook on a busy machine keeps its span (#318)
+        feat(sessions)!: uploads go as zstd (registry#221) (#335)
+        perf: a hook's probe warms the connection
+        not a conventional commit
+        chore: release 0.13.0
+        """;
+
+    [Fact]
+    public void An_edge_builds_commits_read_as_a_release_would_list_them()
+    {
+        Assert.Equal(
+            [
+                new ReleaseChange("Features", "cli", "history is one row per version"),
+                new ReleaseChange("Features", "sessions", "uploads go as zstd (registry#221)"),
+                new ReleaseChange("Bug Fixes", "cli", "a hook on a busy machine keeps its span"),
+                new ReleaseChange("Performance Improvements", null, "a hook's probe warms the connection"),
+            ],
+            ReleaseNotes.ParseCommits(EdgeCommits));
+        Assert.Empty(ReleaseNotes.ParseCommits(null));
+    }
+
+    [Fact]
+    public void Changelog_on_an_edge_build_shows_its_own_changes_then_the_newest_release()
+    {
+        var notes = new ReleaseNotes(Real.Releases, ReleaseNotes.ParseCommits(EdgeCommits));
+
+        var output = Render(() => ReleaseNotesPresenter.Render(notes, V("0.10.1-alpha.0.4"), since: null, json: false));
+
+        Assert.Matches(
+            "(?s)This is 0.10.1-alpha.0.4, an edge build. What it has that no release has yet, then 0.10.0's notes:\n0.10.1-alpha.0.4\n  Features\n    cli: history is one row per version.*0.10.0 \\(2026-12-14\\)",
+            output);
+        Assert.DoesNotContain("flaky", output);
+    }
+
+    [Fact]
+    public void Changelog_on_an_edge_build_without_its_changes_says_whose_notes_these_are()
+    {
+        var output = Render(() => ReleaseNotesPresenter.Render(Real, V("0.10.1-alpha.0.4"), since: null, json: false));
+
+        Assert.StartsWith("This is 0.10.1-alpha.0.4, an edge build after 0.10.0. These are 0.10.0's notes; what changed since is not in them:\n0.10.0 (2026-12-14)", output);
+    }
+
+    [Fact]
+    public void Changelog_json_on_an_edge_build_has_its_changes_and_a_release_or_since_has_none()
+    {
+        var notes = new ReleaseNotes(Real.Releases, ReleaseNotes.ParseCommits(EdgeCommits));
+        var edge = ReleaseNotesPresenter.Unreleased(notes, V("0.10.1-alpha.0.4"), since: null);
+
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            new ReleaseNotesJson("0.10.1-alpha.0.4", null, [notes.For(V("0.10.1-alpha.0.4"))!], ReleaseNotes.ChangelogUrl, edge), ReleaseNotes.JsonOptions);
+
+        Assert.Equal(4, System.Text.Json.Nodes.JsonNode.Parse(json)!["unreleased"]!.AsArray().Count);
+        Assert.Equal(["0.10.0"], ReleaseNotes.FromJson(json)!.Select(r => r.Version));
+        Assert.Null(ReleaseNotesPresenter.Unreleased(notes, V("0.10.0"), since: null));
+        Assert.Null(ReleaseNotesPresenter.Unreleased(notes, V("0.10.1-alpha.0.4"), since: V("0.9.0")));
+        Assert.Null(ReleaseNotesPresenter.Unreleased(Real, V("0.10.1-alpha.0.4"), since: null));
+    }
+
+    private static string Render(Func<int> render)
+    {
+        var output = new StringWriter();
+        var console = AnsiConsole.Create(new AnsiConsoleSettings { Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(output) });
+        using (FlowConsole.Capture(console))
+            render();
+        // With CI set, Spectre still writes bold as an escape code whatever the console's settings say; only the words are asserted.
+        return System.Text.RegularExpressions.Regex.Replace(output.ToString(), "\u001b\\[[0-9;]*m", "").Replace("\r", "");
+    }
+
     [Fact]
     public void Many_releases_are_cut_with_the_command_for_the_rest()
     {

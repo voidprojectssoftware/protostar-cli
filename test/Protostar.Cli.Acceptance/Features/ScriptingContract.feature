@@ -14,6 +14,8 @@ Feature: The scripting contract
     Examples:
       | typed                    | said                                 |
       | frobnicate               | Unknown command 'frobnicate'         |
+      | backup                   | Did you mean `protostar sync`?       |
+      | login                    | Did you mean `protostar auth login`? |
       | skills list --forse      | Unknown option --forse               |
       | --registry x skills list | --registry goes after the subcommand |
       | update --channel other   | --channel must be stable or edge     |

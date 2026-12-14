@@ -109,12 +109,14 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
 internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Settings>
 {
     private readonly IAgentPullService _pull;
+    private readonly IAgentPushService _push;
     private readonly IAgentService _agents;
     private readonly IHarnessCatalog _catalog;
 
-    public AgentsListCommand(IAgentPullService pull, IAgentService agents, IHarnessCatalog catalog)
+    public AgentsListCommand(IAgentPullService pull, IAgentPushService push, IAgentService agents, IHarnessCatalog catalog)
     {
         _pull = pull;
+        _push = push;
         _agents = agents;
         _catalog = catalog;
     }
@@ -171,7 +173,10 @@ internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Setting
         var projectStart = settings.PersonalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();
         AgentDiscoveryResult Here() => _agents.Discover(settings.Harness, settings.HarnessHome, projectStart);
         if (settings.Local)
-            return AgentPullPresenter.RenderLocal(Here(), settings.Names, failure: null, _catalog, settings.Json);
+        {
+            var here = Here();
+            return AgentPullPresenter.RenderLocal(here, settings.Names, failure: null, _catalog, settings.Json, _push.Backups(here.Agents, settings.Registry));
+        }
 
         var request = new AgentRemoteRequest(settings.Harness, settings.HarnessHome, settings.Registry, projectStart, settings.Names, settings.Version);
         var result = await Waiting.ForAsync($"Looking for agents on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));

@@ -89,9 +89,14 @@ internal sealed class CliTable
     /// <param name="min">The narrowest a <see cref="CellFit.Text"/> or <see cref="CellFit.Path"/> column is shortened to.</param>
     /// <param name="max">The widest it is ever drawn, however much room there is.</param>
     /// <param name="right">Right-aligned, for numbers and sizes.</param>
-    public CliTable Column(string header, CellFit fit = CellFit.Whole, int? drop = null, int min = 12, int? max = null, bool right = false)
+    /// <param name="shortenAfter">
+    /// For a <see cref="CellFit.Text"/> or <see cref="CellFit.Path"/> column with no drop rank: it gives way, down to
+    /// <paramref name="min"/>, once every column ranked up to this is left out, rather than only once no column is left to
+    /// leave out. So a title is cut before the machine is left out, but never to keep the harness.
+    /// </param>
+    public CliTable Column(string header, CellFit fit = CellFit.Whole, int? drop = null, int min = 12, int? max = null, bool right = false, int? shortenAfter = null)
     {
-        _columns.Add(new ColumnSpec(header, fit, drop, Math.Max(min, header.Length), max, right));
+        _columns.Add(new ColumnSpec(header, fit, drop, Math.Max(min, header.Length), max, right, shortenAfter));
         return this;
     }
 
@@ -171,13 +176,16 @@ internal sealed class CliTable
                 widths[i] = natural[i];
 
             // One character at a time, least important first. A column that always stays gives way only once there is no
-            // column left to leave out, so a title is not cut to keep the harness's name; then the widest gives first.
+            // column left to leave out, or none ranked up to its shortenAfter, so a title is not cut to keep the harness's
+            // name; then the widest gives first.
             var dropsLeft = shown.Any(i => _columns[i].Drop is not null);
+            bool Gives(ColumnSpec column) =>
+                column.Drop is not null || !dropsLeft || column.ShortenAfter is { } after && !shown.Any(j => _columns[j].Drop <= after);
             while (Total(shown.Select(i => widths[i]!.Value)) > available)
             {
                 var give = shown
-                    .Where(i => _columns[i].Fit != CellFit.Whole && widths[i] > _columns[i].Min && (_columns[i].Drop is not null || !dropsLeft))
-                    .OrderBy(i => _columns[i].Drop)
+                    .Where(i => _columns[i].Fit != CellFit.Whole && widths[i] > _columns[i].Min && Gives(_columns[i]))
+                    .OrderBy(i => _columns[i].Drop ?? int.MaxValue)
                     .ThenByDescending(i => widths[i])
                     .Select(i => (int?)i)
                     .FirstOrDefault();
@@ -350,5 +358,5 @@ internal sealed class CliTable
         return markup.ToString();
     }
 
-    private sealed record ColumnSpec(string Header, CellFit Fit, int? Drop, int Min, int? Max, bool Right);
+    private sealed record ColumnSpec(string Header, CellFit Fit, int? Drop, int Min, int? Max, bool Right, int? ShortenAfter);
 }

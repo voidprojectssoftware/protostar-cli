@@ -6,6 +6,7 @@ using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
+using Protostar.Cli.Sync;
 
 namespace Protostar.Cli.Agents;
 
@@ -111,6 +112,31 @@ internal sealed class AgentPushService : IAgentPushService
         }
 
         return questions;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, LocalBackup> Backups(IReadOnlyList<DiscoveredAgent> agents, string? registry)
+    {
+        var backups = new Dictionary<string, LocalBackup>(StringComparer.Ordinal);
+        Uri uri;
+        try
+        {
+            uri = RegistryEndpoint.Resolve(registry);
+        }
+        catch (FormatException)
+        {
+            return backups;
+        }
+
+        foreach (var agent in agents)
+        {
+            if (agent.Name is null || Hash(agent) is not { } hash)
+                continue;
+            var recorded = _ledger.Get(uri, agent.Path);
+            backups[agent.Path] = LocalBackup.Of(hash, recorded?.ContentHash, recorded?.Version, recorded is not null && Vouches(recorded, agent));
+        }
+
+        return backups;
     }
 
     /// <inheritdoc />

@@ -1,6 +1,7 @@
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
+using Protostar.Cli.Sync;
 
 namespace Protostar.Cli.Agents;
 
@@ -50,6 +51,13 @@ internal interface IAgentPushService
     /// file without a name, do not count: pushing them again would only be refused again.
     /// </remarks>
     IReadOnlyList<DiscoveredAgent> Changed(string? harnessHome, string? projectStart, string? registry);
+
+    /// <summary>How each of <paramref name="agents"/> stands against what this machine last backed up to <paramref name="registry"/>, by file.</summary>
+    /// <remarks>
+    /// Local only, as <see cref="Changed"/>. A file that cannot be read or has no name, and every agent when
+    /// <paramref name="registry"/> is not a registry address, is left out. Empty for a fake that has none.
+    /// </remarks>
+    IReadOnlyDictionary<string, LocalBackup> Backups(IReadOnlyList<DiscoveredAgent> agents, string? registry) => new Dictionary<string, LocalBackup>();
 }
 
 /// <summary>What to push and where.</summary>

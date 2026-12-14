@@ -92,6 +92,9 @@ there, in one place, and the unit tests in `CliTableTests` hold it.
   leave out, the other text and path columns are shortened, the widest first. A table that still does not fit is drawn
   wider than the output rather than splitting an id. Give a drop rank to what can be done without (a harness that is
   always the same, a size, a count), and none to what identifies a row or what the command is for.
+  A text or path column with no drop rank can give way earlier with `shortenAfter`: once every column ranked up to that
+  is left out, it is shortened to its `min` before the next is left out. `sessions list` cuts the title and the project
+  that way so an 80-column terminal keeps the machine (council wave 4), while the harness still goes before a title is cut.
 - **Ids stay out of list tables.** A UUID under every name doubled each row and read as noise (council wave 3). A list
   shows them with `--ids`, and `--json` always has them.
 - **Explanations go under the table.** A cell says what, in a few words: `other project ¹`. `table.Note(text)` returns

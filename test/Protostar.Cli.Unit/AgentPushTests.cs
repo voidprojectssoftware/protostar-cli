@@ -7,6 +7,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Harness.ClaudeCode;
 using Protostar.Cli.Registry;
+using Protostar.Cli.Sync;
 using Xunit;
 
 namespace Protostar.Cli.Unit;
@@ -52,6 +53,27 @@ public sealed class AgentPushTests : IDisposable
 
     private AgentPushRequest Request(bool fromHook = false, bool force = false, params string[] names) =>
         new(names, null, Home, Repo, RegistryUrl, force, fromHook);
+
+    [Fact]
+    public async Task Backups_says_which_agents_are_backed_up_changed_since_or_never_backed_up()
+    {
+        // Council wave 4: `agents list --local` did not show an agent edited by hand.
+        var kept = Personal("kept.md", "kept");
+        var edited = Personal("edited.md", "edited");
+        await Sut().PushAsync(Request(), CancellationToken.None);
+        File.AppendAllText(edited, "An edit by hand.\n");
+        var fresh = Personal("fresh.md", "fresh");
+        var catalog = new HarnessCatalog([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())]);
+        var here = new AgentService(catalog).Discover(null, Home, null).Agents;
+        var pushed = _api.Pushed.Count;
+
+        var backups = Sut().Backups(here, RegistryUrl);
+
+        Assert.Equal(new LocalBackup(LocalBackupState.BackedUp, 1), backups[kept]);
+        Assert.Equal(new LocalBackup(LocalBackupState.Changed, 1), backups[edited]);
+        Assert.Equal(new LocalBackup(LocalBackupState.Never, null), backups[fresh]);
+        Assert.Equal(pushed, _api.Pushed.Count);
+    }
 
     [Fact]
     public async Task Personal_and_project_agents_go_up_with_their_scope_and_a_second_run_uploads_nothing()

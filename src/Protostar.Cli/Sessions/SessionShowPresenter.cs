@@ -234,8 +234,9 @@ internal static class SessionShowPresenter
                 t.Kind == "subagent" ? $"subagent of {t.ParentKey}" : null,
             };
             _out.Line(new Span(string.Join(" · ", facts.OfType<string>()), Theme.Muted));
-            // The key alone, as before ids, from a registry that does not give one.
-            _out.Line(new Span((t.Id is { } id ? $"id {id} · key {t.Key}" : t.Key) + Size(t), Theme.Muted));
+            // One id: the key, which list, search and every next command give (council wave 4 read two ids as two sessions).
+            // The registry's id is in --json, and `sessions show` takes either.
+            _out.Line(new Span(t.Key + Size(t), Theme.Muted));
         }
 
         // The transcript's size and what the registry's store keeps of it, from a registry that says (transcript-stored-bytes);

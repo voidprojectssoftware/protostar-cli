@@ -697,6 +697,7 @@ One object: the release notes built into this protostar.
 | `releases[].date` | string | The date in its heading, `YYYY-MM-DD`. |
 | `releases[].changes` | array | Objects with `group` (`Features`, `Bug Fixes`, as the changelog groups them), `scope` (the part of protostar, when the change names one) and `text` (the change, without links). |
 | `changelog` | string | The address of the full changelog on GitHub. |
+| `unreleased` | array | An edge build's changes since the newest release it contains, as `releases[].changes`. Absent for a release, a local build and with `--since`. |
 
 `protostar update` reads this from the version it installed, so these fields are a
 contract between versions.

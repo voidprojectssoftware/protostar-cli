@@ -1,6 +1,7 @@
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Sync;
 using Spectre.Console;
 
 namespace Protostar.Cli.Agents;
@@ -18,7 +19,8 @@ internal static class AgentPullPresenter
     /// registry could not be asked, and returns the exit code: 0, or 1 when there is a failure.
     /// </summary>
     /// <param name="names">Only these agents, matched ignoring case; empty lists every one.</param>
-    public static int RenderLocal(AgentDiscoveryResult here, IReadOnlyList<string> names, AgentRemoteResult? failure, IHarnessCatalog catalog, bool json)
+    public static int RenderLocal(AgentDiscoveryResult here, IReadOnlyList<string> names, AgentRemoteResult? failure, IHarnessCatalog catalog, bool json,
+        IReadOnlyDictionary<string, LocalBackup>? backups = null)
     {
         var agents = here.Agents.Where(a => names.Count == 0 || names.Contains(a.Name!, StringComparer.OrdinalIgnoreCase)).ToList();
         var problem = failure is null ? null : FailureMessage(failure.Failure, failure.Detail, failure.Registry, catalog);
@@ -45,18 +47,23 @@ internal static class AgentPullPresenter
         {
             var table = new CliTable()
                 .Column("Scope")
-                .Column("Name")
-                .Column("File", CellFit.Path, drop: 2, min: 16)
+                .Column("Name");
+            if (backups is not null)
+                table.Column(LocalBackupPresenter.Heading);
+            table.Column("File", CellFit.Path, drop: 2, min: 16)
                 .Column("Description", CellFit.Text, drop: 1, max: 60);
             foreach (var agent in agents)
             {
-                table.AddRow(
-                    agent.Scope == AgentScope.Personal ? "personal" : "project",
-                    Markup.Escape(agent.Name!),
-                    $"[{Theme.Muted}]{Markup.Escape(agent.RelativePath)}[/]",
-                    agent.Description is { } description ? Markup.Escape(description) : $"[{Theme.Muted}](no description)[/]");
+                var cells = new List<CliCell> { agent.Scope == AgentScope.Personal ? "personal" : "project", Markup.Escape(agent.Name!) };
+                if (backups is not null)
+                    cells.Add(LocalBackupPresenter.Cell(backups.GetValueOrDefault(agent.Path)));
+                cells.Add($"[{Theme.Muted}]{Markup.Escape(agent.RelativePath)}[/]");
+                cells.Add(agent.Description is { } description ? Markup.Escape(description) : $"[{Theme.Muted}](no description)[/]");
+                table.AddRow([.. cells]);
             }
             table.Write();
+            if (backups is not null)
+                LocalBackupPresenter.WriteNotBackedUp(agents.Select(a => backups.GetValueOrDefault(a.Path)), "agent", "protostar agents push");
         }
 
         if (problem is not null)

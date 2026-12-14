@@ -245,8 +245,13 @@ internal enum AgentPullStatus
 /// For <see cref="AgentPullStatus.RemovedInRegistry"/>, the user chose to keep this copy here unsynced
 /// (<c>protostar agents dismiss</c>), so it is no longer a decision.
 /// </param>
+/// <param name="InACheckout">
+/// For <see cref="AgentPullStatus.OtherProject"/>, a checkout on this machine already holds this version, unedited: a sync
+/// from elsewhere left nothing of it out.
+/// </param>
 internal sealed record AgentPullEntry(
-    IHarness Harness, string Name, AgentPullStatus Status, int Version, string Path, string? Message, string? Project = null, bool Dismissed = false);
+    IHarness Harness, string Name, AgentPullStatus Status, int Version, string Path, string? Message, string? Project = null, bool Dismissed = false,
+    bool InACheckout = false);
 
 /// <summary>The result of a pull run.</summary>
 /// <param name="Version">The version asked for with <c>--version</c>; <c>null</c> for current versions.</param>

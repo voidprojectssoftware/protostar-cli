@@ -101,6 +101,34 @@ public sealed class WhoseItIsTests
         Assert.Equal(expected, SkillChangePresenter.LocalFiles(local, asked, "copy"));
 
     [Fact]
+    public void Sessions_list_at_80_columns_keeps_the_machine_and_cuts_the_title_instead()
+    {
+        // Council wave 4: at 80 columns the Machine column went, and the titles kept 15 characters.
+        var machine = Guid.NewGuid();
+        RemoteTranscript Session(string key, string title, string project, int subagents = 0) => new()
+        {
+            Harness = "claude-code", Key = key, Kind = "session", Title = title, Project = project, MachineId = machine,
+            MachineName = "old-laptop", LastActivityAt = new DateTimeOffset(2026, 10, 14, 9, 7, 0, TimeSpan.Zero), UserMessages = 4,
+            Length = 37 * 1024, SubagentCount = subagents,
+        };
+        var result = new SessionListResult(SessionSyncFailure.None, null, Registry,
+        [
+            new ListedSession(Session("27df036a-3b9c-5958-8167-5e909c388a39", "Fix checkout total off by one cent", "acme-web"), null),
+            new ListedSession(Session("3b0db033-7012-5310-85de-89199b7a64d6", "Add coupon stacking rules", "data-pipeline", subagents: 1), null),
+        ]);
+
+        var output = Render(80, () => SessionsPresenter.RenderList(result, Catalog, new TranscriptListQuery(null, null, null, null, 20), json: false));
+
+        var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.All(lines, l => Assert.True(l.TrimEnd().Length <= 80, l));
+        Assert.Contains("Machine", lines[1]);
+        Assert.Contains("old-laptop", output);
+        Assert.Contains("Fix check…", output);
+        Assert.Contains("27df036a", output);
+        Assert.Contains("3b0db033 +1", output);
+    }
+
+    [Fact]
     public void Memories_list_dates_a_file_by_when_it_was_written_and_hides_ids()
     {
         var id = Guid.NewGuid();

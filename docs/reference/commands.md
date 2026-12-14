@@ -457,8 +457,10 @@ was built from, so it needs no network.
 | `--since <VERSION>` | Every release after `VERSION` up to this one, newest first, instead of this version's notes. |
 | `--json` | One JSON object; see [JSON output](./json-output.md#changelog). |
 
-Without options it prints this version's notes. An edge build has none of its own, so
-it prints the newest release it contains and says so. Each release lists its changes
+Without options it prints this version's notes. An edge build is not a release: it
+prints what it has that no release has yet (the changes merged since, from the
+pull request titles), then the notes of the newest release it contains. A local
+build has no such list, and says its notes are that release's. Each release lists its changes
 by kind (Features, Bug Fixes), with the part of protostar they touch first, and the
 output ends with the address of the full changelog on GitHub.
 
@@ -735,7 +737,11 @@ List the skills in your registry and on this machine, and how each one compares.
 Nothing is downloaded or written. Signed out, or when the registry cannot be
 reached, it lists the skills on this machine, says why the rest is missing and
 exits 1. `--local` reads only this machine, without contacting the registry, and
-exits 0. The old name, `protostar skills remote`, still works and is left out of
+exits 0. Its **Backed up** column says, from what this machine last synced, which
+registry version each copy is, `changed since vN` for one edited here since, or
+`not yet` for one never backed up, and a line under the table gives
+`protostar skills push` for those (`agents list --local` does the same for agents).
+The old name, `protostar skills remote`, still works and is left out of
 `--help`. Each registry skill is followed by its id (registry ADR 0009), which
 `skills show`, `edit`, `rename` and `delete` take with `--id` instead of the name.
 Given names, it lists only those, and its closing line speaks for them alone
@@ -1977,9 +1983,11 @@ Verified 5 transcripts against the registry: 5 confirmed, 0 missing, 0 short.
 ### `protostar sessions list`
 
 List the sessions the registry holds from every machine, newest activity first,
-plus this machine's sessions that are not fully backed up yet. Each row shows when
+plus this machine's sessions that are not fully backed up yet. Each row shows the day
 it was last active, its title, project, machine, harness, number of prompts, size,
-backup state and the start of its key.
+backup state and the start of its key. On a narrow terminal the harness, prompts
+and size go first, then the title and project are cut, so 80 columns still show the
+machine.
 
 ```console
 $ protostar sessions list --project nomatch
@@ -2456,7 +2464,7 @@ on), and so is each subagent, through the call that started it:
 $ protostar sessions show 7d3c9a52
 List files and summarise README
 github.com/example/demo-app · vm-dev-01 · claude-code · 2026-11-19 04:00 to 2026-11-19 04:01
-id 92ce5737-9b3f-4180-9bbb-09e6c3759562 · key 7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d · 4.2 MB, stored as 980 KB
+7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d · 4.2 MB, stored as 980 KB
 Skills used
   code-review                   2 uses  v3?  installed here
   user-stories                   1 use  v1?  not installed here

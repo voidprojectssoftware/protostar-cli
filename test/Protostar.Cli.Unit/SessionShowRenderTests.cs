@@ -76,15 +76,18 @@ public sealed class SessionShowRenderTests
     }
 
     [Fact]
-    public async Task The_header_names_the_registry_id_before_the_key()
+    public async Task The_header_shows_one_id_the_key_that_list_and_search_give_and_json_keeps_the_registry_id()
     {
+        // Council wave 4: search said 27df036a, and the header led with the registry's id before that key.
         var output = new StringWriter();
         var writer = new ConversationWriter(Terminal(new StringWriter(), 120), output, plain: true);
         var id = Guid.Parse("92ce5737-9b3f-4180-9bbb-09e6c3759562");
 
         await SessionShowPresenter.RenderAsync(Session(id), Array.Empty<ShownEntry>().ToAsyncEnumerable(), full: false, json: false, writer);
 
-        Assert.Contains($"id {id} · key s" + Environment.NewLine, output.ToString());
+        Assert.Contains(Environment.NewLine + "s" + Environment.NewLine, output.ToString());
+        Assert.DoesNotContain(id.ToString(), output.ToString());
+        Assert.Equal(id.ToString(), SessionsJson.SessionRecord(Session(id).Detail.Transcript, null)["transcriptId"]?.GetValue<string>());
     }
 
     [Fact]
@@ -101,7 +104,7 @@ public sealed class SessionShowRenderTests
 
         await SessionShowPresenter.RenderAsync(stored, Array.Empty<ShownEntry>().ToAsyncEnumerable(), full: false, json: false, writer);
 
-        Assert.Contains($"id {id} · key s · 4 MB, stored as 1 MB" + Environment.NewLine, output.ToString());
+        Assert.Contains(Environment.NewLine + "s · 4 MB, stored as 1 MB" + Environment.NewLine, output.ToString());
     }
 
     [Fact]
