@@ -98,7 +98,7 @@ internal static partial class ConfigurationPresenter
         }
 
         var source = Markup.Escape(plan.Source.MachineName);
-        if (plain > 0 && !AnsiConsole.Confirm($"Write these {plain} change{(plain == 1 ? "" : "s")} to this machine?", defaultValue: false))
+        if (plain > 0 && !AnsiConsole.Confirm(plain == 1 ? "Write this change to this machine?" : $"Write these {plain} changes to this machine?", defaultValue: false))
         {
             AnsiConsole.MarkupLine("Nothing was written.");
             return (0, false);

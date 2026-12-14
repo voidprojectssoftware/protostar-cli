@@ -141,6 +141,20 @@ public sealed class ConfigApplyTests
     }
 
     [Fact]
+    public void A_secret_this_machine_has_and_the_source_does_not_name_is_kept()
+    {
+        var theirs = Mcp("mcp/notes", new JsonObject { ["command"] = "notes", ["args"] = new JsonArray("--new"), ["env"] = new JsonObject() });
+        var mine = Mcp("mcp/notes", new JsonObject { ["command"] = "notes", ["env"] = new JsonObject { ["KEY"] = new JsonObject { ["heldBack"] = true } } });
+        var raw = new HarnessConfigurationEntry("mcp/notes", "mcp-server", new JsonObject { ["command"] = "notes", ["env"] = new JsonObject { ["KEY"] = "mine-1" } });
+
+        var item = Assert.Single(Plan(Of(Diff("changed", mine, theirs)), [theirs], [mine], null, raw).Items);
+
+        Assert.Equal("mine-1", item.Write!.Value!["env"]!["KEY"]!.GetValue<string>());
+        Assert.Equal("--new", item.Write.Value["args"]![0]!.GetValue<string>());
+        Assert.Equal(ConfigApply.SecretPlaceholder, item.Write.Shown!["env"]!["KEY"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void An_entry_written_without_a_missing_secret_is_not_written_again_while_neither_side_changes()
     {
         var theirs = Mcp("mcp/notes", new JsonObject { ["command"] = "notes", ["env"] = new JsonObject { ["KEY"] = new JsonObject { ["heldBack"] = true } } });

@@ -314,11 +314,29 @@ internal static partial class ConfigApply
                                     : Fill(held, mineValue, -1, shown);
                             }
 
+                            // This machine's own values stay, even one the source does not name: often the source only
+                            // lacks it because it never had the value, and a pull must not take a secret away.
+                            if (localChild is JsonObject ownValues)
+                            {
+                                foreach (var (inner, own) in ownValues.Where(p => !named.ContainsKey(p.Key)))
+                                    kept[inner] = shown ? JsonValue.Create(SecretPlaceholder) : own?.DeepClone();
+                            }
+
                             copy[name] = kept;
                             continue;
                         }
 
                         copy[name] = Fill(child, localChild, depth < 0 ? -1 : depth + 1, shown);
+                    }
+
+                    // As above, for a source with no env or headers at all.
+                    if (depth == 0 && local is JsonObject localServer)
+                    {
+                        foreach (var name in new[] { "env", "headers" }.Where(n => !obj.ContainsKey(n) && localServer[n] is JsonObject { Count: > 0 }))
+                        {
+                            copy[name] = new JsonObject(localServer[name]!.AsObject()
+                                .Select(p => KeyValuePair.Create(p.Key, shown ? (JsonNode?)JsonValue.Create(SecretPlaceholder) : p.Value?.DeepClone())));
+                        }
                     }
 
                     return copy;
