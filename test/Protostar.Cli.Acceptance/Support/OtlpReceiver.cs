@@ -120,6 +120,15 @@ public sealed class OtlpReceiver : IDisposable
             {
                 client = await _listener.AcceptTcpClientAsync(_stop.Token);
             }
+            catch (SocketException ex) when (!_stop.IsCancellationRequested)
+            {
+                // A connection reset before it was accepted fails that one accept on Windows (WSAECONNRESET), as a hook
+                // that exits at its deadline resets its own. Ending the loop there stopped every later export from
+                // being received, the detached pushes' among them (cli#282), so it goes on to the next.
+                lock (_events)
+                    _events.Add($"{DateTime.UtcNow:HH:mm:ss.fff} accept failed: {ex.SocketErrorCode}");
+                continue;
+            }
             catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
             {
                 return;
