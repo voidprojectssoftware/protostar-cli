@@ -109,4 +109,4 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Hook cost check
-        run: node scripts/check-hook-cost.mjs
+        run: node scripts/check-hook-cost.mjs --baseline-ref origin/main

@@ -95,8 +95,9 @@ The rules:
   hook's trace.
 - **Logs go through `[LoggerMessage]` methods** with PascalCase named properties, the exception in its own parameter,
   and never a console provider: standard output belongs to the command or the MCP protocol.
-- **Hooks stay fast.** One flush deadline per process (300 ms for `capture`); a failed export is dropped, never
-  retried and never printed. `scripts/check-hook-cost.mjs` holds the budget in ADR 0006.
+- **Hooks stay fast.** One flush deadline per process (300 ms for `capture`), and no wait past it from start-up for a
+  collector that has not answered the start-up probe; a failed export is dropped, never retried and never printed.
+  `scripts/check-hook-cost.mjs` holds the budget in ADR 0006 (CI job `hook cost (ubuntu-latest)`).
 - **A hook's failure is in its trace, not its exit code.** `capture` and the pushes it starts exit 0 whatever happened.
   They record their outcome with `CaptureRecords.AppendFromHook`, which marks the root span Error with `error.type`
   when a backup failed; a new hook mode does the same, and its detached child writes nothing to standard output (cli#296).

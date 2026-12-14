@@ -237,6 +237,54 @@ public sealed class CliTelemetryTests
         Assert.InRange(started.Elapsed, TimeSpan.Zero, deadline + TimeSpan.FromMilliseconds(150));
     }
 
+    [Fact]
+    public void A_collector_that_accepts_and_never_answers_is_not_waited_for_past_the_deadline_from_start_up()
+    {
+        // cli#268: the process used to wait the whole deadline at exit on top of everything before it.
+        using var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        silent.Start();
+        var port = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port;
+        var deadline = TimeSpan.FromSeconds(1);
+        var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri($"http://127.0.0.1:{port}"), false), deadline, hasRoot: true);
+        session.Begin();
+        session.Ended(0);
+        Thread.Sleep(deadline + TimeSpan.FromMilliseconds(200));
+
+        var started = Stopwatch.StartNew();
+        session.Dispose();
+
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromMilliseconds(500));
+    }
+
+    [Fact]
+    public void A_collector_that_cannot_be_reached_is_not_waited_for()
+    {
+        using var closed = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        closed.Start();
+        var port = ((System.Net.IPEndPoint)closed.LocalEndpoint).Port;
+        closed.Stop();
+        var deadline = TimeSpan.FromSeconds(2);
+        var session = TelemetryPipeline.Start(new TelemetryEndpoint(new Uri($"http://127.0.0.1:{port}"), false), deadline, hasRoot: true);
+        session.Begin();
+        session.Ended(0);
+        Thread.Sleep(500);
+
+        var started = Stopwatch.StartNew();
+        session.Dispose();
+
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromMilliseconds(500));
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("a=1", "a:1")]
+    [InlineData(" a = 1 , b=two%20words ", "a:1|b:two words")]
+    [InlineData("novalue,=nokey,c=", "c:")]
+    public void A_header_list_is_read_as_the_exporter_reads_it(string? list, string expected)
+    {
+        Assert.Equal(expected, string.Join('|', TelemetryPipeline.HeaderPairs(list).Select(h => $"{h.Name}:{h.Value}")));
+    }
+
     private static Exception Thrown(Exception exception)
     {
         try
