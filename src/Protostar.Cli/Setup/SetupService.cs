@@ -3,6 +3,7 @@ using Protostar.Cli.Clusters;
 using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
+using Protostar.Cli.Machines;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -32,12 +33,14 @@ internal sealed class SetupService : ISetupService
     private readonly IConfigurationService _configuration;
     private readonly INewItemFinder _newItems;
     private readonly IMachineIdentity _machine;
+    private readonly IAccountMachines _account;
 
     public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
         IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration,
-        IMachineIdentity machine, INewItemFinder? newItems = null)
+        IMachineIdentity machine, INewItemFinder? newItems = null, IAccountMachines? account = null)
     {
         _machine = machine;
+        _account = account ?? NoAccountMachines.Instance;
         _newItems = newItems ?? NoNewItems.Instance;
         _checkouts = checkouts;
         _configuration = configuration;
@@ -71,6 +74,8 @@ internal sealed class SetupService : ISetupService
         }
 
         var signIn = await SignInAsync(registry, request.SignIn, request.Token, cancellationToken);
+        if (signIn.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone)
+            signIn = signIn with { AccountMachines = await _account.CountAsync(registry, cancellationToken) };
         Finish(signIn);
         // None when signed in; otherwise why the steps that need the registry are skipped.
         var whyNotSignedIn = signIn.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone ? SetupSkip.None

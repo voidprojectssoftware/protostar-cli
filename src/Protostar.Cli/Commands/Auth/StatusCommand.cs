@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Machines;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -14,8 +15,13 @@ namespace Protostar.Cli.Commands.Auth;
 internal sealed class StatusCommand : AsyncCommand<StatusCommand.Settings>
 {
     private readonly ISignInService _signIn;
+    private readonly IAccountMachines _machines;
 
-    public StatusCommand(ISignInService signIn) => _signIn = signIn;
+    public StatusCommand(ISignInService signIn, IAccountMachines machines)
+    {
+        _signIn = signIn;
+        _machines = machines;
+    }
 
     public sealed class Settings : AuthSettings
     {
@@ -39,6 +45,13 @@ internal sealed class StatusCommand : AsyncCommand<StatusCommand.Settings>
             return 1;
         }
 
-        return SignInPresenter.RenderStatus(await Waiting.ForAsync($"Checking your sign-in with {Waiting.Registry(settings.Registry)}", () => _signIn.CheckAsync(registry.Url, cancellation)), registry.Source, settings.Json);
+        var (check, machines) = await Waiting.ForAsync($"Checking your sign-in with {Waiting.Registry(settings.Registry)}", async () =>
+        {
+            var check = await _signIn.CheckAsync(registry.Url, cancellation);
+            // Only text says whose the account is; --json keeps its shape.
+            int? machines = check.Verification == SessionVerification.Verified && !settings.Json ? await _machines.CountAsync(registry.Url, cancellation) : null;
+            return (check, machines);
+        });
+        return SignInPresenter.RenderStatus(check, registry.Source, settings.Json, machines);
     }
 }

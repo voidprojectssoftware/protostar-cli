@@ -119,6 +119,7 @@ services.AddSingleton<IConfigurationApi>(sp => sp.GetRequiredService<RegistryApi
 services.AddSingleton<IConfigLedger, ConfigLedger>();
 services.AddSingleton<IConfigurationService, ConfigurationService>();
 services.AddSingleton<IMachineService, MachineService>();
+services.AddSingleton<IAccountMachines, AccountMachines>();
 services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();
