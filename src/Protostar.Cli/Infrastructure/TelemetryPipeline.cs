@@ -114,7 +114,7 @@ internal static class TelemetryPipeline
     private static Task<bool> Ask(TelemetryEndpoint endpoint)
     {
         var answer = new TaskCompletionSource<bool>();
-        new Thread(() => answer.SetResult(Probe(endpoint))) { IsBackground = true, Name = "protostar telemetry probe" }.Start();
+        new Thread(() => answer.SetResult(Probe(endpoint))) { IsBackground = true, Name = "protostar-telemetry-probe" }.Start();
         return answer.Task;
     }
 

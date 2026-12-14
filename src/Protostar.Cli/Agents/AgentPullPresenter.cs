@@ -29,11 +29,10 @@ internal static class AgentPullPresenter
         {
             if (unknown is not null)
                 return Sessions.SessionsJson.Error(Sessions.SessionsJson.UnknownHarness, unknown);
-            if (problem is null)
-                Sessions.SessionsJson.WriteArray(agents.Select(AgentJson.LocalRecord));
-            else
-                Sessions.SessionsJson.WriteIncompleteArray(agents.Select(AgentJson.LocalRecord));
-            return problem is null ? 0 : Sessions.SessionsJson.Error(AgentJson.Code(failure!.Failure)!, problem);
+            if (problem is not null)
+                return Sessions.SessionsJson.FailedList(AgentJson.Code(failure!.Failure)!, problem, agents.Select(AgentJson.LocalRecord));
+            Sessions.SessionsJson.WriteArray(agents.Select(AgentJson.LocalRecord));
+            return 0;
         }
 
         if (unknown is not null)

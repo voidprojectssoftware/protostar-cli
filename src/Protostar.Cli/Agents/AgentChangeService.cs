@@ -109,7 +109,7 @@ internal sealed class AgentChangeService : IAgentChangeService
         {
             if (agents.FirstOrDefault(a => a.Id == wanted) is not { } byId)
                 return AgentTargetResult.Fail(AgentPullRunFailure.AgentNotFound,
-                    $"There is no agent with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar agents remote` to see their ids.", registry);
+                    $"There is no agent with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar agents list --json` to see their ids.", registry);
 
             // Only a project agent of this folder's project gets its facts, which an edit's push needs; elsewhere an edit is refused.
             return new AgentTargetResult(AgentPullRunFailure.None, null, registry,

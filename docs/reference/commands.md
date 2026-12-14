@@ -302,7 +302,32 @@ and to. When it is already the newest, it says so and exits `0`.
 |---|---|
 | `--check` | Only say whether there is a newer version. Changes nothing. |
 | `--channel <stable\|edge>` | Take the release from this [channel](../guides/choose-a-channel.md), even an older one. Without it, the channel is the one this version came from, and an update never goes back. |
+| `--version <VERSION>` | Install exactly this release, such as `0.12.0`, older or newer than this one. It is checked as any update is. Asks first; with `--check`, only says whether it can be installed. |
+| `-y`, `--yes` | Install the `--version` release without asking. Needed when input is not a terminal, and with `--json`. |
 | `--json` | Print one JSON object instead of the text. See [JSON output](json-output.md#update). |
+
+`--check` says what it found and changes nothing:
+
+```console
+$ protostar update --check
+protostar 0.14.0 is available (you have 0.13.0). To install it:
+  protostar update
+$ protostar update --check
+✓ You have the latest (0.14.0).
+```
+
+`--version` goes up or down to one release, and asks first:
+
+```console
+$ protostar update --version 0.12.0
+Install protostar 0.12.0 in place of 0.13.0, an older version? [y/n] (n): y
+✓ Installed protostar 0.12.0 in place of 0.13.0, an older version (/home/me/.local/bin/protostar)
+Release notes: https://github.com/voidprojectssoftware/protostar-cli/blob/main/CHANGELOG.md
+```
+
+Only a stable release can be named, and the newest edge build: edge keeps no other.
+The channel a build is on, in `update` and in [`changelog`](#protostar-changelog), comes
+from its version: one with a part after `-`, such as `0.13.1-alpha.0.11`, is edge.
 
 The release comes from this project's GitHub releases. Before it replaces anything,
 protostar checks its size and sha256 digest and runs it once. When an update fails or
@@ -310,13 +335,15 @@ you stop it with Ctrl+C, the version you had stays and the exit code is `1`.
 
 | Exit code | `update` | `update --check` |
 |---|---|---|
-| `0` | Updated, or already the newest. | This is the newest. |
+| `0` | Updated, or already the newest (with `--version`, that version is already installed). | This is the newest. |
 | `100` | | There is a newer version. |
 | `3` | This protostar cannot update itself here: a development build, a platform with no release binary, or a folder you cannot write to. | This protostar cannot check: a development build, or a platform with no release binary. |
 | `1` | The update failed or was stopped; the old version is in place. | The check failed, such as GitHub not answering. |
 
-To pin a version in an image instead, use the install script's `--version`; see
-[Installation](../get-started/installation.md#a-particular-version).
+To pin a version in an image, use the install script's `--version`, which installs it
+in one step; see [Installation](../get-started/installation.md#a-particular-version).
+On a machine where protostar is already installed, `protostar update --version X --yes`
+does the same.
 
 - It replaces the binary that is running, wherever that is. A symbolic link to it stays.
 - A coding agent that is open keeps using the old `protostar mcp` until it restarts.

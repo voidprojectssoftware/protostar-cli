@@ -13,6 +13,9 @@ internal enum UpdateOutcome
     /// <summary>There is nothing newer to install.</summary>
     AlreadyNewest,
 
+    /// <summary>The version asked for with <c>--version</c> is the one running.</summary>
+    AlreadyInstalled,
+
     /// <summary>There is a version to install, and only a check was asked for.</summary>
     Available,
 
@@ -27,23 +30,25 @@ internal enum UpdateOutcome
 }
 
 /// <summary>What <c>protostar update</c> did.</summary>
-/// <param name="Channel">The track that was looked at.</param>
+/// <param name="Channel">The track that was looked at: the one chosen, or that of the version asked for, else the running version's.</param>
 /// <param name="From">The version that is running.</param>
-/// <param name="To">The newest version on the track; <c>null</c> when it was not found out.</param>
+/// <param name="To">The newest version on the track, or the version asked for; <c>null</c> when it was not found out.</param>
 /// <param name="Path">The installed binary.</param>
 /// <param name="Problem">Why it was refused or failed, as a sentence.</param>
 /// <param name="OfferInstaller">Whether the install script is the way on.</param>
+/// <param name="Asked">The version <c>--version</c> asked for; <c>null</c> for a track's newest.</param>
 /// <param name="News">After an update, the releases it crossed, from the new version's own notes; <c>null</c> when it could not be asked.</param>
 internal sealed record UpdateResult(
     UpdateOutcome Outcome, ReleaseChannel Channel, string From, ReleaseVersion? To, string? Path = null, string? Problem = null, bool OfferInstaller = false,
-    IReadOnlyList<ReleaseSection>? News = null);
+    ReleaseVersion? Asked = null, IReadOnlyList<ReleaseSection>? News = null);
 
 /// <summary>Replaces the running protostar with a published release.</summary>
 internal interface IUpdateService
 {
     /// <summary>Looks for a release and, unless <paramref name="checkOnly"/>, installs it over the running binary.</summary>
     /// <param name="channel">The track to take, where an older version counts too; <c>null</c> for anything newer on the running version's track.</param>
-    Task<UpdateResult> RunAsync(ReleaseChannel? channel, bool checkOnly, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken);
+    /// <param name="version">Exactly this release, older or newer, instead of a track's newest; <c>null</c> for the newest.</param>
+    Task<UpdateResult> RunAsync(ReleaseChannel? channel, ReleaseVersion? version, bool checkOnly, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken);
 }
 
 /// <summary>Production <see cref="IUpdateService"/>. The order of the steps, and why, is ADR 0003.</summary>
@@ -62,22 +67,25 @@ internal sealed class UpdateService : IUpdateService
     }
 
     /// <inheritdoc />
-    public async Task<UpdateResult> RunAsync(ReleaseChannel? channel, bool checkOnly, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken)
+    public async Task<UpdateResult> RunAsync(ReleaseChannel? channel, ReleaseVersion? version, bool checkOnly, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken)
     {
-        var track = channel ?? _build.Version?.Channel ?? ReleaseChannel.Stable;
-        var result = new UpdateResult(UpdateOutcome.Refused, track, CliInfo.Version, null);
+        // The running version's track is the one `changelog` names too, so the two never disagree (cli#308).
+        var track = version?.Channel ?? channel ?? _build.Version?.Channel ?? ReleaseChannel.Stable;
+        var result = new UpdateResult(UpdateOutcome.Refused, track, CliInfo.Version, null, Asked: version);
         if (!_build.HasReleases)
             return result with { Problem = $"There is no release binary for {_build.Platform}. Build the new version from source, as this one was." };
         if (!_build.IsRelease || _build.Version is not { } current)
-            return result with { Channel = channel ?? ReleaseChannel.Stable, Problem = "This is a development build, which does not update itself.", OfferInstaller = true };
+            return result with { Problem = "This is a development build, which does not update itself.", OfferInstaller = true };
 
         result = result with { From = current.Text };
         try
         {
-            var release = await _feed.FindAsync(track, cancellationToken);
+            var release = version is null ? await _feed.FindAsync(track, cancellationToken) : await _feed.FindVersionAsync(version, cancellationToken);
             result = result with { To = release.Version };
             var difference = release.Version.CompareTo(current);
-            if (difference == 0 || (difference < 0 && channel is null))
+            if (version is not null && difference == 0)
+                return result with { Outcome = UpdateOutcome.AlreadyInstalled };
+            if (version is null && (difference == 0 || (difference < 0 && channel is null)))
                 return result with { Outcome = UpdateOutcome.AlreadyNewest };
             if (checkOnly)
                 return result with { Outcome = UpdateOutcome.Available };
@@ -88,7 +96,10 @@ internal sealed class UpdateService : IUpdateService
             installed.DeleteOldVersions();
             installed.DeleteStaleDownloads();
             await InstallAsync(installed, release, progress, cancellationToken);
-            return result with { Outcome = UpdateOutcome.Updated, News = await NewsAsync(installed.Path, current, cancellationToken) };
+
+            // Going back, the older version's notes hold nothing new.
+            var news = difference > 0 ? await NewsAsync(installed.Path, current, cancellationToken) : null;
+            return result with { Outcome = UpdateOutcome.Updated, News = news };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

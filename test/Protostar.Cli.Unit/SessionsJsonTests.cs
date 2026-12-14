@@ -1,6 +1,8 @@
+using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
+using Protostar.Cli.Skills;
 using Xunit;
 
 namespace Protostar.Cli.Unit;
@@ -22,6 +24,23 @@ public sealed class SessionsJsonTests
             ["invalid_registry", "unknown_harness", "not_signed_in", "session_expired", "registry_unreachable", "registry_incompatible", "read_only_token", "no_cluster"],
             codes);
         Assert.Null(SessionsJson.Code(SessionSyncFailure.None));
+    }
+
+    // cli#308: a list the registry could not complete is never printed as an array, which a script would take for the whole list.
+    [Fact]
+    public void A_skills_list_that_failed_is_the_error_object_with_this_machines_skills_inside()
+    {
+        var here = new DiscoveredSkill { Name = "solo", Scope = SkillScope.Global, Path = "/skills/solo" };
+
+        var failed = SessionsJson.FailedListObject(SessionsJson.RegistryUnreachable, "The registry did not answer.", [SkillJson.LocalRecord(here)]);
+
+        var parsed = JsonNode.Parse(SessionsJson.Serialize(failed));
+        Assert.IsType<JsonObject>(parsed);
+        Assert.Equal("registry_unreachable", (string?)parsed!["error"]!["code"]);
+        Assert.Equal("The registry did not answer.", (string?)parsed["error"]!["message"]);
+        var local = Assert.Single(parsed["local"]!.AsArray())!.AsObject();
+        Assert.Equal("solo", (string?)local["name"]);
+        Assert.False(local.ContainsKey("complete"));
     }
 
     [Fact]

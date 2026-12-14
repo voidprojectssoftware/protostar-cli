@@ -208,9 +208,16 @@ public sealed partial class CliSteps : IDisposable
 
     // A folder nobody can place goes to a stand-in named after it (cli#219), so it is listed as this machine's file, not skipped.
     [Then("standard output is a JSON array listing {string} under its memory folder's name")]
-    public void ThenStandardOutputListsTheFileUnderItsFolder(string path)
+    public void ThenStandardOutputListsTheFileUnderItsFolder(string path) =>
+        AssertFileUnderItsFolder(JsonNode.Parse(Result.StandardOutput)!.AsArray(), path);
+
+    [Then("standard output is the JSON error {string} with {string} in local under its memory folder's name")]
+    public void ThenTheErrorListsTheFileUnderItsFolder(string code, string path) =>
+        AssertFileUnderItsFolder(FailedList(code), path);
+
+    private static void AssertFileUnderItsFolder(JsonArray records, string path)
     {
-        var record = Assert.Single(JsonNode.Parse(Result.StandardOutput)!.AsArray())!;
+        var record = Assert.Single(records)!;
         Assert.Equal(("file", "-fixture-project", path), (record["type"]!.GetValue<string>(), record["project"]!.GetValue<string>(), record["path"]!.GetValue<string>()));
         Assert.Equal("new", Assert.Single(record["copies"]!.AsArray())!["state"]!.GetValue<string>());
     }
@@ -324,12 +331,38 @@ public sealed partial class CliSteps : IDisposable
         Assert.All(steps, s => Assert.True(s![first] is not null && s[second] is not null, $"A step lacks {first} or {second}: {s.ToJsonString()}"));
     }
 
-    [Then("standard output is a JSON array whose every record has {string} false")]
-    public void ThenEveryRecordHasFalse(string field)
+    // changelog calls a build with a prerelease part "an edge build" (ReleaseVersion.Channel); update must say the same (cli#308).
+    [Then("standard output is a JSON object whose \"channel\" is the channel changelog names for this build")]
+    public void ThenTheChannelIsThisBuilds()
     {
-        var records = JsonNode.Parse(Result.StandardOutput)!.AsArray();
-        Assert.NotEmpty(records);
-        Assert.All(records, r => Assert.False(r![field]!.GetValue<bool>()));
+        var expected = Protostar.Cli.Update.ReleaseVersion.Parse(Protostar.Cli.CliInfo.Version)?.Channel == Protostar.Cli.Update.ReleaseChannel.Edge ? "edge" : "stable";
+        Assert.Equal(expected, JsonNode.Parse(Result.StandardOutput)!["channel"]!.GetValue<string>());
+    }
+
+    // The one-liner a person on this system pastes: install.ps1 takes -Version, install.sh takes --version.
+    [Then("the output offers this system's install script for version {string}")]
+    public void ThenTheOutputOffersTheInstallScriptFor(string version) =>
+        Assert.Contains(
+            OperatingSystem.IsWindows()
+                ? $"& ([scriptblock]::Create((irm https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.ps1))) -Version {version}"
+                : $"curl -fsSL https://raw.githubusercontent.com/voidprojectssoftware/protostar-cli/main/scripts/install.sh | sh -s -- --version {version}",
+            string.Join(' ', Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim())));
+
+    [Then("standard output is the JSON error {string} with local names {string}")]
+    public void ThenStandardOutputIsTheErrorWithLocal(string code, string names) =>
+        Assert.Equal(names.Split(',', StringSplitOptions.RemoveEmptyEntries), FailedList(code).Select(r => r!["name"]!.GetValue<string>()));
+
+    [Then("standard output is the JSON error {string} with local keys {string}")]
+    public void ThenStandardOutputIsTheErrorWithLocalKeys(string code, string keys) =>
+        Assert.Equal(keys.Split(',', StringSplitOptions.RemoveEmptyEntries), FailedList(code).Select(r => r!["key"]!.GetValue<string>()));
+
+    // A list the registry could not complete (cli#308): the error object on standard output, with this machine's records as local.
+    private JsonArray FailedList(string code)
+    {
+        var failed = JsonNode.Parse(Result.StandardOutput)!.AsObject();
+        Assert.Equal(code, failed["error"]!["code"]!.GetValue<string>());
+        Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
+        return failed["local"]!.AsArray();
     }
 
     [Then("standard output does not contain {string}")]

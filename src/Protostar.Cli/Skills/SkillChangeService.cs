@@ -86,7 +86,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
             skill = skills.FirstOrDefault(s => s.Id == wanted);
             if (skill is null)
                 return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound,
-                    $"There is no skill with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar skills remote` to see their ids.", registry);
+                    $"There is no skill with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar skills list --json` to see their ids.", registry);
 
             // A rename or an edit pushes the skill again, which a project skill needs its folder's facts for.
             if (skill.ProjectId is { } owner && owner != hereProject && request.Needs is RegistryCapability.SkillRename or RegistryCapability.StaleSkillPush)

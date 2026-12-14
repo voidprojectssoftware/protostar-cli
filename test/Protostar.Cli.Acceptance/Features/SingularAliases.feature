@@ -26,7 +26,7 @@ Feature: The singular command names still work
     Given a memory file "dns.md" in the harness that no transcript accounts for
     When I run protostar with "memory list --json --harness-home {harnessHome} --registry https://not-signed-in.invalid"
     Then the exit code is 1
-    And standard output is a JSON array listing "dns.md" under its memory folder's name
+    And standard output is the JSON error "not_signed_in" with "dns.md" in local under its memory folder's name
 
   Scenario Outline: The old singular names of the other resources still answer
     When I run protostar with "<singular> --help"

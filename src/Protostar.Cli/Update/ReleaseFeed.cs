@@ -35,6 +35,10 @@ internal interface IReleaseFeed
     /// <exception cref="UpdateException">There is none to install, or GitHub could not be asked.</exception>
     Task<Release> FindAsync(ReleaseChannel channel, CancellationToken cancellationToken);
 
+    /// <summary>Finds the release of exactly <paramref name="version"/>, older or newer than the running one.</summary>
+    /// <exception cref="UpdateException">There is no such release to install, or GitHub could not be asked.</exception>
+    Task<Release> FindVersionAsync(ReleaseVersion version, CancellationToken cancellationToken);
+
     /// <summary>Downloads the binary of <paramref name="release"/> into a new file, and checks its size and digest.</summary>
     /// <exception cref="UpdateException">The download failed or is not the published file. What was written is left for the caller to delete.</exception>
     Task DownloadAsync(Release release, string path, IProgress<DownloadProgress>? progress, CancellationToken cancellationToken);
@@ -66,10 +70,32 @@ internal sealed partial class ReleaseFeed : IReleaseFeed, IDisposable
     }
 
     /// <inheritdoc />
-    public async Task<Release> FindAsync(ReleaseChannel channel, CancellationToken cancellationToken)
-    {
-        var found = await LookUpAsync(channel, cancellationToken);
+    public async Task<Release> FindAsync(ReleaseChannel channel, CancellationToken cancellationToken) =>
+        Resolve(channel, await LookUpAsync(
+            channel == ReleaseChannel.Edge ? "tags/edge" : "latest",
+            // The edge release is deleted and made again for every build.
+            $"There is no {Name(channel)} release right now. Try again in a few minutes.",
+            cancellationToken));
 
+    /// <inheritdoc />
+    public async Task<Release> FindVersionAsync(ReleaseVersion version, CancellationToken cancellationToken)
+    {
+        // Every edge build is published under the one tag `edge`, so only the newest can be had.
+        if (version.Channel == ReleaseChannel.Edge)
+        {
+            var edge = await FindAsync(ReleaseChannel.Edge, cancellationToken);
+            return edge.Version.Equals(version) ? edge : throw new UpdateException(
+                $"{version} is an edge build, and only the newest edge build, {edge.Version}, can be installed. Give a stable version, or take edge with `protostar update --channel edge`.");
+        }
+
+        return Resolve(ReleaseChannel.Stable, await LookUpAsync(
+            $"tags/v{version.Text}",
+            $"There is no release {version}. The releases are listed at https://github.com/{Repository}/releases.",
+            cancellationToken));
+    }
+
+    private Release Resolve(ReleaseChannel channel, ReleaseResponse found)
+    {
         // A stable release names its version in its tag. The edge tag is always `edge`, so its notes do.
         var version = ReleaseVersion.Parse(channel == ReleaseChannel.Stable
             ? found.TagName?.TrimStart('v')
@@ -138,21 +164,22 @@ internal sealed partial class ReleaseFeed : IReleaseFeed, IDisposable
     /// <summary>The track's name as <c>--channel</c> takes it.</summary>
     public static string Name(ReleaseChannel channel) => channel == ReleaseChannel.Edge ? "edge" : "stable";
 
-    private async Task<ReleaseResponse> LookUpAsync(ReleaseChannel channel, CancellationToken cancellationToken)
+    /// <param name="release">The release's address under the releases API: <c>latest</c>, <c>tags/edge</c>, <c>tags/v1.2.3</c>.</param>
+    /// <param name="notFound">What to say when GitHub has no such release.</param>
+    private async Task<ReleaseResponse> LookUpAsync(string release, string notFound, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(LookupTimeout);
         try
         {
-            using var response = await _http.GetAsync(new Uri(_api, channel == ReleaseChannel.Edge ? "tags/edge" : "latest"), timeout.Token);
+            using var response = await _http.GetAsync(new Uri(_api, release), timeout.Token);
             return response.StatusCode switch
             {
                 HttpStatusCode.OK => await response.Content.ReadFromJsonAsync<ReleaseResponse>(timeout.Token)
                     ?? throw new UpdateException("GitHub sent an unreadable answer."),
                 HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests =>
                     throw new UpdateException("GitHub is limiting requests from this network. Try again in an hour."),
-                // The edge release is deleted and made again for every build.
-                HttpStatusCode.NotFound => throw new UpdateException($"There is no {Name(channel)} release right now. Try again in a few minutes."),
+                HttpStatusCode.NotFound => throw new UpdateException(notFound),
                 var status => throw new UpdateException($"GitHub answered {(int)status}."),
             };
         }

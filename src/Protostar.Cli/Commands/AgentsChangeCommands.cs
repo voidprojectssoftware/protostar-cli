@@ -23,7 +23,7 @@ internal class AgentChangeSettings : CommandSettings
     public string? Registry { get; init; }
 
     [CommandOption("--id <ID>")]
-    [Description("The agent's id, as `protostar agents remote` prints it, instead of its name. It names the agent wherever it is filed, and stays the same through a rename.")]
+    [Description("The agent's id, as `protostar agents list --json` prints it, instead of its name. It names the agent wherever it is filed, and stays the same through a rename.")]
     public string? Id { get; init; }
 
     public AgentTargetRequest Target(string name) =>
@@ -36,7 +36,7 @@ internal class AgentChangeSettings : CommandSettings
     /// <summary>Checks that the agent is named once: by <paramref name="name"/>, or by <c>--id</c> alone.</summary>
     protected ValidationResult ValidateNamed(string name) =>
         Id is not null && PersonalOnly ? ValidationResult.Error("--id names the agent on its own: give it without --personal-only.")
-        : ResourceId.Validate(Id, name, "agent", "protostar agents remote");
+        : ResourceId.Validate(Id, name, "agent", "protostar agents list --json");
 }
 
 /// <summary><c>protostar agents delete &lt;name&gt;</c>: deletes an agent and all its versions from the registry, never a local file.</summary>
