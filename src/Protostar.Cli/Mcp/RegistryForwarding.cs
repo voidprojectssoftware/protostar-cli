@@ -36,10 +36,40 @@ internal sealed record ForwardingPlan(Uri? Registry, McpClient? Client, string? 
 /// <param name="Problem">Why there is no id, for the agent; <c>null</c> when there is one.</param>
 internal sealed record FolderProject(Guid? Id, string? Name, string? Problem);
 
+/// <summary>Asks a registry for <c>/v1/meta</c> when <c>protostar mcp</c> starts.</summary>
+/// <remarks>
+/// Outside every trace, as sign-in is (ADR 0006): <c>mcp</c> has no root span, and each MCP request is a trace of its own, so a
+/// request made before any of them would start a trace that belongs to no one.
+/// </remarks>
+internal interface IRegistryProbe
+{
+    /// <summary>The registry's <c>/v1/meta</c>, or <c>null</c> when it did not answer with one.</summary>
+    Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken);
+}
+
+/// <summary>Production <see cref="IRegistryProbe"/>, over <see cref="RegistryClient"/>'s untraced client.</summary>
+internal sealed class RegistryProbe : IRegistryProbe
+{
+    /// <inheritdoc />
+    public async Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken)
+    {
+        using var client = new RegistryClient(registry);
+        try
+        {
+            return await client.GetMetaAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            RegistryEndpoint.NoteTimeout(ex, registry);
+            return null;
+        }
+    }
+}
+
 /// <summary>Production <see cref="IRegistryForwarding"/>.</summary>
 internal sealed class RegistryForwarding : IRegistryForwarding
 {
-    private readonly IRegistryApi _meta;
+    private readonly IRegistryProbe _meta;
     private readonly RegistryApi _api;
     private readonly IMcpTokenProvider _mcpTokens;
     private readonly IAccessTokenProvider _sessions;
@@ -51,7 +81,7 @@ internal sealed class RegistryForwarding : IRegistryForwarding
     private FolderProject? _folder;
 
     public RegistryForwarding(
-        IRegistryApi meta,
+        IRegistryProbe meta,
         RegistryApi api,
         IMcpTokenProvider mcpTokens,
         IAccessTokenProvider sessions,
@@ -107,7 +137,8 @@ internal sealed class RegistryForwarding : IRegistryForwarding
             var client = await _api.ConnectMcpAsync(registry, _mcpTokens, cancellationToken);
             return new ForwardingPlan(registry, client, null);
         }
-        catch (Exception ex) when (ex is HttpRequestException or McpException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        // Whatever stops the connection (refused, a 401, an answer the SDK cannot read), the local server still serves the agent.
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             return new ForwardingPlan(registry, null, $"Could not connect to the registry's MCP endpoint ({ex.Message}), so the local tools run.");
         }

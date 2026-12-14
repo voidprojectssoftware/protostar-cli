@@ -127,6 +127,7 @@ services.AddSingleton<INewItemFinder, NewItemFinder>();
 services.AddSingleton<IClaudeCommand, ClaudeCommand>();
 services.AddSingleton<IMcpRegistrar, McpRegistrar>();
 services.AddSingleton<IMcpTokenProvider, McpTokenProvider>();
+services.AddSingleton<IRegistryProbe, RegistryProbe>();
 services.AddSingleton<IRegistryForwarding, RegistryForwarding>();
 services.AddSingleton<ICheckoutFinder, CheckoutFinder>();
 services.AddSingleton<ISetupService, SetupService>();

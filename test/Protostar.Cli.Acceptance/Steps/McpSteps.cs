@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Acceptance.Support;
+using Protostar.Cli.Infrastructure;
 using Reqnroll;
 using Xunit;
 
@@ -13,12 +14,17 @@ public sealed class McpSteps : IDisposable
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(30);
 
     private readonly List<string> _stdout = [];
+    private readonly List<string> _stderr = [];
     private readonly StubRegistry _registry;
     private readonly OtlpReceiver _otlp;
     private Process? _server;
     private int _nextId;
     private JsonNode? _tools;
     private JsonNode? _reply;
+    private JsonNode? _initialized;
+
+    // What the stub registry's /mcp and project resolution answer, and the folder's project id it gives.
+    private static readonly Guid FolderProjectId = Guid.Parse("05839cde-47ab-4dc6-b7a4-8f1060c9d1a0");
 
     public McpSteps(StubRegistry registry, OtlpReceiver otlp)
     {
@@ -50,10 +56,15 @@ public sealed class McpSteps : IDisposable
                 start.Environment[name] = value;
         }
         _server = Process.Start(start)!;
-        _server.ErrorDataReceived += (_, _) => { };
+        _server.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+                lock (_stderr)
+                    _stderr.Add(e.Data);
+        };
         _server.BeginErrorReadLine();
 
-        await RequestAsync("initialize", new JsonObject
+        _initialized = await RequestAsync("initialize", new JsonObject
         {
             ["protocolVersion"] = "2025-06-18",
             ["capabilities"] = new JsonObject(),
@@ -62,6 +73,148 @@ public sealed class McpSteps : IDisposable
         await SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" });
         _tools = (await RequestAsync("tools/list", new JsonObject()))["result"]!["tools"];
     }
+
+    // A registry that lists mcp-endpoint, whose /mcp answers as a stateless Streamable HTTP server with the named tools and echoes
+    // each call's arguments, and a browser sign-in stored with a token for /mcp beside the API's.
+    [Given("I am signed in to a registry that serves the MCP tools {string}, with a token for its MCP endpoint")]
+    public void GivenARegistryWithAnMcpEndpoint(string names)
+    {
+        _registry.Start(new JsonObject
+        {
+            ["service"] = "protostar-registry",
+            ["apiMajors"] = new JsonArray(1),
+            ["capabilities"] = new JsonArray("mcp-endpoint", "mcp-browser-sign-in", "search"),
+        }.ToJsonString());
+        _registry.Answer("POST /mcp ", body => AnswerMcp(body, names.Split(',')));
+        _registry.Answer("GET /mcp ", _ => new StubAnswer(405, "text/plain", ""));
+        _registry.Answer("DELETE /mcp ", _ => new StubAnswer(405, "text/plain", ""));
+        _registry.Answer("POST /v1/projects/resolve ", _ => new StubAnswer(
+            200, "application/json", new JsonObject { ["projectId"] = FolderProjectId.ToString(), ["name"] = "web" }.ToJsonString()));
+
+        using var held = CliSteps.Credentials.EnterScope();
+        Directory.CreateDirectory(CliRunner.ConfigDir);
+        var path = Path.Combine(CliRunner.ConfigDir, "credentials.json");
+        var file = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path))!.AsObject() : new JsonObject();
+        var registries = file["Registries"] as JsonObject ?? (JsonObject)(file["Registries"] = new JsonObject());
+        var expires = DateTimeOffset.UtcNow.AddHours(1).ToString("O");
+        registries[_registry.Url] = new JsonObject
+        {
+            ["Registry"] = _registry.Url,
+            ["AccessToken"] = "api-access",
+            ["RefreshToken"] = "refresh",
+            ["ExpiresAtUtc"] = expires,
+            ["Login"] = "octocat",
+            ["Mcp"] = new JsonObject { ["AccessToken"] = "mcp-access", ["RefreshToken"] = "mcp-refresh", ["ExpiresAtUtc"] = expires },
+        };
+        File.WriteAllText(path + ".new", file.ToJsonString());
+        FileRetry.Replace(path + ".new", path);
+    }
+
+    private static StubAnswer AnswerMcp(string body, string[] tools)
+    {
+        var request = JsonNode.Parse(body)!;
+        if (request["id"] is not { } id)
+            return new StubAnswer(202, "application/json", "");
+
+        JsonNode? result = request["method"]!.GetValue<string>() switch
+        {
+            "initialize" => new JsonObject
+            {
+                ["protocolVersion"] = request["params"]!["protocolVersion"]!.GetValue<string>(),
+                ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
+                ["serverInfo"] = new JsonObject { ["name"] = "protostar-registry", ["version"] = "stub" },
+                ["instructions"] = "The stub registry's tools.",
+            },
+            "tools/list" => new JsonObject
+            {
+                ["tools"] = new JsonArray([.. tools.Select(name => (JsonNode)new JsonObject
+                {
+                    ["name"] = name,
+                    ["description"] = $"The registry's {name}.",
+                    ["inputSchema"] = new JsonObject { ["type"] = "object" },
+                })]),
+            },
+            "tools/call" => new JsonObject
+            {
+                ["content"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "text",
+                    ["text"] = request["params"]!["arguments"]?.ToJsonString() ?? "{}",
+                }),
+            },
+            _ => null,
+        };
+        var reply = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id.DeepClone() };
+        if (result is null)
+            reply["error"] = new JsonObject { ["code"] = -32601, ["message"] = "Method not found" };
+        else
+            reply["result"] = result;
+        return new StubAnswer(200, "application/json", reply.ToJsonString());
+    }
+
+    [Then("the server offers exactly the registry's tools {string}")]
+    public void ThenTheServerOffersTheRegistrysTools(string names)
+    {
+        lock (_stderr)
+            Assert.True(_stderr.Count == 0, "protostar mcp wrote to standard error: " + string.Join("\n", _stderr));
+        Assert.Equal(names.Split(','), _tools!.AsArray().Select(t => t!["name"]!.GetValue<string>()));
+    }
+
+    [When("the client calls {string} with project {string} and confirm {string}")]
+    public async Task WhenTheClientCallsWithProjectAndConfirm(string tool, string project, string confirm) =>
+        _reply = await RequestAsync("tools/call", new JsonObject
+        {
+            ["name"] = tool,
+            ["arguments"] = new JsonObject { ["project"] = project, ["path"] = confirm, ["confirm"] = confirm },
+        });
+
+    [When("the client calls {string} with project {string}")]
+    public async Task WhenTheClientCallsWithProject(string tool, string project) =>
+        _reply = await RequestAsync("tools/call", new JsonObject
+        {
+            ["name"] = tool,
+            ["arguments"] = new JsonObject { ["query"] = "deploy", ["project"] = project },
+        });
+
+    [Then("the registry got {string} with project set to this folder's project id and confirm {string}")]
+    public void ThenTheRegistryGotTheFolderProject(string tool, string confirm)
+    {
+        var arguments = ForwardedCall(tool);
+        Assert.Equal(FolderProjectId.ToString(), arguments["project"]!.GetValue<string>());
+        Assert.Equal(confirm, arguments["confirm"]!.GetValue<string>());
+        Assert.Equal(confirm, arguments["path"]!.GetValue<string>());
+        Assert.False(_reply!["result"]!["isError"]?.GetValue<bool>() ?? false);
+    }
+
+    [Then("the registry got {string} with project {string}")]
+    public void ThenTheRegistryGotTheProject(string tool, string project) =>
+        Assert.Equal(project, ForwardedCall(tool)["project"]!.GetValue<string>());
+
+    [Then("every request to the MCP endpoint carried the MCP token, never the API token")]
+    public void ThenEveryMcpRequestCarriedTheMcpToken()
+    {
+        var mcp = _registry.Requests.Select((line, i) => (line, i)).Where(r => r.line.StartsWith("POST /mcp ", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(mcp);
+        Assert.All(mcp, r => Assert.Equal("Bearer mcp-access", _registry.Authorizations[r.i]));
+        var resolve = _registry.Requests.Select((line, i) => (line, i)).Where(r => r.line.StartsWith("POST /v1/projects/resolve ", StringComparison.Ordinal)).ToList();
+        Assert.All(resolve, r => Assert.Equal("Bearer api-access", _registry.Authorizations[r.i]));
+    }
+
+    // Why the registry's own tools are not served is in the instructions the agent reads, and on standard error.
+    [Then("the server's instructions say why it cannot use the registry's MCP endpoint")]
+    public void ThenTheInstructionsSayWhy()
+    {
+        Assert.Contains("MCP endpoint", _initialized!["result"]!["instructions"]!.GetValue<string>());
+        lock (_stderr)
+            Assert.Contains(_stderr, line => line.StartsWith("protostar mcp: ", StringComparison.Ordinal) && line.Contains("MCP endpoint", StringComparison.Ordinal));
+    }
+
+    // The arguments of the last tools/call of <paramref name="tool"/> that reached the stub registry's /mcp.
+    private JsonNode ForwardedCall(string tool) =>
+        _registry.Bodies
+            .Where(b => b.Length > 0 && b.TrimStart().StartsWith('{'))
+            .Select(b => JsonNode.Parse(b)!)
+            .Last(b => b["method"]?.GetValue<string>() == "tools/call" && b["params"]!["name"]!.GetValue<string>() == tool)["params"]!["arguments"]!;
 
     [Then("the server offers exactly the tools {string}, each read-only")]
     public void ThenTheServerOffersExactlyTheTools(string names)
@@ -131,7 +284,10 @@ public sealed class McpSteps : IDisposable
         Assert.Equal(count, calls.Select(c => c.TraceId).Distinct().Count());
         Assert.DoesNotContain(OtlpSpans.Read(_otlp.Exports), s => s.Name.StartsWith("protostar", StringComparison.Ordinal));
 
-        var traces = _registry.Traceparents.Select(t => Assert.IsType<string>(t).Split('-')[1]).ToList();
+        // The first request is the start-up GET /v1/meta that decides whether to forward to /mcp (cli#226). It belongs to no call, and
+        // goes through the untraced client; it is left out here because that client still sends a traceparent while telemetry is on.
+        Assert.StartsWith("GET /v1/meta ", _registry.Requests[0], StringComparison.Ordinal);
+        var traces = _registry.Traceparents.Skip(1).Select(t => Assert.IsType<string>(t).Split('-')[1]).ToList();
         Assert.NotEmpty(traces);
         Assert.All(traces, t => Assert.Contains(t, calls.Select(c => c.TraceId)));
         Assert.All(calls, c => Assert.Contains(c.TraceId, traces));
@@ -145,12 +301,19 @@ public sealed class McpSteps : IDisposable
         while (true)
         {
             var line = await Server.StandardOutput.ReadLineAsync(timeout.Token)
-                ?? throw new InvalidOperationException("The MCP server closed standard output.");
+                ?? throw new InvalidOperationException("The MCP server closed standard output. Standard error: " + StandardError());
             _stdout.Add(line);
             var message = JsonNode.Parse(line)!;
             if (message["id"]?.GetValue<int>() == id)
                 return message;
         }
+    }
+
+    private string StandardError()
+    {
+        Server.WaitForExit(TimeSpan.FromSeconds(5));
+        lock (_stderr)
+            return string.Join("\n", _stderr);
     }
 
     private async Task SendAsync(JsonObject message)

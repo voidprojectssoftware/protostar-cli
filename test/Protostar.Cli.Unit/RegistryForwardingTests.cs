@@ -160,7 +160,7 @@ public sealed class RegistryForwardingTests
 
     private static RegistryForwarding Forwarding(RegistryMeta? meta, SessionLookup lookup, Projects? projects = null) =>
         new(
-            new MetaOnlyRegistry { Meta = meta },
+            new Probe(meta),
             new RegistryApi(new HttpClientHandler()),
             Tokens(lookup),
             new SessionOf(lookup),
@@ -189,6 +189,11 @@ public sealed class RegistryForwardingTests
 
         public Task<ApiResult<ProjectRename>> RenameProjectAsync(Uri registry, string accessToken, string project, string name, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class Probe(RegistryMeta? meta) : IRegistryProbe
+    {
+        public Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken) => Task.FromResult(meta);
     }
 
     private sealed class NotGit : IProjectFactsResolver
