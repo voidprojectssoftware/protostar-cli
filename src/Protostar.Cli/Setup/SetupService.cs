@@ -223,7 +223,7 @@ internal sealed class SetupService : ISetupService
         if (push is not null && NotRun(push) is { } pushStopped)
             return pushStopped with { ConfigPush = push };
 
-        var others = await _configuration.OtherMachinesAsync(request.Registry, cancellationToken);
+        var others = await _configuration.OtherSetupsAsync(request.Registry, cancellationToken);
         if (NotRun(others) is { } listStopped)
             return listStopped with { ConfigPush = push, OtherSetups = others };
 

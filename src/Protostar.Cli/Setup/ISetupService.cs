@@ -39,8 +39,8 @@ internal interface ISetupService
     /// project's skills, agents and memory pulled into it by the same rules, so a local edit is never overwritten.
     /// </para>
     /// <para>
-    /// The configuration step backs up this machine's Claude Code setup, as <c>configs push</c> does, and names the other machines'
-    /// setups. It never applies one: which machine to copy is the user's choice, and <c>configs pull</c> shows what it would change first.
+    /// The configuration step backs up this machine's Claude Code setup, as <c>configs push</c> does, and names the named
+    /// configurations and the other machines' setups. It never applies one: which machine to copy is the user's choice, and <c>configs pull</c> shows what it would change first.
     /// </para>
     /// </remarks>
     Task<SetupResult> RunAsync(SetupRequest request, SetupInteraction interaction, CancellationToken cancellationToken);
@@ -96,7 +96,7 @@ internal enum SetupStep
     /// <summary>Pushing this machine's memory, then bringing the registry's to this machine's checkouts.</summary>
     Memory,
 
-    /// <summary>Backing up this machine's Claude Code setup, and naming the other machines' setups that could be applied here.</summary>
+    /// <summary>Backing up this machine's Claude Code setup, and naming the configurations and other machines' setups that could be applied here.</summary>
     Configuration,
 
     /// <summary>Registering <c>protostar mcp</c> with Claude Code, once; it needs no registry.</summary>
@@ -224,8 +224,8 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>The backup of this machine's setup, for <see cref="SetupStep.Configuration"/>; <c>null</c> with a read-only access token, which backs nothing up.</summary>
     public ConfigRun<ConfigPush>? ConfigPush { get; init; }
 
-    /// <summary>The other machines' setups, for <see cref="SetupStep.Configuration"/>.</summary>
-    public ConfigRun<IReadOnlyList<RemoteSnapshot>>? OtherSetups { get; init; }
+    /// <summary>The other machines' setups and the named configurations, for <see cref="SetupStep.Configuration"/>.</summary>
+    public ConfigRun<ConfigListing>? OtherSetups { get; init; }
 
     /// <summary>The MCP server registration, for <see cref="SetupStep.Mcp"/>.</summary>
     public McpRegistrationResult? McpRegistration { get; init; }

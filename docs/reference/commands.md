@@ -53,8 +53,9 @@ Nothing is pushed from them; run `protostar sync` in one to back up what changes
 written into a checkout are untracked files to git. You need not commit them: protostar keeps them in step.
 
 **Configuration.** Setup backs up this machine's Claude Code setup as its snapshot, unless the access token is
-read-only, and names the other machines whose setups are in the registry. It never applies one: which machine to copy
-is your choice, and [`configs pull`](#protostar-configs-pull) shows what would change before it writes anything.
+read-only, and names the named configurations and the other machines whose setups are in the registry. It never applies
+one: which to copy is your choice, and `configs pull NAME` (or `--machine M`) shows what would change before it writes
+anything.
 
 The MCP step runs `claude mcp add --scope user protostar -- <path to protostar> mcp`
 once, through Claude Code's own command rather than by editing `~/.claude.json`.

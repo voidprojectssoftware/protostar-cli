@@ -163,8 +163,10 @@ internal static class SetupPresenter
             left.Add("nothing was backed up from here (the access token is read-only)");
         if (result.Steps.SelectMany(s => s.MemoryPull?.NotHere ?? []).Count() is var absent and > 0)
             left.Add($"the memory of {Count(absent, "project")} with no checkout here");
-        if (result.Steps.FirstOrDefault(s => s.OtherSetups?.Value is { Count: > 0 })?.OtherSetups!.Value is { } setups)
-            left.Add($"{(setups.Count == 1 ? "another machine's setup" : "other machines' setups")}, which setup never applies for you");
+        if (result.Steps.Select(s => s.OtherSetups?.Value).OfType<ConfigListing>().FirstOrDefault() is { } listing &&
+            Theme.Counts((Named(listing).Count, Named(listing).Count == 1 ? "configuration" : "configurations", null),
+                (listing.Snapshots.Count, listing.Snapshots.Count == 1 ? "other machine's setup" : "other machines' setups", null)) is { } setups)
+            left.Add($"{setups} in the registry, which setup never applies for you");
         return left.Count == 0 ? $"{now} Nothing was left." : $"{now} Left: {string.Join("; ", left)}.";
     }
 
@@ -196,6 +198,8 @@ internal static class SetupPresenter
         SetupSkip.NoCluster => "the cluster could not be used",
         _ => null,
     };
+
+    private static IReadOnlyList<RemoteConfiguration> Named(ConfigListing listing) => listing.Configurations?.Configurations ?? [];
 
     private static string JoinAnd(IEnumerable<string> items)
     {
@@ -337,18 +341,29 @@ internal static class SetupPresenter
             { Created: true } p => $"Backed up this machine's Claude Code setup as version {p.Version}.",
             var p => $"This machine's Claude Code setup is backed up (version {p.Version}).",
         };
-        var setups = others!.Value!;
-        if (setups.Count == 0)
-            return [$"{backedUp} No other machine has backed up its setup yet."];
+        var listing = others!.Value!;
+        var named = Named(listing);
+        var machines = listing.Snapshots;
+        if (named.Count + machines.Count == 0)
+            return [$"{backedUp} No configuration and no other machine's setup is in the registry yet."];
 
-        // The example names the fullest setup: a machine just set up has little in its own yet.
-        var first = setups.OrderByDescending(s => s.Entries).ThenByDescending(s => s.PushedAt).First().MachineName;
+        string Names(IEnumerable<string> names) => JoinAnd(names.Select(n => $"[{Theme.Accent}]{Markup.Escape(n)}[/]"));
+        var found = new List<string>();
+        if (named.Count > 0)
+            found.Add($"{(named.Count == 1 ? "the configuration" : "the configurations")} {Names(named.Select(c => c.Name))}");
+        if (machines.Count > 0)
+            found.Add($"{(machines.Count == 1 ? "the setup of" : "the setups of")} {Names(machines.Select(s => s.MachineName))}");
+
+        // A configuration is made to be shared, so it is the example when there is one. Otherwise the fullest machine's setup:
+        // a machine just set up has little in its own yet.
+        var example = named.Count > 0
+            ? ShellWord.Line($"protostar configs pull {named.OrderByDescending(c => c.Entries).ThenByDescending(c => c.PushedAt).First().Name}") ?? "protostar configs pull NAME"
+            : ShellWord.Line($"protostar configs pull --machine {machines.OrderByDescending(s => s.Entries).ThenByDescending(s => s.PushedAt).First().MachineName}") ?? "protostar configs pull --machine NAME";
         return
         [
-            $"{backedUp} {(setups.Count == 1 ? "Another machine's setup is" : $"{setups.Count} other machines' setups are")} in the registry: " +
-                $"{JoinAnd(setups.Select(s => $"[{Theme.Accent}]{Markup.Escape(s.MachineName)}[/]"))}.",
+            $"{backedUp} In the registry: {string.Join("; ", found)}.",
             $"Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:",
-            $"  [{Theme.Accent}]{Markup.Escape(ShellWord.Line($"protostar configs pull --machine {first}") ?? "protostar configs pull --machine NAME")}[/]",
+            $"  [{Theme.Accent}]{Markup.Escape(example)}[/]",
         ];
     }
 

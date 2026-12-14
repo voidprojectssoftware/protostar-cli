@@ -1069,9 +1069,35 @@ public sealed class SetupServiceTests
         Assert.Equal(["configs push", "configs others"], _configuration.Calls);
         var text = StepText(SetupStep.Configuration, summaryFollows: false);
         Assert.Contains("Backed up this machine's Claude Code setup as version 3.", text);
-        Assert.Contains("vm-dev-01", text);
+        Assert.Contains("In the registry: the setup of vm-dev-01.", text);
         Assert.Contains("protostar configs pull --machine vm-dev-01", text);
-        Assert.Contains("another machine's setup, which setup never applies for you", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
+        Assert.Contains("1 other machine's setup in the registry, which setup never applies for you", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
+    }
+
+    [Fact]
+    public async Task A_named_configuration_is_named_first_and_is_the_example_to_pull()
+    {
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "vm-dev-01", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _configuration.Named!.Add(new RemoteConfiguration(Guid.NewGuid(), "global", "claude-code", 2, 1, "h", 9, 80, DateTimeOffset.UtcNow));
+
+        var result = await Run(yes: true);
+
+        var text = StepText(SetupStep.Configuration, summaryFollows: false);
+        Assert.Contains("In the registry: the configuration global; the setup of vm-dev-01.", text);
+        Assert.Contains("protostar configs pull global", text);
+        Assert.DoesNotContain("--machine", text);
+        Assert.Contains("1 configuration, 1 other machine's setup in the registry", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
+    }
+
+    [Fact]
+    public async Task A_registry_from_before_named_configurations_still_names_the_other_machines()
+    {
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "vm-dev-01", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _configuration.Named = null;
+
+        await Run(yes: true);
+
+        Assert.Contains("protostar configs pull --machine vm-dev-01", StepText(SetupStep.Configuration, summaryFollows: false));
     }
 
     [Fact]
@@ -1480,20 +1506,32 @@ public sealed class SetupServiceTests
                 : new ConfigRun<ConfigPush>(new ConfigPush(true, Created, 3, 12, [], [], new MachineInfo(Guid.NewGuid(), "this", "linux"), []), true, SessionSyncFailure.None, null, url, null));
         }
 
-        public Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> OtherMachinesAsync(string? registry, CancellationToken cancellationToken)
+        /// <summary>The named configurations; <c>null</c> for a registry from before them.</summary>
+        public List<RemoteConfiguration>? Named { get; set; } = [];
+
+        public Task<ConfigRun<ConfigListing>> OtherSetupsAsync(string? registry, CancellationToken cancellationToken)
         {
             Calls.Add("configs others");
-            return Task.FromResult(new ConfigRun<IReadOnlyList<RemoteSnapshot>>(Others, true, SessionSyncFailure.None, null, new Uri(Registry), null));
+            var listing = new ConfigListing(Others, Named is null ? null : new ConfigurationList(Named, []));
+            return Task.FromResult(new ConfigRun<ConfigListing>(listing, true, SessionSyncFailure.None, null, new Uri(Registry), null));
         }
 
         public Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigRun<SnapshotContent>> ShowAsync(string? registry, string machine, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigRun<RemoteSnapshot>> FindAsync(string? registry, string machine, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<ConfigRun<ConfigDiff>> DiffAsync(string? registry, string? harnessHome, IReadOnlyList<string> machines, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<ConfigRun<PullPlan>> PlanPullAsync(string? registry, string? harnessHome, string machine, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigDiff>> DiffAsync(string? registry, string? harnessHome, IReadOnlyList<ConfigSide> sides, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<PullPlan>> PlanPullAsync(string? registry, string? harnessHome, ConfigSide source, CancellationToken cancellationToken) => throw new NotSupportedException();
         public ConfigPulled ApplyPull(PullPlan plan, bool force, bool flagged) => throw new NotSupportedException();
         public SecretsFound? FindSecrets(string? harnessHome) => throw new NotSupportedException();
         public SecretsWritten WriteSecrets(SecretsFound found, IReadOnlyDictionary<string, string> values) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigListing>> ListAllAsync(string? registry, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigurationContent>> ShowConfigurationAsync(string? registry, string name, int? version, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<RemoteConfiguration>> FindConfigurationAsync(string? registry, string name, CancellationToken cancellationToken, bool write = false) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigSaved>> CreateAsync(string? registry, string name, string? fromMachine, byte[]? document, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigurationDraft>> StartEditAsync(string? registry, string name, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<ConfigSaved>> FinishEditAsync(string? registry, ConfigurationDraft draft, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<bool>> RenameAsync(string? registry, string name, string newName, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConfigRun<bool>> DeleteConfigurationAsync(string? registry, string name, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ConfigRun<bool>> DeleteAsync(string? registry, Guid machineId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

@@ -166,8 +166,8 @@ internal static partial class ConfigurationPresenter
         {
             Theme.Line(done.Count > 0
                 ? $"{Theme.Warning}[{Theme.Warn}]{failed.Count} of {done.Count + failed.Count} entries not applied;[/] the {(done.Count == 1 ? "1 entry" : $"{done.Count} entries")} written above {(done.Count == 1 ? "is" : "are")} in place. " +
-                    $"Run {Command(ShellWord.Line($"protostar configs pull --machine {source}") ?? "protostar configs pull --machine NAME")} again once each is fixed: it writes only what is still missing."
-                : $"{Theme.Warning}[{Theme.Warn}]Nothing was applied.[/] Run {Command(ShellWord.Line($"protostar configs pull --machine {source}") ?? "protostar configs pull --machine NAME")} again once each is fixed.");
+                    $"Run {Command(plan.Source.Again)} again once each is fixed: it writes only what is still missing."
+                : $"{Theme.Warning}[{Theme.Warn}]Nothing was applied.[/] Run {Command(plan.Source.Again)} again once each is fixed.");
         }
 
         var exit = failed.Count > 0 ? 1 : 0;

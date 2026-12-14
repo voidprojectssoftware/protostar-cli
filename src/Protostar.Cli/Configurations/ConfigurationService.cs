@@ -32,8 +32,9 @@ internal interface IConfigurationService
     /// <summary>Every machine's snapshot.</summary>
     Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken);
 
-    /// <summary>The Claude Code snapshots of every machine but this one: the setups <c>configs pull</c> could bring here.</summary>
-    Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> OtherMachinesAsync(string? registry, CancellationToken cancellationToken);
+    /// <summary>The setups <c>configs pull</c> could bring here: the Claude Code snapshots of every machine but this one, and the named configurations.</summary>
+    /// <remarks>A registry from before named configurations lists the snapshots only, with <see cref="ConfigListing.Configurations"/> <c>null</c>.</remarks>
+    Task<ConfigRun<ConfigListing>> OtherSetupsAsync(string? registry, CancellationToken cancellationToken);
 
     /// <summary>One machine's snapshot, redacted.</summary>
     /// <param name="registry">The <c>--registry</c> option.</param>
@@ -253,13 +254,19 @@ internal sealed partial class ConfigurationService : IConfigurationService
         RunAsync(registry, write: false, (url, token) => _api.ListSnapshotsAsync(url, token, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public async Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> OtherMachinesAsync(string? registry, CancellationToken cancellationToken)
+    public async Task<ConfigRun<ConfigListing>> OtherSetupsAsync(string? registry, CancellationToken cancellationToken)
     {
-        var listed = await ListAsync(registry, cancellationToken);
+        var listed = await ListAllAsync(registry, cancellationToken);
         if (!listed.Ok)
             return listed;
         var self = _machine.Get().Id;
-        return listed with { Value = [.. listed.Value!.Where(s => s.Harness == Harness && s.MachineId != self)] };
+        var (snapshots, named) = listed.Value!;
+        return listed with
+        {
+            Value = new ConfigListing(
+                [.. snapshots.Where(s => s.Harness == Harness && s.MachineId != self)],
+                named is null ? null : named with { Configurations = [.. named.Configurations.Where(c => c.Harness == Harness)] }),
+        };
     }
 
     /// <inheritdoc />

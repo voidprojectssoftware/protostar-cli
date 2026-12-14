@@ -41,7 +41,11 @@ internal sealed record PullPlan(
 /// <param name="Describe">What it is, after its name in the preview: the machine's system, or "configuration".</param>
 /// <param name="LedgerKey">The ledger's key for it, by id, so a renamed machine or configuration keeps its record.</param>
 /// <param name="Command">The <c>configs pull</c> command that names it, to repeat with <c>--force</c>.</param>
-internal sealed record PullSource(string Name, string Describe, string LedgerKey, string Command);
+internal sealed record PullSource(string Name, string Describe, string LedgerKey, string Command)
+{
+    /// <summary>The same pull without <c>--force</c>, to run again once what stopped an entry is fixed.</summary>
+    public string Again => Command.EndsWith(" --force", StringComparison.Ordinal) ? Command[..^" --force".Length] : Command;
+}
 
 /// <summary>What <c>configs pull</c> did.</summary>
 /// <param name="Plan">The plan applied.</param>

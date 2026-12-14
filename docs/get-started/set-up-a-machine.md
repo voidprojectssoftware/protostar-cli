@@ -26,7 +26,7 @@ output and `NO_COLOR` have neither.
 | Skills | Backs up this machine's skills, then installs or updates your skills from the registry | `protostar skills push`, then `protostar skills pull` |
 | Agents | Backs up this machine's custom agents, then installs or updates yours from the registry, by the same rules as skills | `protostar agents push`, then `protostar agents pull` |
 | Memory | Backs up this machine's agent memory, then brings yours to each project checked out here, never losing a change made here | `protostar memories push`, then `protostar memories pull` |
-| Configuration | Backs up this machine's Claude Code setup (not with a read-only access token), and names the other machines' setups with the command that previews one. It never applies one for you | `protostar configs push` |
+| Configuration | Backs up this machine's Claude Code setup (not with a read-only access token), and names the [named configurations](../reference/commands.md#protostar-configs) and the other machines' setups, with the command that previews one. It never applies one for you | `protostar configs push` |
 | MCP server | Registers `protostar mcp` with Claude Code at user scope, once, so your agents can search your history. Leaves an existing `protostar` server alone; without the `claude` command it prints the command to run | `claude mcp add --scope user protostar -- protostar mcp` |
 | Sessions | Offers to back up the sessions already on this machine | `protostar sessions push` |
 
@@ -67,7 +67,7 @@ $ protostar setup
   tidy: kept, removed from the registry: Deleted from the registry (at v1) after this copy last synced. This copy is kept: remove it if you no longer want it, or run `protostar skills push tidy --force` to restore it.
 ✓ Agents: already done. Nothing to push or pull.
 ✓ Memory: already done. Nothing to push or pull.
-✓ Configuration: already done. This machine's Claude Code setup is backed up (version 4). No other machine has backed up its setup yet.
+✓ Configuration: already done. This machine's Claude Code setup is backed up (version 4). No configuration and no other machine's setup is in the registry yet.
 ✓ MCP server: already done. Claude Code already has a server named protostar; left as it is.
 ✓ Sessions: already done. All 3 transcripts backed up.
 
@@ -95,9 +95,9 @@ https://localhost:7443/connect/authorize?...
     notes.md: conflicted (here and on laptop). Kept this machine's; laptop's is beside it as notes.from-laptop.md, listed in MEMORY.md. Merge it by hand, then delete the copy.
   Memory with no checkout on this machine: other-app.
     Clone one, then run `protostar sync` in it. If one is cloned already, name the folder it is in with `protostar setup --projects DIR`.
-✓ Configuration: done. Backed up this machine's Claude Code setup as version 1. Another machine's setup is in the registry: desktop.
+✓ Configuration: done. Backed up this machine's Claude Code setup as version 1. In the registry: the configuration global; the setup of desktop.
   Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:
-    protostar configs pull --machine desktop
+    protostar configs pull global
 ✓ MCP server: done. Registered `protostar mcp` with Claude Code (user scope), so agents can search your history and memory.
 2 sessions, 817.6 KB not backed up yet. Backing them up now, newest first; Ctrl+C stops cleanly and the next push carries on.
 ...
@@ -105,7 +105,7 @@ https://localhost:7443/connect/authorize?...
   The capture hooks back up new activity from here on.
 
 ? Set up, but 1 memory file needs a decision. The Memory step above says how to settle it.
-On this machine now: 2 skills, 2 agents and the memory of demo-app from the registry. Left: the memory of 1 project with no checkout here; another machine's setup, which setup never applies for you.
+On this machine now: 2 skills, 2 agents and the memory of demo-app from the registry. Left: the memory of 1 project with no checkout here; 1 configuration, 1 other machine's setup in the registry, which setup never applies for you.
 ```
 
 ## Backing up your existing sessions
@@ -132,7 +132,7 @@ $ protostar setup
 ✓ Skills: already done. Nothing to push or pull.
 ✓ Agents: already done. Nothing to push or pull.
 ✓ Memory: already done. Nothing to push or pull.
-✓ Configuration: already done. This machine's Claude Code setup is backed up (version 4). No other machine has backed up its setup yet.
+✓ Configuration: already done. This machine's Claude Code setup is backed up (version 4). No configuration and no other machine's setup is in the registry yet.
 ✓ MCP server: already done. Claude Code already has a server named protostar; left as it is.
 ✓ Sessions: already done. All 3 transcripts backed up.
 
@@ -189,7 +189,7 @@ $ cd ~ && protostar setup --token-stdin -y < token.txt
   deploy-web (github.com/acme/acme-web): installed v1
   sql-style (github.com/acme/data-pipeline): installed v1
 ...
-On this machine now: 3 skills and the memory of github.com/acme/acme-web and github.com/acme/data-pipeline from the registry. Left: another machine's setup, which setup never applies for you.
+On this machine now: 3 skills and the memory of github.com/acme/acme-web and github.com/acme/data-pipeline from the registry. Left: 1 configuration, 1 other machine's setup in the registry, which setup never applies for you.
 ```
 
 Each checkout found gets its project's skills, agents and memory by the rules

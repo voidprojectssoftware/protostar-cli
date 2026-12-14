@@ -248,7 +248,4 @@ internal sealed partial class ConfigurationService
 
     private static string SafeFileName(string name) =>
         string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is ' ' ? '-' : c));
-
-    private static ConfigRun<T> Refused<T>(Uri? registry, string title, string type) =>
-        new(default, false, SessionSyncFailure.None, null, registry, new ConfigRefusal(type, title));
 }
