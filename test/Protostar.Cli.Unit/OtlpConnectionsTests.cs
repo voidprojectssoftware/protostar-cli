@@ -94,22 +94,31 @@ public sealed class OtlpConnectionsTests
     {
         // cli#302: on a loaded Windows runner the probe's connection was made 300 to 650 ms after it was asked. A probe
         // that gave up at the deadline counted the collector as gone, and the hook dropped its span at exit.
-        var deadline = TimeSpan.FromSeconds(1);
-        await using var receiver = await Receiver.Start(answerTheProbeAfter: TimeSpan.FromMilliseconds(1300));
+        var deadline = TimeSpan.FromSeconds(2);
+        await using var receiver = await Receiver.Start(holdTheProbe: true);
         var started = Stopwatch.StartNew();
         var session = TelemetryPipeline.Start(new TelemetryEndpoint(receiver.Url, false), deadline, hasRoot: true, isHook: true,
             OtlpExportProtocol.HttpProtobuf, new OtlpConnections(deadline));
         session.Begin();
         session.Ended(0);
 
-        // Exit after the deadline from start-up, before the probe is answered: half a deadline from here is still left.
-        var begun = started.Elapsed;
-        await Task.Delay(TimeSpan.FromMilliseconds(1100) - started.Elapsed);
-        var exited = started.Elapsed;
-        session.Dispose();
+        // Exit once the deadline from start-up has passed, the probe still unanswered: half a deadline from exit is left,
+        // and the collector answers the probe 200 ms into it.
+        var wait = deadline + TimeSpan.FromMilliseconds(200) - started.Elapsed;
+        if (wait > TimeSpan.Zero)
+            await Task.Delay(wait);
+        // What the collector had when the process would be gone: the batch thread dies with it.
+        var exiting = Task.Run(() =>
+        {
+            session.Dispose();
+            return receiver.Requests;
+        });
+        await Task.Delay(200);
+        receiver.AnswerTheProbe();
+        var atExit = await exiting;
 
-        Assert.True(receiver.Requests.Any(r => r.Path == "/v1/traces" && r.Bytes > 0),
-            $"No span. Begun at {begun.TotalMilliseconds:0} ms, exited at {exited.TotalMilliseconds:0} ms, disposed at {started.Elapsed.TotalMilliseconds:0} ms; {receiver.Connections} connections; requests: {string.Join(", ", receiver.Requests)}.");
+        Assert.True(atExit.Any(r => r.Path == "/v1/traces" && r.Bytes > 0),
+            $"No span by exit; exited {started.Elapsed.TotalMilliseconds:0} ms after start-up; {receiver.Connections} connections; requests: {string.Join(", ", atExit)}.");
     }
 
     // Counts how many times it is disposed, passing requests on to a real pool when it has one.
@@ -138,7 +147,8 @@ public sealed class OtlpConnectionsTests
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _stop = new();
         private readonly ConcurrentQueue<(string Path, int Bytes)> _requests = new();
-        private TimeSpan _answerTheProbeAfter;
+        private readonly TaskCompletionSource _probeAnswered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _holdTheProbe;
         private int _connections;
 
         public Uri Url => new($"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}");
@@ -147,14 +157,16 @@ public sealed class OtlpConnectionsTests
 
         public IReadOnlyCollection<(string Path, int Bytes)> Requests => _requests.ToArray();
 
-        /// <param name="answerTheProbeAfter">How long to hold the answer to an empty export (the probe).</param>
-        public static Task<Receiver> Start(TimeSpan answerTheProbeAfter = default)
+        /// <param name="holdTheProbe">Whether the answer to an empty export (the probe) waits for <see cref="AnswerTheProbe"/>.</param>
+        public static Task<Receiver> Start(bool holdTheProbe = false)
         {
-            var receiver = new Receiver { _answerTheProbeAfter = answerTheProbeAfter };
+            var receiver = new Receiver { _holdTheProbe = holdTheProbe };
             receiver._listener.Start();
             _ = receiver.Accept();
             return Task.FromResult(receiver);
         }
+
+        public void AnswerTheProbe() => _probeAnswered.TrySetResult();
 
         public async Task WaitFor(Func<(string Path, int Bytes), bool> request)
         {
@@ -228,8 +240,8 @@ public sealed class OtlpConnectionsTests
                     }
 
                     buffer.RemoveRange(0, length);
-                    if (length == 0 && _answerTheProbeAfter > TimeSpan.Zero)
-                        await Task.Delay(_answerTheProbeAfter, _stop.Token);
+                    if (length == 0 && _holdTheProbe)
+                        await _probeAnswered.Task.WaitAsync(_stop.Token);
                     _requests.Enqueue((path, length));
                     await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), _stop.Token);
                 }
