@@ -26,7 +26,7 @@ namespace Protostar.Cli.Capture;
 /// <c>agents push</c> the work only when one changed (ADR 0003). On a machine that keeps to a cluster, the
 /// <see cref="ClusterFilter"/> both pushes are given decides what goes, and a session goes whatever the cluster.
 /// <c>SessionEnd</c> likewise compares this machine's setup with the fingerprint of its last backup
-/// (<see cref="IConfigurationService.Changed"/>) and starts a detached <c>config push</c> only when it changed; no cluster
+/// (<see cref="IConfigurationService.Changed"/>) and starts a detached <c>configs push</c> only when it changed; no cluster
 /// filters it. No new hook is installed: <c>SessionEnd</c> already is.
 /// </remarks>
 internal sealed class CaptureService : ICaptureService

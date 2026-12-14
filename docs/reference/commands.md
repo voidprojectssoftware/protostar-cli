@@ -2336,10 +2336,10 @@ folder's project's) with what was last backed up, without contacting the registr
 When one changed, it starts a background `protostar agents push` for them; when none
 did, nothing more happens. In the same way it compares this machine's Claude Code
 setup with the one last backed up (a fingerprint kept in `~/.protostar/config-ledger.json`
-by every `config push` that reached the registry) and, only when it changed, starts a
-background `protostar config push`. A cluster never filters it: the snapshot is this
+by every `configs push` that reached the registry) and, only when it changed, starts a
+background `protostar configs push`. A cluster never filters it: the snapshot is this
 machine's own record, like its sessions. A folder the registry places in a project only
-later is not noticed by the hook; the next `config push` sends it. Other hook events
+later is not noticed by the hook; the next `configs push` sends it. Other hook events
 are acknowledged and ignored for now.
 
 The hook never blocks or fails your session: it gives up after 15 seconds,

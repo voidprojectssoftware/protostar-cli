@@ -24,7 +24,7 @@ internal interface IConfigurationService
     /// on this machine. <c>true</c> when the setup was never backed up here, or was last backed up by a CLI that kept no fingerprint.
     /// The fingerprint is <see cref="ConfigurationDocument"/>'s hash with local-scope MCP servers keyed by folder rather than by
     /// project, since only the registry can place them; so a folder the registry gains a project for later is noticed by the
-    /// next <c>config push</c> or <c>sync</c>, not by the hook.
+    /// next <c>configs push</c> or <c>sync</c>, not by the hook.
     /// </remarks>
     /// <exception cref="FormatException">The registry URL is not valid.</exception>
     bool Changed(string? registry, string? harnessHome);

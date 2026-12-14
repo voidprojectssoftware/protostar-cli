@@ -268,7 +268,7 @@ internal static class CapturePresenter
     /// <remarks>A read-only access token is how this machine was meant to work, so it is neither logged nor recorded.</remarks>
     public static int RenderBackgroundConfigPush(ConfigRun<ConfigPush> run, IHarnessCatalog catalog, TextWriter output, Action<string> log, Action<CaptureRecord> record)
     {
-        var line = $"protostar config push (background): {DescribeSetup(run, catalog)}";
+        var line = $"protostar configs push (background): {DescribeSetup(run, catalog)}";
         output.WriteLine(line);
         if (run.Failure == SessionSyncFailure.ReadOnlyToken)
             return 0;
