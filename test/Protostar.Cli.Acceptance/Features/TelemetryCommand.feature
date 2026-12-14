@@ -107,15 +107,23 @@ Feature: protostar telemetry shows, saves and tests where telemetry goes
 
   Rule: the saved endpoint is what hooks and commands send to
 
-    Scenario: A hook with no OTEL variables sends its span to the saved endpoint, with the saved headers only
+    Scenario: A command with no OTEL endpoint variable sends its span to the saved endpoint, with the saved headers only
       Given an OTLP receiver that no variable names
       And the telemetry variable OTEL_EXPORTER_OTLP_HEADERS is "x-from-variable=VARIABLE-CANARY"
       And its config file holds '{ "telemetry": { "endpoint": "{otlp}", "headers": { "x-api-key": "SETTING-CANARY" } } }'
+      When I run protostar with "memory list --local --harness-home {harnessHome}"
+      Then the exit code is 0
+      And the receiver got the span "protostar memories list"
+      And the receiver was sent the header "x-api-key" with "SETTING-CANARY"
+      And the receiver was never sent the header "x-from-variable"
+
+    Scenario: A hook with no OTEL variables sends its span to the saved endpoint
+      Given a hook's 300 ms flush deadline can be met on this machine
+      And an OTLP receiver that no variable names
+      And its config file holds '{ "telemetry": { "endpoint": "{otlp}" } }'
       When I run protostar with "capture --hook UserPromptSubmit" and "{}" on standard input
       Then the exit code is 0
       And the receiver got the span "protostar capture"
-      And the receiver was sent the header "x-api-key" with "SETTING-CANARY"
-      And the receiver was never sent the header "x-from-variable"
 
     Scenario: protostar status says where telemetry goes
       Given an OTLP receiver that no variable names
