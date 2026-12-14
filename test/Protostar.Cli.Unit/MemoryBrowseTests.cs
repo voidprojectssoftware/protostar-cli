@@ -266,7 +266,7 @@ public sealed class MemoryBrowseTests : IDisposable
 
         Assert.Equal(MemoryReadOutcome.Found, result.Outcome);
         Assert.Equal(
-            ["GET /v1/meta", $"GET /v1/memory/files/{id}", $"GET /v1/memory/{Beta}/content?redacted=true&path=dns.md"],
+            ["GET /v1/meta", $"GET /v1/memories/{id}", $"GET /v1/memory/{Beta}/content?redacted=true&path=dns.md"],
             _registry.Asked);
     }
 
@@ -385,9 +385,9 @@ public sealed class MemoryBrowseTests : IDisposable
             if (url.AbsolutePath == "/v1/memory")
                 return Json(new JsonArray([.. _files.Select(f => (JsonNode)new JsonObject { ["projectId"] = f.Key, ["projectName"] = Name(f.Key), ["files"] = f.Value.Count })]));
 
-            if (url.AbsolutePath.StartsWith("/v1/memory/files/", StringComparison.Ordinal))
+            if (url.AbsolutePath.StartsWith("/v1/memories/", StringComparison.Ordinal))
             {
-                var id = Guid.Parse(url.AbsolutePath.Split('/')[4]);
+                var id = Guid.Parse(url.AbsolutePath.Split('/')[3]);
                 var held = _files.SelectMany(f => f.Value.Select(file => (Project: f.Key, File: file!))).Where(f => f.File["id"]!.GetValue<Guid>() == id).ToList();
                 if (held.Count == 0)
                 {

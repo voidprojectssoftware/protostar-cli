@@ -44,7 +44,7 @@ internal interface IMemoryApi
     /// <remarks>What <c>memory edit</c> opens: never the redacted text, which would save markers over real values. An unknown project or path comes back with <see cref="ApiResult{T}.MemoryUnknown"/> set.</remarks>
     Task<ApiResult<RemoteMemoryFile>> GetMemoryFileAsync(Uri registry, string accessToken, Guid projectId, string path, CancellationToken cancellationToken);
 
-    /// <summary><c>GET /v1/memory/files/{id}</c>: where the memory file <paramref name="id"/> names is filed now (registry ADR 0009).</summary>
+    /// <summary><c>GET /v1/memories/{id}</c>: where the memory file <paramref name="id"/> names is filed now (registry ADR 0009).</summary>
     /// <remarks>
     /// Needs the <c>memory-file-ids</c> capability. An id the file absorbed when a stand-in was replaced finds it too, and the
     /// answer's <see cref="RemoteMemoryFileLocation.Id"/> is then the file's own. An id the user has no file by comes back with
@@ -116,7 +116,7 @@ internal sealed record RemoteMemoryProject
     [JsonPropertyName("standIn")] public bool StandIn { get; init; }
 }
 
-/// <summary>Where a memory file is filed now, as <c>GET /v1/memory/files/{id}</c> answers.</summary>
+/// <summary>Where a memory file is filed now, as <c>GET /v1/memories/{id}</c> answers.</summary>
 internal sealed record RemoteMemoryFileLocation
 {
     /// <summary>The file's own id, which differs from the one asked for when that one was absorbed.</summary>
