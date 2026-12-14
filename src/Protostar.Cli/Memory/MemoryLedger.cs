@@ -52,13 +52,24 @@ internal interface IMemoryLedger
 /// Lowercase hex SHA-256 of another machine's version a pull put beside this machine's file, which this machine kept its
 /// own over; <c>null</c> when none. A pull never offers that content again (cli#167).
 /// </param>
+/// <param name="Id">
+/// The registry's id for the file this content was confirmed as (registry ADR 0009); <c>null</c> when recorded before ids, or by
+/// a registry without them. The version numbers are that file's: once a link merges it into another project's file
+/// (registry#160) they are renumbered, so a pull or push that meets another id treats the version as unknown.
+/// </param>
+/// <param name="MovedTo">
+/// The project the file was moved to by hand (registry#161) while this copy had changes the registry never got; <c>null</c>
+/// otherwise. A pull keeps such a copy rather than lose the changes, and a push leaves it alone: it belongs to another
+/// project now, so sending it from here would file it back under this one.
+/// </param>
 /// <remarks>
 /// <paramref name="Dismissed"/> is what settles a conflict when the kept file is already a version in the registry: the
 /// push then stores nothing, the other machine's copy stays the most recently changed, and without it every pull would
 /// write the same copy again. Content only: a later edit on the other machine is new content and still arrives.
 /// </remarks>
 internal sealed record MemoryLedgerEntry(
-    string Sha256, long Size, DateTimeOffset ModifiedAt, int Version, DateTimeOffset RecordedAt, bool Deleted = false, string? Dismissed = null);
+    string Sha256, long Size, DateTimeOffset ModifiedAt, int Version, DateTimeOffset RecordedAt, bool Deleted = false, string? Dismissed = null,
+    Guid? Id = null, string? MovedTo = null);
 
 /// <summary>The git checkout a pull wrote a memory folder for, or a push backed it up from, as it was then.</summary>
 /// <param name="Directory">Its main worktree.</param>

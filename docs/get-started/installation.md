@@ -88,9 +88,11 @@ $ protostar --version
 
 $ protostar
 protostar v0.1.0
-Live, continuous refinement of agent skills.
+Back up and sync your Claude Code skills, agents,
+memory, sessions and settings across machines.
 
-Run protostar --help to see available commands.
+Start here: `protostar setup`
+It signs you in and sets this machine up.
 ```
 
 On a terminal both come with the Void Projects mark, drawn differently every time; a script that

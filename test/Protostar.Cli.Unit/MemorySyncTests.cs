@@ -913,6 +913,128 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_push_sends_the_id_of_the_file_its_base_numbers()
+    {
+        var here = Checkout("alpha");
+        var folder = Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "v1"));
+        _registry.GiveIds(project);
+        await Pull();
+        Memory(folder, "port.md", "v2");
+
+        await Push();
+
+        Assert.Equal((1, _registry.IdOf(project, "port.md")), (_registry.SentBase["port.md"], _registry.SentId["port.md"]));
+    }
+
+    [Fact]
+    public async Task A_version_of_another_file_at_the_path_is_never_taken_for_one_that_builds_on_this_machines()
+    {
+        // After a link merged this folder's file into the target's (registry#160), the same numbers name other content.
+        var here = Checkout("alpha");
+        var folder = Project(here, here);
+        var project = _registry.RemoteProject("alpha", here, ("port.md", "mine"));
+        _registry.GiveIds(project);
+        await Pull();
+        _registry.Merged(project, "port.md", "the desktop's", "desktop");
+
+        var result = await Pull();
+
+        Assert.Equal("mine", File.ReadAllText(MemoryFile(here, "port.md")));
+        Assert.Equal("the desktop's", File.ReadAllText(MemoryFile(here, "port.from-desktop.md")));
+        Assert.Equal(MemoryPullNoteKind.Conflicted, Assert.Single(Assert.Single(result.Folders).Notes).Kind);
+    }
+
+    private Task<MemoryMoveResult> Move(Guid id, string to, string? path = null, bool merge = false) =>
+        Sut().MoveAsync(new MemoryMoveRequest(Registry, id, to, path, merge), CancellationToken.None);
+
+    private void Moves() => _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryMove];
+
+    [Fact]
+    public async Task A_file_moved_to_another_project_leaves_the_old_checkout_where_unchanged_and_arrives_in_the_new_one()
+    {
+        Moves();
+        var parent = Checkout("void-projects");
+        var repo = Checkout("protostar");
+        Project(parent, parent);
+        Project(repo, repo);
+        var from = _registry.RemoteProject("void-projects", parent, ("MEMORY.md", "- parent\n"), ("protostar-ports.md", "port 7860"));
+        var to = _registry.RemoteProject("protostar", repo, ("MEMORY.md", "- protostar\n"));
+        _registry.GiveIds(from);
+        _registry.GiveIds(to);
+        await Pull();
+        var id = _registry.IdOf(from, "protostar-ports.md");
+
+        var moved = await Move(id, "protostar");
+        var pull = await Pull();
+
+        Assert.Equal((MemoryMoveOutcome.Moved, id), (moved.Outcome, moved.Answer!.Id));
+        Assert.False(File.Exists(MemoryFile(parent, "protostar-ports.md")));
+        Assert.Equal("port 7860", File.ReadAllText(MemoryFile(repo, "protostar-ports.md")));
+        var note = Assert.Single(pull.Folders.SelectMany(f => f.Notes));
+        Assert.Equal(("protostar-ports.md", MemoryPullNoteKind.MovedAway, "protostar"), (note.Path, note.Kind, note.Detail));
+        await Push();
+        Assert.Empty(_registry.Pushes);
+    }
+
+    [Fact]
+    public async Task A_moved_file_changed_here_is_kept_and_never_pushed_back_to_the_old_project()
+    {
+        Moves();
+        var parent = Checkout("void-projects");
+        var repo = Checkout("protostar");
+        var folder = Project(parent, parent);
+        Project(repo, repo);
+        var from = _registry.RemoteProject("void-projects", parent, ("protostar-ports.md", "port 7860"));
+        _registry.RemoteProject("protostar", repo, ("MEMORY.md", "- protostar\n"));
+        _registry.GiveIds(from);
+        await Pull();
+        Memory(folder, "protostar-ports.md", "port 7860, and 7861 for postgres");
+
+        await Move(_registry.IdOf(from, "protostar-ports.md"), "protostar");
+        var pull = await Pull();
+        await Push();
+
+        Assert.Equal("port 7860, and 7861 for postgres", File.ReadAllText(MemoryFile(parent, "protostar-ports.md")));
+        Assert.Equal(MemoryPullNoteKind.MovedKept, Assert.Single(pull.Folders.SelectMany(f => f.Notes)).Kind);
+        Assert.Empty(_registry.Pushes);
+        var status = Sut().Status(Registry, _root);
+        Assert.Equal(new MovedMemoryFile("protostar-ports.md", "protostar"), Assert.Single(status.Folders.SelectMany(f => f.Moved)));
+        Assert.False(status.FullySynced);
+
+        File.Delete(MemoryFile(parent, "protostar-ports.md"));
+        Assert.True(Sut().Status(Registry, _root).FullySynced);
+    }
+
+    [Fact]
+    public async Task A_move_onto_a_path_in_use_stops_naming_that_file_unless_merged()
+    {
+        Moves();
+        var parent = Checkout("void-projects");
+        var repo = Checkout("protostar");
+        var from = _registry.RemoteProject("void-projects", parent, ("MEMORY.md", "- parent\n"));
+        var to = _registry.RemoteProject("protostar", repo, ("MEMORY.md", "- protostar\n"));
+        var id = _registry.IdOf(from, "MEMORY.md");
+
+        var refused = await Move(id, "protostar");
+        var merged = await Move(id, "protostar", merge: true);
+
+        Assert.Equal((MemoryMoveOutcome.PathTaken, _registry.IdOf(to, "MEMORY.md")), (refused.Outcome, refused.Answer!.TakenBy));
+        Assert.Equal((MemoryMoveOutcome.Merged, _registry.IdOf(to, "MEMORY.md")), (merged.Outcome, merged.Answer!.Id));
+    }
+
+    [Fact]
+    public async Task A_registry_without_moves_is_named_as_too_old_and_nothing_is_sent()
+    {
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent];
+
+        var result = await Move(Guid.NewGuid(), "protostar");
+
+        Assert.Equal(MemoryMoveOutcome.Failed, result.Outcome);
+        Assert.Contains("moving memory files between projects", result.Detail);
+    }
+
+    [Fact]
     public async Task A_file_changed_only_here_is_left_for_the_next_push_and_not_reported()
     {
         var here = Checkout("alpha");
@@ -1809,6 +1931,29 @@ public sealed class MemorySyncTests : IDisposable
 
         public void SameProject(string folder, Guid project) => _folders[folder] = project;
 
+        /// <summary>Gives every file of <paramref name="project"/> its id, as a registry with <c>memory-file-ids</c> answers it.</summary>
+        public void GiveIds(Guid project)
+        {
+            foreach (var file in _remote[project].Files.ToList())
+                Replace(project, file.Path, f => f with { Id = IdOf(project, f.Path) });
+        }
+
+        /// <summary>
+        /// Makes the file at <paramref name="path"/> another file, as when a link merges this folder's file into the target's
+        /// (registry#160): a new id, and <paramref name="text"/> as its version 2, edited from its own version 1.
+        /// </summary>
+        public void Merged(Guid project, string path, string text, string machine)
+        {
+            var bytes = Encoding.UTF8.GetBytes(text);
+            _ids[(project, path)] = Guid.NewGuid();
+            Replace(project, path, f => new RemoteMemoryFile
+            {
+                Id = _ids[(project, path)], Path = path, Version = 2, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)), Content = bytes,
+                MachineId = Guid.NewGuid(), MachineName = machine,
+                History = [new RemoteMemoryVersionBase { Version = 1 }, new RemoteMemoryVersionBase { Version = 2, Base = 1 }],
+            });
+        }
+
         /// <summary>Makes an earlier version, <paramref name="text"/> as <paramref name="version"/>, current again, as when the copy holding the newest is deleted.</summary>
         public void Revert(Guid project, string path, string text, int version)
         {
@@ -1916,6 +2061,41 @@ public sealed class MemorySyncTests : IDisposable
             }));
         }
 
+        // As the registry (registry#161): the file keeps its id; a path in use is refused unless merged, which keeps the other's id.
+        public Task<ApiResult<MemoryMoveAnswer>> MoveMemoryFileAsync(
+            Uri registry, string accessToken, Guid id, string project, string? path, bool merge, CancellationToken cancellationToken)
+        {
+            Calls++;
+            if (_ids.Where(i => i.Value == id).Select(i => ((Guid Project, string Path)?)i.Key).FirstOrDefault() is not { } from)
+                return Task.FromResult(ApiResult<MemoryMoveAnswer>.UnknownMemory($"No memory file {id}."));
+            if (_remote.Where(r => r.Key.ToString() == project || r.Value.Name == project).Select(r => (Guid?)r.Key).FirstOrDefault() is not { } to)
+                return Task.FromResult(ApiResult<MemoryMoveAnswer>.UnknownMemory($"No project '{project}'."));
+
+            var target = path ?? from.Path;
+            var file = _remote[from.Project].Files.Single(f => f.Path == from.Path);
+            var origin = new MemoryMoveOrigin { ProjectId = from.Project, ProjectName = _remote[from.Project].Name, Path = from.Path };
+            var there = _remote[to].Files.FirstOrDefault(f => f.Path == target);
+            if (there is not null && !merge)
+                return Task.FromResult(ApiResult<MemoryMoveAnswer>.Success(new MemoryMoveAnswer { TakenBy = IdOf(to, target), Reason = $"{target} is taken." }));
+
+            _remote[from.Project].Files.Remove(file);
+            _ids.Remove(from);
+            if (there is null)
+            {
+                _remote[to].Files.Add(file with { Path = target, Id = id });
+                _ids[(to, target)] = id;
+            }
+            else
+            {
+                Absorbed[id] = (to, target);
+            }
+
+            return Task.FromResult(ApiResult<MemoryMoveAnswer>.Success(new MemoryMoveAnswer
+            {
+                Id = IdOf(to, target), From = origin, ProjectId = to, ProjectName = _remote[to].Name, Path = target, Merged = there is not null,
+            }));
+        }
+
         /// <summary>Each delete sent: the path and whether every version was to go.</summary>
         public List<(string Path, bool AllVersions)> Deletes { get; } = [];
 
@@ -1968,6 +2148,9 @@ public sealed class MemorySyncTests : IDisposable
         /// <summary>The base version last sent for each path.</summary>
         public Dictionary<string, int?> SentBase { get; } = [];
 
+        /// <summary>The id each pushed file was last synced as, sent with its base.</summary>
+        public Dictionary<string, Guid?> SentId { get; } = [];
+
         public int Versions(string folder, string path) => _files[(folder, path)].Versions.Count;
 
         public bool IsDeleted(string folder, string path) => _files[(folder, path)].Deleted;
@@ -2016,6 +2199,7 @@ public sealed class MemorySyncTests : IDisposable
 
                 Sent[file.Path] = Encoding.UTF8.GetString(file.Content);
                 SentBase[file.Path] = file.BaseVersion;
+                SentId[file.Path] = file.Id;
                 var hash = Convert.ToHexString(SHA256.HashData(file.Content));
                 var (versions, _) = _files.GetValueOrDefault((folder, file.Path), ([], false));
                 var change = versions.Count == 0 ? "created" : versions.Contains(hash) ? "unchanged" : "versioned";
@@ -2138,6 +2322,9 @@ public sealed class MemorySyncTests : IDisposable
             throw new NotSupportedException();
 
         public Task<ApiResult<TranscriptDetail>> GetAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<ApiResult<TranscriptDetail>> GetByIdAsync(Uri registry, string accessToken, Guid id, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<ApiResult<IReadOnlyList<SessionSkill>>> GetSkillsAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) =>

@@ -21,7 +21,7 @@ Feature: Installing custom agents from the registry
     Given a fake claude-code harness
     When I run protostar with "agents list --harness-home {harnessHome} --personal-only --registry https://unused.invalid"
     Then the exit code is 1
-    And the output contains "Not logged in"
+    And the output contains "Not signed in"
 
   Scenario: --version needs exactly one agent name
     When I run protostar with "agents pull --version 2 --registry https://unused.invalid"

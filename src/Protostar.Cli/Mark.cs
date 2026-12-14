@@ -16,6 +16,9 @@ internal static class Mark
     // The mark with the longest line printed beside it. A narrower terminal would wrap that line through the mark.
     private const int MinWidth = 72;
 
+    /// <summary>The longest line of text that fits beside the mark: <see cref="MinWidth"/> less the mark and its margins.</summary>
+    internal const int TextWidth = MinWidth - Columns - 5;
+
     // A character cell is 2 by 4 dots, as in a braille character, which makes the dots square.
     private const double Centre = Columns - 0.5;
     private static readonly double GoldenAngle = Math.PI * (3 - Math.Sqrt(5));
@@ -23,13 +26,33 @@ internal static class Mark
     /// <summary>Prints a new mark with <paramref name="beside"/>, lines of markup, to its right; only the text where the mark is not allowed.</summary>
     public static void Print(params string[] beside)
     {
-        var mark = Theme.Decorated && AnsiConsole.Profile.Width >= MinWidth ? Draw(Random.Shared.Next(), Theme.Glyphs) : [];
+        var mark = Theme.Decorated && AnsiConsole.Profile.Width >= Needs(beside) ? Draw(Random.Shared.Next(), Theme.Glyphs) : [];
         var top = Math.Max(0, (mark.Length - beside.Length) / 2);
         for (var i = 0; i < Math.Max(mark.Length, beside.Length); i++)
         {
             var text = i - top >= 0 && i - top < beside.Length ? beside[i - top] : "";
             Theme.Line(mark.Length == 0 ? text : $"  {mark[i]}   {text}");
         }
+    }
+
+    /// <summary>The terminal width the mark needs beside <paramref name="lines"/>: at least <see cref="MinWidth"/>, more for a longer line, which would otherwise wrap through the mark.</summary>
+    internal static int Needs(IEnumerable<string> lines) =>
+        Math.Max(MinWidth, Columns + 5 + lines.Select(l => Markup.Remove(l).Length).DefaultIfEmpty(0).Max());
+
+    /// <summary>Plain <paramref name="text"/> in lines that fit beside the mark, broken between words.</summary>
+    internal static IEnumerable<string> Fit(string text)
+    {
+        var line = "";
+        foreach (var word in text.Split(' '))
+        {
+            if (line.Length > 0 && line.Length + 1 + word.Length > TextWidth)
+            {
+                yield return line;
+                line = "";
+            }
+            line = line.Length == 0 ? word : $"{line} {word}";
+        }
+        yield return line;
     }
 
     /// <summary>The mark for <paramref name="seed"/> as rows of markup, each the same width; plain ASCII without <paramref name="glyphs"/>.</summary>

@@ -48,7 +48,7 @@ default branch. In a feature-branch checkout or worktree, or on a detached HEAD,
 capture hook leave them alone: nothing is uploaded, nothing in the working tree is
 written, and nothing waits for a decision. Each command lists them with a line such
 as `not synced here: On branch feature/x; project skills sync only from main`, and
-the hook writes the same line to `~/.protostar/capture.log`. Your global skills and
+the hook writes the same line to `~/.protostar/capture.log`. Your personal skills and
 personal agents sync from anywhere.
 
 The default branch is the one `origin/HEAD` points at. Without it, it is `main` or
@@ -133,8 +133,10 @@ Linked this folder to demo-app. Its sessions moved with it.
 ```
 
 Give the project's name or id, as `protostar projects list` shows them. The link
-belongs to this folder on this machine, and its sessions move with it. Run it on
-each machine whose folder should join.
+belongs to this folder on this machine, and its sessions and agent memory move
+with it. Run it on each machine whose folder should join. A memory file the project
+already has at the same path, typically `MEMORY.md`, is merged into the project's
+file with every version of both kept; tidy the text by hand afterwards.
 
 ### Unlink it again
 

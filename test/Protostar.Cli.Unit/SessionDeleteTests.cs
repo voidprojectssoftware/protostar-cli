@@ -191,6 +191,9 @@ public sealed class SessionDeleteTests : IDisposable
         public Task<ApiResult<TranscriptDetail>> GetAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<ApiResult<TranscriptDetail>> GetByIdAsync(Uri registry, string accessToken, Guid id, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<ApiResult<Stream>> OpenRedactedContentAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

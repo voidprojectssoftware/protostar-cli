@@ -296,7 +296,7 @@ internal static class SessionsPresenter
                 .Column("Prompts", drop: 2, right: true)
                 .Column("Size", drop: 3, right: true)
                 .Column("Backup")
-                .Column("Id");
+                .Column("Key");
             foreach (var row in result.Sessions)
             {
                 var s = row.Session;
@@ -389,7 +389,7 @@ internal static class SessionsPresenter
             SessionSyncFailure.None => null,
             SessionSyncFailure.InvalidRegistry => detail,
             SessionSyncFailure.UnknownHarness => $"Harness '{detail}' does not exist or does not keep sessions. Known: {catalog.KnownIds}",
-            SessionSyncFailure.NotLoggedIn => $"Not logged in to {authority}. Run `protostar auth login` first.",
+            SessionSyncFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             SessionSyncFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             SessionSyncFailure.Incompatible or SessionSyncFailure.NoCluster => detail,
             SessionSyncFailure.ReadOnlyToken => AccessTokenPresenter.ReadOnly,

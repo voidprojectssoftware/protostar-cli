@@ -43,7 +43,7 @@ Feature: Backing up this machine's Claude Code setup
   Scenario: Listing needs a sign-in
     When I run protostar with "configs list --registry https://unused.invalid"
     Then the exit code is 1
-    And the output contains "Not logged in"
+    And the output contains "Not signed in"
 
   Scenario: show, pull and delete name a configuration or a machine, not both
     When I run protostar with "configs show"

@@ -71,6 +71,46 @@ internal interface IMemoryApi
     /// <remarks>Needs the <c>memory-delete</c> capability and a token that may write. An unknown project or path comes back with <see cref="ApiResult{T}.MemoryUnknown"/> set.</remarks>
     Task<ApiResult<MemoryDeleteAnswer>> DeleteMemoryFileAsync(
         Uri registry, string accessToken, Guid projectId, string path, bool allVersions, CancellationToken cancellationToken);
+
+    /// <summary><c>POST /v1/memories/{id}/move</c>: moves one memory file to another project, keeping its id (registry#161).</summary>
+    /// <remarks>
+    /// Needs the <c>memory-move</c> capability and a token that may write. A path the project already has comes back as an
+    /// answer with <see cref="MemoryMoveAnswer.TakenBy"/> set, not an error; an unknown file or project with
+    /// <see cref="ApiResult{T}.MemoryUnknown"/> set.
+    /// </remarks>
+    Task<ApiResult<MemoryMoveAnswer>> MoveMemoryFileAsync(
+        Uri registry, string accessToken, Guid id, string project, string? path, bool merge, CancellationToken cancellationToken);
+}
+
+/// <summary>What the registry answered to a memories move.</summary>
+internal sealed record MemoryMoveAnswer
+{
+    /// <summary>The file's id now: its own, or after a merge the id of the file it went into, which its own id now reads.</summary>
+    [JsonPropertyName("id")] public Guid Id { get; init; }
+
+    /// <summary>Where it was.</summary>
+    [JsonPropertyName("from")] public MemoryMoveOrigin? From { get; init; }
+
+    [JsonPropertyName("projectId")] public Guid ProjectId { get; init; }
+    [JsonPropertyName("projectName")] public string ProjectName { get; init; } = "";
+    [JsonPropertyName("path")] public string Path { get; init; } = "";
+
+    /// <summary>Whether it was merged into a file already at the path.</summary>
+    [JsonPropertyName("merged")] public bool Merged { get; init; }
+
+    /// <summary>Set when nothing moved because the project already has a file at the path: that file's id.</summary>
+    [JsonIgnore] public Guid? TakenBy { get; init; }
+
+    /// <summary>The registry's words for a refusal; <c>null</c> when it moved.</summary>
+    [JsonIgnore] public string? Reason { get; init; }
+}
+
+/// <summary>Where a moved memory file was.</summary>
+internal sealed record MemoryMoveOrigin
+{
+    [JsonPropertyName("projectId")] public Guid ProjectId { get; init; }
+    [JsonPropertyName("projectName")] public string ProjectName { get; init; } = "";
+    [JsonPropertyName("path")] public string Path { get; init; } = "";
 }
 
 /// <summary>What the registry answered to a memories delete.</summary>
@@ -251,7 +291,11 @@ internal sealed record MemoryHarnessFolder(string Harness, string Name);
 /// <param name="Path">Its path within the memory folder, with <c>/</c> separators.</param>
 /// <param name="Content">Its bytes.</param>
 /// <param name="BaseVersion">The version this machine last synced for the file, which it was edited from; <c>null</c> for a file new here.</param>
-internal sealed record MemoryUpload(string Path, byte[] Content, int? BaseVersion = null);
+/// <param name="Id">
+/// The id of the file <paramref name="BaseVersion"/> numbers; a registry with <c>memory-follows-link</c> ignores the base when
+/// that is no longer the file at this path (registry#160). <c>null</c> when this machine never learned it.
+/// </param>
+internal sealed record MemoryUpload(string Path, byte[] Content, int? BaseVersion = null, Guid? Id = null);
 
 /// <summary>What a memories push did, as the registry answers it.</summary>
 internal sealed record MemoryPushResponse
@@ -275,4 +319,7 @@ internal sealed record MemoryFileOutcome
 
     /// <summary>The version this machine's copy points at; <c>null</c> for <c>unknown</c>.</summary>
     [JsonPropertyName("version")] public int? Version { get; init; }
+
+    /// <summary>The file's own id (registry ADR 0009); <c>null</c> for <c>unknown</c>, and from a registry without <c>memory-file-ids</c>.</summary>
+    [JsonPropertyName("id")] public Guid? Id { get; init; }
 }

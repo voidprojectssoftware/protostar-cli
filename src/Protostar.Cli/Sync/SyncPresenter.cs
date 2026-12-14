@@ -42,7 +42,7 @@ internal static class SyncPresenter
                 Theme.Line($"[{Theme.Fail}]{Markup.Escape(problem)}[/] Nothing was synced.");
                 return 1;
             case SyncStop.NotSignedIn:
-                AnsiConsole.MarkupLine($"[{Theme.Fail}]Not signed in to[/] [{Theme.Muted}]{authority}[/]. Run [{Theme.Accent}]`protostar setup`[/] to sign in and set this machine up, then sync.");
+                AnsiConsole.MarkupLine($"[{Theme.Fail}]Not signed in to[/] [{Theme.Muted}]{authority}[/]. Run [{Theme.Accent}]`protostar setup`[/] to sign in and set this machine up.");
                 return 1;
             case SyncStop.NoCluster:
                 ClusterPresenter.ProblemLines(result.ClusterProblem!, "Nothing was synced.").ForEach(Theme.Line);
@@ -90,6 +90,21 @@ internal static class SyncPresenter
             return result.PullOnly
                 ? [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine {has} {registry}.", $"Nothing was uploaded, {ReadOnlyToken}", .. clusterNews]
                 : [$"{Theme.Done}[{Theme.Ok}]Nothing to do.[/] This machine is {level} {registry}.", .. clusterNews];
+        }
+
+        // Something moved and nothing is left to the user: the milestone says what, in counts, and what happens next.
+        if ((up is not null || down is not null) && failed.Count + decisionCount + notBackedUp.Count + leftOut.Count + kept.Count == 0)
+        {
+            var moved = string.Join("; ", new[] { up is null ? null : $"{up} went up", down is null ? null : $"{down} came down" }.OfType<string>());
+            return Theme.Milestone(
+                $"This machine {(result.PullOnly ? has : $"is {level}")}: {moved}.",
+                [
+                    .. clusterNews,
+                    .. result.PullOnly ? new[] { $"Nothing was uploaded, {ReadOnlyToken}" } : [],
+                    up is not null
+                        ? $"Your other machines get {Them(up)} with [{Theme.Accent}]`protostar sync`[/]."
+                        : $"New Claude Code sessions here pick {Them(down!)} up.",
+                ]).ToList();
         }
 
         var lines = new List<string> { $"[bold]Summary[/] {registry}{(cluster is null ? "" : $", cluster {ClusterPresenter.Name(cluster.Name)}")}" };
@@ -160,6 +175,9 @@ internal static class SyncPresenter
 
         return lines;
     }
+
+    // "it" for one item, "them" for more: the counts read "1 skill" or "2 skills and 1 agent".
+    private static string Them(string items) => items.StartsWith("1 ", StringComparison.Ordinal) && !items.Contains(" and ", StringComparison.Ordinal) ? "it" : "them";
 
     // "1 skill, 2 agents and 3 memory files", or null when all are zero.
     private static string? Items(int skills, int agents, int memoryFiles)

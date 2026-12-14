@@ -37,6 +37,9 @@ internal enum MemoryLocalState
 
     /// <summary>This machine recorded it as synced, but the registry does not hold that version (its database was rebuilt, say).</summary>
     Missing,
+
+    /// <summary>Moved to another project while changed here (registry#161): kept, and not backed up from this folder.</summary>
+    MovedAway,
 }
 
 /// <summary>One machine's copy of a memory file.</summary>
@@ -232,6 +235,10 @@ internal sealed partial class MemorySyncService
         {
             var file = files.GetValueOrDefault(path) ?? new MemoryListedFile(path, null, null, []);
             int? version = state is MemoryLocalState.BackedUp or MemoryLocalState.Changed or MemoryLocalState.DeletedHere ? plan.Entries[path].Version : null;
+            // Synced as another file, since merged into this one (registry#160): its number counts in that file, so the registry's
+            // record of this copy, renumbered by the merge, is the one to show until the next pull or push records the new one.
+            if (plan.Entries.GetValueOrDefault(path)?.Id is { } synced && file.Id is { } id && synced != id)
+                version = file.Copies.FirstOrDefault(c => c.ThisMachine && c.Folder == folder.Directory)?.Version;
             // A number past the highest the registry keeps is one it does not hold. Numbers have no gaps, except below a file
             // created again after an erase, which starts after the erased ones.
             // An erased file has no versions left, which is not the registry losing this one.
@@ -246,7 +253,8 @@ internal sealed partial class MemorySyncService
             .Concat(plan.Send.Select(s => (s.Path, s.IsNew ? MemoryLocalState.New : MemoryLocalState.Changed)))
             .Concat(plan.Delete.Select(p => (p, MemoryLocalState.DeletedHere)))
             .Concat(plan.Oversized.Select(o => (o.Path, MemoryLocalState.TooLarge)))
-            .Concat(plan.Conflicts.Select(p => (p, MemoryLocalState.ConflictCopy)));
+            .Concat(plan.Conflicts.Select(p => (p, MemoryLocalState.ConflictCopy)))
+            .Concat(plan.Moved.Select(m => (m.Path, MemoryLocalState.MovedAway)));
 
     // The registry's rule for --project (registry ADR 0010): an id matches exactly; when some project's whole name is the
     // filter (whole), only that name matches; anything else is text in the name or origin, ignoring case.

@@ -54,7 +54,7 @@ change it.
 
 ```console
 $ protostar auth status
-Logged in to https://registry.example as alice.
+Signed in to https://registry.example as alice.
 Registry from /home/alice/.protostar/config.json (saved by setup or auth login).
 ```
 

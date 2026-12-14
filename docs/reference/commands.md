@@ -403,7 +403,7 @@ See [Connect your harness](../get-started/connect-your-harness.md).
 
 ## `protostar skills`
 
-List the skills protostar finds on this machine, in global scope (for example
+List the skills protostar finds on this machine, in personal scope (for example
 `~/.claude/skills`) and project scope (walking up from the current directory),
 across every supported harness.
 
@@ -412,7 +412,7 @@ across every supported harness.
 | `-H, --harness <ID>` | Only discover skills for this harness id. |
 | `--harness-home <DIR>` | Override the harness config root (testing or a non-default location). |
 | `--project <DIR>` | Where to start looking for project-scoped skills. Defaults to the current directory. |
-| `--personal-only`, `--global-only` | Discover only global skills; skip the project scope. |
+| `--personal-only`, `--global-only` | Discover only personal skills; skip the project scope. |
 
 ### `protostar skills push [NAME...]`
 
@@ -430,7 +430,7 @@ each skill you see one of:
 - **skipped**: another skill with the same name and identical content was already
   pushed in this run, so the registry already has it.
 - **conflict**: another skill of the same scope with the same name but different
-  content was pushed in this run (two harnesses' global skills, say). The registry
+  content was pushed in this run (two harnesses' personal skills, say). The registry
   holds one skill per name in each scope, so this copy is not backed up; rename one
   of them to back up both.
 - **failed**: the upload did not complete (for example, the registry was
@@ -444,7 +444,7 @@ each skill you see one of:
 A project skill (one in a project's `.claude/skills`) is backed up as that
 project's skill: protostar works out the project from the folder the skill's
 `.claude` is in, the same way it files sessions (see `protostar projects`). So a
-global `deploy` and a project's `deploy`, or two projects' `deploy`, are separate
+personal `deploy` and a project's `deploy`, or two projects' `deploy`, are separate
 skills in the registry with separate versions. The scope column shows which
 project the registry filed it under.
 
@@ -461,7 +461,7 @@ Takes the same options as `protostar skills`, plus:
 |---|---|
 | `--registry <URL>` | Registry to back up to. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--force` | Upload every selected skill even if it has not changed since its last backup. When the registry has a newer version than the one this copy was based on, replace it (keep yours): the output names the version replaced, which stays in the registry's history. Also needed to push to a registry that cannot detect overwrites (it lists capabilities without `stale-skill-push`); the push then warns. See [Troubleshooting](troubleshooting.md#registry-too-old). |
-| `--as <NEW-NAME>` | Push the one named skill as a new registry skill called `NEW-NAME`, and rename the copy here to match (its `SKILL.md` name, and its folder when the folder has the old name). Refused before anything is pushed or changed when `NEW-NAME` is already taken in the skill's scope (global, or its project): by another skill here (its folder or its `SKILL.md` name, in any harness), by any folder of that name beside it, or by a registry skill, or one deleted or renamed away from the registry. The refusal names what holds the name and suggests a free one. |
+| `--as <NEW-NAME>` | Push the one named skill as a new registry skill called `NEW-NAME`, and rename the copy here to match (its `SKILL.md` name, and its folder when the folder has the old name). Refused before anything is pushed or changed when `NEW-NAME` is already taken in the skill's scope (personal, or its project): by another skill here (its folder or its `SKILL.md` name, in any harness), by any folder of that name beside it, or by a registry skill, or one deleted or renamed away from the registry. The refusal names what holds the name and suggests a free one. |
 | `--json` | Print one JSON array, a record per skill and what the push did with it, instead of the table. See [JSON output](json-output.md#skills-push-and-agents-push). |
 
 protostar remembers what it last backed up to each registry in
@@ -476,8 +476,8 @@ delete or rename. The registry remembers every name it deleted or renamed away, 
 its row says what happened and the ways out:
 
 ```console
-│ global │ tidy       │ deleted in the registry: 'tidy' was deleted from the registry (at v1) after this copy last synced, so it was not uploaded again. Remove this copy if you no longer want it, or run `protostar skills push tidy --force` to restore it. │
-│ global │ greet-user │ renamed to hello in the registry: 'greet-user' was renamed to 'hello' in the registry (at v1) after this copy last synced, so it was not uploaded again under the old name. `protostar skills pull` renames this copy to 'hello'. │
+│ personal │ tidy       │ deleted in the registry: 'tidy' was deleted from the registry (at v1) after this copy last synced, so it was not uploaded again. Remove this copy if you no longer want it, or run `protostar skills push tidy --force` to restore it. │
+│ personal │ greet-user │ renamed to hello in the registry: 'greet-user' was renamed to 'hello' in the registry (at v1) after this copy last synced, so it was not uploaded again under the old name. `protostar skills pull` renames this copy to 'hello'. │
 ```
 
 A copy edited here since it synced is refused the same way, like a
@@ -515,7 +515,7 @@ keeps are compared (it lists each removed name's version hashes when it serves
 such a never-synced copy, which they were about to upload anyway:
 
 ```console
-│ global │ greet-user │ renamed to hello in the registry: This copy has no sync record here, but it is identical to v1 of 'greet-user', which was renamed to 'hello' in the registry (at v1). It was not uploaded under the old name. `protostar skills pull` renames this copy to 'hello'. │
+│ personal │ greet-user │ renamed to hello in the registry: This copy has no sync record here, but it is identical to v1 of 'greet-user', which was renamed to 'hello' in the registry (at v1). It was not uploaded under the old name. `protostar skills pull` renames this copy to 'hello'. │
 ```
 
 A copy with other content that only reuses the name is a new skill and is backed up
@@ -552,7 +552,11 @@ Nothing is downloaded or written. Signed out, or when the registry cannot be
 reached, it lists the skills on this machine, says why the rest is missing and
 exits 1. `--local` reads only this machine, without contacting the registry, and
 exits 0. The old name, `protostar skills remote`, still works and is left out of
-`--help`. Each skill shows its latest registry version and one of:
+`--help`. Each registry skill is followed by its id (registry ADR 0009), which
+`skills show`, `edit`, `rename` and `delete` take with `--id` instead of the name.
+Given names, it lists only those, and its closing line speaks for them alone
+(`money-math is on this machine and matches the registry.`), never for the whole
+registry. Each skill shows its latest registry version and one of:
 
 - **up to date**: this machine has exactly the registry's latest version.
 - **not installed**: the skill is in the registry but not on this machine.
@@ -588,7 +592,7 @@ exits 0. The old name, `protostar skills remote`, still works and is left out of
   folder is in. It is never compared or pulled here; the note says which project it
   belongs to and where a pull from a checkout of that project would put it.
 
-Global skills are compared with each harness's global skills folder (for Claude
+Personal skills are compared with each harness's personal skills folder (for Claude
 Code, `~/.claude/skills`). Project skills are compared only when the current folder
 is in their project, and then with that checkout's own project skills folder
 (`<repo top level>/.claude/skills`; in a git worktree, the worktree's own top
@@ -611,12 +615,12 @@ leave alone.
 | `--json` | Print one JSON array of [skill records](./json-output.md#skills-list-and-agents-list) instead of a table. |
 | `--registry <URL>` | Registry to read. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
-### `protostar skills show NAME`
+### `protostar skills show [NAME]`
 
 Print a skill's `SKILL.md` from the registry, with secrets replaced by markers such
 as `[redacted:github-token]`, and name its other files (a file that is not text is
 named and left out). The skill is found as `rename` finds it: this folder's
-project's skill of that name, else the global one. `--local` prints this machine's
+project's skill of that name, else the personal one. `--local` prints this machine's
 copy instead, unredacted, without contacting the registry. Use `pull` to get the
 stored bytes.
 
@@ -626,8 +630,9 @@ stored bytes.
 | `--local` | This machine's copy, without the registry. |
 | `--json` | Print one JSON object, the [skill](./json-output.md#skills-show-and-agents-show). |
 | `--project <DIR>`, `--personal-only`, `--registry` | As for `skills rename`. |
+| `--id <ID>` | The skill's id, as `skills list` prints it, instead of NAME. It finds the skill wherever it is filed, under whatever name it has now. Not with `--local`. Needs a registry that lists `skill-ids`. |
 
-Needs a registry with the `skill-redacted-read` capability; an older one is refused
+The header names the skill's id. Needs a registry with the `skill-redacted-read` capability; an older one is refused
 by name.
 
 ### `protostar skills create NAME`
@@ -639,16 +644,16 @@ it up in the same step. Without `--from`, a text editor opens on the smallest va
 used on a terminal. Create never overwrites anything, and refuses a name already used
 here or in the registry, or deleted or renamed away there, as `push --as` does. A
 `SKILL.md` whose `name:` is not NAME, or that has no description, is refused and
-your file is kept. On a machine that keeps to a cluster, a new global skill is backed
+your file is kept. On a machine that keeps to a cluster, a new personal skill is backed
 up but not added to it; the command to add it is printed.
 
 | Option | Description |
 |---|---|
 | `--from <FILE>` | Take the `SKILL.md` from FILE, or from standard input with `--from=-` (one word: a separate `-` is not read as its value). No editor opens. |
-| `--project <DIR>` | Create a skill of this folder's project, in the checkout's `.claude/skills`. Without it the skill is global. |
+| `--project <DIR>` | Create a skill of this folder's project, in the checkout's `.claude/skills`. Without it the skill is personal. |
 | `--harness-home`, `--registry` | As for `skills push`. |
 
-### `protostar skills edit NAME`
+### `protostar skills edit [NAME]`
 
 Edit the registry skill's `SKILL.md` in a text editor (chosen as for `create`) and
 push it as the next version. Only `SKILL.md` is edited, and the command says so;
@@ -667,6 +672,7 @@ registry's stored bytes, never the redacted text.
 |---|---|
 | `--from <FILE>` | Take the new `SKILL.md` from FILE, or from standard input with `--from=-` (one word: a separate `-` is not read as its value). |
 | `--project <DIR>`, `--personal-only`, `--registry`, `--harness-home` | As for `skills rename`. |
+| `--id <ID>` | The skill's id instead of NAME, as for `skills show`. A project's skill is edited by id only from a checkout of its project, since the push files it by that folder. |
 
 ### `protostar skills pull [NAME...]`
 
@@ -674,7 +680,7 @@ Install or update skills from your registry on this machine. With no names, ever
 skill in the registry is pulled, which is the quick way to set up a new machine;
 otherwise only the named ones (an exact match first, then ignoring case).
 
-A global skill that is not installed is written to the harness's global skills
+A personal skill that is not installed is written to the harness's personal skills
 folder (`~/.claude/skills/<name>` for Claude Code). A project skill is pulled only in
 a checkout of its project, into that checkout's `.claude/skills/<name>`, and never
 into any other repo; other projects' skills are reported as **not here** with the
@@ -730,12 +736,69 @@ make it the latest instead.
 | `-H, --harness <ID>` | Only install into this harness. |
 | `--harness-home <DIR>` | Override the harness config root. |
 | `--project <DIR>` | The folder whose project skills to install. Defaults to the current directory. |
-| `--personal-only`, `--global-only` | Only pull global skills. |
+| `--personal-only`, `--global-only` | Only pull personal skills. |
 | `--registry <URL>` | Registry to pull from. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--force` | Overwrite skills that have local changes, including ones changed here and in the registry. Never overrides a conflict. |
 | `--version <N>` | Install version N of the one named skill instead of its latest. |
 
-### `protostar skills rename <OLD> <NEW>`
+### `protostar skills history <NAME>`
+
+List a skill's versions, newest first: when each was pushed, from which machine,
+and what it was (`created`, `edited`), with the renames between them and, for a
+deleted skill, the delete. Needs a registry that lists versions (capability
+`skill-versions`); an older one is named as such. You must be
+[signed in](../get-started/authenticate.md) first.
+
+```console
+$ protostar skills history rounding
+rounding
+skill · personal · https://localhost:7774
+╭─────────┬──────────────────┬───────────┬───────────╮
+│ Version │ When             │ Machine   │ Change    │
+├─────────┼──────────────────┼───────────┼───────────┤
+│ v3      │ 2026-12-14 03:38 │ vm-dev-01 │ edited    │
+│ v2      │ 2026-12-14 03:38 │ -         │ renamed ¹ │
+│ v2      │ 2026-12-14 03:37 │ vm-dev-01 │ edited    │
+│ v1      │ 2026-12-14 03:37 │ vm-dev-01 │ created   │
+╰─────────┴──────────────────┴───────────┴───────────╯
+¹ from money-math to rounding
+3 versions. `protostar skills show rounding --version 1` reads one. `protostar skills diff rounding 2 3` compares two.
+```
+
+A rename keeps every version, so its row shows the version that was current
+then. A machine the registry knows only by id shows the id's first characters,
+and `-` means the pushing client did not say. A skill deleted from the registry
+still has a history: the delete, then each version's number with no time,
+machine or content, which the delete removed. Which skill a name means works as
+for `rename`. `--json` prints the registry's answer as one object.
+
+### `protostar skills diff <NAME> [V1] [V2]`
+
+Compare two versions of a skill: a unified diff of `SKILL.md`, then the other
+files that were added, removed or changed. Without versions, the version before
+the current one is compared with the current one; with `V1` alone, `V1` with the
+current one. Both are read with secrets redacted, as `skills show` reads them.
+
+```console
+$ protostar skills diff money-math
+--- SKILL.md (v1)
++++ SKILL.md (v2)
+@@ -2,5 +2,6 @@
+ name: money-math
+ description: Rounding rules.
+ ---
+-Round half to even.
++Round half away from zero.
+ Use decimal, never float.
++Show two places.
+v1 against v2 of money-math, secrets redacted.
+```
+
+The exit code is `0` whether or not the versions differ, and `1` when the skill
+or a version is not found. `--json` prints `from`, `to` and `files`, each with
+`path`, `change` and, for `SKILL.md`, the diff's lines.
+
+### `protostar skills rename [OLD] [NEW]`
 
 Rename a skill in the registry. Its version history comes with it, and this
 machine's copies follow: the local folder is renamed, its `SKILL.md` gets the new
@@ -744,7 +807,7 @@ name, and that change is pushed as a new version. You must be
 
 ```console
 $ protostar skills rename notes journal
-Renamed the global skill notes to journal in https://localhost:7579. Its version
+Renamed the personal skill notes to journal in https://localhost:7579. Its version
 history came with it.
 Its SKILL.md now names it journal: pushed as v2.
 Local copy renamed here: ~/.claude/skills/notes -> ~/.claude/skills/journal
@@ -755,19 +818,22 @@ edited there is kept and reported.
 
 `<OLD>` must be the registry skill's exact current name. When the current folder
 is in a project with a project skill of that name, that skill is meant;
-otherwise the global skill is. A name the registry does not have is an error
-(exit `1`).
+otherwise the personal skill is. A name the registry does not have is an error
+(exit `1`). With `--id`, give only the new name: `protostar skills rename --id <ID>
+<NEW>`. The skill keeps its id through the rename, and the rename is asked of the
+registry by that id.
 
 | Option | Description |
 |---|---|
-| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the global skill is meant. |
-| `--personal-only`, `--global-only` | Only the global skill of that name, even when this folder's project has one. |
+| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. |
+| `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
+| `--id <ID>` | The skill's id instead of `<OLD>`, as for `skills show`. A project's skill is renamed by id only from a checkout of its project, since its `SKILL.md` is pushed again under the new name. |
 
-### `protostar skills delete <NAME>`
+### `protostar skills delete [NAME]`
 
 Delete a skill and every one of its versions from the registry. It cannot be
-undone. Local copies are never deleted: the command lists them, and afterwards
+undone. The delete never removes a local copy: the command lists them, and afterwards
 `protostar skills list` shows them as **gone from the registry**. The registry
 remembers the delete, so neither `protostar skills push` nor `protostar setup`, on
 this machine or another, uploads a copy of it again. Remove a copy you no longer
@@ -779,13 +845,18 @@ ask on (a script, a pipe) it refuses unless you pass `--yes`:
 
 ```console
 $ protostar skills delete journal < /dev/null
-This deletes the global skill journal from https://localhost:7579, with all 2 of
+This deletes the personal skill journal from https://localhost:7579, with all 2 of
 its versions. It cannot be undone.
 This machine has a copy at ~/.claude/skills/journal.
 Local copies are not deleted: only the registry's copy goes.
 Not deleted: confirmation is needed and there is no terminal to ask on. Pass
 --yes to delete without asking.
 ```
+
+After the delete, on a terminal, it asks whether to remove this machine's copies
+too (default no); a copy with changes that were never pushed is not offered.
+With `--yes` it neither shows what it is about to delete nor asks: it prints
+one line, `Deleted the personal skill journal and its versions from ...`.
 
 Which skill a name means works as for `rename`. The exit code is `0` when the
 skill was deleted or you answered no, and `1` when it was not found, the
@@ -798,10 +869,11 @@ The same goes for `agents delete`, `rename` and `edit`.
 
 | Option | Description |
 |---|---|
-| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the global skill is meant. |
-| `--personal-only`, `--global-only` | Only the global skill of that name, even when this folder's project has one. |
+| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. |
+| `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
+| `--id <ID>` | The skill's id instead of NAME, as for `skills show`. Found wherever it is filed. |
 
 ### `protostar skills dismiss <NAME>`
 
@@ -825,7 +897,7 @@ still backs a dismissed copy up as a separate skill.
 | `-H, --harness <ID>` | Only this harness's copies. |
 | `--harness-home <DIR>` | Override the harness config root (testing or a non-default location). |
 | `--project <DIR>` | The folder whose project skills count too. Defaults to the current directory. |
-| `--personal-only`, `--global-only` | Only global skills. |
+| `--personal-only`, `--global-only` | Only personal skills. |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 
 ## `protostar agents`
@@ -894,7 +966,8 @@ agents are listed as theirs; they are only pulled from a checkout of that projec
 Signed out, or when the registry cannot be reached, it lists the agents on this
 machine, says why the rest is missing and exits 1. `--local` reads only this
 machine and exits 0. The old name, `protostar agents remote`, still works and is
-left out of `--help`.
+left out of `--help`. Each registry agent is followed by its id (registry ADR 0009),
+which `agents show`, `edit`, `rename` and `delete` take with `--id` instead of the name.
 
 | Option | Meaning |
 |---|---|
@@ -905,10 +978,11 @@ left out of `--help`.
 | `--json` | Print one JSON array of [agent records](./json-output.md#skills-list-and-agents-list) instead of a table. |
 | `-H, --harness`, `--harness-home`, `--registry` | As for `skills list`. |
 
-### `protostar agents show NAME`
+### `protostar agents show [NAME]`
 
-Print an agent's file from the registry with secrets redacted. The agent is found as
-`agents rename` finds it. `--local` prints this machine's file instead, without
+Print an agent's file from the registry with secrets redacted, with its id in the
+header. The agent is found as `agents rename` finds it, or by `--id <ID>` (needs
+`agent-ids`), wherever it is filed. `--local` prints this machine's file instead, without
 contacting the registry. `--version N` shows an earlier version, and `--json` prints
 one [JSON object](./json-output.md#skills-show-and-agents-show).
 
@@ -920,13 +994,14 @@ works as [`skills create`](#protostar-skills-create-name) does: an editor or
 `--from`, never over an existing file, never a name in use or removed, and the
 `name:` and `description:` lines must be there.
 
-### `protostar agents edit NAME`
+### `protostar agents edit [NAME]`
 
 Edit the registry's agent in a text editor and push it, with the rules of
 [`skills edit`](#protostar-skills-edit-name): refused over unpushed local changes,
 nothing sent when nothing changed, a changed `name:` line refused (use
 `agents rename`), a refused push keeps your file and prints its path, and this
-machine's copy follows afterwards. `--from FILE` (or `--from=-` for standard input) takes the file without an
+machine's copy follows afterwards. `--id <ID>` names the agent instead of NAME; a
+project's agent is edited by id only from a checkout of its project. `--from FILE` (or `--from=-` for standard input) takes the file without an
 editor.
 
 ### `protostar agents pull [NAME...]`
@@ -963,23 +1038,36 @@ was linked and left behind by an unlink (see [`projects unlink`](#protostar-proj
 into the checkout, where git sees them; whether to commit them is yours to decide.
 Exit code 1 when an agent failed or conflicted.
 
-### `protostar agents rename <OLD> <NEW>`
+### `protostar agents history <NAME>`
+
+List an agent's versions, newest first, as [`skills history`](#protostar-skills-history-name)
+does for a skill (capability `agent-versions`). Which agent a name means works as
+for `rename`.
+
+### `protostar agents diff <NAME> [V1] [V2]`
+
+Compare two versions of an agent's file, as [`skills diff`](#protostar-skills-diff-name-v1-v2)
+does for `SKILL.md`. When the file was pushed from another path in the newer
+version, the diff says where it moved from.
+
+### `protostar agents rename [OLD] [NEW]`
 
 Rename an agent in the registry. Its version history comes with it. This
-machine's copies get the new name in their `name:` line and nothing else: **the
-file is not renamed or moved**. Claude Code names an agent by that line, not by
-its file name, the registry keeps the path the agent was pushed from, and a pull
-on another machine follows the rename in place too, so every machine keeps the
-agent in the same file. No new version is pushed: the registry's stored file
-still says the old name, and a pull writes the new one as it installs. You must
-be [signed in](../get-started/authenticate.md) first.
+machine's copies get the new name in their `name:` line, and a file named after
+the old name (`reviewer.md`) is moved to the new one (`code-reviewer.md`) beside
+it. The file stays where it is, and the command says why, when something is
+already at the new path or git tracks the file (rename it with `git mv`, so its
+history follows). A file you named otherwise keeps its name. No new version is
+pushed: the registry's stored file still says the old name and keeps the path it
+was pushed from, and a pull on another machine follows the rename in place, in
+its own file. You must be [signed in](../get-started/authenticate.md) first.
 
 ```console
 $ protostar agents rename reviewer code-reviewer
 Renamed the personal agent reviewer to code-reviewer in https://localhost:7727.
 Its version history came with it.
-Local copy renamed here (its `name:` line; the file stays where it is):
-~/.claude/agents/review/reviewer.md
+Local copy renamed and moved: ~/.claude/agents/review/reviewer.md is now
+~/.claude/agents/review/code-reviewer.md
 The registry remembers the old name, so other machines do not push it back.
 Their next `protostar agents pull` (or setup) renames an unedited copy to match;
 a copy edited there is kept and reported.
@@ -992,7 +1080,8 @@ then rename again.
 
 **A copy whose `name:` line already says `<NEW>`** (renamed by editing the file,
 which `agents push` refuses and points here for) does not stop the rename. Its
-file is left as it is and recorded under the new name at the version it synced.
+content is left as it is (the file moves as above) and recorded under the new
+name at the version it synced.
 Any other changes in it stay local changes, so the next `agents push` (or the
 capture hook) backs them up on that same version, refused as usual if the agent
 has moved on in the registry since.
@@ -1001,18 +1090,21 @@ has moved on in the registry since.
 personal agent of that name or the current folder's project agent of that name
 is meant, whichever exists; when both do, the command refuses and names them, so
 pick one with `--personal-only` or `--project <DIR>`. A name the registry does
-not have, a taken new name, and unpushed changes are errors (exit `1`).
+not have, a taken new name, and unpushed changes are errors (exit `1`). With
+`--id`, give only the new name: `protostar agents rename --id <ID> <NEW>`; the
+agent keeps its id.
 
 | Option | Description |
 |---|---|
 | `--project <DIR>` | Only the agent of this folder's project. |
 | `--personal-only` | Only the personal agent of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
+| `--id <ID>` | The agent's id, as `agents list` prints it, instead of `<OLD>`. Found wherever it is filed. Needs `agent-ids`. |
 
-### `protostar agents delete <NAME>`
+### `protostar agents delete [NAME]`
 
 Delete an agent and every one of its versions from the registry. It cannot be
-undone. **No local file is deleted**, on this machine or any other: the command
+undone. **The delete removes no local file**, on this machine or any other: the command
 lists this machine's copies, and afterwards `protostar agents list` shows them
 as **gone from the registry**. The registry remembers the delete, so neither
 `protostar agents push`, the capture hook, nor `protostar setup`, on this machine
@@ -1033,6 +1125,11 @@ Not deleted: confirmation is needed and there is no terminal to ask on. Pass
 --yes to delete without asking.
 ```
 
+After the delete, on a terminal, it asks whether to remove this machine's files
+too (default no); a file with changes that were never pushed is not offered.
+With `--yes` it neither shows what it is about to delete nor asks: it prints one
+line.
+
 Which agent a name means works as for `rename`. The exit code is `0` when the
 agent was deleted or you answered no, and `1` when it was not found or
 ambiguous, the registry refused, or confirmation was needed and not possible.
@@ -1043,6 +1140,7 @@ ambiguous, the registry refused, or confirmation was needed and not possible.
 | `--personal-only` | Only the personal agent of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
+| `--id <ID>` | The agent's id instead of NAME, as for `agents rename`. |
 
 ### `protostar agents dismiss <NAME>`
 
@@ -1136,14 +1234,17 @@ $ protostar configs push
 
 List every machine's snapshot: the machine, its operating system, the version and how many entries it has. This machine
 is marked. Then the named configurations, with their version and entries; a registry without them lists snapshots only.
-`--json` prints [one record per snapshot and per configuration](json-output.md#config-list-and-config-show).
+`--json` prints [one record per snapshot and per configuration](json-output.md#config-list-and-config-show), each
+snapshot with its own `id` (registry ADR 0009), which `configs show`, `pull` and `delete` take with `--id` instead of
+`--machine`.
 
 ### `protostar configs show <NAME> | --machine <MACHINE>`
 
 Show a named configuration, or a machine's snapshot, entry by entry, with held-back values as `held back` and secrets
 redacted. A configuration copied from a machine says which, and which version. `MACHINE` is a name or an id, as `list`
-shows them; a name more than one machine has is refused, with their ids. `--version N` shows an earlier version.
-`--json` prints the [document](json-output.md#config-list-and-config-show).
+shows them; a name more than one machine has is refused, with their ids. `--id <ID>` names a snapshot by its own id
+instead (needs a registry that lists `snapshot-ids`); a snapshot's header ends with it. `--version N` shows an earlier
+version. `--json` prints the [document](json-output.md#config-list-and-config-show).
 
 ### `protostar configs create <NAME> --from-machine <MACHINE> | --from <FILE>` {#config-create}
 
@@ -1376,7 +1477,8 @@ written. Otherwise it exits `0`, values skipped included.
 Delete a named configuration and every version of it, or a machine's snapshot and every version of it, after asking
 (`--yes` to skip the question). No machine's files are touched. A deleted configuration's name is remembered, so an edit
 of it is refused; creating that name again starts after its last version. A machine stays registered, and its next push
-starts again at version 1.
+starts again at version 1, as a new snapshot with a new id. `--id <ID>` names a snapshot by its id instead of
+`--machine`, as for `configs show`; so does `configs pull`.
 
 ## `protostar machines`
 
@@ -1589,7 +1691,7 @@ Verified 5 transcripts against the registry: 5 confirmed, 0 missing, 0 short.
 List the sessions the registry holds from every machine, newest activity first,
 plus this machine's sessions that are not fully backed up yet. Each row shows when
 it was last active, its title, project, machine, harness, number of prompts, size,
-backup state and a short id.
+backup state and the start of its key.
 
 ```console
 $ protostar sessions list --project nomatch
@@ -1731,8 +1833,13 @@ A conflict stays listed while its copy (`<name>.from-<machine>.md`, see
 [`memories pull`](#protostar-memories-pull)) is in the memory folder. Merge what is
 worth keeping into the file it is beside, then delete the copy.
 
-The exit code is `0` when nothing is pending and no conflict is left, and `1`
-otherwise.
+A file [moved to another project](#protostar-memories-move-id) while it was changed
+here is listed too, as `moved to <project>; changed here, so kept and not backed up`.
+No push sends it, as that would file it back under this project. Copy what is worth
+keeping into the project it moved to with `memories edit`, then delete it here.
+
+The exit code is `0` when nothing is pending, no conflict is left and no moved file is
+kept, and `1` otherwise.
 
 ### `protostar memories list`
 
@@ -1910,6 +2017,46 @@ write.
 The exit code is `0` when the file is deleted, now or before, or you answer no, and `1`
 otherwise.
 
+### `protostar memories move <ID>`
+
+Move one memory file to the project it is about, keeping its id and every version. For
+a note filed under the wrong project, such as one in a parent folder's memory that is
+about one product, or one that came along when a folder was
+[linked](#protostar-projects-link-project). Name the file by its id, as
+`memories list` shows it, and the project by its name or id, as
+`protostar projects list` shows them.
+
+```console
+$ protostar memories move 3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10 --to protostar
+✓ Moved protostar-ports.md from void-projects to protostar, with its versions. Its id is still 3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10.
+Each machine's next `protostar memories pull` brings it to protostar. It leaves void-projects, except where it was changed.
+MEMORY.md is unchanged in both projects.
+```
+
+The move is one step in the registry: the file is in one project afterwards, never in
+both or neither. Nothing on this machine changes until a pull. Then, in each checkout
+of the old project, a copy unchanged since it was last synced is removed (`moved to
+protostar; removed here, where it was unchanged`), and a copy changed here is kept and
+no longer backed up (see [`memories status`](#protostar-memories-status)). Checkouts
+of the new project get the file. Neither project's `MEMORY.md` is changed: edit the
+index lines yourself.
+
+When the project already has a file at that path, nothing moves and the command names
+that file. `--merge` merges the two into it instead: it keeps every version of both
+and its own id, the copy changed last is its content, and the moved file's id reads
+it from then on. The text is not merged; tidy it with `memories edit`. `--path` gives
+the file another name in the new project instead.
+
+It needs a registry with the `memory-move` capability and a sign-in that can write.
+
+| Option | Description |
+|---|---|
+| `--to <NAME\|ID>` | The project to move it to: its name or id. Required. |
+| `--path <PATH>` | A new path in that project's memory folder. |
+| `--merge` | Merge into a file already at the path, instead of stopping. |
+
+The exit code is `0` when the file moved or merged, and `1` otherwise.
+
 ### `protostar memories pull`
 
 Bring the registry's memory to each project checked out on this machine, so a new
@@ -1962,6 +2109,9 @@ last synced (what it last pushed or pulled):
   back, with a message. Deleted here and not changed elsewhere: not brought back.
 - **Deleted elsewhere, still here:** kept, and reported. Deleted on every machine:
   not written.
+- **Moved to another project:** removed here when unchanged since last synced, kept
+  and no longer backed up when changed here (see
+  [`memories move`](#protostar-memories-move-id)).
 
 The merge happens on the machine that pulls. The other machine receives the merged
 file the next time this one pushes (the capture hooks push at the end of each
@@ -2002,8 +2152,8 @@ skipped projects do not fail the pull.
 ### `protostar sessions show`
 
 Read a backed-up session as a conversation, from any machine you are signed in on.
-Give its id from `protostar sessions list`, or enough of the start of it to name
-one session (case does not matter); a subagent's full id works too. Prompts and
+Give its id or its key from `protostar sessions list`, or enough of the start of the
+key to name one session (case does not matter); a subagent's id or whole key works too. Prompts and
 replies are shown in order. Each tool call is one line (the tool and what it acted
 on), and so is each subagent, through the call that started it:
 
@@ -2011,7 +2161,7 @@ on), and so is each subagent, through the call that started it:
 $ protostar sessions show 7d3c9a52
 List files and summarise README
 github.com/example/demo-app · vm-dev-01 · claude-code · 2026-11-19 04:00 to 2026-11-19 04:01
-7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d
+id 92ce5737-9b3f-4180-9bbb-09e6c3759562 · key 7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d
 Skills used
   code-review                   2 uses  v3?
   user-stories                   1 use  v1?  not installed here
@@ -2136,6 +2286,16 @@ is matched by reading the session list a page at a time.
 | `--full` | Also show each tool call in full: its input and result (an edit or write as the lines it changed), and subagents' conversations where they ran. |
 | `--harness-home <DIR>` | Look for this machine's skills under this harness config root instead of the default (`~/.claude`). |
 | `--json` | Print a session record, then one JSON record per message (JSON Lines), instead of the conversation. See [JSON output](json-output.md#sessions-show). |
+
+`ID` is the session's id or its key ([Ids](json-output.md#ids)). The id is the one
+the registry gave the session (registry ADR 0009), `id` in `sessions list --json`
+and first in the header here; it stays the same when the session is backed up from
+another machine or its folder is linked to another project. The key is the
+harness's, `key` in the JSON. A Claude Code key is a UUID too, so a whole UUID is
+tried as the registry's id first and as a key when it is no session's id (on a
+registry that lists `transcript-ids`; an older one only knows keys). The start of a
+key still works. `sessions delete` takes the same, and a whole id is enough for
+`--yes`, as a whole key is.
 
 ## `protostar search <QUERY>`
 
@@ -2279,6 +2439,31 @@ Recognised by  a link you made from this folder (`protostar projects unlink`
 Skills moved   none
 ```
 
+The folder's agent memory moves too, on a registry that lists `memory-follows-link`:
+every memory file when the folder had a project of its own, otherwise the files no
+other folder holds. A file the project already has at the same path, typically
+`MEMORY.md`, is merged into the project's file: both folders' versions are kept,
+the copy changed last is the live content, and every machine's next
+`protostar memories pull` gets the other as a parallel edit (a conflict copy beside
+the file, or for `MEMORY.md` a line merge). The text itself is not merged, so the
+index may need tidying by hand; `protostar memories move` moves a single note that
+belongs to another project:
+
+```console
+$ protostar projects link protostar
+Linked this folder to protostar. Its sessions moved with it.
+...
+Memory moved   ports.md
+Memory merged  MEMORY.md
+This file was already in protostar. Each now keeps both folders' versions in one
+file, so nothing is lost. The copy changed last is the live content. Other
+machines get the other copy on their next pull, beside the file or merged into
+MEMORY.md.
+  The text was not merged. Tidy it with `protostar memories edit <path>`.
+  A note that belongs elsewhere moves with `protostar memories move <id> --to <project>`.
+  MEMORY.md  f4948280-30a0-4716-a614-bcb2140cbdea
+```
+
 A project the registry does not know is an error (exit `1`).
 
 ### `protostar projects list`
@@ -2348,6 +2533,10 @@ second clone), with no link to remove, `unlink` gives this folder a project of i
 own instead. Run `protostar projects unlink` again to rejoin. A folder that is not
 linked and is already its own project is left alone (`Nothing changed.`).
 
+An unlink moves no memory back: once merged, two folders' files cannot be told
+apart again. The folder's next `protostar memories push` files what it holds under
+the project it belongs to then.
+
 Project skills you pulled into the folder while it was linked stay the linked
 project's skills after an unlink while you leave them as they are: `skills list`
 lists them under that project, `skills pull` keeps them up to date from it, and
@@ -2389,7 +2578,7 @@ written to `~/.protostar/capture.log` and shown as a note by `protostar status`.
 
 ## `protostar auth`
 
-Authenticate to the protostar registry.
+Sign in to the registry, sign out, and manage access tokens.
 
 ### `protostar auth login`
 

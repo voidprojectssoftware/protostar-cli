@@ -25,12 +25,13 @@ internal static class SkillEditPresenter
         var files = content.Files.Select(f => (f.RelativePath, (long)f.Content.Length, f.Binary, f.Content)).ToList();
         if (json)
         {
-            SessionsJson.WriteObject(Record(content.Name, skill.ProjectId is null ? "global" : "project", skill.ProjectName, content.Version, null, true, files));
+            SessionsJson.WriteObject(Record(content.Name, skill.ProjectId is null ? "global" : "project", skill.ProjectName, content.Version, null, true, files, skill.Id));
             return 0;
         }
 
         Header(content.Name,
-            $"{(skill.ProjectName is { } p ? $"project {p}" : "global")} · v{content.Version}{(content.Version == skill.Version ? "" : $", not the current v{skill.Version}")} · secrets redacted");
+            $"{(skill.ProjectName is { } p ? $"project {p}" : "personal")} · v{content.Version}{(content.Version == skill.Version ? "" : $", not the current v{skill.Version}")} · secrets redacted" +
+            (skill.Id is { } id ? $" · id {id}" : ""));
         Body(files);
         return 0;
     }
@@ -48,7 +49,7 @@ internal static class SkillEditPresenter
             return 0;
         }
 
-        Header(skill.Name, $"{(skill.Scope == SkillScope.Global ? "global" : "project")} · this machine · {skill.Path}");
+        Header(skill.Name, $"{SkillsPresenter.ScopeWord(skill.Scope)} · this machine · {skill.Path}");
         Body(files);
         return 0;
     }
@@ -171,9 +172,13 @@ internal static class SkillEditPresenter
         return 0;
     }
 
-    private static JsonNode Record(string name, string scope, string? project, int? version, string? path, bool redacted, IReadOnlyList<(string Path, long Size, bool Binary, byte[] Content)> files)
+    private static JsonNode Record(
+        string name, string scope, string? project, int? version, string? path, bool redacted, IReadOnlyList<(string Path, long Size, bool Binary, byte[] Content)> files,
+        Guid? id = null)
     {
         var record = new JsonObject { ["type"] = "skill", ["name"] = name, ["scope"] = scope };
+        if (id is { } known)
+            record["id"] = known;
         if (project is not null)
             record["project"] = project;
         if (version is { } v)
@@ -210,7 +215,7 @@ internal static class SkillEditPresenter
         }
     }
 
-    private static string? FindFailure(SkillTargetResult find, IHarnessCatalog catalog) => find.Failure switch
+    internal static string? FindFailure(SkillTargetResult find, IHarnessCatalog catalog) => find.Failure switch
     {
         SkillPullRunFailure.None => null,
         SkillPullRunFailure.SkillNotFound => find.Detail ?? "No such skill.",

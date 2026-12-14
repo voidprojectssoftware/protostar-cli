@@ -1,3 +1,4 @@
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Spectre.Console;
@@ -73,7 +74,8 @@ internal static class AgentPullPresenter
     }
 
     /// <summary>Renders a registry comparison, as a table or as <see cref="AgentJson"/> records, and returns the exit code (0 on success, otherwise 1).</summary>
-    public static int RenderList(AgentRemoteResult result, IHarnessCatalog catalog, bool json)
+    /// <param name="names">The names the list was filtered to; empty or <c>null</c> for the whole registry, which the closing line then speaks for.</param>
+    public static int RenderList(AgentRemoteResult result, IHarnessCatalog catalog, bool json, IReadOnlyList<string>? names = null)
     {
         if (json)
         {
@@ -104,12 +106,11 @@ internal static class AgentPullPresenter
             if (showHarness)
                 cells.Add(Markup.Escape(agent.Harness.Id));
             cells.Add(Scope(agent.Project));
-            cells.Add(Markup.Escape(agent.Name));
+            cells.Add(Markup.Escape(agent.Name) + (agent.Remote?.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : ""));
             cells.Add(agent.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             var (state, note) = Parts(agent, result.Version);
             cells.Add(note is null ? state : state + table.Note(Markup.Escape(note)));
-            // The registry's path relative to the agents folder; for a copy only here, its own file.
-            cells.Add($"[{Theme.Muted}]{Markup.Escape(agent.Remote?.Path ?? (agent.LocalPath is { } local ? Path.GetFileName(local) : ""))}[/]");
+            cells.Add($"[{Theme.Muted}]{Markup.Escape(FileCell(agent))}[/]");
             table.AddRow(cells.ToArray());
         }
         table.Write();
@@ -131,7 +132,7 @@ internal static class AgentPullPresenter
             ? $"{pullable} can be pulled from [{Theme.Muted}]{Markup.Escape(authority)}[/]. Run `protostar agents pull` to get {(pullable == 1 ? "it" : "them")}."
             : conflicts > 0 || changedBoth > 0
                 ? $"Nothing else can be pulled from [{Theme.Muted}]{Markup.Escape(authority)}[/]."
-                : $"Everything in [{Theme.Muted}]{Markup.Escape(authority)}[/] is on this machine.");
+                : Skills.SkillPullPresenter.AllHere(names, authority, result.Agents.All(a => a.State == AgentSyncState.UpToDate)));
         if (conflicts > 0)
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{conflicts} cannot be pulled until the conflict is resolved[/] [{Theme.Muted}](--force does not override a conflict)[/].");
         if (elsewhere > 0)
@@ -175,6 +176,21 @@ internal static class AgentPullPresenter
         table.Write();
 
         int Of(AgentPullStatus status) => result.Entries.Count(e => e.Status == status && !e.Dismissed);
+        var came = Of(AgentPullStatus.Installed) + Of(AgentPullStatus.Updated) + Of(AgentPullStatus.FollowedRename);
+        var quiet = Of(AgentPullStatus.UpToDate) + Of(AgentPullStatus.OtherProject) + result.Entries.Count(e => e.Dismissed);
+        if (came > 0 && came + quiet == result.Entries.Count && result.Warning is null)
+        {
+            // Everything that moved, moved: the milestone replaces the counts line.
+            var already = Theme.Counts(
+                (Of(AgentPullStatus.UpToDate), "already here", null),
+                (Of(AgentPullStatus.OtherProject), "left for other projects' checkouts", null),
+                (result.Entries.Count(e => e.Dismissed), "dismissed", null));
+            Array.ForEach(Theme.Milestone(
+                $"{(came == 1 ? "1 agent" : $"{came} agents")} came down from [{Theme.Muted}]{Markup.Escape(authority)}[/]{(already is null ? "" : $"; {already}")}.",
+                $"New Claude Code sessions here pick {(came == 1 ? "it" : "them")} up."), Theme.Line);
+            return 0;
+        }
+
         AnsiConsole.MarkupLine($"From [{Theme.Muted}]{Markup.Escape(authority)}[/]: " + Theme.Counts(
             (Of(AgentPullStatus.Installed), "installed", null),
             (Of(AgentPullStatus.Updated), "updated", null),
@@ -270,6 +286,19 @@ internal static class AgentPullPresenter
         _ => $"[{Theme.Fail}]failed[/]",
     };
 
+    /// <summary>The agent's file, relative to the agents folder: this machine's when it has one, otherwise the registry's.</summary>
+    /// <remarks>
+    /// This machine's file comes first because it is the one the user can open, and a rename moves it while the registry keeps
+    /// the path the current version was pushed from (cli#258). Its folder is the registry's, as a pull puts it there.
+    /// </remarks>
+    internal static string FileCell(AgentComparison agent)
+    {
+        if (agent.LocalPath is not { } local)
+            return agent.Remote?.Path ?? "";
+        var folder = agent.Remote?.Path is { } remote ? Path.GetDirectoryName(remote) : null;
+        return string.IsNullOrEmpty(folder) ? Path.GetFileName(local) : $"{folder.Replace('\\', '/')}/{Path.GetFileName(local)}";
+    }
+
     /// <summary>Why a run stopped early, as plain text; <c>null</c> when it went ahead. Also used by <c>setup</c>.</summary>
     internal static string? FailureMessage(AgentPullRunFailure failure, string? detail, Uri? registry, IHarnessCatalog catalog)
     {
@@ -280,7 +309,7 @@ internal static class AgentPullPresenter
             AgentPullRunFailure.UnknownHarness => $"Unknown harness '{detail}'. Known: {catalog.KnownIds}",
             AgentPullRunFailure.Unsupported => $"Harness '{detail}' has no custom agents.",
             AgentPullRunFailure.NoHarness => "No harness with custom agents was found on this machine.",
-            AgentPullRunFailure.NotLoggedIn => $"Not logged in to {authority}. Run `protostar auth login` first.",
+            AgentPullRunFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             AgentPullRunFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             AgentPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             AgentPullRunFailure.ListFailed => $"Could not list agents in {authority}: {detail}",

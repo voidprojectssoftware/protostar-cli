@@ -151,6 +151,17 @@ internal sealed partial class RegistryApi : ITranscriptApi
     }
 
     /// <inheritdoc />
+    public async Task<ApiResult<TranscriptDetail>> GetByIdAsync(Uri registry, string accessToken, Guid id, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Get, registry, $"/v1/transcripts/{id}", accessToken);
+        return await SendAsync(
+            request,
+            async response => await response.Content.ReadFromJsonAsync<TranscriptDetail>(TranscriptJson.Options, cancellationToken)
+                ?? throw new JsonException("The registry sent an empty transcript."),
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<ApiResult<Stream>> OpenRedactedContentAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken)
     {
         using var request = Request(HttpMethod.Get, registry, $"{TranscriptPath(harness, key)}/content?redacted=true", accessToken);

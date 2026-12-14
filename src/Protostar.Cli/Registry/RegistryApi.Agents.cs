@@ -57,7 +57,7 @@ internal sealed partial class RegistryApi : IAgentApi
 
         return new RegistryAgentList(
             agents.Where(a => a.Name is not null && a.ContentHash is not null)
-                .Select(a => new RegistryAgent(a.Name!, a.Version, a.ContentHash!, a.ProjectId, a.ProjectName, a.FirstVersion ?? 1, a.Description, a.Path))
+                .Select(a => new RegistryAgent(a.Name!, a.Version, a.ContentHash!, a.ProjectId, a.ProjectName, a.FirstVersion ?? 1, a.Description, a.Path, a.Id))
                 .ToList(),
             (body.Removed ?? []).Where(r => r.Name is not null)
                 .Select(r => new RegistryRemovedAgent(r.Name!, r.ProjectId, r.LastVersion, r.RenamedTo)
@@ -167,5 +167,6 @@ internal sealed partial class RegistryApi : IAgentApi
         [JsonPropertyName("firstVersion")] public int? FirstVersion { get; init; }
         [JsonPropertyName("description")] public string? Description { get; init; }
         [JsonPropertyName("path")] public string? Path { get; init; }
+        [JsonPropertyName("id")] public Guid? Id { get; init; }
     }
 }

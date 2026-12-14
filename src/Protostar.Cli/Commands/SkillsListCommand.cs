@@ -50,7 +50,7 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
-        [Description("Only personal (global) skills; leave project skills out.")]
+        [Description("Only personal skills; leave project skills out.")]
         public bool PersonalOnly { get; init; }
 
         [CommandOption("--local")]
@@ -81,6 +81,6 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         var result = await Waiting.ForAsync($"Looking for skills on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));
         return SkillPullPresenter.RegistryNotAsked(result.Failure)
             ? SkillPullPresenter.RenderLocal(Here(), settings.Names, result, _catalog, settings.Json)
-            : SkillPullPresenter.RenderList(result, _catalog, settings.Json);
+            : SkillPullPresenter.RenderList(result, _catalog, settings.Json, settings.Names);
     }
 }

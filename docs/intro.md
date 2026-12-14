@@ -6,16 +6,18 @@ title: Protostar CLI
 
 # Protostar CLI
 
-`protostar` is the command-line entry point to **Protostar** — live, continuous
-refinement of agent skills. It is a self-contained binary: no .NET runtime to
+`protostar` is the command-line entry point to **Protostar**: it backs up and syncs
+your Claude Code skills, agents, memory, sessions and settings across machines. It is a self-contained binary: no .NET runtime to
 install, one file to run.
 
 ```console
 $ protostar
 protostar v0.1.0
-Live, continuous refinement of agent skills.
+Back up and sync your Claude Code skills, agents,
+memory, sessions and settings across machines.
 
-Run protostar --help to see available commands.
+Start here: `protostar setup`
+It signs you in and sets this machine up.
 ```
 
 ## The idea in one minute

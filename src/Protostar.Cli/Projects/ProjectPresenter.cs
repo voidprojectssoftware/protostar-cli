@@ -47,8 +47,8 @@ internal static class ProjectPresenter
         if (result.Projects is not { } projects)
         {
             if (json)
-                return SessionsJson.Error(Code(result.Failure), Problem(result.Failure, result.Detail, result.Registry));
-            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
+                return SessionsJson.Error(Code(result.Failure), Sentence(Problem(result.Failure, result.Detail, result.Registry)));
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Sentence(Problem(result.Failure, result.Detail, result.Registry)))}[/]");
             return 1;
         }
 
@@ -79,7 +79,7 @@ internal static class ProjectPresenter
     {
         if (result.Rename is not { } rename)
         {
-            var problem = Problem(result.Failure, result.Detail, result.Registry);
+            var problem = Sentence(Problem(result.Failure, result.Detail, result.Registry));
             if (json)
                 return SessionsJson.Error(Code(result.Failure), problem);
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(problem)}[/]");
@@ -108,7 +108,7 @@ internal static class ProjectPresenter
     {
         if (result.Change is not { } change)
         {
-            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Problem(result.Failure, result.Detail, result.Registry))}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Sentence(Problem(result.Failure, result.Detail, result.Registry)))}[/]");
             return 1;
         }
 
@@ -134,14 +134,35 @@ internal static class ProjectPresenter
             }
             if (change.MovedAgents.Count > 0)
                 grid.AddRow($"[{Theme.Muted}]Agents moved[/]", Markup.Escape(string.Join(", ", change.MovedAgents)));
+            if (change.MovedMemory.Count > 0)
+                grid.AddRow($"[{Theme.Muted}]Memory moved[/]", Markup.Escape(string.Join(", ", change.MovedMemory.Select(f => f.Path))));
+            if (change.MergedMemory.Count > 0)
+                grid.AddRow($"[{Theme.Muted}]Memory merged[/]", Markup.Escape(string.Join(", ", change.MergedMemory.Select(f => f.Path))));
         }
         AnsiConsole.Write(grid);
+
+        if (change.MergedMemory.Count > 0)
+            RenderMergedMemory(change.MergedMemory, change.Project.Name);
+        if (change.Outcome == "unlinked")
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]Memory stays where the link put it. This folder's next memory push goes to {Markup.Escape(change.Project.Name)}.[/]");
 
         if (result.LeftSkills is { } left)
             RenderLeftSkills(left, result.LeftFrom ?? "the earlier project", change.Project.Name);
         if (result.LeftAgents is { } leftAgents)
             RenderLeftAgents(leftAgents, result.LeftFrom ?? "the earlier project", change.Project.Name);
         return 0;
+    }
+
+    // Memory files at a path the project already had: their versions are kept in its file, but only one content is live (registry#160).
+    private static void RenderMergedMemory(IReadOnlyList<LinkedMemoryFile> merged, string project)
+    {
+        var (files, them) = merged.Count == 1 ? ("This file was", "it") : ("These files were", "them");
+        AnsiConsole.MarkupLine($"{files} already in {Markup.Escape(project)}. Each now keeps both folders' versions in one file, so nothing is lost. " +
+            "The copy changed last is the live content. Other machines get the other copy on their next pull, beside the file or merged into MEMORY.md.");
+        Theme.Line($"  The text was not merged. Tidy {them} with {Markup.Escape("`protostar memories edit <path>`")}.");
+        Theme.Line($"  A note that belongs elsewhere moves with {Markup.Escape("`protostar memories move <id> --to <project>`")}.");
+        foreach (var file in merged)
+            Theme.Line($"  [{Theme.Muted}]{Markup.Escape(file.Path)}  {file.Id}[/]");
     }
 
     // The project skills that stay in the folder as the earlier project's, and what becomes of each (cli#129).
@@ -298,12 +319,15 @@ internal static class ProjectPresenter
         _ => SessionsJson.RegistryUnreachable,
     };
 
+    // A problem printed on its own line starts with a capital; Problem's text is written to follow "could not be checked: ".
+    private static string Sentence(string problem) => problem.Length == 0 ? problem : char.ToUpperInvariant(problem[0]) + problem[1..];
+
     private static string Problem(ProjectFailure failure, string? detail, Uri? registry)
     {
         var authority = registry?.GetLeftPart(UriPartial.Authority) ?? "";
         return failure switch
         {
-            ProjectFailure.NotLoggedIn => $"not logged in to {authority}. Run `protostar auth login` first.",
+            ProjectFailure.NotLoggedIn => $"not signed in to {authority}. Run `protostar setup` to sign in and set this machine up.",
             ProjectFailure.SessionExpired => detail ?? $"your session for {authority} has expired. Run `protostar auth login` again.",
             ProjectFailure.InvalidRegistry => detail ?? "invalid registry URL.",
             ProjectFailure.ReadOnlyToken => Auth.AccessTokenPresenter.ReadOnlyChange,

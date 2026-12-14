@@ -11,6 +11,10 @@ namespace Protostar.Cli.Auth;
 /// <summary>The console face of <see cref="ISignInService"/> for <c>auth login</c> and <c>auth status</c>.</summary>
 internal static class SignInPresenter
 {
+    /// <summary>What every command that needs the registry says when this machine is not signed in to it, as plain text.</summary>
+    /// <remarks>It points at <c>setup</c>, the one command that signs in and sets the machine up, as bare <c>protostar</c> does.</remarks>
+    public static string NotSignedIn(string authority) => $"Not signed in to {authority}. Run `protostar setup` to sign in and set this machine up.";
+
     /// <summary>Renders a sign-in and returns the exit code (0 when signed in, otherwise 1).</summary>
     public static int RenderSignIn(SignInResult result)
     {
@@ -88,12 +92,12 @@ internal static class SignInPresenter
                 AnsiConsole.MarkupLine($"[{Theme.Muted}]It comes from {AuthConstants.TokenEnvVar}, which is used instead of any stored sign-in.[/]");
                 break;
             case SessionVerification.Verified when check.Token is { } token:
-                Theme.Line($"{Theme.Done}[{Theme.Ok}]Logged in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/] with the {Markup.Escape(AccessTokenPresenter.Describe(token))}.");
+                Theme.Line($"{Theme.Done}[{Theme.Ok}]Signed in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/] with the {Markup.Escape(AccessTokenPresenter.Describe(token))}.");
                 AnsiConsole.MarkupLine($"[{Theme.Muted}]It was stored by `protostar auth login --token`; `protostar auth logout` removes it from this machine.[/]");
                 break;
             case var verification when check.IsAccessToken && !check.FromEnvironment:
                 Theme.Line(verification == SessionVerification.Unreachable
-                    ? $"{Theme.Warning}[{Theme.Warn}]Logged in[/] to [{Theme.Muted}]{authority}[/] with an access token [{Theme.Muted}](could not verify it; the registry may be unreachable).[/]"
+                    ? $"{Theme.Warning}[{Theme.Warn}]Signed in[/] to [{Theme.Muted}]{authority}[/] with an access token [{Theme.Muted}](could not verify it; the registry may be unreachable).[/]"
                     : $"{Theme.Failed}[{Theme.Fail}]The access token this machine signed in with does not work[/] for [{Theme.Muted}]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
                 break;
             case var verification when check.FromEnvironment:
@@ -102,17 +106,17 @@ internal static class SignInPresenter
                     : $"{Theme.Failed}[{Theme.Fail}]The access token in {AuthConstants.TokenEnvVar} does not work[/] for [{Theme.Muted}]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
                 break;
             case SessionVerification.NoSession:
-                AnsiConsole.MarkupLine($"Not logged in to [{Theme.Muted}]{authority}[/].");
+                AnsiConsole.MarkupLine($"Not signed in to [{Theme.Muted}]{authority}[/].");
                 break;
             case SessionVerification.Unreadable:
                 Theme.Line($"{Theme.Failed}[{Theme.Fail}]Could not tell whether this machine is signed in[/] to [{Theme.Muted}]{authority}[/]. {Markup.Escape(check.Problem ?? string.Empty)}");
                 Theme.Line($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
                 return exit;
             case SessionVerification.Verified:
-                AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Logged in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
+                AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/].");
                 break;
             default:
-                Theme.Line($"{Theme.Warning}[{Theme.Warn}]Logged in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/] " +
+                Theme.Line($"{Theme.Warning}[{Theme.Warn}]Signed in[/] to [{Theme.Muted}]{authority}[/] as [{Theme.Accent}]{login}[/] " +
                     $"[{Theme.Muted}](could not verify with the registry; it may be unreachable or the session expired).[/]");
                 break;
         }

@@ -58,6 +58,10 @@ internal interface ITranscriptApi
     /// <remarks>A transcript the registry does not hold comes back with <see cref="ApiResult{T}.TranscriptUnknown"/> set.</remarks>
     Task<ApiResult<TranscriptDetail>> GetAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken);
 
+    /// <summary><c>GET /v1/transcripts/{id}</c>: as <see cref="GetAsync"/>, for the transcript with the id the registry gave it (registry ADR 0009).</summary>
+    /// <remarks>Needs <c>transcript-ids</c>. An id the caller has no transcript by comes back with <see cref="ApiResult{T}.TranscriptUnknown"/> set.</remarks>
+    Task<ApiResult<TranscriptDetail>> GetByIdAsync(Uri registry, string accessToken, Guid id, CancellationToken cancellationToken);
+
     /// <summary><c>GET /v1/transcripts/{harness}/{key}/content?redacted=true</c>: the transcript's lines with secrets redacted, as a stream.</summary>
     /// <remarks>
     /// <para>
@@ -250,6 +254,8 @@ internal sealed record TranscriptDetail(
 /// <summary>A transcript as the registry lists it.</summary>
 internal sealed record RemoteTranscript
 {
+    /// <summary>The id the registry gave the transcript (registry ADR 0009), apart from its <see cref="Key"/>; <c>null</c> from a registry older than <c>transcript-ids</c>.</summary>
+    [JsonPropertyName("id")] public Guid? Id { get; init; }
     [JsonPropertyName("harness")] public string Harness { get; init; } = "";
     [JsonPropertyName("key")] public string Key { get; init; } = "";
     [JsonPropertyName("kind")] public string Kind { get; init; } = "";

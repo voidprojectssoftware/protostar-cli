@@ -15,7 +15,7 @@ Feature: Listing skills and agents
     When I run protostar with "skills list --harness-home {harnessHome} --personal-only --registry https://unused.invalid"
     Then the exit code is 1
     And the output contains "greeter"
-    And the output contains "Not logged in"
+    And the output contains "Not signed in"
     And the output contains "Showing only the skills on this machine."
 
   Scenario: The old name skills remote still works, and lists this machine when signed out
@@ -24,7 +24,7 @@ Feature: Listing skills and agents
     When I run protostar with "skills remote --harness-home {harnessHome} --global-only --registry https://unused.invalid"
     Then the exit code is 1
     And the output contains "greeter"
-    And the output contains "Not logged in"
+    And the output contains "Not signed in"
 
   Scenario: skills list --local reads only this machine
     Given a fake claude-code harness

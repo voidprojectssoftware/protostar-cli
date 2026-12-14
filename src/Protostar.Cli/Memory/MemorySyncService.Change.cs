@@ -349,7 +349,7 @@ internal sealed partial class MemorySyncService
 
             var entries = new Dictionary<string, MemoryLedgerEntry>(_ledger.Get(registry, copy.Root), StringComparer.Ordinal);
             var (size, modified) = Stat(copy.File);
-            entries[path] = new MemoryLedgerEntry(sha, size, modified, version, DateTimeOffset.UtcNow, entries.GetValueOrDefault(path)?.Deleted ?? false);
+            entries[path] = new MemoryLedgerEntry(sha, size, modified, version, DateTimeOffset.UtcNow, entries.GetValueOrDefault(path)?.Deleted ?? false, Id: entries.GetValueOrDefault(path)?.Id);
             _ledger.Save(registry, copy.Root, entries, MemoryCheckout.Of(copy.Facts));
             updated.Add(copy.File);
         }

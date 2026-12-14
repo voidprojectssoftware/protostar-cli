@@ -59,8 +59,8 @@ internal interface IAgentApi
     /// <summary>Renames the caller's agent (<c>POST /v1/agents/{name}/rename</c>), keeping its versions.</summary>
     /// <param name="registry">The registry base URL.</param>
     /// <param name="accessToken">A current bearer token for that registry.</param>
-    /// <param name="name">The agent's exact current name.</param>
-    /// <param name="projectId">The agent's project; <c>null</c> for the personal agent of that name.</param>
+    /// <param name="name">The agent's exact current name, or its id (<see cref="RegistryAgent.Route"/>), which names it wherever it is.</param>
+    /// <param name="projectId">The agent's project; <c>null</c> for the personal agent of that name, and with an id.</param>
     /// <param name="newName">The name it takes.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The agent's name now, or why the registry refused (the name is taken, no such agent).</returns>
@@ -70,8 +70,8 @@ internal interface IAgentApi
     /// <summary>Deletes the caller's agent with every version (<c>DELETE /v1/agents/{name}</c>); the registry remembers the name.</summary>
     /// <param name="registry">The registry base URL.</param>
     /// <param name="accessToken">A current bearer token for that registry.</param>
-    /// <param name="name">The agent's exact name.</param>
-    /// <param name="projectId">The agent's project; <c>null</c> for the personal agent of that name.</param>
+    /// <param name="name">The agent's exact name, or its id (<see cref="RegistryAgent.Route"/>), which names it wherever it is.</param>
+    /// <param name="projectId">The agent's project; <c>null</c> for the personal agent of that name, and with an id.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     Task<ApiResult<bool>> DeleteAgentAsync(Uri registry, string accessToken, string name, Guid? projectId, CancellationToken cancellationToken);
 }
@@ -107,8 +107,20 @@ internal sealed record RemoteAgentContent
 /// <param name="FirstVersion">1, or above it for an agent that reused a removed agent's name.</param>
 /// <param name="Description">The current version's description.</param>
 /// <param name="Path">The current version's file path relative to the agents folder, with <c>/</c> separators, as it was pushed.</param>
+/// <remarks>
+/// <c>Id</c> is the agent's own id (registry ADR 0009), which a rename or a move to another project keeps; <c>null</c> from a
+/// registry older than <c>agent-ids</c>.
+/// </remarks>
 internal sealed record RegistryAgent(
-    string Name, int Version, string ContentHash, Guid? ProjectId, string? ProjectName, int FirstVersion, string? Description = null, string? Path = null);
+    string Name, int Version, string ContentHash, Guid? ProjectId, string? ProjectName, int FirstVersion, string? Description = null, string? Path = null,
+    Guid? Id = null)
+{
+    /// <summary>How a rename or delete names it in the route: its id when the registry gave one, else its name.</summary>
+    public string Route => Id?.ToString() ?? Name;
+
+    /// <summary>The <c>projectId</c> a rename or delete sends: none with an id, which names the agent wherever it is.</summary>
+    public Guid? RouteProjectId => Id is null ? ProjectId : null;
+}
 
 /// <summary>An agent name the caller deleted or renamed away.</summary>
 internal sealed record RegistryRemovedAgent(string Name, Guid? ProjectId, int LastVersion, string? RenamedTo, bool Replaced = false)

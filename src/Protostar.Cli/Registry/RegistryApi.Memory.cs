@@ -16,7 +16,7 @@ internal sealed partial class RegistryApi : IMemoryApi
         request.Content = JsonContent.Create(
             new
             {
-                machineId, project = facts, files = files.Select(f => new { path = f.Path, content = f.Content, baseVersion = f.BaseVersion }), deleted,
+                machineId, project = facts, files = files.Select(f => new { path = f.Path, content = f.Content, baseVersion = f.BaseVersion, id = f.Id }), deleted,
                 harnessFolder = harnessFolder is null ? null : new { harness = harnessFolder.Harness, name = harnessFolder.Name },
             },
             options: TranscriptJson.Options);
@@ -179,6 +179,42 @@ internal sealed partial class RegistryApi
         return result.Error == Describe(System.Net.HttpStatusCode.NotFound) || result.Error == Describe(System.Net.HttpStatusCode.MethodNotAllowed)
             ? ApiResult<MemoryDeleteAnswer>.Fail(ApiCompatibility.TooOld(RegistryCapability.MemoryDelete))
             : result;
+    }
+
+    private const string MemoryPathTakenType = "https://protostar.dev/problems/memory-path-taken";
+
+    /// <inheritdoc />
+    public async Task<ApiResult<MemoryMoveAnswer>> MoveMemoryFileAsync(
+        Uri registry, string accessToken, Guid id, string project, string? path, bool merge, CancellationToken cancellationToken)
+    {
+        using var request = Request(HttpMethod.Post, registry, $"/v1/memories/{id}/move", accessToken);
+        request.Content = JsonContent.Create(new { project, path, merge }, options: TranscriptJson.Options);
+        try
+        {
+            using var response = await _http.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
+                return await ReadAsync<MemoryMoveAnswer>(response, cancellationToken) is { } moved
+                    ? ApiResult<MemoryMoveAnswer>.Success(moved)
+                    : ApiResult<MemoryMoveAnswer>.Fail("Empty response.");
+
+            var problem = await ReadAsync<ProblemResponse>(response, cancellationToken);
+            var reason = problem?.Title ?? problem?.Detail ?? Describe(response.StatusCode);
+            return response.StatusCode switch
+            {
+                System.Net.HttpStatusCode.Conflict when problem?.Type == MemoryPathTakenType =>
+                    ApiResult<MemoryMoveAnswer>.Success(new MemoryMoveAnswer { TakenBy = problem.Id, Reason = reason }),
+                System.Net.HttpStatusCode.NotFound when problem?.Type is UnknownProjectType or UnknownMemoryFileType => ApiResult<MemoryMoveAnswer>.UnknownMemory(reason),
+                // A registry from before memory moves has no such route, and answers without a problem.
+                System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed => ApiResult<MemoryMoveAnswer>.Fail(ApiCompatibility.TooOld(RegistryCapability.MemoryMove)),
+                System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict => ApiResult<MemoryMoveAnswer>.RefusedRequest(reason),
+                _ => ApiResult<MemoryMoveAnswer>.Fail(reason),
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
+            return ApiResult<MemoryMoveAnswer>.Fail($"Could not reach the registry: {ex.Message}");
+        }
     }
 
     private sealed record WriteResponse

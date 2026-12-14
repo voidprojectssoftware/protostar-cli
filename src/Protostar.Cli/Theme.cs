@@ -34,6 +34,17 @@ internal static class Theme
     public static string NothingYet => Symbol(Muted, "-", "-");
     public static string Failed => Symbol(Fail, "✗", "x");
 
+    /// <summary>The star that opens a milestone's closing line: the brightest frame of <see cref="Waiting.Star"/>, in the accent.</summary>
+    public static string Star => Symbol(Accent, "✦", "*");
+
+    /// <summary>The closing block of a milestone: the star and what changed, in counts, then the one next step, indented.</summary>
+    /// <remarks>
+    /// It replaces the closing line, never adds to it. Only for a run in which something real happened and nothing failed, was
+    /// left out or needs a decision; those keep their own closing line. See docs/process/cli-style.md, Voice.
+    /// </remarks>
+    public static string[] Milestone(string headline, params string[] then) =>
+        [$"{Star}[bold]{headline}[/]", .. then.Select(l => $"  {l}")];
+
     /// <summary>The help output's styles, so <c>--help</c> reads like the rest of the CLI.</summary>
     /// <remarks>
     /// Headings are bold, names to type (commands, examples) in the accent, and the placeholders that stand for a value

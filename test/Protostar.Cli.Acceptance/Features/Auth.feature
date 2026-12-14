@@ -10,10 +10,10 @@ Feature: Authenticate to the registry
     And the output contains "logout"
     And the output contains "status"
 
-  Scenario: status reports not logged in when there is no stored session, and exits 1
+  Scenario: status reports not signed in when there is no stored session, and exits 1
     When I run protostar with "auth status --registry https://unused.invalid"
     Then the exit code is 1
-    And the output contains "Not logged in"
+    And the output contains "Not signed in"
 
   Scenario: status names where the registry came from
     When I run protostar with "auth status --registry https://unused.invalid"
@@ -24,7 +24,7 @@ Feature: Authenticate to the registry
     Given a stored session for "https://127.0.0.1:3" whose access token is <token>
     When I run protostar with "auth status --registry https://127.0.0.1:3"
     Then the exit code is 1
-    And the output contains "Logged in to https://127.0.0.1:3 as octocat"
+    And the output contains "Signed in to https://127.0.0.1:3 as octocat"
     And the output contains "could not verify with the registry"
     And the output does not contain "discovery document"
 

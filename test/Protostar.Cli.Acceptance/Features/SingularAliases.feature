@@ -20,7 +20,7 @@ Feature: The singular command names still work
     Given a session transcript "6f83525b-790f-4654-944d-ba3b0c96453e" in the harness
     When I run protostar with "session status --json --harness-home {harnessHome} --registry https://127.0.0.1:1"
     Then the exit code is 1
-    And standard output is a JSON array whose records have ids "6f83525b-790f-4654-944d-ba3b0c96453e"
+    And standard output is a JSON array whose records have keys "6f83525b-790f-4654-944d-ba3b0c96453e"
 
   Scenario: memory is memories
     Given a memory file "dns.md" in the harness that no transcript accounts for

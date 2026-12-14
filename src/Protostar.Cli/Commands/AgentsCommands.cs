@@ -168,7 +168,7 @@ internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Setting
         var result = await Waiting.ForAsync($"Looking for agents on {Waiting.Registry(settings.Registry)}", () => _pull.CompareAsync(request, cancellation));
         return AgentPullPresenter.RegistryNotAsked(result.Failure)
             ? AgentPullPresenter.RenderLocal(Here(), settings.Names, result, _catalog, settings.Json)
-            : AgentPullPresenter.RenderList(result, _catalog, settings.Json);
+            : AgentPullPresenter.RenderList(result, _catalog, settings.Json, settings.Names);
     }
 }
 

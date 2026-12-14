@@ -1,3 +1,4 @@
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Spectre.Console;
@@ -61,7 +62,8 @@ internal static class SkillPullPresenter
         : $"Harness '{here.OffendingHarnessId}' does not support skills.";
 
     /// <summary>Renders a registry comparison, as a table or as <see cref="SkillJson"/> records, and returns the exit code (0 on success, otherwise 1).</summary>
-    public static int RenderList(SkillRemoteResult result, IHarnessCatalog catalog, bool json)
+    /// <param name="names">The names the list was filtered to; empty or <c>null</c> for the whole registry, which the closing line then speaks for.</param>
+    public static int RenderList(SkillRemoteResult result, IHarnessCatalog catalog, bool json, IReadOnlyList<string>? names = null)
     {
         if (json)
         {
@@ -87,7 +89,7 @@ internal static class SkillPullPresenter
         if (showHarness)
             table.Column("Harness", drop: 1);
         if (showProject)
-            table.Column("Project", CellFit.Path, drop: 3);
+            table.Column("Scope", CellFit.Path, drop: 3);
         table.Column("Name").Column("Registry").Column("This machine").Column("Description", CellFit.Text, drop: 2, max: 60);
         foreach (var skill in result.Skills)
         {
@@ -95,8 +97,8 @@ internal static class SkillPullPresenter
             if (showHarness)
                 cells.Add(Markup.Escape(skill.Harness.Id));
             if (showProject)
-                cells.Add(Project(skill.Project));
-            cells.Add(Markup.Escape(skill.Name));
+                cells.Add(Scope(skill.Project));
+            cells.Add(Markup.Escape(skill.Name) + (skill.Remote?.Id is { } id ? $"\n[{Theme.Muted}]{id}[/]" : ""));
             cells.Add(skill.Remote is { } remote ? $"v{remote.Version}" : $"[{Theme.Muted}]-[/]");
             var (state, note) = Parts(skill, result.Version);
             cells.Add(note is null ? state : state + table.Note(Markup.Escape(note)));
@@ -125,7 +127,7 @@ internal static class SkillPullPresenter
             ? $"{pullable} can be pulled from [{Theme.Muted}]{Markup.Escape(authority)}[/]. Run `protostar skills pull` to get them."
             : conflicts > 0 || changedBoth > 0
                 ? $"Nothing else can be pulled from [{Theme.Muted}]{Markup.Escape(authority)}[/]."
-                : $"Everything in [{Theme.Muted}]{Markup.Escape(authority)}[/] is on this machine.");
+                : AllHere(names, authority, result.Skills.All(s => s.State == SkillSyncState.UpToDate)));
         if (conflicts > 0)
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{conflicts} cannot be pulled until the conflict is resolved[/] [{Theme.Muted}](--force does not override a conflict)[/].");
         if (elsewhere > 0)
@@ -156,7 +158,7 @@ internal static class SkillPullPresenter
         if (showHarness)
             table.Column("Harness", drop: 1);
         if (showProject)
-            table.Column("Project", CellFit.Path, drop: 3);
+            table.Column("Scope", CellFit.Path, drop: 3);
         table.Column("Name").Column("Result").Column("Path", CellFit.Path, drop: 2, min: 16);
         foreach (var entry in result.Entries)
         {
@@ -164,7 +166,7 @@ internal static class SkillPullPresenter
             if (showHarness)
                 cells.Add(Markup.Escape(entry.Harness.Id));
             if (showProject)
-                cells.Add(Project(entry.Project));
+                cells.Add(Scope(entry.Project));
             cells.Add(Markup.Escape(entry.Name));
             cells.Add(entry.Message is { } message ? Outcome(entry) + table.Note(Markup.Escape(message)) : Outcome(entry));
             cells.Add($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(entry.Path))}[/]");
@@ -173,6 +175,21 @@ internal static class SkillPullPresenter
         table.Write();
 
         int Of(SkillPullStatus status) => result.Entries.Count(e => e.Status == status && !e.Dismissed);
+        var came = Of(SkillPullStatus.Installed) + Of(SkillPullStatus.Updated) + Of(SkillPullStatus.FollowedRename);
+        var quiet = Of(SkillPullStatus.UpToDate) + Of(SkillPullStatus.OtherProject) + result.Entries.Count(e => e.Dismissed);
+        if (came > 0 && came + quiet == result.Entries.Count && result.Warning is null)
+        {
+            // Everything that moved, moved: the milestone replaces the counts line.
+            var already = Theme.Counts(
+                (Of(SkillPullStatus.UpToDate), "already here", null),
+                (Of(SkillPullStatus.OtherProject), "left for other projects' checkouts", null),
+                (result.Entries.Count(e => e.Dismissed), "dismissed", null));
+            Array.ForEach(Theme.Milestone(
+                $"{(came == 1 ? "1 skill" : $"{came} skills")} came down from [{Theme.Muted}]{Markup.Escape(authority)}[/]{(already is null ? "" : $"; {already}")}.",
+                $"New Claude Code sessions here pick {(came == 1 ? "it" : "them")} up."), Theme.Line);
+            return 0;
+        }
+
         AnsiConsole.MarkupLine($"From [{Theme.Muted}]{Markup.Escape(authority)}[/]: " + Theme.Counts(
             (Of(SkillPullStatus.Installed), "installed", null),
             (Of(SkillPullStatus.Updated), "updated", null),
@@ -244,7 +261,8 @@ internal static class SkillPullPresenter
         _ => $"[{Theme.Muted}]only here (not backed up)[/]",
     };
 
-    private static string Project(string? project) => project is null ? $"[{Theme.Muted}]global[/]" : Markup.Escape(project);
+    // As agents say it: "personal", or "project (name)".
+    private static string Scope(string? project) => project is null ? "personal" : $"project ({Markup.Escape(project)})";
 
     internal static string Describe(SkillPullEntry entry) =>
         entry.Status is SkillPullStatus.Conflict or SkillPullStatus.OtherProject or SkillPullStatus.FollowedRename or SkillPullStatus.RemovedInRegistry or SkillPullStatus.OffDefaultBranch
@@ -284,6 +302,22 @@ internal static class SkillPullPresenter
     }
 
     /// <summary>Why a run stopped early, as plain text; <c>null</c> when it went ahead. Also used by <c>setup</c>.</summary>
+    /// <summary>The closing line of a list with nothing to pull: about the names asked for when the list was filtered, never the whole registry.</summary>
+    /// <remarks>A filtered list says nothing about the rest of the registry, so "everything" would claim what was not checked (cli#258).</remarks>
+    /// <param name="names">The names asked for; empty or <c>null</c> for the whole registry.</param>
+    /// <param name="authority">The registry.</param>
+    /// <param name="allMatch">Every row listed is up to date; otherwise some are only here or edited here, and the line says only that nothing can be pulled.</param>
+    internal static string AllHere(IReadOnlyList<string>? names, string authority, bool allMatch) => names switch
+    {
+        null or [] => $"Everything in [{Theme.Muted}]{Markup.Escape(authority)}[/] is on this machine.",
+        _ when !allMatch => $"Nothing to pull for {Named(names)}.",
+        [var one] => $"[bold]{Markup.Escape(one)}[/] is on this machine and matches the registry.",
+        _ => $"{Named(names)} are on this machine and match the registry.",
+    };
+
+    private static string Named(IReadOnlyList<string> names) =>
+        names.Count <= 3 ? string.Join(", ", names.Select(n => $"[bold]{Markup.Escape(n)}[/]")) : $"the {names.Count} named";
+
     internal static string? FailureMessage(SkillPullRunFailure failure, string? detail, Uri? registry, IHarnessCatalog catalog)
     {
         var authority = Authority(registry);
@@ -294,7 +328,7 @@ internal static class SkillPullPresenter
             SkillPullRunFailure.UnknownHarness => $"Unknown harness '{detail}'. Known: {catalog.KnownIds}",
             SkillPullRunFailure.Unsupported => $"Harness '{detail}' does not support skills.",
             SkillPullRunFailure.NoHarness => "No harness that supports skills was found on this machine.",
-            SkillPullRunFailure.NotLoggedIn => $"Not logged in to {authority}. Run `protostar auth login` first.",
+            SkillPullRunFailure.NotLoggedIn => SignInPresenter.NotSignedIn(authority),
             SkillPullRunFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             SkillPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             SkillPullRunFailure.Incompatible => detail,

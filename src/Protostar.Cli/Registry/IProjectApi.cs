@@ -69,6 +69,19 @@ internal sealed record ProjectLinkChange
 
     /// <summary>The names of the project agents that moved with the folder, sorted; empty when none did, or from a registry without agents.</summary>
     [JsonPropertyName("movedAgents")] public IReadOnlyList<string> MovedAgents { get; init; } = [];
+
+    /// <summary>The memory files that moved with the folder, keeping their ids; empty when none did, and from a registry without <c>memory-follows-link</c>.</summary>
+    [JsonPropertyName("movedMemory")] public IReadOnlyList<LinkedMemoryFile> MovedMemory { get; init; } = [];
+
+    /// <summary>The memory files merged into the project's file at the same path, each with that file's id; empty when none were.</summary>
+    [JsonPropertyName("mergedMemory")] public IReadOnlyList<LinkedMemoryFile> MergedMemory { get; init; } = [];
+}
+
+/// <summary>A memory file a link moved or merged: its id now, and its path.</summary>
+internal sealed record LinkedMemoryFile
+{
+    [JsonPropertyName("id")] public Guid Id { get; init; }
+    [JsonPropertyName("path")] public string Path { get; init; } = "";
 }
 
 /// <summary>One of the caller's projects, as <c>GET /v1/projects</c> lists it.</summary>

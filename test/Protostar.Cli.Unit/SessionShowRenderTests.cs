@@ -76,6 +76,18 @@ public sealed class SessionShowRenderTests
     }
 
     [Fact]
+    public async Task The_header_names_the_registry_id_before_the_key()
+    {
+        var output = new StringWriter();
+        var writer = new ConversationWriter(Terminal(new StringWriter(), 120), output, plain: true);
+        var id = Guid.Parse("92ce5737-9b3f-4180-9bbb-09e6c3759562");
+
+        await SessionShowPresenter.RenderAsync(Session(id), Array.Empty<ShownEntry>().ToAsyncEnumerable(), full: false, json: false, writer);
+
+        Assert.Contains($"id {id} · key s" + Environment.NewLine, output.ToString());
+    }
+
+    [Fact]
     public async Task A_session_written_plain_reads_as_the_conversation()
     {
         var output = new StringWriter();
@@ -243,9 +255,9 @@ public sealed class SessionShowRenderTests
         return result;
     }
 
-    private static OpenedSession Session() => new(
+    private static OpenedSession Session(Guid? id = null) => new(
         new Uri("https://registry.test"), "tok",
-        new TranscriptDetail(new RemoteTranscript { Harness = "claude-code", Key = "s", Kind = "session", Title = "Demo", Project = "protostar", MachineName = "vm" }, []),
+        new TranscriptDetail(new RemoteTranscript { Id = id, Harness = "claude-code", Key = "s", Kind = "session", Title = "Demo", Project = "protostar", MachineName = "vm" }, []),
         Harness);
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();

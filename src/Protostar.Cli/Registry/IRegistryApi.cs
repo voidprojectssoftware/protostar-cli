@@ -74,8 +74,8 @@ internal interface IRegistryApi
     /// <summary>Renames the caller's skill through <c>POST /v1/skills/{name}/rename</c>, keeping its version history.</summary>
     /// <param name="registry">The registry base URL.</param>
     /// <param name="accessToken">A current bearer token for that registry.</param>
-    /// <param name="name">The skill's exact current name.</param>
-    /// <param name="projectId">The skill's project; <c>null</c> for a global skill.</param>
+    /// <param name="name">The skill's exact current name, or its id (<see cref="RegistrySkill.Route"/>), which names it wherever it is.</param>
+    /// <param name="projectId">The skill's project; <c>null</c> for a global skill, and with an id.</param>
     /// <param name="newName">The name it takes.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The skill's name afterwards, or the registry's reason (a 409 when the name is taken).</returns>
@@ -85,8 +85,8 @@ internal interface IRegistryApi
     /// <summary>Deletes the caller's skill, with every version, through <c>DELETE /v1/skills/{name}</c>.</summary>
     /// <param name="registry">The registry base URL.</param>
     /// <param name="accessToken">A current bearer token for that registry.</param>
-    /// <param name="name">The skill's exact name.</param>
-    /// <param name="projectId">The skill's project; <c>null</c> for a global skill.</param>
+    /// <param name="name">The skill's exact name, or its id (<see cref="RegistrySkill.Route"/>), which names it wherever it is.</param>
+    /// <param name="projectId">The skill's project; <c>null</c> for a global skill, and with an id.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     Task<ApiResult<bool>> DeleteSkillAsync(Uri registry, string accessToken, string name, Guid? projectId, CancellationToken cancellationToken);
 }
@@ -108,9 +108,20 @@ internal sealed record SkillProject(Guid MachineId, ProjectFacts Facts);
 /// The skill's first version: 1, or above it for a skill that reused the name of a skill removed from the registry
 /// (registry#58), whose versions follow the removed skill's. 1 from a registry that does not say.
 /// </param>
+/// <remarks>
+/// <c>Id</c> is the skill's own id (registry ADR 0009), which a rename or a move to another project keeps; <c>null</c> from a
+/// registry older than <c>skill-ids</c>.
+/// </remarks>
 internal sealed record RegistrySkill(
     string Name, string? Description, int Version, string ContentHash, DateTimeOffset UpdatedAt, Guid? ProjectId = null, string? ProjectName = null,
-    int FirstVersion = 1);
+    int FirstVersion = 1, Guid? Id = null)
+{
+    /// <summary>How a rename or delete names it in the route: its id when the registry gave one, else its name.</summary>
+    public string Route => Id?.ToString() ?? Name;
+
+    /// <summary>The <c>projectId</c> a rename or delete sends: none with an id, which names the skill wherever it is.</summary>
+    public Guid? RouteProjectId => Id is null ? ProjectId : null;
+}
 
 /// <summary>The result of listing skills: the skills, or why they could not be listed.</summary>
 /// <param name="Skills">The caller's skills; <c>null</c> when the request failed.</param>

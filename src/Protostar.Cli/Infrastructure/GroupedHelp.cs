@@ -17,6 +17,7 @@ internal sealed record HelpVariable(string Name, string Description);
 /// section, and the help of every subcommand, is Spectre's own. A visible command no group names is listed under
 /// "Other" rather than left out, so a new command is never missing from help. Hidden commands and aliases stay out.
 /// The root help ends with the environment variables protostar reads, since nothing else on the command line names them.
+/// The root help opens with <see cref="Tagline"/> and the command to start with, above the usage.
 /// </remarks>
 internal sealed class GroupedHelp : HelpProvider
 {
@@ -32,6 +33,25 @@ internal sealed class GroupedHelp : HelpProvider
         _environment = environment;
         _style = settings.HelpProviderStyles?.Commands;
         _trimTrailingPeriod = settings.TrimTrailingPeriod;
+    }
+
+    /// <summary>What the tool does, in one sentence, at the top of the root help; none when empty.</summary>
+    public string Tagline { get; init; } = "";
+
+    /// <summary>The command a new user starts with, named under <see cref="Tagline"/> as "Start here"; none when empty.</summary>
+    public string StartHere { get; init; } = "";
+
+    public override IEnumerable<IRenderable> GetHeader(ICommandModel model, ICommandInfo? command)
+    {
+        if (!IsRoot(command) || (Tagline.Length == 0 && StartHere.Length == 0))
+            return base.GetHeader(model, command);
+
+        var intro = new List<IRenderable>();
+        if (Tagline.Length > 0)
+            intro.AddRange([new Text(Tagline), Text.NewLine]);
+        if (StartHere.Length > 0)
+            intro.AddRange([new Paragraph().Append("Start here: ").Append(StartHere, _style?.ChildCommand), Text.NewLine]);
+        return [.. base.GetHeader(model, command), .. intro, Text.NewLine];
     }
 
     public override IEnumerable<IRenderable> GetCommands(ICommandModel model, ICommandInfo? command)

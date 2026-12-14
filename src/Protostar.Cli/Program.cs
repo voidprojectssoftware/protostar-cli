@@ -22,6 +22,7 @@ using Protostar.Cli.Search;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Setup;
 using Protostar.Cli.Skills;
+using Protostar.Cli.Versions;
 using Protostar.Cli.Status;
 using Protostar.Cli.Sync;
 using Protostar.Cli.Update;
@@ -97,6 +98,8 @@ services.AddSingleton<ISkillChangeService, SkillChangeService>();
 services.AddSingleton<ISkillEditService, SkillEditService>();
 services.AddSingleton<IAgentApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ISkillReadApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IVersionHistoryApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IVersionHistoryService, VersionHistoryService>();
 services.AddSingleton<IAgentService, AgentService>();
 services.AddSingleton<IAgentLedger, AgentLedger>();
 services.AddSingleton<IAgentPushService, AgentPushService>();
@@ -183,7 +186,11 @@ app.Configure(config =>
         new("PROTOSTAR_HARNESS_ROOT", "Any harness's config folder, before CLAUDE_CONFIG_DIR."),
         new("PROTOSTAR_CLAUDE", "The claude command to run, when not the first on PATH."),
         new("NO_COLOR", "Set to any value for output without colour."),
-    ]));
+    ])
+    {
+        Tagline = CliInfo.Tagline,
+        StartHere = "protostar setup",
+    });
 
     // Every option belongs to a subcommand; one typed before it (`skills --global-only push`) is refused with the
     // command line that puts it after, and one the command does not declare (`skills pull --forse`) is refused with
@@ -199,7 +206,7 @@ app.Configure(config =>
     });
 
     config.AddCommand<SetupCommand>(Named("setup"))
-        .WithDescription("Set up this machine in one step: sign in, install hooks, push and pull skills, agents and memory, register the MCP server with Claude Code, and back up sessions. Safe to run again.");
+        .WithDescription("Set up this machine in one step: sign in, install hooks, sync skills, agents and memory, register the MCP server and back up sessions. Safe to run again.");
     config.AddCommand<SyncCommand>(Named("sync"))
         .WithDescription("Bring this machine level with your others: push, then pull, skills, agents and memory (personal, and this folder's project's), with one summary. Exits 1 when anything failed or needs a decision.");
     config.AddCommand<SyncStatusCommand>(Named("status"))
@@ -214,7 +221,7 @@ app.Configure(config =>
     config.AddCommand<UninstallCommand>(Named("uninstall"))
         .WithDescription("Remove an installed protostar binary.");
     config.AddCommand<InstallHooksCommand>(Named("install-hooks"))
-        .WithDescription("Detect supported harnesses and install protostar capture hooks idempotently.");
+        .WithDescription("Install the capture hooks that back up your work as you go. Safe to run again.");
     config.AddCommand<CaptureCommand>(Named("capture"))
         .WithDescription("Capture a harness hook event (invoked by installed hooks).")
         .IsHidden();
@@ -237,6 +244,10 @@ app.Configure(config =>
             .WithDescription("Edit the registry skill's SKILL.md in a text editor and push it; its other files are kept. Refused if this machine's copy has unpushed changes; a refused push keeps your file.");
         skills.AddCommand<SkillsPullCommand>("pull")
             .WithDescription("Install or update skills from the registry (all, or the named ones).");
+        skills.AddCommand<SkillsHistoryCommand>("history")
+            .WithDescription("List a skill's versions, newest first: when, from which machine, and whether it was created, edited, renamed or deleted.");
+        skills.AddCommand<SkillsDiffCommand>("diff")
+            .WithDescription("Compare two versions of a skill: a unified diff of SKILL.md and the other files that changed. Defaults to the previous version against the current one.");
         skills.AddCommand<SkillsRenameCommand>("rename")
             .WithDescription("Rename a skill in the registry, keeping its history; this machine's copies follow.");
         skills.AddCommand<SkillsDeleteCommand>("delete")
@@ -263,6 +274,10 @@ app.Configure(config =>
             .WithDescription("Edit the registry's agent in a text editor and push it. Refused if this machine's copy has unpushed changes; a refused push keeps your file.");
         agents.AddCommand<AgentsPullCommand>("pull")
             .WithDescription("Install or update agents from the registry on this machine (all, or the named ones). Never overwrites a local edit without --force.");
+        agents.AddCommand<AgentsHistoryCommand>("history")
+            .WithDescription("List an agent's versions, newest first: when, from which machine, and whether it was created, edited, renamed or deleted.");
+        agents.AddCommand<AgentsDiffCommand>("diff")
+            .WithDescription("Compare two versions of an agent: a unified diff of its file. Defaults to the previous version against the current one.");
         agents.AddCommand<AgentsRenameCommand>("rename")
             .WithDescription("Rename an agent in the registry, keeping its history; this machine's copies get the new `name:` line and stay where they are.");
         agents.AddCommand<AgentsDeleteCommand>("delete")
@@ -381,6 +396,10 @@ app.Configure(config =>
             .WithDescription("Delete a memory file from the registry for every machine. Its versions are kept and can still be read, unless --all-versions erases them for good. Asks first; never deletes a local file.")
             .WithExample("memories", "delete", "notes/old.md")
             .WithExample("memories", "delete", "notes/token.md", "--all-versions");
+        memory.AddCommand<MemoryMoveCommand>("move")
+            .WithDescription("Move one memory file, by id, to the project it is about, keeping its id and versions. Refused when that project has a file at the path, unless --merge.")
+            .WithExample("memories", "move", "3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10", "--to", "protostar-cli")
+            .WithExample("memories", "move", "3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10", "--to", "protostar-cli", "--path", "ports.md");
         memory.AddCommand<MemoryPullCommand>("pull")
             .WithDescription("Bring the registry's memory to the checkouts of each project on this machine, never over a local file.");
     }).WithAlias(Alias("memory", "memories"));
@@ -407,7 +426,7 @@ app.Configure(config =>
 
     config.AddBranch(Named("auth"), auth =>
     {
-        auth.SetDescription("Authenticate to the protostar registry.");
+        auth.SetDescription("Sign in to the registry, sign out, and manage access tokens.");
         auth.AddCommand<LoginCommand>("login")
             .WithDescription("Sign in to the registry via your browser, or with an access token on a machine without one, and store the session.");
         auth.AddCommand<LogoutCommand>("logout")

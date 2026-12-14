@@ -17,7 +17,7 @@ Feature: The scripting contract
       | skills list --forse      | Unknown option --forse               |
       | --registry x skills list | --registry goes after the subcommand |
       | update --channel other   | --channel must be stable or edge     |
-      | skills show              | missing required argument            |
+      | sessions show            | missing required argument            |
       | projects rename widget   | missing required argument            |
 
   Scenario Outline: with --json a refused command line is the JSON error invalid_usage

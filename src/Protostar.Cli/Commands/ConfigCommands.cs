@@ -30,13 +30,22 @@ internal class ConfigTargetSettings : ConfigSettings
     [Description("A machine's snapshot instead, by the machine's name or id, as `protostar configs list` shows them.")]
     public string? Machine { get; init; }
 
+    [CommandOption("--id <ID>")]
+    [Description("A machine's snapshot instead, by the snapshot's own id, as `protostar configs list --json` gives it.")]
+    public string? Id { get; init; }
+
+    /// <summary>What names a machine's snapshot: <c>--id</c>, or the machine's name or id.</summary>
+    public string? Snapshot => Id ?? Machine;
+
     /// <summary>The configuration or snapshot named.</summary>
-    public ConfigSide Side => Name is { } name ? ConfigSide.Named(name) : ConfigSide.OfMachine(Machine!);
+    public ConfigSide Side => Name is { } name ? ConfigSide.Named(name) : ConfigSide.OfMachine(Snapshot!);
 
     public override ValidationResult Validate() =>
-        string.IsNullOrWhiteSpace(Name) == string.IsNullOrWhiteSpace(Machine)
-            ? ValidationResult.Error("Name a configuration, or a machine with --machine NAME, not both.")
-            : ValidationResult.Success();
+        new[] { Name, Machine, Id }.Count(v => !string.IsNullOrWhiteSpace(v)) != 1
+            ? ValidationResult.Error("Name a configuration, or a machine with --machine NAME (or its snapshot with --id ID), not both.")
+            : Id is not null && !Guid.TryParse(Id, out _)
+                ? ValidationResult.Error($"--id needs a snapshot's full id, such as {Guid.Empty}; `protostar configs list --json` gives them.")
+                : ValidationResult.Success();
 }
 
 /// <summary><c>protostar configs push</c>: backs up this machine's Claude Code setup as its snapshot.</summary>
@@ -124,7 +133,7 @@ internal sealed class ConfigShowCommand : AsyncCommand<ConfigShowCommand.Setting
         var looking = $"Looking for {(settings.Name is null ? "the snapshot" : "the configuration")} on {Waiting.Registry(settings.Registry)}";
         if (settings.Name is { } name)
             return ConfigurationPresenter.RenderShowConfiguration(await Waiting.ForAsync(looking, () => _config.ShowConfigurationAsync(settings.Registry, name, settings.Version, cancellation)), settings.Json, _catalog);
-        return ConfigurationPresenter.RenderShow(await Waiting.ForAsync(looking, () => _config.ShowAsync(settings.Registry, settings.Machine!, settings.Version, cancellation)), settings.Json, _catalog);
+        return ConfigurationPresenter.RenderShow(await Waiting.ForAsync(looking, () => _config.ShowAsync(settings.Registry, settings.Snapshot!, settings.Version, cancellation)), settings.Json, _catalog);
     }
 }
 
@@ -215,7 +224,7 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var planned = await Waiting.ForAsync(
-            $"Comparing this machine with {settings.Name ?? settings.Machine} on {Waiting.Registry(settings.Registry)}",
+            $"Comparing this machine with {settings.Name ?? settings.Snapshot} on {Waiting.Registry(settings.Registry)}",
             () => _config.PlanPullAsync(settings.Registry, settings.HarnessHome, settings.Side, cancellation));
         if (ConfigurationPresenter.RenderPullPlan(planned, settings.Force, _catalog) is { } stopped)
             return stopped;
@@ -374,7 +383,7 @@ internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Set
                 _catalog);
         }
 
-        var found = await Waiting.ForAsync($"Looking for the snapshot on {Waiting.Registry(settings.Registry)}", () => _config.FindAsync(settings.Registry, settings.Machine!, cancellation));
+        var found = await Waiting.ForAsync($"Looking for the snapshot on {Waiting.Registry(settings.Registry)}", () => _config.FindAsync(settings.Registry, settings.Snapshot!, cancellation));
         if (ConfigurationPresenter.ConfirmDelete(found, settings.Yes, Console.IsInputRedirected, _catalog) is { } stopped)
             return stopped;
         return ConfigurationPresenter.RenderDeleted(

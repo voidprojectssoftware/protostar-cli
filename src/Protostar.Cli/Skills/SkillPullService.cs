@@ -565,7 +565,7 @@ internal sealed class SkillPullService : ISkillPullService
         if (here?.Problem is { } problem)
             return $"{whose}; could not tell which project this folder is in ({problem}), so {go}.";
         if (here?.ProjectId is { } id && id == remote.ProjectId)
-            return $"{whose}, this folder's, but this folder's project skills folder is the global skills folder, so it is not pulled here; {go}.";
+            return $"{whose}, this folder's, but this folder's project skills folder is the personal skills folder, so it is not pulled here; {go}.";
         return $"{whose}, not this folder's; {go}.";
     }
 

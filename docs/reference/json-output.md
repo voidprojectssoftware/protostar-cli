@@ -58,32 +58,39 @@ codes. The output without `--json` is unchanged.
 
 ## Ids
 
-Every record names its transcript with `id`, and `harness` beside it.
+A session or subagent has two names, and a record gives each its own field.
 
-`id` is the harness's own key for the transcript. For Claude Code that is the
+`id` is the id the registry gave the transcript (registry ADR 0009). It stays the
+same when the session is backed up from another machine or its folder moves to
+another project, and it is never reused. A record only has it when the registry
+gave it: a transcript on this machine that the registry does not hold, a
+`sessions status` or `sessions push` record, and a registry older than
+`transcript-ids` have none.
+
+`key` is the harness's own key for the transcript. For Claude Code that is the
 session id (a UUID, the transcript's file name), and for a subagent
-`<session id>.agent-<agent id>`. The harness writes it, and the registry stores it
-as given, so the same session has the same `id` on every machine: an id taken from
-`sessions list` on a laptop names the same session on a build VM.
+`<session id>.agent-<agent id>`. The harness writes it and the registry stores it
+as given, so it is the same on every machine, and it is what the table's Key column
+shows the first 8 characters of. `harness` beside it completes it; where a command
+takes a key, `--harness` narrows it if two harnesses ever do share one.
 
-The registry's full identity for a transcript is `harness` plus `id`. The `id`
-alone is used because harness keys are UUIDs, so in practice it never collides
-across harnesses, and it is the value people see and type (the table's Id column
-shows its first 8 characters). Where a command takes an id, `--harness` narrows it
-if two harnesses ever do share a key.
+`sessions show` and `sessions delete` take either. Since a Claude Code key is a
+UUID too, a whole UUID is tried as the registry's id first, and as a key when it
+is no transcript's id. The start of a key also works.
+
+Before `transcript-ids`, `id` was the key and there was no registry id. A script
+that read `id` as the key now reads `key`.
 
 ## `sessions list`
 
 One record per session, newest activity first. Each is the registry's record of
-the session with `id` added first. The registry's fields are the ones
-`sessions list --json` has always printed, so `key` (the same value as `id`) and
-`parentKey` stay.
+the session, `id` first.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string | The session's [id](#ids). |
+| `id` | string (UUID) | The registry's [id](#ids) for the session. Absent for a session the registry does not hold, and from an older registry. |
 | `harness` | string | The harness that wrote it, for example `claude-code`. |
-| `key` | string | The same as `id`, kept for scripts written before `id`. |
+| `key` | string | The harness's [key](#ids) for the session. |
 | `kind` | string | `session`. |
 | `title` | string | The harness's title, or the first prompt when it has none. |
 | `firstPrompt` | string | The first prompt, shortened to 200 characters. |
@@ -113,10 +120,10 @@ holds differently) are listed unless you pass `--all`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string | The transcript's [id](#ids). |
+| `key` | string | The transcript's [key](#ids). |
 | `harness` | string | The harness. |
 | `kind` | string | `session` or `subagent`. |
-| `parentId` | string | For a subagent, the `id` of its session. |
+| `parentKey` | string | For a subagent, the `key` of its session. |
 | `path` | string | The file. |
 | `state` | string | `backedUp`, `neverBackedUp`, `newContent`, `rewritten` (goes again in full), `backupFailed` (a hook's backup failed; a later hook retries), `missing`, `short` or `diverged` (the last three only with `--verify`), or `deleted` (its session was deleted from the registry, by `sessions delete` or as a backup or `--verify` found; never sent again). |
 | `size` | integer | Bytes on disk. |
@@ -138,7 +145,7 @@ One record per transcript the push looked at. There is no progress display with
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id`, `harness`, `kind`, `parentId`, `path` | | As in [`sessions status`](#sessions-status). |
+| `key`, `harness`, `kind`, `parentKey`, `path` | | As in [`sessions status`](#sessions-status). |
 | `result` | string | `upToDate`, `uploaded`, `partial` (time ran out), `skipped` or `failed`. |
 | `bytesSent` | integer | Bytes sent by this push. |
 | `bytesPending` | integer | Bytes the registry still does not have. |
@@ -163,7 +170,7 @@ after the result of the call that ran it.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `prompt`, `reply`, `toolCall`, `toolResult`, `subagentStart` or `subagentEnd` (or `session` for the first record). |
-| `transcriptId` | string | The [id](#ids) of the transcript the message is in: the session's, or a subagent's for what ran inside it. |
+| `transcriptId` | string | The [key](#ids) of the transcript the message is in: the session's, or a subagent's for what ran inside it. |
 | `harness` | string | The harness. |
 | `at` | time | The message's timestamp. |
 | `text` | string | For `prompt`, `reply` and `toolResult`: the text. |
@@ -248,7 +255,7 @@ Each copy has:
 | `folder` | string | The checkout on that machine. |
 | `version` | integer | The version it last sent, or for a file on this machine last synced. Absent when it never was. |
 | `deletedAt` | time | When the registry was told the file was deleted there. Absent while it is present. |
-| `state` | string | Only for a file on this machine: `backedUp`, `new`, `changed`, `deletedHere` (and the registry not told yet), `tooLarge`, `conflictCopy`, or `missing` (synced once, but the registry does not hold that version). |
+| `state` | string | Only for a file on this machine: `backedUp`, `new`, `changed`, `deletedHere` (and the registry not told yet), `tooLarge`, `conflictCopy`, `missing` (synced once, but the registry does not hold that version), or `movedAway` (moved to another project while changed here, so kept and not backed up). |
 
 When the registry cannot be asked, the array still lists this machine's files, each
 with `"complete": false`, the error object goes to standard error, and the exit code
@@ -264,8 +271,9 @@ with `--local` or because the registry could not be asked, has neither.
 |---|---|---|
 | `type` | string | `skill` or `agent`. |
 | `name` | string | The skill's or agent's name, which the other commands take. |
+| `id` | string (UUID) | The registry's id for it (registry ADR 0009), which `--id` takes and a rename or a move to another project keeps. Absent when it is not in the registry, the registry was not asked, or it is older than `skill-ids` or `agent-ids`. |
 | `harness` | string | The harness the copy here belongs to. Absent when the registry was not asked. |
-| `scope` | string | `global` or `project` for a skill, `personal` or `project` for an agent. |
+| `scope` | string | `global` (a personal skill, as the text output calls it; the value stays for scripts) or `project` for a skill, `personal` or `project` for an agent. |
 | `project` | string | The project's name, for a project item. Absent when the registry was not asked. |
 | `state` | string | `upToDate`, `notInstalled`, `updateAvailable`, `localChanges`, `changedBoth`, `localOnly`, `removedInRegistry`, `conflict` or `otherProject`, as the table's This machine column says them. |
 | `registryVersion` | integer | The registry's current version. Absent when it has none. |
@@ -397,8 +405,9 @@ machine's file as it is.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `skill` or `agent`. |
+| `id` | string (UUID) | Read from the registry: its id, as in [`skills list`](#skills-list-and-agents-list). Absent with `--local`. |
 | `name` | string | The name. |
-| `scope` | string | `global` or `project` for a skill, `personal` or `project` for an agent. |
+| `scope` | string | `global` (a personal skill, as the text output calls it; the value stays for scripts) or `project` for a skill, `personal` or `project` for an agent. |
 | `project` | string | The project's name, for a project item read from the registry. |
 | `version` | integer | The version shown. Absent with `--local`. |
 | `redacted` | boolean | `true` when read from the registry, else absent. |
@@ -454,6 +463,7 @@ not none; a registry without `config-snapshots` leaves `snapshot` out on every m
 
 | Field | Type | Meaning |
 |---|---|---|
+| `id` | string (UUID) | The snapshot's own id (registry ADR 0009), not the machine's; `--id` takes it. A delete ends it, and the next push starts a snapshot with a new one. Absent from a registry older than `snapshot-ids`. |
 | `machineId` | string (UUID) | The machine. |
 | `machineName`, `operatingSystem` | string | As the machine registered itself. |
 | `harness` | string | `claude-code`. |
@@ -468,7 +478,7 @@ With a registry that has named configurations, `list` adds `"configurations": [.
 `id`, `name`, `harness`, `version`, `entries`, `size`, `documentHash` and `pushedAt`, as for a snapshot. The key
 is missing when the registry has none to list because it is too old for them.
 
-`show` prints one version: `machineId`, `machineName`, `operatingSystem`, `harness`, `version`, `documentHash`,
+`show` prints one version: `id` (the snapshot's), `machineId`, `machineName`, `operatingSystem`, `harness`, `version`, `documentHash`,
 `pushedAt`, `redacted` (always `true`) and `document`. The document is the registry's format 1:
 
 ```json
@@ -549,9 +559,9 @@ registry's own records, and the title and snippet are redacted by the registry.
 | Field | Type | Meaning |
 |---|---|---|
 | `kind` | string | `session` (a session or a subagent), `memory` or `agent`, as `--kind` takes them. |
-| `id` | string | For a session, its [id](#ids), which `sessions show` takes. Memory has no `id`: `projectId` and `path` name it. |
+| `id` | string | For a session, its [key](#ids) (not yet the registry's id), which `sessions show` takes. Memory has no `id`: `projectId` and `path` name it. |
 | `harness` | string | For a session, the harness. |
-| `parentId` | string | For a subagent, the `id` of its session. |
+| `parentId` | string | For a subagent, the key of its session. |
 | `title` | string | For a session, its title or first prompt. |
 | `path` | string | For memory, the file's path in the project's memory folder, for example `dns.md`. |
 | `name` | string | For an agent, its name, which MCP `get_agent` takes. |
@@ -609,7 +619,7 @@ has it). With a read-only access token nothing is sent: the error is
 When a command fails, standard error holds one object:
 
 ```json
-{"error":{"code":"not_signed_in","message":"Not logged in to https://registry.example. Run `protostar auth login` first."}}
+{"error":{"code":"not_signed_in","message":"Not signed in to https://registry.example. Run `protostar setup` to sign in and set this machine up."}}
 ```
 
 `code` is stable: branch on it. `message` is for people and may change. Some
@@ -628,7 +638,7 @@ codes add fields of their own, listed below.
 | `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. | `auth token list` |
 | `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show`; `projects rename` |
 | `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
-| `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |
+| `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id` (when the registry gives it), `key`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
 | `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` (its short name), `origin` and `files`. Give its whole name or id. | `memories show`; MCP `get_memory` |
 | `ambiguous_agent` | More than one of your agents has that name (a personal and a project agent, or several projects). The error adds `agents`: objects with `name`, `projectId`, `project` and `version`. Give `project`. | MCP `get_agent` |

@@ -31,6 +31,7 @@ One at the start of a step line and of a closing line, nowhere else.
 | `Decision` | `?` | `?` | Only you can choose |
 | `Warning` | `!` | `!` | Skipped or left out |
 | `Failed` | `✗` | `x` | Failed |
+| `Star` | `✦` | `*` | A milestone: something real happened, and nothing is left to you (see Voice). In the accent |
 | `NothingYet` | `-` | `-` | Not available yet, or not meant to happen here, such as a backup with a read-only access token |
 
 They appear only on a terminal with colour on. Piped output, hook runs and `NO_COLOR` get none, and `--json`
@@ -44,9 +45,13 @@ Unicode, on the Linux console, and on Windows outside Windows Terminal and edito
 few short lines of text beside it: seven to nine stars, one of them brighter, joined by thin violet lines, and a
 few faint stars where there is room. It has no frame; do not add one.
 
+Bare `protostar` puts beside it the version, the tagline (`CliInfo.Tagline`, broken to fit by `Mark.Fit`) and the one
+command to run next: `protostar setup` on a machine with no sign-in, which is the first-run welcome, otherwise
+`protostar sync`. Text beside the mark fits in `Mark.TextWidth` columns.
+
 It appears in three places: bare `protostar`, `protostar --version`, and the end of a `setup` in which nothing
 failed, needs a decision or was skipped (other than what `NothingYet` marks). Do not add a fourth. It follows the
-rules for symbols, and a terminal narrower than 72 columns gets the text alone. `--version` anywhere but a terminal
+rules for symbols, and a terminal narrower than 72 columns, or than the mark and its longest line (`Mark.Needs`), gets the text alone. `--version` anywhere but a terminal
 prints the bare version and nothing else, because scripts read it.
 
 Tests draw it with a fixed seed through `Mark.Draw`.
@@ -61,7 +66,7 @@ Tests draw it with a fixed seed through `Mark.Draw`.
 - **Every decision keeps its command,** one per line, with what it does after it.
 - **Commands and paths are never wrapped.** Print a line that has one with `Theme.Line`. Plain sentences may use
   `AnsiConsole.MarkupLine`, which wraps at words.
-- **End with one closing line** that says where things stand.
+- **End with one closing line** that says where things stand. A milestone ends with its block instead (see Voice).
 - Tables are for lists of items with the same fields. Build every one with `CliTable` (see Tables).
 
 ## Tables
@@ -94,6 +99,9 @@ there, in one place, and the unit tests in `CliTableTests` hold it.
 - `--json` output never goes through `CliTable` and is not affected.
 
 ## Help
+
+The root help opens with the tagline and `Start here: protostar setup`, above the usage (`GroupedHelp.Tagline` and
+`StartHere`). Subcommand help has neither.
 
 Spectre draws `--help`; `Theme.Help` gives it the palette, set once in `Program.cs`. `GroupedHelp` draws one part of
 it: the root's commands, under headings (`GET STARTED:`, `YOUR RESOURCES:`, `FIND:`, `THIS INSTALL:`) named in
@@ -153,3 +161,51 @@ The session backup is the one progress bar, because it alone knows how many byte
 - "Already done", not "up to date, no changes were necessary".
 - The space vocabulary is for things that need a name anyway: **registry**, **cluster**, **constellation**
   for the mark. Never rename an established command, or make a message harder to understand, for the theme.
+
+## Voice
+
+Crisp and confident, with a little warmth. Protostar sounds like a colleague who did the job and tells you how it
+went: short sentences, the facts first, then what to type next. Not jokey or chatty, no exclamation marks, no emoji.
+The warmth is in being clear about what you now have, not in adjectives.
+
+- **Sentences are short.** One idea each, about 15 words or fewer, and a line a person reads in one glance. Split a
+  long one rather than joining clauses with semicolons.
+- **Lead with the result.** "1 skill came down", not "The pull operation completed, installing 1 skill".
+- **Every message ends with where things stand or what to type next.** Testers named this as what keeps them
+  moving; keep it in every new message.
+- **Count, do not list,** in a closing line: "2 skills and 1 agent came down." The step lines above already named them.
+
+### When to celebrate
+
+A milestone is a run in which something real happened and nothing failed, was left out or needs a decision. Today:
+`sync` that moved something, `setup` that changed something (beside the mark, with what is on the machine now and what
+was left), and `skills pull` and `agents pull` that installed or updated something. It ends with `Theme.Milestone`: the
+star (`Theme.Star`, the brightest frame of `Waiting.Star`, in the accent), a bold line of what changed, in counts, then
+one indented next step:
+
+```
+✦ This machine is level with the registry: 2 skills and 1 agent came down.
+  New Claude Code sessions here pick them up.
+```
+
+- **It replaces the closing line, never adds to it.** A celebration that makes output longer is noise.
+- **Nothing moved is not a milestone.** "Nothing to do." keeps `✓`. So does anything that failed or needs you: those
+  keep their own closing line, which says what is left.
+- **The next step is one thing,** the most useful one: where what went up goes next (`protostar sync` on the other
+  machines), or that new Claude Code sessions pick up what came down.
+- **Terminal only, in decoration.** The star and colour follow the rules for symbols, so a pipe, a hook, `NO_COLOR` and
+  `--json` get the plain words or nothing new: the words replace the old closing line there too, and `--json` output
+  never changes for the voice. `capture` and `mcp` never celebrate.
+- The mark is for the three places above; a milestone gets the star, not the mark.
+
+### Words to use
+
+| Say | Not |
+|---|---|
+| signed in, sign in, signed out | logged in, log in (the commands keep their names, `auth login` and `auth logout`) |
+| personal (a skill or agent of your own, in the harness's folder) | global, user-level |
+| project (with its name: `project (acme-web)`), in a `Scope` column | `Project: global` |
+| came down, went up, in a closing count | was synchronized successfully |
+
+`--json` values are a contract and do not follow this table: a skill's `scope` stays `global`.
+

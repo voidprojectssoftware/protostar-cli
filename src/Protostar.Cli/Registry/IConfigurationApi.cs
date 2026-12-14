@@ -102,7 +102,8 @@ internal sealed record RemoteSnapshot(
     [property: JsonPropertyName("documentHash")] string DocumentHash,
     [property: JsonPropertyName("entries")] int Entries,
     [property: JsonPropertyName("size")] long Size,
-    [property: JsonPropertyName("pushedAt")] DateTimeOffset PushedAt);
+    [property: JsonPropertyName("pushedAt")] DateTimeOffset PushedAt,
+    [property: JsonPropertyName("id")] Guid? Id = null);
 
 /// <summary>One version of a machine's snapshot with its document.</summary>
 internal sealed record SnapshotContent(
@@ -114,7 +115,8 @@ internal sealed record SnapshotContent(
     [property: JsonPropertyName("documentHash")] string DocumentHash,
     [property: JsonPropertyName("pushedAt")] DateTimeOffset PushedAt,
     [property: JsonPropertyName("redacted")] bool Redacted,
-    [property: JsonPropertyName("document")] JsonObject Document);
+    [property: JsonPropertyName("document")] JsonObject Document,
+    [property: JsonPropertyName("id")] Guid? Id = null);
 
 /// <summary>The registry's comparison of two configuration documents (<c>POST /v1/snapshots/diff</c>).</summary>
 /// <remarks>The classification is the registry's (ADR 0007); the CLI only shows it. <see cref="Json"/> is the answer as sent, for <c>--json</c>.</remarks>

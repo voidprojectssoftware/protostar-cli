@@ -50,6 +50,12 @@ internal enum MemoryPullNoteKind
 
     /// <summary>The download did not match its hash, or its path would leave the memory folder or pass a symbolic link; not written.</summary>
     Refused,
+
+    /// <summary>Moved to another project (registry#161) and unchanged here since it was synced: the copy here was removed.</summary>
+    MovedAway,
+
+    /// <summary>Moved to another project (registry#161), but changed here since it was synced: kept, and no longer backed up from here.</summary>
+    MovedKept,
 }
 
 /// <summary>One file worth reporting from a pull.</summary>
@@ -62,7 +68,8 @@ internal enum MemoryPullNoteKind
 /// </param>
 /// <param name="Detail">
 /// For <see cref="MemoryPullNoteKind.Conflicted"/>, the conflict copy's path; for <see cref="MemoryPullNoteKind.Merged"/>,
-/// the lines added; for <see cref="MemoryPullNoteKind.IndexTooLong"/>, its length in lines. Else <c>null</c>.
+/// the lines added; for <see cref="MemoryPullNoteKind.IndexTooLong"/>, its length in lines; for
+/// <see cref="MemoryPullNoteKind.MovedAway"/> and <see cref="MemoryPullNoteKind.MovedKept"/>, the project it moved to. Else <c>null</c>.
 /// </param>
 internal sealed record MemoryPullNote(string Path, MemoryPullNoteKind Kind, IReadOnlyList<string> Machines, string? Detail = null);
 
@@ -213,7 +220,9 @@ internal sealed partial class MemorySyncService
                     continue;
                 }
 
-                var (written, taken) = WriteFolder(registry, session.MachineId, project.ProjectName, target, folder, content.Value!);
+                var movedAway = await LetGoOfMovedAsync(
+                    registry, session.AccessToken, project.ProjectId, [.. content.Value!.Files.Select(f => f.Id).OfType<Guid>()], folder, cancellationToken);
+                var (written, taken) = WriteFolder(registry, session.MachineId, project.ProjectName, target, folder, content.Value!, movedAway);
                 folders.Add(written);
                 if (!recordPulls)
                     continue;
@@ -224,7 +233,93 @@ internal sealed partial class MemorySyncService
             }
         }
 
+        // A project whose every file was moved away has no memory to list, but its checkouts here still hold the copies.
+        var listedIds = listed.Value!.Select(p => p.ProjectId).ToHashSet();
+        foreach (var (projectId, targets) in byProject.Where(p => !listedIds.Contains(p.Key)))
+        {
+            foreach (var target in targets.OrderBy(t => t.Directory, StringComparer.Ordinal))
+            {
+                var folder = target.Memory.MemoryFolderFor(target.Location, target.Directory);
+                var movedAway = await LetGoOfMovedAsync(registry, session.AccessToken, projectId, [], folder, cancellationToken);
+                if (movedAway.Count > 0)
+                    folders.Add(new MemoryPullFolder(FolderName(target.Directory), target.Directory, folder, 0, 0, 0, movedAway, null));
+            }
+        }
+
         return new MemoryPullResult(SessionSyncFailure.None, null, registry, remote.Count, folders, notHere);
+    }
+
+    // ── files moved to another project ────────────────────────────────────────────
+
+    /// <summary>
+    /// Lets go of the files this folder synced that its project no longer has because they were moved to another project by
+    /// hand (registry#161), and returns a note for each.
+    /// </summary>
+    /// <remarks>
+    /// The ledger names each file by id; one whose id the project's memory no longer has is asked of
+    /// <c>GET /v1/memories/{id}</c>, which says where it is now. Filed under another project, it moved, it was not deleted:
+    /// a copy unchanged since it was synced is removed, as that project's checkouts get it; one changed here is kept, marked
+    /// <see cref="MemoryLedgerEntry.MovedTo"/>, and no push sends it, which would file it back under this project. A file the
+    /// registry cannot place (an older registry, an erased file) is left as it was. Nothing is asked when every id is present.
+    /// </remarks>
+    private async Task<IReadOnlyList<MemoryPullNote>> LetGoOfMovedAsync(
+        Uri registry, string accessToken, Guid projectId, HashSet<Guid> present, string root, CancellationToken cancellationToken)
+    {
+        var missing = _ledger.Get(registry, root)
+            .Where(e => !e.Value.Deleted && e.Value.MovedTo is null && e.Value.Id is { } id && !present.Contains(id))
+            .ToList();
+        if (missing.Count == 0)
+            return [];
+
+        var moved = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (path, entry) in missing)
+        {
+            var located = await _api.LocateMemoryFileAsync(registry, accessToken, entry.Id!.Value, cancellationToken);
+            if (located.Ok && located.Value!.ProjectId != projectId)
+                moved[path] = located.Value.ProjectName;
+        }
+
+        if (moved.Count == 0 || LinkAt(root) is not null)
+            return [];
+        using var held = _ledger.TryLock(registry, root);
+        if (held is null)
+            return [];
+
+        var entries = new Dictionary<string, MemoryLedgerEntry>(_ledger.Get(registry, root), StringComparer.Ordinal);
+        var notes = new List<MemoryPullNote>();
+        foreach (var (path, project) in moved)
+        {
+            if (!entries.TryGetValue(path, out var entry) || !IsSafe(root, path, out var target))
+                continue;
+            if (!File.Exists(target))
+            {
+                entries.Remove(path);
+                continue;
+            }
+
+            if (SyncedHashOf(path, target) == entry.Sha256)
+            {
+                try
+                {
+                    File.Delete(target);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                entries.Remove(path);
+                notes.Add(new MemoryPullNote(path, MemoryPullNoteKind.MovedAway, [], project));
+            }
+            else
+            {
+                entries[path] = entry with { MovedTo = project };
+                notes.Add(new MemoryPullNote(path, MemoryPullNoteKind.MovedKept, [], project));
+            }
+        }
+
+        _ledger.Save(registry, root, entries);
+        return notes;
     }
 
     // ── finding local checkouts ───────────────────────────────────────────────────
@@ -276,7 +371,7 @@ internal sealed partial class MemorySyncService
 
     // Also returns the files the folder now holds at the registry's version, for the registry to record (registry#101).
     private (MemoryPullFolder Folder, IReadOnlyList<PulledMemoryFile> Taken) WriteFolder(
-        Uri registry, Guid machineId, string projectName, Checkout checkout, string root, RemoteMemoryContent content)
+        Uri registry, Guid machineId, string projectName, Checkout checkout, string root, RemoteMemoryContent content, IReadOnlyList<MemoryPullNote> movedAway)
     {
         var directory = checkout.Directory;
         // The memory folder and the project folder above it must be real folders: writing through a link could land anywhere.
@@ -288,6 +383,8 @@ internal sealed partial class MemorySyncService
             return (new FolderWrite(root, machineId, directory, []).Result(projectName, "Another protostar process is using this memory folder."), []);
 
         var write = new FolderWrite(root, machineId, directory, new Dictionary<string, MemoryLedgerEntry>(_ledger.Get(registry, root), StringComparer.Ordinal));
+        foreach (var note in movedAway)
+            write.Note(note.Path, note.Kind, null, note.Detail);
         string? error = null;
         RemoteMemoryFile? index = null;
         foreach (var file in content.Files)
@@ -550,10 +647,12 @@ internal sealed partial class MemorySyncService
 
         // Follows each version's base back from the registry's version, and from the base. The number alone would take
         // a parallel edit for a newer one: a machine that never saw version 1 still sends version 2. A registry from
-        // before protostar-cli#47 sends no history, so then a higher number is all there is to go on.
+        // before protostar-cli#47 sends no history, so then a higher number is all there is to go on. A base recorded for another
+        // file (one merged into this since, or the path's file in the project the folder was in before a link, registry#160) numbers
+        // nothing here, so it is no base.
         private static Remote Since(RemoteMemoryFile file, MemoryLedgerEntry? entry)
         {
-            if (entry is null)
+            if (entry is null || (entry.Id is { } synced && file.Id is { } id && synced != id))
                 return Remote.Parallel;
             if (file.Version == entry.Version)
                 return Remote.Unchanged;
@@ -609,7 +708,7 @@ internal sealed partial class MemorySyncService
         private void Confirm(RemoteMemoryFile file, string target, string sha, MemoryLedgerEntry? entry)
         {
             var (size, modified) = Stat(target);
-            Entries[file.Path] = new MemoryLedgerEntry(sha, size, modified, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false);
+            Entries[file.Path] = new MemoryLedgerEntry(sha, size, modified, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false, Id: file.Id ?? entry?.Id);
             _taken.Add(new PulledMemoryFile(file.Path, file.Version));
         }
 
@@ -624,7 +723,7 @@ internal sealed partial class MemorySyncService
         // local file, finds it differs from that version, and sends it. The version is remembered as dismissed too, since
         // that push may answer with an older version and so lose the base (cli#167).
         private void Seen(RemoteMemoryFile file, string sha, MemoryLedgerEntry? entry) =>
-            Entries[file.Path] = new MemoryLedgerEntry(sha, file.Content.Length, DateTimeOffset.MinValue, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false, sha);
+            Entries[file.Path] = new MemoryLedgerEntry(sha, file.Content.Length, DateTimeOffset.MinValue, file.Version, DateTimeOffset.UtcNow, entry?.Deleted ?? false, sha, file.Id ?? entry?.Id);
 
         private static string HashOfText(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     }
