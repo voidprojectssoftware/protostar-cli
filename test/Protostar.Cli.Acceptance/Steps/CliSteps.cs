@@ -235,12 +235,15 @@ public sealed partial class CliSteps : IDisposable
         Assert.Equal(version, record["version"]!.GetValue<string>());
     }
 
-    [Then("standard output is the release notes JSON for releases {string} since {string}")]
-    public void ThenStandardOutputIsReleaseNotes(string versions, string since)
+    // Every release adds one at the top, so a scenario names only the oldest ones, which stay the same for good.
+    [Then("standard output is the release notes JSON since {string}, ending with releases {string}")]
+    public void ThenStandardOutputIsReleaseNotes(string since, string oldest)
     {
         var notes = JsonNode.Parse(Result.StandardOutput)!;
         Assert.Equal(since, notes["since"]!.GetValue<string>());
-        Assert.Equal(versions.Split(','), notes["releases"]!.AsArray().Select(r => r!["version"]!.GetValue<string>()));
+        var expected = oldest.Split(',');
+        var versions = notes["releases"]!.AsArray().Select(r => r!["version"]!.GetValue<string>()).ToList();
+        Assert.Equal(expected, versions.TakeLast(expected.Length));
         Assert.All(notes["releases"]!.AsArray(), r => Assert.NotEmpty(r!["changes"]!.AsArray()));
         Assert.StartsWith("https://github.com/", notes["changelog"]!.GetValue<string>());
         Assert.False(Result.StandardOutput.Contains('\u001b'), "Standard output holds terminal escape codes.");
