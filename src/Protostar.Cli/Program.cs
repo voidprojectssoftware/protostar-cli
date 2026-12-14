@@ -413,7 +413,7 @@ app.Configure(config =>
         memory.AddCommand<MemoryShowCommand>("show")
             .WithDescription("Print a memory file from the registry, with secrets redacted. The project need not be checked out here.");
         memory.AddCommand<MemoryCreateCommand>("create")
-            .WithDescription("Create a memory file in the registry from an empty note in your editor ($VISUAL, then $EDITOR), or from --from. This machine's checkouts of the project get it too.")
+            .WithDescription("Create a memory file in the registry from a new note in your editor ($VISUAL, then $EDITOR), or from --from. This machine's checkouts of the project get it too.")
             .WithExample("memories", "create", "notes/deploy.md", "--project", "protostar-cli");
         memory.AddCommand<MemoryEditCommand>("edit")
             .WithDescription("Edit the registry's version of a memory file in your editor, or replace it with --from. Refused if it changed elsewhere meanwhile; nothing is sent when nothing changed.")

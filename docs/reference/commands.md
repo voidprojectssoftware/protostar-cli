@@ -2026,7 +2026,8 @@ Some memory folders are reported as skipped rather than backed up:
   named one by one: `memories push` and `memories status` count them on one line,
   `setup` and `sync` say nothing, and `memories list --json` lists them with
   `kind` `shared`;
-- any file over 256 KiB. Memory notes are a few KiB; the limit only stops something
+- any file over 256 KiB, or the limit the registry gives in `/v1/meta` when it lists
+  `meta-limits`. Memory notes are a few KiB; the limit only stops something
   that is not a note.
 
 ### `protostar memories push`
@@ -2177,7 +2178,8 @@ Create a memory file in the registry, or change the registry's version of one. N
 needs the project checked out here. Both open a text editor, as `skills edit` does:
 `$VISUAL`, then `$EDITOR`, then the system's default (nano or vi, Notepad, TextEdit),
 which is only used on a terminal. An editor that saves by writing a new file and
-renaming it over the old one works too. `create` starts from an empty note, and `edit`
+renaming it over the old one works too. `create` starts from the note the registry says a new one starts from (an empty note from a
+registry that does not list `memory-template`), and `edit`
 starts from the file's stored bytes, never the redacted text `memories show` prints. The
 file you edit is in a new folder under the system's temporary folder that only you can
 open; it is removed once the edit is stored or nothing changed.

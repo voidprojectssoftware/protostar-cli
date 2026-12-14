@@ -305,7 +305,7 @@ internal abstract class MemoryChangeCommand<TSettings> : AsyncCommand<TSettings>
     }
 }
 
-/// <summary><c>protostar memories create</c>: starts a memory file in the registry, from an empty note.</summary>
+/// <summary><c>protostar memories create</c>: starts a memory file in the registry, from the registry's template for a new note.</summary>
 internal sealed class MemoryCreateCommand : MemoryChangeCommand<MemoryCreateSettings>
 {
     public MemoryCreateCommand(IMemorySyncService memory, ITextEditor editor, IHarnessCatalog catalog)
