@@ -32,7 +32,7 @@ internal static class MemoryBrowsePresenter
         if (result.Projects.Count > 0)
             AnsiConsole.Write(Table(result.Projects));
 
-        foreach (var skipped in result.Skipped)
+        foreach (var skipped in result.Skipped.Where(s => !s.Shared))
             AnsiConsole.MarkupLine($"[{Theme.Warn}]Skipped[/] memory folder {Markup.Escape(skipped.Folder)}: {Markup.Escape(skipped.Reason)}");
 
         if (failure is not null)

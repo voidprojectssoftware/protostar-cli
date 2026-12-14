@@ -60,6 +60,7 @@ services.AddSingleton<IProjectApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IProjectService, ProjectService>();
 services.AddSingleton<IMemoryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IMemoryLedger, MemoryLedger>();
+services.AddSingleton<IEncodedDirectorySearch>(_ => new EncodedDirectorySearch());
 services.AddSingleton<IMemorySyncService, MemorySyncService>();
 services.AddSingleton<IMemoryReader, MemoryReader>();
 services.AddSingleton<ISkillLedger, SkillLedger>();

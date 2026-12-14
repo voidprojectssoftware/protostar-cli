@@ -24,9 +24,9 @@ internal static class MemoryJson
             [.. file.Copies.Select(c => new CopyRow(c.MachineId, c.MachineName, c.ThisMachine ? true : null, c.Folder, c.Version, c.DeletedAt, c.State))]),
         TranscriptJson.Options)!;
 
-    /// <summary>A <c>memory list</c> record for a local memory folder that could not be matched to a project.</summary>
+    /// <summary>A <c>memory list</c> record for a local memory folder that was not backed up: <c>kind</c> is <c>unknown</c> when its project could not be found, <c>shared</c> when its checkout's memory is backed up from another folder.</summary>
     public static JsonNode SkippedRecord(SkippedMemoryFolder skipped) =>
-        new JsonObject { ["type"] = "skippedFolder", ["folder"] = skipped.Folder, ["reason"] = skipped.Reason };
+        new JsonObject { ["type"] = "skippedFolder", ["kind"] = skipped.Shared ? "shared" : "unknown", ["folder"] = skipped.Folder, ["reason"] = skipped.Reason };
 
     /// <summary>The <c>memory show</c> record: one version of one file, with its redacted text.</summary>
     public static JsonNode ShowRecord(RemoteMemoryContent project, RemoteMemoryFile file) => JsonSerializer.SerializeToNode(
