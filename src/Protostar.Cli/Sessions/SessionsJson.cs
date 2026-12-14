@@ -48,6 +48,9 @@ internal static class SessionsJson
     /// <summary>The cluster this machine keeps to cannot be used. Only a hook's push meets it, so no command prints it today.</summary>
     public const string NoCluster = "no_cluster";
 
+    /// <summary>A command-line value is out of range or malformed, such as an MCP tool's <c>limit</c> or <c>push --as</c>'s new name.</summary>
+    public const string InvalidArgument = "invalid_argument";
+
     /// <summary><c>sessions push</c> ran but some transcripts failed or were left part way; the records say which.</summary>
     public const string Incomplete = "incomplete";
 

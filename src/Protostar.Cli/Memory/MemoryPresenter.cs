@@ -10,8 +10,21 @@ namespace Protostar.Cli.Memory;
 internal static class MemoryPresenter
 {
     /// <summary>Renders a push and returns the exit code: 0 when every folder was backed up (skipped folders are reported, not failed), 1 otherwise.</summary>
-    public static int RenderPush(MemoryPushResult result, IHarnessCatalog catalog)
+    /// <param name="json">
+    /// Print one JSON array instead of the table: a <see cref="MemoryJson.PushRecord"/> per memory folder, then a
+    /// <see cref="MemoryJson.SkippedRecord"/> per folder that was skipped. The error object goes on standard error when the
+    /// run stopped early (nothing on standard output then) or a folder was not backed up (<c>incomplete</c>).
+    /// </param>
+    public static int RenderPush(MemoryPushResult result, IHarnessCatalog catalog, bool json = false)
     {
+        if (json)
+        {
+            if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } stopped)
+                return SessionsJson.Error(SessionsJson.Code(result.Failure)!, stopped);
+            SessionsJson.WriteArray(result.Folders.Select(MemoryJson.PushRecord).Concat(result.Skipped.Select(MemoryJson.SkippedRecord)));
+            return result.Complete ? 0 : SessionsJson.Error(SessionsJson.Incomplete, "Some memory folders were not backed up; see each record's error.");
+        }
+
         if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } message)
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");

@@ -12,9 +12,21 @@ namespace Protostar.Cli.Skills;
 internal static class SkillPushPresenter
 {
     /// <summary>Render a push run and return the exit code (0 when every skill reached the registry, otherwise 1).</summary>
-    public static int Render(SkillPushRunResult result, IHarnessCatalog catalog)
+    /// <param name="json">
+    /// Print one JSON array of <see cref="SkillJson.PushRecord"/>s instead of the table, and the error object on standard error
+    /// when the run stopped early (nothing on standard output then) or a skill did not reach the registry (<c>incomplete</c>).
+    /// </param>
+    public static int Render(SkillPushRunResult result, IHarnessCatalog catalog, bool json = false)
     {
         var authority = result.Registry?.GetLeftPart(UriPartial.Authority) ?? string.Empty;
+        if (json)
+        {
+            if (FailureMessage(result, catalog) is { } stopped)
+                return Sessions.SessionsJson.Error(SkillJson.Code(result.Failure)!, stopped);
+            Sessions.SessionsJson.WriteArray(result.Entries.Select(SkillJson.PushRecord));
+            return result.Succeeded ? 0 : Sessions.SessionsJson.Error(Sessions.SessionsJson.Incomplete, "Some skills were not backed up; see each record's result and message.");
+        }
+
         if (FailureMessage(result, catalog) is { } failure)
             return Error(failure);
         if (result.Warning is { } warning)

@@ -12,10 +12,22 @@ internal static class AgentPushPresenter
     /// <param name="result">The run.</param>
     /// <param name="catalog">Names harnesses in failure messages.</param>
     /// <param name="record">Takes the run's capture record when it left nothing failed (<see cref="Capture.CapturePresenter.RecordSettled"/>).</param>
-    public static int Render(AgentPushRunResult result, IHarnessCatalog catalog, Action<Capture.CaptureRecord> record)
+    /// <param name="json">
+    /// Print one JSON array of <see cref="AgentJson.PushRecord"/>s instead of the table, and the error object on standard error
+    /// when the run stopped early (nothing on standard output then) or an agent did not reach the registry (<c>incomplete</c>).
+    /// </param>
+    public static int Render(AgentPushRunResult result, IHarnessCatalog catalog, Action<Capture.CaptureRecord> record, bool json = false)
     {
         Capture.CapturePresenter.RecordSettled(result, record);
         var authority = result.Registry?.GetLeftPart(UriPartial.Authority) ?? string.Empty;
+        if (json)
+        {
+            if (FailureMessage(result, catalog) is { } stopped)
+                return Sessions.SessionsJson.Error(AgentJson.Code(result.Failure)!, stopped);
+            Sessions.SessionsJson.WriteArray(result.Entries.Select(AgentJson.PushRecord));
+            return result.Succeeded ? 0 : Sessions.SessionsJson.Error(Sessions.SessionsJson.Incomplete, "Some agents were not backed up; see each record's result and message.");
+        }
+
         if (FailureMessage(result, catalog) is { } failure)
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(failure)}[/]");

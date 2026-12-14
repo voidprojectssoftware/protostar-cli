@@ -62,6 +62,10 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
         [Description("Push the one named agent as a new registry agent with this name, and move the file here to NEW-NAME.md to match (keep both).")]
         public string? As { get; init; }
 
+        [CommandOption("--json")]
+        [Description("Print one JSON array, a record per agent file and what the push did with it, instead of the table. See docs/reference/json-output.md.")]
+        public bool Json { get; init; }
+
         [CommandOption("--from-hook", IsHidden = true)]
         [Description("Run as the capture hook's background push: detached, ledger trusted, output to capture.log.")]
         public bool FromHook { get; init; }
@@ -87,7 +91,7 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
             return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), Console.Out, CaptureLog.Append, CaptureRecords.Append);
         }
 
-        return AgentPushPresenter.Render(await Waiting.ForAsync($"Backing up agents to {Waiting.Registry(settings.Registry)}", () => _push.PushAsync(request, cancellation)), _catalog, CaptureRecords.Append);
+        return AgentPushPresenter.Render(await Waiting.ForAsync($"Backing up agents to {Waiting.Registry(settings.Registry)}", () => _push.PushAsync(request, cancellation)), _catalog, CaptureRecords.Append, settings.Json);
     }
 }
 
