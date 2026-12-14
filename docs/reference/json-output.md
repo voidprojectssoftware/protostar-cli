@@ -172,7 +172,8 @@ after the result of the call that ran it.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `prompt`, `reply`, `toolCall`, `toolResult`, `subagentStart` or `subagentEnd` (or `session` for the first record). |
-| `transcriptId` | string | The [key](#ids) of the transcript the message is in: the session's, or a subagent's for what ran inside it. |
+| `transcriptId` | string (UUID) | The registry's [id](#ids) for the transcript the message is in: the session's, or a subagent's for what ran inside it. Absent from a registry older than `transcript-ids`. |
+| `transcriptKey` | string | That transcript's [key](#ids). |
 | `harness` | string | The harness. |
 | `at` | time | The message's timestamp. |
 | `text` | string | For `prompt`, `reply` and `toolResult`: the text. |
@@ -202,7 +203,7 @@ with `head -n 1`, or skip it with `select(.type != "session")`.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `session`. |
-| `transcriptId`, `harness` | string | As in the message records. |
+| `transcriptId`, `transcriptKey`, `harness` | string | As in the message records. |
 | `session` | object | The [`sessions list` record](#sessions-list) of the session. |
 | `skills` | array | The skills it used, its subagents' included, earliest first used first. Absent when the registry cannot list them: it does not list `session-skills`, or the request failed. Empty when it used none. |
 | `agents` | array | Your custom agents it delegated to, its subagents' included, earliest first used first. Never a built-in or plugin agent type. Absent when the registry cannot list them: it does not list `session-agents`, or the request failed. Empty when it used none of yours. |
@@ -585,9 +586,10 @@ registry's own records, and the title and snippet are redacted by the registry.
 | Field | Type | Meaning |
 |---|---|---|
 | `kind` | string | `session` (a session or a subagent), `memory` or `agent`, as `--kind` takes them. |
-| `id` | string | For a session, its [key](#ids) (not yet the registry's id), which `sessions show` takes. Memory has no `id`: `projectId` and `path` name it. |
+| `id` | string (UUID) | The registry's [id](#ids) for what matched: a session's or subagent's, which `sessions show` takes, a memory file's, or an agent's. Absent from an older registry that does not send it. |
+| `key` | string | For a session, its [key](#ids). |
 | `harness` | string | For a session, the harness. |
-| `parentId` | string | For a subagent, the key of its session. |
+| `parentKey` | string | For a subagent, the key of its session. |
 | `title` | string | For a session, its title or first prompt. |
 | `path` | string | For memory, the file's path in the project's memory folder, for example `dns.md`. |
 | `name` | string | For an agent, its name, which MCP `get_agent` takes. |

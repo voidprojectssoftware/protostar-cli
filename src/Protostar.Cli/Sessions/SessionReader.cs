@@ -60,9 +60,10 @@ internal sealed record SessionOpenResult(
 internal sealed record OpenedSession(Uri Registry, string AccessToken, TranscriptDetail Detail, ISessionCapability Format);
 
 /// <summary>One entry of a shown session, and where it sits.</summary>
-/// <param name="TranscriptId">The id of the transcript the entry came from: the session's, or a subagent's.</param>
+/// <param name="TranscriptKey">The harness key of the transcript the entry came from: the session's, or a subagent's.</param>
 /// <param name="Depth">0 for the session itself, 1 inside a subagent.</param>
-internal sealed record ShownEntry(string TranscriptId, int Depth, ConversationEntry Entry);
+/// <param name="TranscriptId">The registry's id for that transcript (registry ADR 0009); <c>null</c> from a registry older than <c>transcript-ids</c>.</param>
+internal sealed record ShownEntry(string TranscriptKey, int Depth, ConversationEntry Entry, Guid? TranscriptId = null);
 
 /// <summary>Where a subagent's transcript starts, nested in the session it ran in.</summary>
 /// <param name="SubagentId">The subagent transcript's id.</param>
@@ -282,7 +283,7 @@ internal sealed class SessionReader : ISessionReader
                         continue;
 
                     var entry = Linked(read, calls, out var subagent);
-                    yield return new ShownEntry(transcript.Key, entry.Sidechain ? 1 : 0, entry);
+                    yield return new ShownEntry(transcript.Key, entry.Sidechain ? 1 : 0, entry, transcript.Id);
 
                     if (entry is ToolResultEntry { AgentId: { } agentId } &&
                         subagents.Remove($"{transcript.Key}.agent-{agentId}", out var ran))
@@ -329,18 +330,18 @@ internal sealed class SessionReader : ISessionReader
         OpenedSession session, RemoteTranscript subagent, string file, SubagentCall? call, bool linked,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        yield return new ShownEntry(subagent.Key, 1, new SubagentStartEntry(subagent.Key, call?.AgentType, call?.Description ?? subagent.Title, linked));
+        yield return new ShownEntry(subagent.Key, 1, new SubagentStartEntry(subagent.Key, call?.AgentType, call?.Description ?? subagent.Title, linked), subagent.Id);
         var calls = new Dictionary<string, ToolCallEntry>(StringComparer.Ordinal);
         using (var reader = new StreamReader(file))
         {
             while (await reader.ReadLineAsync(cancellationToken) is { } line)
             {
                 foreach (var entry in session.Format.ReadConversationLine(line))
-                    yield return new ShownEntry(subagent.Key, 1, Linked(entry, calls, out _));
+                    yield return new ShownEntry(subagent.Key, 1, Linked(entry, calls, out _), subagent.Id);
             }
         }
 
-        yield return new ShownEntry(subagent.Key, 1, new SubagentEndEntry(subagent.Key));
+        yield return new ShownEntry(subagent.Key, 1, new SubagentEndEntry(subagent.Key), subagent.Id);
     }
 
     private async Task<Stream> OpenAsync(OpenedSession session, RemoteTranscript transcript, CancellationToken cancellationToken)

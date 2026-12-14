@@ -29,6 +29,12 @@ internal static class VersionHistoryPresenter
         if (json)
         {
             var record = JsonSerializer.SerializeToNode(history, TranscriptJson.Options)!.AsObject();
+            if (record["id"] is { } id)
+            {
+                // The resource's id leads, as in every other record (registry ADR 0009).
+                record.Remove("id");
+                record.Insert(0, "id", id);
+            }
             record["kind"] = kind;
             record["projectName"] = target.ProjectName;
             SessionsJson.WriteObject(record);
