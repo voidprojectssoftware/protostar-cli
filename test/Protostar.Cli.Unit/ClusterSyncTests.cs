@@ -69,6 +69,8 @@ public sealed class ClusterSyncTests : IDisposable
         Assert.Empty(_agents.Pushed);
         Assert.Equal((1, 1), first.Cluster!.LeftAlone);
         Assert.Contains("Left alone: 1 skill and 1 agent that were here already", Summary(first));
+        Assert.Contains("This machine now keeps to the cluster laptop: this sync and every later sync, setup and hook bring only what is in it. To sync everything again:\n    `protostar sync --all --registry https://registry.test`\n", Summary(first));
+        Assert.False(second.Cluster!.TakenOn);
         Assert.Equal((0, 0), second.Cluster!.LeftAlone);
         Assert.Equal("Nothing to do. This machine is level with the cluster laptop (https://registry.test).", Summary(second));
     }

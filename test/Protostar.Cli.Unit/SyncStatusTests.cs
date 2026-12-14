@@ -118,6 +118,25 @@ public sealed class SyncStatusTests : IDisposable
     }
 
     [Fact]
+    public void A_skill_push_the_user_ran_is_recorded_when_it_worked_and_not_when_it_did_not()
+    {
+        SkillPushRunResult Of(SkillPushStatus status) => new(
+            SkillPushRunFailure.None, null, new Uri(Registry),
+            [new SkillPushEntry(new DiscoveredSkill { Name = "alpha", Scope = SkillScope.Global, Path = "/s/alpha" }, new SkillPushOutcome(status, 1, null))]);
+        var kept = new List<CaptureRecord>();
+
+        CapturePresenter.RecordSettled(Of(SkillPushStatus.Created), kept.Add);
+        CapturePresenter.RecordSettled(Of(SkillPushStatus.Stale), kept.Add);
+        CapturePresenter.RecordSettled(new SkillPushRunResult(SkillPushRunFailure.RegistryUnreachable, null, new Uri(Registry), []), kept.Add);
+
+        var record = Assert.Single(kept);
+        Assert.True(record.Ok);
+        Assert.Equal(CaptureKind.Skills, record.Kind);
+        Assert.Equal("https://registry.test", record.Registry);
+        Assert.Equal(record.At, SyncStatusService.Summarize(CaptureKind.Skills, kept).LastSuccessAt);
+    }
+
+    [Fact]
     public void A_memory_push_with_no_memory_records_nothing()
     {
         var none = new MemoryPushResult(SessionSyncFailure.None, null, new Uri(Registry), "m", [], []);
@@ -247,7 +266,43 @@ public sealed class SyncStatusTests : IDisposable
 
         var status = await sut.CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
 
+        Assert.True(status.HooksChosen);
         Assert.Equal([SyncProblem.HooksMissing, SyncProblem.MemoryFailing, SyncProblem.SessionsAwaitingRetry], status.Problems);
+    }
+
+    [Fact]
+    public async Task Hooks_never_installed_here_are_offered_in_one_line_and_need_no_attention()
+    {
+        // A skill push the user ran writes a record too, so it is no sign that hooks were ever chosen.
+        var status = await Service(hooks: HookChange.Unchanged, records: [Ok(CaptureKind.Skills, DateTimeOffset.UtcNow)])
+            .CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        Assert.False(status.HooksChosen);
+        Assert.Empty(status.Problems);
+        Assert.False(SyncStatusPresenter.ToJson(status)["hooksChosen"]!.GetValue<bool>());
+        var output = new StringWriter();
+        var previous = Spectre.Console.AnsiConsole.Console;
+        Spectre.Console.AnsiConsole.Console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
+        {
+            Ansi = Spectre.Console.AnsiSupport.No,
+            ColorSystem = Spectre.Console.ColorSystemSupport.NoColors,
+            Out = new Spectre.Console.AnsiConsoleOutput(output),
+            Interactive = Spectre.Console.InteractionSupport.No,
+        });
+        Spectre.Console.AnsiConsole.Console.Profile.Width = 1000;
+        try
+        {
+            Assert.Equal(0, SyncStatusPresenter.Render(status, json: false));
+        }
+        finally
+        {
+            Spectre.Console.AnsiConsole.Console = previous;
+        }
+
+        var text = output.ToString();
+        Assert.Contains("fake: not installed (optional: `protostar install-hooks` backs up as you work)", text);
+        Assert.Contains("Nothing needs attention. Without capture hooks, this machine backs up when you run `protostar sync`.", text);
+        Assert.DoesNotContain("Needs attention", text);
     }
 
     [Fact]

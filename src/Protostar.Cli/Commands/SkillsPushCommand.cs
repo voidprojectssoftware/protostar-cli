@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Skills;
 using Spectre.Console.Cli;
@@ -74,6 +75,6 @@ internal sealed class SkillsPushCommand : AsyncCommand<SkillsPushCommand.Setting
             settings.As);
 
         var result = await Waiting.ForAsync($"Backing up skills to {Waiting.Registry(settings.Registry)}", () => _push.PushAsync(request, cancellation));
-        return SkillPushPresenter.Render(result, _catalog, settings.Json);
+        return SkillPushPresenter.Render(result, _catalog, CaptureRecords.Append, settings.Json);
     }
 }

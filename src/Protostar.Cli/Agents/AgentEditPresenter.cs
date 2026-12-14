@@ -135,7 +135,8 @@ internal static class AgentEditPresenter
     }
 
     /// <summary>Prints what a create did and returns the exit code: 0 when the agent is written and backed up.</summary>
-    public static int RenderCreate(AgentCreateResult result, IHarnessCatalog catalog, string? draft)
+    /// <param name="record">Takes the push's capture record when it worked (<see cref="Capture.CapturePresenter.RecordSettled(AgentPushRunResult, Action{Capture.CaptureRecord})"/>).</param>
+    public static int RenderCreate(AgentCreateResult result, IHarnessCatalog catalog, string? draft, Action<Capture.CaptureRecord> record)
     {
         var name = result.Check.Request.Name;
         if (!result.Written)
@@ -151,6 +152,7 @@ internal static class AgentEditPresenter
 
         Theme.Line($"Wrote [{Theme.Accent}]{Markup.Escape(name)}[/] to [{Theme.Muted}]{Markup.Escape(result.Check.Path!)}[/].");
         var push = result.Push!;
+        Capture.CapturePresenter.RecordSettled(push, record);
         if (AgentPushPresenter.FailureMessage(push, catalog) is { } failure)
         {
             Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not backed up: {Markup.Escape(failure)}[/]");

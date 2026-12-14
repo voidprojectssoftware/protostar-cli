@@ -271,7 +271,7 @@ app.Configure(config =>
 
     config.AddBranch(Named("clusters"), cluster =>
     {
-        cluster.SetDescription("Group some of your skills, agents and projects under a name.");
+        cluster.SetDescription("Group some of your skills, agents and projects under a name, so a machine syncs only those: `protostar sync NAME` makes this machine keep to the cluster from then on, and `protostar sync --all` goes back to everything.");
         cluster.AddCommand<ClusterListCommand>("list")
             .WithDescription("List your clusters and how much each holds.");
         cluster.AddCommand<ClusterShowCommand>("show")

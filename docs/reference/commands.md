@@ -169,7 +169,7 @@ Summary (https://registry.example), cluster laptop
 
 Answer "is this machine syncing?" in one place: the registry in use and where it
 came from, whether you are signed in, whether each harness has the capture hooks,
-when the hooks last backed up skills, sessions and memory in the background, the
+when skills, sessions and memory were last backed up (by the hooks in the background, or by a `sync`, `setup` or push you ran), the
 failures since then with the newest error, the newest note about a backup that
 worked but needs telling (such as a skill filed in a different project after
 `projects unlink`), sessions whose backup failed and wait
@@ -180,10 +180,14 @@ the stored sign-in is still good (and that the cluster, if any, still exists), w
 with `--offline`. With no stored sign-in the registry is not contacted at all.
 
 Exits `0` when the machine is syncing and `1` when something needs attention: not
-signed in, the sign-in refused, the registry not answering, no harness or hooks
-missing, the cluster deleted, the newest background backup of a kind failed, or sessions waiting to be
+signed in, the sign-in refused, the registry not answering, no harness, hooks
+missing on a machine that chose them, the cluster deleted, the newest background backup of a kind failed, or sessions waiting to be
 retried. Pending bytes alone are not a problem, since a live session always has
 some until its next push. With a read-only access token nothing is meant to back up, so only the sign-in counts.
+
+Capture hooks are a choice: `setup` and `install-hooks` make it. On a machine that never had them (signed in with
+`auth login` alone) the Hooks row says how to get them, and their absence is not a problem; the machine backs up when
+you run `protostar sync`. Once hooks have been installed, or have backed something up here, their going missing is.
 
 ```console
 $ protostar status
@@ -209,7 +213,7 @@ Needs attention:
 With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
 (`state`: `signedOut`, `signedIn`, `notChecked`, `rejected`, `unreachable`,
-`unreadable` when the credentials file could not be read; `login`; `problem` saying why for `unreadable`; with an access token in use also `accessToken`, with `name`, `readOnly`, `expiresAt`, `problem` and `source`, `environment` for `PROTOSTAR_TOKEN` or `stored` for `auth login --token`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `backups` (one
+`unreadable` when the credentials file could not be read; `login`; `problem` saying why for `unreadable`; with an access token in use also `accessToken`, with `name`, `readOnly`, `expiresAt`, `problem` and `source`, `environment` for `PROTOSTAR_TOKEN` or `stored` for `auth login --token`), `cluster` (only on a machine that keeps to one: `id`, `name`, `since`, and `problem` when it cannot be used), `hooks` (`harness`, `settingsPath`, `installed`, `error`), `hooksChosen` (whether this machine took hooks on, so their absence is `hooksMissing`), `backups` (one
 per `kind`: `skills`, `sessions`, `memory`, `agents`, `configuration` (the **Setup** row), with `failing`, `lastSuccessAt`,
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`),
 `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,

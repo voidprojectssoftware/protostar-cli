@@ -209,6 +209,13 @@ internal static class ClusterPresenter
     internal static List<string> NewsLines(ClusterReport report)
     {
         var lines = new List<string>();
+        // Said every time it changes: the choice sticks, and nothing else in the run would say how to undo it.
+        if (report.TakenOn)
+        {
+            lines.Add($"This machine now keeps to the cluster {Name(report.Name)}: this sync and every later sync, setup and hook bring only what is in it. To sync everything again:");
+            lines.Add($"  {Paste(WithRegistry(report, "protostar sync --all"))}");
+        }
+
         if (report.Empty)
         {
             lines.Add("The cluster is empty, so it brings nothing. To put something in it:");
