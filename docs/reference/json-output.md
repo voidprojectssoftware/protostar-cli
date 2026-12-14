@@ -221,6 +221,8 @@ folder on this machine that was skipped. `type` tells them apart.
 | `path` | string | The file's path in the project's memory folder, which `memory show` takes. |
 | `versions` | integer | How many versions the registry keeps, numbered from 1. Absent when it has none of the file or was not asked. |
 | `updatedAt` | time | When the registry last recorded a change to the file on any machine. Absent as for `versions`. |
+| `deletedAt` | time | When the file was deleted from the registry for every machine (`memory delete`). Absent while it is not. Such a file is listed only while this machine has a copy. |
+| `erased` | boolean | `true` when every version was erased (`memory delete --all-versions`), else absent. |
 | `copies` | array | One object per machine and checkout: see below. |
 | `folder`, `reason` | string | Only for `skippedFolder`: the harness's name for the folder, and why it was skipped. |
 

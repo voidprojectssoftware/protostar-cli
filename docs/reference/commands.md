@@ -1279,7 +1279,8 @@ share a name are followed by the start of their id. On a terminal a project is n
 first row only; piped output names it on every row. For this
 machine the files on disk are used, pulled ones included, with a note when one is not
 backed up, changed since it was synced, deleted, too large, a conflict copy from a
-pull, or missing from the registry.
+pull, or missing from the registry. A file deleted from the registry with `memory delete` is listed only
+while this machine still has it, marked "deleted from the registry" or "erased from the registry".
 
 When the registry cannot be reached, or you are not signed in, it lists the files on
 this machine under their folder's name, says why the rest are missing, and exits `1`.
@@ -1355,7 +1356,7 @@ $ protostar memory edit notes/deploy.md
 
 Without a terminal, give the content with `--from`. Both commands need a registry with
 the `memory-write` capability, and a sign-in that can write: a read-only access token is
-refused. There is no `memory delete` yet.
+refused.
 
 | Option | Description |
 |---|---|
@@ -1364,6 +1365,57 @@ refused. There is no `memory delete` yet.
 | `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
 
 The exit code is `0` when the file was stored or nothing needed sending, and `1`
+otherwise.
+
+### `protostar memory delete <PATH>`
+
+Delete a memory file from the registry for every machine. The project does not need to
+be checked out here, and no machine's file is deleted, this one's included. It asks
+first, naming the file, its project, how many versions go and the copies on this
+machine.
+
+```console
+$ protostar memory delete notes/old.md
+This deletes notes/old.md in github.com/example/alpha from registry.example for every
+machine. Its 3 versions stay in the registry: `protostar memory show notes/old.md
+--version 3` still reads them, and an edit on any machine brings the file back.
+Anything secret written in it stays too. To erase every version instead, add
+--all-versions.
+This machine keeps its copy at /home/me/.claude/projects/-home-me-src-alpha/memory/notes/old.md.
+No machine's local file is deleted: only the registry's copy is marked deleted.
+Delete notes/old.md? [y/n] (n): y
+✓ Deleted notes/old.md in github.com/example/alpha for every machine. Its 3 versions are kept.
+  Read the last with `protostar memory show notes/old.md --version 3`.
+  This machine's copy is untouched: /home/me/.claude/projects/-home-me-src-alpha/memory/notes/old.md
+```
+
+By default the versions are kept. `memory list` and `memory pull` stop offering the file
+(a machine that still has it sees it marked "deleted from the registry"), search stops
+finding it, and `memory show --version N` still reads each version. A machine that sends
+the old file again, whether or not it remembers syncing it, does not bring it back. New
+content does: an edit on any machine that is then pushed, `memory edit`, or
+`memory create`.
+
+`--all-versions` erases every version instead, for a note a secret was written into. It
+cannot be undone. Nothing of the content stays in the registry, its search entries
+included; only the path, the version numbers used and a hash of each erased version
+remain, so the registry can refuse them. A push of the path is then refused, and `memory
+push` names the file and says so; a push of any erased content is refused even after the
+file starts again. `memory create` starts it again, numbered after the erased versions.
+Machines that still hold the file keep it: remove those copies yourself.
+
+Without a terminal, `--yes` is needed, and without it nothing changes and the exit code
+is `1`. It needs a registry with the `memory-delete` capability and a sign-in that can
+write.
+
+| Option | Description |
+|---|---|
+| `-p, --project <ID\|NAME\|.>` | The project, as for `memory show`. |
+| `--all-versions` | Erase every version for good, rather than keep them. |
+| `-y, --yes` | Delete without asking. Needed when input is not a terminal. |
+| `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
+
+The exit code is `0` when the file is deleted, now or before, or you answer no, and `1`
 otherwise.
 
 ### `protostar memory pull`

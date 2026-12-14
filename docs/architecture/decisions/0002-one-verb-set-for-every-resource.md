@@ -208,6 +208,21 @@ machine brings it back. The cost is that a secret written into a note stays in t
 command has to say so. The alternative is to erase every version, as `skills delete` does. That gives one meaning of
 `delete` everywhere, at the price of a second kind of permanent loss.
 
+*Decided 2026-12-13 (protostar-cli#164).* The owner: "Yes, for memory delete. We can keep old versions. But we should
+make it ability to delete all versions." So there are two forms:
+
+- `protostar memory delete PATH` keeps the versions, as recommended above. Its question says the versions and anything
+  secret in them stay, and points at the second form.
+- `protostar memory delete PATH --all-versions` erases every version for good: their content, their search entries and
+  the machines' copies in the registry. Only a marker stays (the path, the version numbers used and a hash of each erased
+  content), so no machine uploads the file again: a push of the path, or of any erased content, is refused. Its
+  question says it cannot be undone. This is the route for a secret written into a note.
+
+Both ask every time, take `--yes`, and delete no machine's local file; both questions say so. A deleted file comes back
+with new content, from a push, `memory edit` or `memory create`; content it already had does not bring it back, from a
+machine with or without a ledger. An erased file comes back only by `memory create`, numbered after the erased
+versions, so no machine that remembers an old number takes the new file for it.
+
 ## Options considered
 
 - **Keep both `list` (this machine) and `remote` (registry).** Rejected: two verbs for one question, and

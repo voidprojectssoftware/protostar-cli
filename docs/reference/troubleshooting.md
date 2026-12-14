@@ -118,6 +118,7 @@ What each command needs:
 | `memory pull` | `memory`, `memory-content` (`memory-base-versions` is used when listed) |
 | `memory list` | `memory` |
 | `memory show` | `memory-redacted-read` |
+| `memory delete` | `memory`, `memory-delete` |
 | `search` | `search`; with `--kind agent`, also `agent-search` |
 | MCP `get_session` | `redacted-read` |
 | MCP `get_session_skills` | `session-skills`, `redacted-read` |
