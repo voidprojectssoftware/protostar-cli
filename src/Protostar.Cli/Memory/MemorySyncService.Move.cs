@@ -7,7 +7,7 @@ namespace Protostar.Cli.Memory;
 /// <summary>Which memory file to move, and where to.</summary>
 /// <param name="Registry">The <c>--registry</c> option, or <c>null</c> for the environment or default.</param>
 /// <param name="Id">The file's id (registry ADR 0009), as <c>memories list</c> shows it.</param>
-/// <param name="Project">The project to move it to: its id, or its full name.</param>
+/// <param name="Project">The project to move it to: its name or id (registry ADR 0010), as the registry resolves it.</param>
 /// <param name="Path">A new path in that project's memory folder; <c>null</c> to keep the file's.</param>
 /// <param name="Merge">Merge into a file the project already has at the path, instead of stopping.</param>
 internal sealed record MemoryMoveRequest(string? Registry, Guid Id, string Project, string? Path, bool Merge);

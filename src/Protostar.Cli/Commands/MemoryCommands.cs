@@ -398,8 +398,8 @@ internal sealed class MemoryMoveCommand : AsyncCommand<MemoryMoveCommand.Setting
         [Description("The file's id, as `protostar memories list` shows it.")]
         public string Id { get; init; } = "";
 
-        [CommandOption("--to <ID|NAME>")]
-        [Description("The project to move it to: its id, or its full name as `protostar memories list` shows it.")]
+        [CommandOption("--to <NAME|ID>")]
+        [Description("The project to move it to: its name or id, as `protostar projects list` shows them.")]
         public string? To { get; init; }
 
         [CommandOption("--path <PATH>")]
