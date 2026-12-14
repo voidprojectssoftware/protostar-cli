@@ -95,7 +95,7 @@ internal static class SyncPresenter
         // Something moved and nothing is left to the user: the milestone says what, in counts, and what happens next.
         if (failed.Count + decisionCount + notBackedUp.Count + leftOut.Count == 0)
         {
-            var moved = string.Join(", ", new[] { up is null ? null : $"{up} went up", down is null ? null : $"{down} came down" }.OfType<string>());
+            var moved = string.Join("; ", new[] { up is null ? null : $"{up} went up", down is null ? null : $"{down} came down" }.OfType<string>());
             return Theme.Milestone(
                 $"This machine {(result.PullOnly ? has : $"is {level}")}: {moved}.",
                 [
