@@ -69,7 +69,7 @@ internal sealed class UpdateNotice : ICommandInterceptor
     /// <inheritdoc />
     public void Intercept(CommandContext context, CommandSettings settings)
     {
-        _wanted = _build is { IsRelease: true, HasReleases: true, Version: not null } && context.Name != "mcp" && !IsForAProgram(settings) && _watched();
+        _wanted = _build is { IsRelease: true, HasReleases: true, Version: not null } && MayInterrupt(context, settings, _watched);
         if (_wanted)
         {
             _record = RecordPath();
@@ -104,8 +104,18 @@ internal sealed class UpdateNotice : ICommandInterceptor
             _show(newest.Text, _build.Version!.Text);
     }
 
+    /// <summary>Whether protostar may say something unasked around this command: this notice, or <see cref="WhatsNewNotice"/>.</summary>
+    /// <remarks>
+    /// Never for <c>mcp</c>, whose standard output is the protocol, a program (<see cref="IsForAProgram"/>), or unless
+    /// <paramref name="watched"/>, which is <see cref="SomeoneIsWatching"/> outside tests. Hooks fail the last two: their
+    /// output goes to Claude Code, not a terminal, and the pushes they start carry a hidden option.
+    /// </remarks>
+    internal static bool MayInterrupt(CommandContext context, CommandSettings settings, Func<bool> watched) =>
+        context.Name != "mcp" && !IsForAProgram(settings) && watched();
+
     /// <summary>Whether standard output and error are both a terminal, outside CI and without <see cref="OptOutVariable"/>.</summary>
-    private static bool SomeoneIsWatching() =>
+    /// <remarks><see cref="OptOutVariable"/> silences everything protostar says about versions unasked, <see cref="WhatsNewNotice"/> too.</remarks>
+    internal static bool SomeoneIsWatching() =>
         !Console.IsOutputRedirected && !Console.IsErrorRedirected
         && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"))
         && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(OptOutVariable));

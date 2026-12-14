@@ -32,6 +32,18 @@
     <AssemblyMetadata Include="UpdateTestServer" Value="$(UpdateTestServer)" Condition="'$(UpdateTestServer)' != ''" />
   </ItemGroup>
 
+  <!--
+    The release notes `protostar changelog` and the first run after an update print (ADR 0005). A release is built from
+    release-please's release commit, so the file holds the binary's own section. scripts/check-update.mjs sets
+    ChangelogFile to give its newer test binary a release of its own; nothing else should.
+  -->
+  <PropertyGroup>
+    <ChangelogFile Condition="'$(ChangelogFile)' == ''">$(MSBuildThisFileDirectory)..\..\CHANGELOG.md</ChangelogFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(ChangelogFile)" LogicalName="CHANGELOG.md" Link="CHANGELOG.md" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Protostar.Cli.Unit" />
     <InternalsVisibleTo Include="Protostar.Cli.Acceptance" />

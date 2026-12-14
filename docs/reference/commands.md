@@ -240,6 +240,11 @@ you stop it with Ctrl+C, the version you had stays and the exit code is `1`.
 - It refuses when you cannot write to the folder, for a development build, and on a
   platform with no release binary (such as Linux on ARM), and says what to do instead.
 
+After "Updated from A to B" it prints what is new in the releases it crossed, read
+from the new version's own [changelog](#protostar-changelog), at most 12 changes,
+then `protostar changelog --since A` for the rest. If the new version cannot be
+asked, the update still succeeds and prints only the address of the changelog.
+
 Versions up to 0.5.0 do not have this command: run the
 [install script](../get-started/installation.md) once more.
 
@@ -258,6 +263,69 @@ standard error, and only when both output streams are a terminal. There is none 
 hooks, `protostar mcp`, `--json`, with `CI` set, in development builds, or with
 [`PROTOSTAR_NO_UPDATE_CHECK`](./configuration.md#environment-variables) set. The
 request to GitHub says nothing about you or your registry.
+
+### What's new, after an update {#whats-new}
+
+The first command you run on a newer version than this machine last ran prints what
+is new since then, once, before the command's own output:
+
+```console
+protostar 0.10.0: what's new since 0.8.1
+0.10.0 (2026-12-14)
+  Features
+    cli: memory delete, keeping the versions or erasing them with --all-versions
+    ...
+0.9.0 (2026-12-13)
+  Features
+    memory: a pull tells the registry which files each checkout took, ...
+```
+
+It does not matter how the new version arrived: `protostar update`, the install script,
+or a copy by hand. After `protostar update`, which already printed the notes, the next
+command prints nothing. More than 12 changes are cut, ending with the
+`protostar changelog --since` command that prints the rest.
+
+- A first install, the same version, or an older one prints nothing.
+- Versions up to 0.10.0 kept no record of the version last seen. On a machine where one
+  of them ran (it left `update-check.json` in protostar's folder), the first command on
+  the new version prints that version's own release once, headed
+  `protostar 0.11.0: what's new` with no "since". An edge build prints the newest release
+  it contains and says so, as `protostar changelog` does.
+- Between two edge builds with no release between them there is nothing to print.
+  An edge build contains the releases before it, not notes of its own.
+- The same rules as for the notice above decide when it may appear: only on a terminal,
+  never for hooks, `protostar mcp`, `--json` or with `CI` set, and not with
+  [`PROTOSTAR_NO_UPDATE_CHECK`](./configuration.md#environment-variables) set. A run where it
+  may not appear leaves it for the next one that may, so a hook never uses it up.
+
+The version last seen is kept in `version-seen.json` in protostar's
+[folder](./configuration.md).
+
+## `protostar changelog`
+
+Print the release notes built into this protostar: the changelog of the commit it
+was built from, so it needs no network.
+
+| Option | Description |
+|---|---|
+| `--since <VERSION>` | Every release after `VERSION` up to this one, newest first, instead of this version's notes. |
+| `--json` | One JSON object; see [JSON output](./json-output.md#changelog). |
+
+Without options it prints this version's notes. An edge build has none of its own, so
+it prints the newest release it contains and says so. Each release lists its changes
+by kind (Features, Bug Fixes), with the part of protostar they touch first, and the
+output ends with the address of the full changelog on GitHub.
+
+```console
+$ protostar changelog --since 0.9.0
+0.10.0 (2026-12-14)
+  Features
+    cli: memory delete, keeping the versions or erasing them with --all-versions
+    cli: memory is backed up when its transcripts were cleaned up
+    cli: project skills and agents sync only from the default branch
+    sessions: sessions delete removes a session from the registry for good
+The full changelog: https://github.com/voidprojectssoftware/protostar-cli/blob/main/CHANGELOG.md
+```
 
 ## `protostar uninstall`
 

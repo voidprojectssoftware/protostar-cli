@@ -16,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- A copy of CHANGELOG.md as release-please wrote it on 2026-12-14, so the parser's tests do not move with every release. -->
+    <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Unit tests exercise the library types in-process; no binary is driven. -->
     <ProjectReference Include="..\..\src\Protostar.Cli\Protostar.Cli.csproj" />
   </ItemGroup>

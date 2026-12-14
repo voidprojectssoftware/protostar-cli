@@ -24,6 +24,11 @@ stamps it into the binaries, which the workflow attaches to the release.
    `feat: add sync command`, `fix: handle missing config`).
 2. **Squash-merge** it into `main`. The squash commit takes the PR title, so the
    title is what release-please reads — keep it conventional.
+   **The PR title is also what users read after an update.** `CHANGELOG.md` is built
+   into the binary, and `protostar update`, the first run after an update and
+   `protostar changelog` print its lines ([ADR 0005](https://github.com/voidprojectssoftware/protostar-cli/blob/main/docs/architecture/decisions/0005-release-notes-from-the-embedded-changelog.md)).
+   Write the title as a sentence a user understands, with the scope as the part of
+   protostar it touches.
 3. release-please opens or updates a **Release PR** ("chore: release X.Y.Z").
    Review it.
 4. **Merge the Release PR** when you want to ship. That tags `main`, creates the
@@ -58,6 +63,9 @@ Every installed copy reads these, so changing one strands the copies already out
 - `-p:ReleaseBuild=true` in the publish step, which marks a binary as one that may
   replace itself
 - the `Version:` line in the edge release's notes
+- the shape of `CHANGELOG.md` (release-please's `## [x.y.z](...) (date)` headings and
+  `### Features` groups) and of `protostar changelog --json`, which an older
+  `protostar update` reads from the version it installs
 
 `node scripts/check-update.mjs` runs an update between two published builds from a local
 stand-in for GitHub. CI runs it on Linux and Windows.
