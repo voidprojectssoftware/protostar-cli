@@ -34,11 +34,13 @@ internal sealed class SetupService : ISetupService
     private readonly INewItemFinder _newItems;
     private readonly IMachineIdentity _machine;
     private readonly IAccountMachines _account;
+    private readonly ISetupPlanner _planner;
 
     public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
         IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration,
-        IMachineIdentity machine, INewItemFinder? newItems = null, IAccountMachines? account = null)
+        IMachineIdentity machine, INewItemFinder? newItems = null, IAccountMachines? account = null, ISetupPlanner? planner = null)
     {
+        _planner = planner ?? NoSetupPlanner.Instance;
         _machine = machine;
         _account = account ?? NoAccountMachines.Instance;
         _newItems = newItems ?? NoNewItems.Instance;
@@ -86,15 +88,14 @@ internal sealed class SetupService : ISetupService
         if (whyNotSignedIn == SetupSkip.None && request.MachineName is { } name && name != _machine.Get().Name)
             _machine.Rename(name);
 
-        interaction.StepStarted(SetupStep.Hooks);
-        var hooks = InstallHooks(request.HarnessHome);
-        Finish(hooks);
-
         var pullOnly = (signIn.SignIn?.Token ?? signIn.SessionCheck?.Token) is { ReadOnly: true };
         var scope = new SyncScope(request.Registry, request.HarnessHome, request.ProjectStart, pullOnly);
 
+        // Everything up to the plan only reads: the cluster, the checkouts, the sync state and what is new. Their steps are
+        // reported after the hooks, in the order they always had, so the plan is the first thing after the sign-in (cli#336).
         var cluster = new ClusterOpening();
         var whyNoSync = whyNotSignedIn;
+        var looked = new List<SetupStepResult>();
         if (whyNotSignedIn == SetupSkip.None)
         {
             interaction.StepStarted(SetupStep.Cluster);
@@ -103,7 +104,7 @@ internal sealed class SetupService : ISetupService
             if (cluster.Problem is not null)
             {
                 whyNoSync = SetupSkip.NoCluster;
-                Finish(new SetupStepResult(SetupStep.Cluster, SetupOutcome.Failed) { ClusterProblem = cluster.Problem });
+                looked.Add(new SetupStepResult(SetupStep.Cluster, SetupOutcome.Failed) { ClusterProblem = cluster.Problem });
             }
         }
 
@@ -116,7 +117,7 @@ internal sealed class SetupService : ISetupService
             scope = scope with { Checkouts = search.Found };
             // Said when there is something to say: checkouts found, folders the user named, or a registry that did not answer.
             if (search.Found.Count > 0 || request.Projects.Count > 0 || search.Error is not null)
-                Finish(new SetupStepResult(SetupStep.Checkouts, search switch
+                looked.Add(new SetupStepResult(SetupStep.Checkouts, search switch
                 {
                     { Error: not null } => SetupOutcome.Failed,
                     { Found.Count: 0 } => SetupOutcome.Skipped,
@@ -124,13 +125,23 @@ internal sealed class SetupService : ISetupService
                 }, search is { Error: null, Found.Count: 0 } ? SetupSkip.NoCheckouts : SetupSkip.None) { Checkouts = search });
         }
 
-        // One sync-state request for both steps and every checkout, as in sync.
-        // Then what another machine added since this machine last synced: asked about once, on a terminal without --yes (cli#307).
+        // One sync-state request for both steps and every checkout, as in sync. What another machine added since this machine
+        // last synced is part of the plan, so the plan's one question covers it (cli#307, cli#336).
         if (whyNoSync == SetupSkip.None)
         {
             await _sync.PrimeAsync(scope, cancellationToken);
-            scope = await SyncService.NewItemsAsync(_newItems, scope, request.CanAsk && !request.Yes ? interaction.ConfirmNew : null, cancellationToken);
+            scope = await SyncService.NewItemsAsync(_newItems, scope, null, cancellationToken);
         }
+
+        interaction.StepStarted(SetupStep.Plan);
+        var plan = await PlanAsync(request, scope, whyNoSync, whyNotSignedIn, cancellationToken);
+        if (!interaction.ShowPlan(plan, request.CanAsk && !request.Yes && !plan.IsEmpty))
+            return new SetupResult(registry, null, steps) { Plan = plan, Declined = true };
+
+        interaction.StepStarted(SetupStep.Hooks);
+        var hooks = InstallHooks(request.HarnessHome);
+        Finish(hooks);
+        looked.ForEach(Finish);
 
         interaction.StepStarted(SetupStep.Skills);
         // The found checkouts go with the steps, so a decision in one can say where to settle it.
@@ -162,7 +173,7 @@ internal sealed class SetupService : ISetupService
         }
 
         interaction.StepStarted(SetupStep.Configuration);
-        Finish(await ConfigurationAsync(request, whyNotSignedIn, pullOnly, interaction, cancellationToken) with { CarriedConfiguration = carried });
+        Finish(await ConfigurationAsync(request, whyNotSignedIn, pullOnly, plan.Settings, interaction, cancellationToken) with { CarriedConfiguration = carried });
 
         interaction.StepStarted(SetupStep.Mcp);
         Finish(RegisterMcp(request.HarnessHome));
@@ -173,7 +184,33 @@ internal sealed class SetupService : ISetupService
             NoHooks = hooks.Outcome is SetupOutcome.Skipped or SetupOutcome.Failed,
         });
 
-        return new SetupResult(registry, null, steps);
+        return new SetupResult(registry, null, steps) { Plan = plan };
+    }
+
+    // What the run is about to write here: the hooks, what the pulls bring down, and the settings --settings-from names.
+    private async Task<SetupPlan> PlanAsync(SetupRequest request, SyncScope scope, SetupSkip whyNoSync, SetupSkip whyNotSignedIn, CancellationToken cancellationToken)
+    {
+        var hooks = _hooks.Install(new HookInstallOptions { RootOverride = request.HarnessHome, DryRun = true });
+        var plan = new SetupPlan
+        {
+            Hooks = [.. hooks.Results.Where(r => r.Change is { Change: not HookChange.Unchanged }).Select(r => r.Change!.SettingsPath).Distinct(StringComparer.Ordinal)],
+            New = scope.New,
+        };
+        if (whyNoSync == SetupSkip.None)
+            plan = plan with { Writes = await _planner.PlanAsync(scope, cancellationToken) };
+        if (whyNotSignedIn == SetupSkip.None && request.SettingsFrom is { } machine)
+        {
+            plan = plan with
+            {
+                Settings = new SetupOffer(machine)
+                {
+                    Planned = await _configuration.PlanPullAsync(request.Registry, request.HarnessHome, ConfigSide.OfMachine(machine), cancellationToken),
+                    Asked = true,
+                },
+            };
+        }
+
+        return plan;
     }
 
     private async Task<SetupStepResult> SignInAsync(Uri registry, SignInOptions options, string? token, CancellationToken cancellationToken)
@@ -240,7 +277,7 @@ internal sealed class SetupService : ISetupService
     // this machine's setup (not with a read-only access token, which backs nothing up), so the backup records what was applied.
     // Choosing among several is left to `configs pull`: it needs the user to pick the machine.
     private async Task<SetupStepResult> ConfigurationAsync(
-        SetupRequest request, SetupSkip whyNot, bool pullOnly, SetupInteraction interaction, CancellationToken cancellationToken)
+        SetupRequest request, SetupSkip whyNot, bool pullOnly, SetupOffer? settingsFrom, SetupInteraction interaction, CancellationToken cancellationToken)
     {
         if (whyNot != SetupSkip.None)
             return new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, whyNot);
@@ -254,7 +291,10 @@ internal sealed class SetupService : ISetupService
         };
 
         var others = await _configuration.OtherSetupsAsync(request.Registry, cancellationToken);
-        var offer = request.CanAsk && !request.Yes && others.Value is { } listing && SetupOffer.Candidate(listing.Snapshots) is { } candidate
+        // --settings-from was shown in the plan and answered with it: a yes there, or --yes, writes it; without either there was
+        // no one to ask, so nothing is written, as `configs pull` does. Without the flag, the one obvious machine is offered.
+        var offer = settingsFrom is not null ? ApplySettings(settingsFrom, request.Yes || request.CanAsk)
+            : request.CanAsk && !request.Yes && others.Value is { } listing && SetupOffer.Candidate(listing.Snapshots) is { } candidate
             ? await OfferAsync(request, candidate, interaction, cancellationToken)
             : null;
 
@@ -270,6 +310,8 @@ internal sealed class SetupService : ISetupService
         var (outcome, skip) = (push, offer) switch
         {
             (_, { Failed: true }) => (SetupOutcome.Failed, SetupSkip.None),
+            (_, { Asked: true, Planned.Ok: false }) => (SetupOutcome.Failed, SetupSkip.None),
+            (_, { Asked: true, Answer: PullAnswer.NoTerminal }) => (SetupOutcome.Skipped, SetupSkip.NoTerminal),
             ({ Value.Created: true }, _) or (_, { Applied: true }) => (SetupOutcome.Done, SetupSkip.None),
             (null, _) => (SetupOutcome.Skipped, SetupSkip.ReadOnlyToken),
             _ => (SetupOutcome.AlreadyDone, SetupSkip.None),
@@ -280,6 +322,17 @@ internal sealed class SetupService : ISetupService
             OtherSetups = others,
             Offer = offer,
         };
+    }
+
+    // The settings --settings-from names, written as `configs pull --machine NAME --yes` writes them: entries tied to that machine
+    // included, since the plan marked each one, and never with --force.
+    private SetupOffer ApplySettings(SetupOffer settings, bool go)
+    {
+        if (settings.Planned?.Value is not { } plan || plan.Chosen(force: false, flagged: true).Count == 0)
+            return settings;
+        return go
+            ? settings with { Answer = PullAnswer.Write, Pulled = _configuration.ApplyPull(plan, force: false, flagged: true) }
+            : settings with { Answer = PullAnswer.NoTerminal };
     }
 
     // The preview of the other machine's setup, the question, and the writes, as `configs pull --machine NAME` does them.

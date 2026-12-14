@@ -76,6 +76,7 @@ internal static class SetupPresenter
     internal static string Doing(SetupStep step, string registry) => step switch
     {
         SetupStep.SignIn => $"Checking your sign-in with {registry}",
+        SetupStep.Plan => $"Working out what setup will change here, with {registry}",
         SetupStep.Hooks => "Installing the capture hooks",
         SetupStep.Cluster => $"Looking for this machine's cluster on {registry}",
         SetupStep.Checkouts => $"Looking for checkouts of your projects and asking {registry} which they are",
@@ -97,6 +98,82 @@ internal static class SetupPresenter
         _ => $"protostar sessions push",
     };
 
+    /// <summary>How setup shows its plan on this console: printed, then asked about once when there is someone to ask (cli#336).</summary>
+    /// <param name="yes"><c>--yes</c>, which the line under an unasked plan names as the reason it goes ahead.</param>
+    public static Func<SetupPlan, bool, bool> ShowPlan(bool yes) => (plan, ask) =>
+    {
+        if (plan.IsEmpty)
+            return true;
+        using var paused = Waiting.Pause();
+        AnsiConsole.WriteLine();
+        var view = PlanView(plan, yes);
+        if (ask)
+        {
+            var go = view.Ask("Go ahead?", yesByDefault: true);
+            AnsiConsole.WriteLine();
+            return go;
+        }
+
+        view.Print(yes ? "Going ahead: --yes was given." : "Going ahead: there is no terminal to ask on.");
+        AnsiConsole.WriteLine();
+        return true;
+    };
+
+    /// <summary>Setup's plan as a <see cref="Cli.PlanView"/>: what comes down to this machine, what goes into each checkout, the hooks, and the settings.</summary>
+    /// <param name="plan">What setup found it would write.</param>
+    /// <param name="yes"><c>--yes</c>: settings named with <c>--settings-from</c> are written even with no terminal to ask on.</param>
+    internal static PlanView PlanView(SetupPlan plan, bool yes)
+    {
+        var view = new PlanView("Here is what setup will change on this machine.");
+        static string Kind(PlannedKind kind, int n, bool project) => (kind, project) switch
+        {
+            (PlannedKind.Memory, _) => Count(n, "memory file"),
+            (PlannedKind.Skill, true) => Count(n, "project skill"),
+            (PlannedKind.Skill, false) => Count(n, "skill"),
+            (_, true) => Count(n, "project agent"),
+            _ => Count(n, "agent"),
+        };
+        PlanItem Item(PlannedWrite w) => new(
+            Kind(w.Kind, w.New + w.Updated, w.Project is not null) + (w.Updated > 0 ? $" [{Theme.Muted}]({w.Updated} to update)[/]" : ""),
+            Cli.PlanView.Path(w.Directory));
+
+        view.Group("From the registry", plan.Writes.Where(w => w.Project is null).Select(Item));
+        foreach (var project in plan.Writes.Where(w => w.Project is not null).GroupBy(w => w.Project!))
+            view.Group($"Into your checkout of [{Theme.Accent}]{Markup.Escape(project.Key)}[/]", project.OrderBy(w => w.Kind).Select(Item));
+        view.Group("New since this machine last synced", plan.New.Select(i => new PlanItem(
+            $"{(i.Kind == ClusterItemKind.Agent ? "agent" : "skill")} [{Theme.Accent}]{Markup.Escape(i.Project is { } p ? $"{i.Name} ({p})" : i.Name)}[/]",
+            $"from {Markup.Escape(i.Machine ?? "another machine")}")));
+        view.Group("Capture hooks", plan.Hooks.Select(h => new PlanItem("added to", Cli.PlanView.Path(h))));
+
+        if (plan.Settings is { } settings)
+        {
+            var name = $"[{Theme.Accent}]{Markup.Escape(settings.Machine)}[/]";
+            if (settings.Planned?.Value is { } pull)
+            {
+                if (pull.Chosen(force: false, flagged: true).Count == 0)
+                    view.Group($"Settings from {name}", new PlanItem($"nothing to change: this machine already has them, version {pull.Version}"));
+                else
+                {
+                    view.Group($"Settings from {name} ({Markup.Escape(pull.Source.Describe)}, version {pull.Version})",
+                        new PlanItem(Markup.Escape(string.Join(", ", ConfigurationPresenter.PlanCounts(pull)))));
+                    ConfigurationPresenter.AddPlan(view, pull, force: false, prefix: $"Settings from {name}: ");
+                    if (!yes && !Infrastructure.Terminal.CanAsk)
+                        view.Note($"Settings are not written without --yes when there is no terminal to ask on.");
+                }
+            }
+            else if (settings.Planned is { } failed)
+            {
+                view.Group($"Settings from {name}", new PlanItem($"[{Theme.Warn}]could not be compared:[/] {Markup.Escape(failed.Refusal?.Title ?? failed.Detail ?? "the registry did not say why")}"));
+            }
+        }
+        else
+        {
+            view.Note("Your Claude Code settings stay as they are. `--settings-from NAME` brings another machine's too.");
+        }
+
+        return view;
+    }
+
     /// <summary>Prints the closing line and returns the exit code: 0 when no step failed and there is a harness, otherwise 1.</summary>
     /// <remarks>A skill that needs a decision leaves the exit code at 0, like a skipped step, but the line never says the machine is already set up while one does.</remarks>
     public static int Render(SetupResult result)
@@ -105,6 +182,12 @@ internal static class SetupPresenter
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(invalid)}[/]");
             return 1;
+        }
+
+        if (result.Declined)
+        {
+            Theme.Line($"Nothing was written, as you chose. Run [{Theme.Accent}]`protostar setup`[/] again when you are ready.");
+            return 0;
         }
 
         AnsiConsole.WriteLine();
@@ -210,7 +293,7 @@ internal static class SetupPresenter
             listing.Snapshots.Count(m => m.MachineName != appliedMachine) is var machines &&
             Theme.Counts((Named(listing, carried).Count, Named(listing, carried).Count == 1 ? "configuration" : "configurations", null),
                 (machines, machines == 1 ? "other machine's setup" : "other machines' setups", null)) is { } setups)
-            left.Add($"{setups} in the registry, not applied here");
+            left.Add($"{setups} in the registry, not applied here{(machines > 0 ? " (`--settings-from NAME` brings a machine's)" : "")}");
         return left.Count == 0 ? $"{now} Nothing was left." : $"{now} Left: {string.Join("; ", left)}.";
     }
 
@@ -415,9 +498,12 @@ internal static class SetupPresenter
 
         // A configuration is made to be shared, so it is the example when there is one. Otherwise the fullest machine's setup:
         // a machine just set up has little in its own yet.
+        var fullest = machines.OrderByDescending(s => s.Entries).ThenByDescending(s => s.PushedAt).FirstOrDefault()?.MachineName;
         var example = named.Count > 0
             ? ShellWord.Line($"protostar configs pull {named.OrderByDescending(c => c.Entries).ThenByDescending(c => c.PushedAt).First().Name}") ?? "protostar configs pull NAME"
-            : ShellWord.Line($"protostar configs pull --machine {machines.OrderByDescending(s => s.Entries).ThenByDescending(s => s.PushedAt).First().MachineName}") ?? "protostar configs pull --machine NAME";
+            : ShellWord.Line($"protostar configs pull --machine {fullest}") ?? "protostar configs pull --machine NAME";
+        // Setup never applies another machine's settings unless named, so the hint says how to name one (council wave 4).
+        var withSetup = fullest is not null ? ShellWord.Line($"protostar setup --settings-from {fullest}") : null;
         return
         [
             .. offered,
@@ -425,9 +511,9 @@ internal static class SetupPresenter
             step.CarriedConfiguration is { } carried
                 ? $"Setup applies only the configuration your cluster carries ([{Theme.Accent}]{Markup.Escape(carried)}[/]); another is yours to choose. To see what one would change here, then apply it:"
                 : step.Offer is { Answer: PullAnswer.Declined } ? "Not applied, as you chose. To see what one would change here, then apply it:"
-                : named.Count + machines.Count == 1 ? "Setup applies another machine's setup only when you say yes on a terminal. To see what it would change here, then apply it:"
-                : "Setup does not apply one, as only you can choose which. To see what one would change here, then apply it:",
+                : "Setup applies another machine's settings only when you name it with --settings-from. To see what they would change here, then apply them:",
             $"  [{Theme.Accent}]{Markup.Escape(example)}[/]",
+            .. withSetup is not null && step.CarriedConfiguration is null ? new[] { $"Or bring them with setup: [{Theme.Accent}]{Markup.Escape(withSetup)}[/]" } : [],
         ];
     }
 
@@ -438,9 +524,11 @@ internal static class SetupPresenter
             return [];
         var name = $"[{Theme.Accent}]{Markup.Escape(offer.Machine)}[/]";
         if (planned.Value is not { } plan)
-            return [$"[{Theme.Warn}]Could not compare {name}'s setup with this machine:[/] {Markup.Escape(planned.Refusal?.Title ?? SessionsPresenter.FailureMessage(planned.Failure, planned.Detail, planned.Registry, catalog) ?? "")}"];
+            return [$"[{(offer.Asked ? Theme.Fail : Theme.Warn)}]Could not compare {name}'s settings with this machine:[/] {Markup.Escape(planned.Refusal?.Title ?? SessionsPresenter.FailureMessage(planned.Failure, planned.Detail, planned.Registry, catalog) ?? "")}"];
+        if (offer is { Answer: PullAnswer.NoTerminal })
+            return [$"[{Theme.Warn}]{name}'s settings were not applied:[/] there is no terminal to ask on, and --yes was not given. Add --yes to apply them."];
         if (offer.Pulled is not { } pulled)
-            return offer.Answer is null ? [$"This machine already has {name}'s setup, version {plan.Version}, where it can."] : [];
+            return offer.Answer is null ? [$"This machine already has {name}'s settings, version {plan.Version}, where it can."] : [];
 
         var steps = plan.Items.ToDictionary(i => i.Key, i => i.Step, StringComparer.Ordinal);
         var done = pulled.Outcomes.Where(o => o.Done).ToList();
@@ -448,7 +536,7 @@ internal static class SetupPresenter
             (done.Count(o => steps[o.Key] == ApplyStep.Add), "added", null),
             (done.Count(o => steps[o.Key] is ApplyStep.Change or ApplyStep.Conflict), "changed", null),
             (done.Count(o => steps[o.Key] == ApplyStep.Remove), "removed", null));
-        var lines = new List<string> { done.Count > 0 ? $"Applied {name}'s setup here, version {plan.Version}: {counts}." : $"Nothing of {name}'s setup was applied." };
+        var lines = new List<string> { done.Count > 0 ? $"Applied {name}'s settings here, version {plan.Version}: {counts}." : $"Nothing of {name}'s settings was applied." };
         foreach (var failed in pulled.Outcomes.Where(o => !o.Done))
         {
             lines.Add($"[{Theme.Fail}]Not applied: {Markup.Escape(failed.Key)}: {Markup.Escape(failed.Problem ?? "")}[/]");
