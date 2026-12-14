@@ -141,7 +141,7 @@ internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Setting
         public bool Local { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON record per agent instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array, a record per agent, instead of a table, for agents and scripts.")]
         public bool Json { get; init; }
 
         [CommandOption("--registry <URL>")]

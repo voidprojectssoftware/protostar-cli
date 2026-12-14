@@ -1468,7 +1468,7 @@ and `1` otherwise.
 | Option | Description |
 |---|---|
 | `--verify` | Ask the registry what it holds of every backed-up transcript, in batches, and back up again what it lost. A transcript the registry holds differently from this machine's record is left alone and reported. |
-| `--json` | Print one JSON record per transcript instead of progress and a table. See [JSON output](json-output.md#sessions-push). |
+| `--json` | Print one JSON array, a record per transcript, instead of progress and a table. See [JSON output](json-output.md#sessions-push). |
 
 `--verify` costs requests even when nothing changed, so plain pushes and the
 capture hooks never do it.
@@ -1499,7 +1499,7 @@ pending.
 |---|---|
 | `-a, --all` | List every transcript, backed up ones too, not only the pending ones. |
 | `--verify` | Also ask the registry what it holds, to confirm the backups are really there (before wiping a machine, say). Changes nothing; it needs you to be signed in. |
-| `--json` | Print one JSON record per transcript instead of a table. See [JSON output](json-output.md#sessions-status). |
+| `--json` | Print one JSON array, a record per transcript, instead of a table. See [JSON output](json-output.md#sessions-status). |
 
 ```console
 $ protostar sessions status --verify
@@ -1529,7 +1529,7 @@ this machine's pending sessions, says why the rest are missing, and exits `1`.
 | `--machine <ID>` | Only sessions from this machine id. |
 | `--since <DATE>` | Only sessions active on or after this date or time (for example `2026-11-12`, read in your local time zone). |
 | `-n, --limit <N>` | How many to show, from 1 to 200. Defaults to 25. |
-| `--json` | Print one JSON record per session instead of a table, for agents and scripts. |
+| `--json` | Print one JSON array, a record per session, instead of a table, for agents and scripts. |
 
 With `--json`, each row is the registry's record of the session, with its stable
 `id` first. A row for a session not fully backed up has a `pending` object added,
@@ -1701,7 +1701,7 @@ whatever the filter.
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (which may match several projects), or `.` for the project this folder belongs to. |
 | `--local` | Only the files on this machine, without contacting the registry. Exits `0`. |
-| `--json` | Print one JSON record per file instead of the table. See [JSON output](json-output.md#memory-list). |
+| `--json` | Print one JSON array, a record per file, instead of the table. See [JSON output](json-output.md#memory-list). |
 
 ### `protostar memories show [PATH]`
 
