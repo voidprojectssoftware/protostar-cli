@@ -30,9 +30,8 @@ internal static class MemoryMovePresenter
                     $"{Theme.Done}Merged {Markup.Escape(answer!.From?.Path ?? "the file")} from {Project(answer.From?.ProjectName)} into " +
                     $"{Markup.Escape(answer.Path)} in {Project(answer.ProjectName)} [{Theme.Muted}]({answer.Id})[/], which keeps the versions of both. " +
                     $"[{Theme.Muted}]{request.Id}[/] reads it now.");
-                AnsiConsole.MarkupLine(
-                    "The text was not merged: the copy changed last is the file's content, and the other is one of its versions. " +
-                    $"Tidy it by hand with {Markup.Escape($"`protostar memories edit --id {answer.Id}`")}.");
+                AnsiConsole.MarkupLine("The text was not merged. The copy changed last is the live content. The other is kept as a version.");
+                AnsiConsole.MarkupLine($"Tidy it with {Markup.Escape($"`protostar memories edit --id {answer.Id}`")}.");
                 After(answer);
                 return 0;
 
@@ -59,7 +58,7 @@ internal static class MemoryMovePresenter
 
     private static void After(MemoryMoveAnswer answer) =>
         AnsiConsole.MarkupLine(
-            $"[{Theme.Muted}]Each machine's next `protostar memories pull` brings it to the checkouts of {Markup.Escape(answer.ProjectName)}, and " +
-            $"removes the copy in {Markup.Escape(answer.From?.ProjectName ?? "the old project")}'s checkouts, or keeps it where it was changed. " +
-            $"{MemoryIndex.FileName} was not changed in either project.[/]");
+            $"[{Theme.Muted}]Each machine's next `protostar memories pull` brings it to {Markup.Escape(answer.ProjectName)}. " +
+            $"It leaves {Markup.Escape(answer.From?.ProjectName ?? "the old project")}, except where it was changed. " +
+            $"{MemoryIndex.FileName} is unchanged in both projects.[/]");
 }

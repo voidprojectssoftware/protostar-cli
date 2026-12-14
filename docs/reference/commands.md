@@ -1927,8 +1927,8 @@ about one product, or one that came along when a folder was
 ```console
 $ protostar memories move 3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10 --to protostar
 ✓ Moved protostar-ports.md from void-projects to protostar, with its versions. Its id is still 3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10.
-Each machine's next `protostar memories pull` brings it to the checkouts of protostar, and removes the copy in void-projects's
-checkouts, or keeps it where it was changed. MEMORY.md was not changed in either project.
+Each machine's next `protostar memories pull` brings it to protostar. It leaves void-projects, except where it was changed.
+MEMORY.md is unchanged in both projects.
 ```
 
 The move is one step in the registry: the file is in one project afterwards, never in
