@@ -81,4 +81,70 @@ public sealed class HookTelemetryTests : IDisposable
         CliActivity.Skipped();
         Assert.Equal("skipped", _root.GetTagItem(CliAttributes.Outcome));
     }
+    // cli#296: the process exits 0, so the root span is where the failure shows.
+    [Fact]
+    public void A_hook_record_that_failed_marks_the_root_failed_with_its_reason()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"protostar-unit-{Guid.NewGuid():N}", "capture-records.jsonl");
+        try
+        {
+            CaptureRecords.AppendFromHook(path, new CaptureRecord(DateTimeOffset.UtcNow, CaptureKind.Sessions, false, null, 1,
+                Reason: CaptureFailure.RegistryUnreachable, Error: "the registry could not be reached."));
+
+            Assert.Equal(ActivityStatusCode.Error, _root.Status);
+            Assert.Equal("RegistryUnreachable", _root.GetTagItem(CliAttributes.ErrorType));
+            Assert.Equal("failed", _root.GetTagItem(CliAttributes.Outcome));
+            Assert.False(Assert.Single(CaptureRecords.Read(path)).Ok);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_hook_record_that_worked_leaves_the_root_alone()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"protostar-unit-{Guid.NewGuid():N}", "capture-records.jsonl");
+        try
+        {
+            CaptureRecords.AppendFromHook(path, new CaptureRecord(DateTimeOffset.UtcNow, CaptureKind.Sessions, true, null, 1, 10));
+
+            Assert.Equal(ActivityStatusCode.Unset, _root.Status);
+            Assert.Null(_root.GetTagItem(CliAttributes.ErrorType));
+            Assert.Null(_root.GetTagItem(CliAttributes.Outcome));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    // The capture hook's own failure (a skill it could not back up) goes through the same record.
+    [Fact]
+    public void A_capture_hook_that_could_not_back_up_a_skill_marks_the_root_failed()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"protostar-unit-{Guid.NewGuid():N}", "capture-records.jsonl");
+        try
+        {
+            var exit = CapturePresenter.Render("PostToolUse", new CaptureResult(CaptureAction.Failed, "deploy", null, "Timed out backing up the skill."),
+                TextWriter.Null, _ => { }, record => CaptureRecords.AppendFromHook(path, record));
+
+            Assert.Equal(0, exit);
+            Assert.Equal(ActivityStatusCode.Error, _root.Status);
+            Assert.Equal("Other", _root.GetTagItem(CliAttributes.ErrorType));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_failure_with_no_root_does_nothing()
+    {
+        CliActivity.Root = null;
+        CliActivity.BackupFailed("Other");
+        Assert.Equal(ActivityStatusCode.Unset, _root.Status);
+    }
 }

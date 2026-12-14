@@ -91,6 +91,7 @@ public sealed partial class CliSteps : IDisposable
                 "{harnessHome}" => _harness.ConfigDir,
                 "{protostar}" => CliRunner.BinaryPath,
                 "{registry}" => _registry.Url,
+                "{transcript}" => _transcript ?? throw new InvalidOperationException("Write a session transcript in the harness first."),
                 "{otlp}" or "{closed}" => SubstituteText(token),
                 _ => token,
             })
@@ -181,8 +182,12 @@ public sealed partial class CliSteps : IDisposable
     {
         var project = Path.Combine(_harness.ConfigDir, "projects", "-fixture-project");
         Directory.CreateDirectory(project);
-        File.WriteAllText(Path.Combine(project, key + ".jsonl"), "{\"type\":\"user\"}\n{\"type\":\"assistant\"}\n");
+        _transcript = Path.Combine(project, key + ".jsonl");
+        File.WriteAllText(_transcript, "{\"type\":\"user\"}\n{\"type\":\"assistant\"}\n");
     }
+
+    // The last transcript written in the harness, for {transcript} in a command line.
+    private string? _transcript;
 
     [Given("a memory file {string} in the harness that no transcript accounts for")]
     public void GivenAnUnmatchedMemoryFile(string file)

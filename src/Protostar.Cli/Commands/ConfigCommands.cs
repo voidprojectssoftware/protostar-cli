@@ -78,7 +78,7 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
             BackgroundPush.DetachFromTerminal();
             LoadedProgram.LoadAll();
             return CapturePresenter.RenderBackgroundConfigPush(
-                await _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation), _catalog, Console.Out, CaptureLog.Append, CaptureRecords.Append);
+                await _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation), _catalog, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
         }
 
         return ConfigurationPresenter.RenderPushed(

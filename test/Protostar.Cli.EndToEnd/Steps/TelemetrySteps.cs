@@ -105,8 +105,9 @@ public sealed class TelemetrySteps
     [Then("the command exits 0")]
     public void ThenTheCommandExitsZero() => Assert.True(Last.ExitCode == 0, $"Expected exit 0: {Last}");
 
-    [Then("the command exits non-zero")]
-    public void ThenTheCommandExitsNonZero() => Assert.True(Last.ExitCode != 0, $"Expected a non-zero exit: {Last}");
+    [Then("the command exits 0 and prints nothing")]
+    public void ThenTheCommandExitsZeroSilently() =>
+        Assert.True(Last.ExitCode == 0 && Last.Output.Length == 0, $"Expected exit 0 and nothing on standard output: {Last}");
 
     [Then("its trace holds the root {string} with {string} {string}")]
     public async Task ThenTheTraceHoldsTheRootWith(string name, string key, string value)
@@ -115,12 +116,13 @@ public sealed class TelemetrySteps
         Expect(Root[key] == value, $"the root to have {key}={value}");
     }
 
-    [Then("its trace holds the root {string} with status Error")]
-    public async Task ThenTheTraceHoldsTheRootWithStatusError(string name)
+    [Then("its trace holds the root {string} with status Error, an {string} and {string} {string}")]
+    public async Task ThenTheTraceHoldsTheRootWithStatusError(string name, string present, string key, string value)
     {
         await FindRootAsync(name);
         Expect(Root.Status == "Error", "the root to have status Error");
-        Expect(Root["process.exit.code"] is { } code && code != "0", "the root to have a non-zero process.exit.code");
+        Expect(!string.IsNullOrEmpty(Root[present]), $"the root to have {present}");
+        Expect(Root[key] == value, $"the root to have {key}={value}");
     }
 
     [Then("the root has a Client span {string} with {string} {string} for {string}")]
@@ -318,12 +320,14 @@ public sealed class TelemetrySteps
             $"No registry Error log record carries trace {TraceId} and span {server.SpanId}.\n{Describe(collected, TraceId)}");
     }
 
-    [Then("a CLI Error log record carries the trace's id and says {string}")]
-    public async Task ThenACliErrorLogCarriesTheTraceId(string body)
+    // The line the push wrote to capture.log, as a Warn record (severity 13 to 16) written in its root span.
+    [Then("a CLI Warn log record carries the trace's id and says {string}")]
+    public async Task ThenACliWarnLogCarriesTheTraceId(string text)
     {
-        bool Matches(CollectedLog log) => log.Service == Cli && log.SeverityNumber >= 17 && log.Body == body;
+        bool Matches(CollectedLog log) =>
+            log.Service == Cli && log.SeverityNumber is >= 13 and <= 16 && log.Body.Contains(text, StringComparison.Ordinal);
         var collected = await RefreshAsync(c => c.LogsOf(TraceId).Any(Matches));
-        Assert.True(collected.LogsOf(TraceId).Any(Matches), $"No CLI Error log record \"{body}\" carries trace {TraceId}.\n{Describe(collected, TraceId)}");
+        Assert.True(collected.LogsOf(TraceId).Any(Matches), $"No CLI Warn log record saying \"{text}\" carries trace {TraceId}.\n{Describe(collected, TraceId)}");
     }
 
     private static bool IsRegistryError(CollectedLog log, CollectedSpan server) =>
@@ -386,6 +390,7 @@ public sealed class TelemetrySteps
     private string Expand(string text) => text
         .Replace("{skill}", _skill, StringComparison.Ordinal)
         .Replace("{harness}", _machine.Harness, StringComparison.Ordinal)
+        .Replace("{transcript}", _transcript ?? "", StringComparison.Ordinal)
         .Replace("{canary}", _canary, StringComparison.Ordinal);
 
     /// <summary>The trace as an indented tree, with its log records, for a failure message.</summary>

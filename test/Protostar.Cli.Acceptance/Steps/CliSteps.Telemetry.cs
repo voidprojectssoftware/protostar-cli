@@ -84,6 +84,53 @@ public sealed partial class CliSteps
     public async Task ThenTheReceiverGotTheLogRecord(string text) =>
         Assert.True(await _otlp.WaitForAsync("/v1/logs", text), $"No export to /v1/logs held '{text}' within {OtlpReceiver.ArrivalBound.TotalSeconds:0} s. Exports: {Describe()}");
 
+    // cli#296: a hook or a push it started exits 0 whatever happened, so its root span is where a failure shows.
+    [Then("the receiver got the root span {string} with status Error, an {string} and:")]
+    public async Task ThenTheReceiverGotAFailedRoot(string name, string attribute, Table expected)
+    {
+        var root = await RootSpanAsync(name);
+        Assert.True(root.Status == OtlpSpan.Error, $"'{name}' has status {root.Status}, not Error (2). Attributes: {Describe(root)}");
+        Assert.False(string.IsNullOrEmpty(root.Attributes.GetValueOrDefault(attribute)), $"'{name}' has no '{attribute}'. Attributes: {Describe(root)}");
+        foreach (var row in expected.Rows)
+            Assert.True(root.Attributes.GetValueOrDefault(row["attribute"]) == row["value"],
+                $"'{name}' has {row["attribute"]}={root.Attributes.GetValueOrDefault(row["attribute"]) ?? "(none)"}, not {row["value"]}. Attributes: {Describe(root)}");
+    }
+
+    // ADR 0006, "Logs": the capture.log line is a Warn record written in the root span, so it carries the trace's id.
+    [Then("the receiver got a warning log record in the trace of {string} that says {string}")]
+    public async Task ThenAWarningLogRecordCarriesTheTrace(string name, string text)
+    {
+        var root = await RootSpanAsync(name);
+        var deadline = DateTime.UtcNow + OtlpReceiver.ArrivalBound;
+        IReadOnlyList<OtlpLogRecord> records = [];
+        while (DateTime.UtcNow < deadline)
+        {
+            records = OtlpSpans.ReadLogs(_otlp.Exports);
+            if (records.Any(r => r.IsWarning && r.TraceId == root.TraceId && r.Says(text)))
+                return;
+            await Task.Delay(100);
+        }
+
+        Assert.Fail($"No Warn log record in trace {root.TraceId} said '{text}' within {OtlpReceiver.ArrivalBound.TotalSeconds:0} s. Records: " +
+            string.Join("; ", records.Select(r => $"severity {r.Severity}, trace {r.TraceId}, body '{r.Body}', {string.Join(", ", r.Attributes.Select(a => $"{a.Key}={a.Value}"))}")));
+    }
+
+    // The span named so that has no parent in this run's exports, waited for within the arrival bound.
+    private async Task<OtlpSpan> RootSpanAsync(string name)
+    {
+        var deadline = DateTime.UtcNow + OtlpReceiver.ArrivalBound;
+        while (true)
+        {
+            var root = OtlpSpans.Read(_otlp.Exports).FirstOrDefault(s => s.Name == name && s.ParentSpanId.Length == 0);
+            if (root is not null)
+                return root;
+            Assert.True(DateTime.UtcNow < deadline, $"No root span '{name}' within {OtlpReceiver.ArrivalBound.TotalSeconds:0} s. Exports: {Describe()}");
+            await Task.Delay(100);
+        }
+    }
+
+    private static string Describe(OtlpSpan span) => string.Join(", ", span.Attributes.Select(a => $"{a.Key}={a.Value}"));
+
     [Then("the receiver got nothing")]
     public void ThenTheReceiverGotNothing() => Assert.Empty(_otlp.Exports);
 
