@@ -507,17 +507,85 @@ public sealed class SyncStatusTests : IDisposable
     private static SyncStatusService Service(
         bool signedIn = true, FakeSignIn? signIn = null, HookChange hooks = HookChange.Removed, FakeLedger? ledger = null,
         IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0, IEnvironmentToken? token = null, ClusterStanding? cluster = null,
-        FakeTokens? tokens = null, TimeProvider? time = null, Func<Uri, CaptureKind, SyncedHere?>? here = null, string settingsPath = "/harness/settings.json") =>
+        FakeTokens? tokens = null, TimeProvider? time = null, Func<Uri, CaptureKind, SyncedHere?>? here = null, string settingsPath = "/harness/settings.json",
+        IRegistryStanding? standing = null) =>
         new(tokens ?? new FakeTokens(signedIn), token ?? EnvironmentTokens.None, signIn ?? new FakeSignIn(), new FakeHooks(hooks, settingsPath), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
-            new FakeClusterChoice { Standing = cluster }, () => records ?? [], time ?? TimeProvider.System, here);
+            new FakeClusterChoice { Standing = cluster }, () => records ?? [], time ?? TimeProvider.System, here, standing);
 
-    private static string Rendered(SyncStatus status, int width)
+    // cli#348: status is the one place that says how each kind here stands against the registry, and what levels it.
+    private sealed class FakeStanding : IRegistryStanding
+    {
+        public int Asked { get; private set; }
+
+        public Task<IReadOnlyList<KindStanding>> CompareAsync(string? registry, string? harnessHome, string start, CancellationToken cancellationToken)
+        {
+            Asked++;
+            return Task.FromResult<IReadOnlyList<KindStanding>>(
+            [
+                new KindStanding(StandingKind.Skills, 5, 1, 0, 0),
+                new KindStanding(StandingKind.Agents, 2, 0, 1, 0),
+                new KindStanding(StandingKind.Memory, 10, 2, 3, 0),
+                new KindStanding(StandingKind.Settings, 0, 1, 0, 0),
+            ]);
+        }
+    }
+
+    [Fact]
+    public async Task Status_compares_each_kind_with_the_registry_once_signed_in_and_never_offline()
+    {
+        var standing = new FakeStanding();
+
+        var online = await Service(standing: standing).CheckAsync(new SyncStatusRequest(Registry, null, false, "/work/acme-web"), CancellationToken.None);
+        var offline = await Service(standing: standing).CheckAsync(new SyncStatusRequest(Registry, null, true, "/work/acme-web"), CancellationToken.None);
+        var signedOut = await Service(signedIn: false, standing: standing).CheckAsync(new SyncStatusRequest(Registry, null, false, "/work/acme-web"), CancellationToken.None);
+
+        Assert.Equal(4, online.Standing!.Count);
+        Assert.Null(offline.Standing);
+        Assert.Null(signedOut.Standing);
+        Assert.Equal(1, standing.Asked);
+        Assert.Empty(online.Problems);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Status_shows_here_against_the_registry_for_all_four_kinds_with_the_command_that_levels_each(bool styled)
+    {
+        var status = await Service(standing: new FakeStanding()).CheckAsync(new SyncStatusRequest(Registry, null, false, "/work/acme-web"), CancellationToken.None);
+
+        var raw = Rendered(status, 80, styled);
+        var text = System.Text.RegularExpressions.Regex.Replace(raw, "\u001b\\[[0-9;]*m", "").Replace("\r", "");
+
+        Assert.Equal(styled, raw.Contains('\u001b'));
+        Assert.Contains("Here and the registry\n", text);
+        Assert.Matches(@"\n  Skills    5 in step, 1 ahead here\s+protostar skills push\n", text);
+        Assert.Matches(@"\n  Agents    2 in step, 1 behind here\s+protostar agents pull\n", text);
+        Assert.Matches(@"\n  Memory    10 in step, 2 ahead here, 3 behind here\s+protostar sync\n", text);
+        Assert.Matches(@"\n  Settings  ahead here\s+protostar configs push\n", text);
+        Assert.Contains("This machine is syncing.", text);
+        // Said once: the rows above no longer repeat what is in step from the ledger.
+        Assert.DoesNotContain("in step with the registry", text);
+    }
+
+    [Fact]
+    public async Task Status_json_has_each_kind_with_its_counts_and_fix()
+    {
+        var status = await Service(standing: new FakeStanding()).CheckAsync(new SyncStatusRequest(Registry, null, false, "/work/acme-web"), CancellationToken.None);
+
+        var memory = SyncStatusPresenter.ToJson(status)["standing"]!.AsArray().Single(k => k!["kind"]!.GetValue<string>() == "memory")!;
+
+        Assert.Equal(10, memory["inStep"]!.GetValue<int>());
+        Assert.Equal(3, memory["behind"]!.GetValue<int>());
+        Assert.Equal("protostar sync", memory["fix"]!.GetValue<string>());
+    }
+
+    private static string Rendered(SyncStatus status, int width, bool styled = false)
     {
         var output = new StringWriter();
         var console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
         {
-            Ansi = Spectre.Console.AnsiSupport.No,
-            ColorSystem = Spectre.Console.ColorSystemSupport.NoColors,
+            Ansi = styled ? Spectre.Console.AnsiSupport.Yes : Spectre.Console.AnsiSupport.No,
+            ColorSystem = styled ? Spectre.Console.ColorSystemSupport.EightBit : Spectre.Console.ColorSystemSupport.NoColors,
             Out = new Spectre.Console.AnsiConsoleOutput(output),
             Interactive = Spectre.Console.InteractionSupport.No,
         });

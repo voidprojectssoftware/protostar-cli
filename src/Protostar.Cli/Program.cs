@@ -145,6 +145,7 @@ services.AddSingleton<ICheckoutFinder, CheckoutFinder>();
 services.AddSingleton<ISessionPaths, SessionPathFinder>();
 services.AddSingleton<ISetupService, SetupService>();
 services.AddSingleton<ISyncService, SyncService>();
+services.AddSingleton<IRegistryStanding, RegistryStanding>();
 services.AddSingleton<ISyncStatusService, SyncStatusService>();
 services.AddSingleton<ISearchApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ISearchService, SearchService>();
@@ -244,7 +245,7 @@ app.Configure(config =>
     config.AddCommand<SyncCommand>(Named("sync"))
         .WithDescription("Bring this machine level with your others: push, then pull, skills, agents and memory (personal, and this folder's project's), with one summary. Exits 1 when anything failed or needs a decision.");
     config.AddCommand<SyncStatusCommand>(Named("status"))
-        .WithDescription("Show whether this machine is syncing: sign-in, hooks, and how background backups have gone. Exits 1 when something needs attention.");
+        .WithDescription("Show whether this machine is syncing: sign-in, hooks, how background backups have gone, and how its skills, agents, memory and settings compare with the registry, with the command that levels each. Exits 1 when something needs attention.");
     config.AddCommand<InstallCommand>(Named("install"))
         .WithDescription("Install protostar to a per-user directory and add it to PATH.");
     config.AddCommand<UpdateCommand>(Named("update"))
