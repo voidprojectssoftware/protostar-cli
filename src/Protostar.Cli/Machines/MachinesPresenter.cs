@@ -45,8 +45,8 @@ internal static class MachinesPresenter
         {
             var table = ComputerTable(computers, result.SnapshotsKnown, label);
             table.Write();
-            if (table.LeftOut("and `protostar machines --json` has everything.") is { } leftOut)
-                Theme.Line($"[{Theme.Muted}]{Markup.Escape(leftOut)}[/]");
+            if (table.LeftOut("and --json has everything.") is { } leftOut)
+                AnsiConsole.MarkupLine($"[{Theme.Muted}]{Markup.Escape(leftOut)}[/]");
             AnsiConsole.MarkupLine($"[{Theme.Muted}]{LastSeen}[/]");
         }
 

@@ -46,8 +46,8 @@ few short lines of text beside it: seven to nine stars, one of them brighter, jo
 few faint stars where there is room. It has no frame; do not add one.
 
 Bare `protostar` puts beside it the version, the tagline (`CliInfo.Tagline`, broken to fit by `Mark.Fit`) and the one
-command to run next: `protostar setup` on a machine with no sign-in, which is the first-run welcome, otherwise
-`protostar sync`. Text beside the mark fits in `Mark.TextWidth` columns.
+command to run next: `protostar setup --registry URL` on a machine with no sign-in, which is the first-run welcome and
+names how to point at a registry (council wave 6), otherwise `protostar sync`. Text beside the mark fits in `Mark.TextWidth` columns.
 
 It appears in three places: bare `protostar`, `protostar --version`, and the end of a `setup` in which nothing
 failed, needs a decision or was skipped (other than what `NothingYet` marks). Do not add a fourth. It follows the
@@ -71,6 +71,12 @@ Tests draw it with a fixed seed through `Mark.Draw`.
 - **A bare group does the obvious read-only thing** (`BareGroups`): `protostar agents` lists, as `protostar skills` does.
   A group with nothing obvious to list (`auth`) prints its help. Both exit 0.
 - **End with one closing line** that says where things stand. A milestone ends with its block instead (see Voice).
+- **Errors and warnings go to standard error, the rest to standard output** (council wave 6), so a script that reads
+  standard output gets only data. `Program` installs `ErrorLines`, the one place the stream is chosen: a line of text
+  whose first visible text is in `Theme.Fail` or `Theme.Warn` goes to standard error. Start an error or warning line that
+  way, as the symbols already do: `{Theme.Failed}[{Theme.Fail}]Not sent:[/] ...`, or on a pipe `[{Theme.Fail}]...[/]`. A
+  question (`Theme.Decision`) and a table, even with a red cell, stay on standard output. `--json` writes standard output
+  itself and is not affected.
 - Tables are for lists of items with the same fields. Build every one with `CliTable` (see Tables).
 
 ## Tables
@@ -116,8 +122,15 @@ The root help opens with the tagline and `Start here: protostar setup`, above th
 Spectre draws `--help`; `Theme.Help` gives it the palette, set once in `Program.cs`. `GroupedHelp` draws one part of
 it: the root's commands, under headings (`GET STARTED:`, `YOUR RESOURCES:`, `FIND:`, `THIS INSTALL:`) named in
 `Program.cs`. A new top-level command goes into one of them; one left out shows under `OTHER:`. Subcommand help is
-Spectre's own flat list. The root help ends with `ENVIRONMENT:`, the variables protostar reads, then `EXIT CODES:`, each
-in a few words (`GroupedHelp.ExitCodes`); the whole contract is in `docs/reference/json-output.md`.
+Spectre's own flat list. Each root command is one line: its `HelpEntry` summary in `Program.cs`, a few words; its own help
+keeps the full description (council wave 6: "with fewer words"). The root help ends with one line naming
+`protostar --help --all`, which adds `ENVIRONMENT:`, the variables protostar reads, and `EXIT CODES:`, each in a few words
+(`GroupedHelp.ExitCodes`); the whole contract is in `docs/reference/json-output.md`.
+
+- **Every option is one line at 100 columns,** about 50 characters. What it means at more length goes in a section under
+  the options, `HelpSections` in `Commands/`, keyed by the command's path (`setup`, `skills create`), and the option names
+  it: `Go ahead without asking. See GOING AHEAD below.` `HelpLengthTests` draws every command's help at 100 columns and
+  fails on an option that wraps, and holds the root help to a ceiling of lines.
 
 - **Resource commands are plural** (`skills`, `memories`, `projects`), as in the registry's API. Each keeps its singular
   as a hidden alias (`WithAlias`), which works exactly the same and is never removed. Messages and docs use the plural.

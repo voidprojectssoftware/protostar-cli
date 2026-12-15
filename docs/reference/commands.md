@@ -26,12 +26,23 @@ before anything runs, and the error names the closest option it does have
 
 ```console
 $ protostar                 # print the banner and a hint to --help
-$ protostar --help          # list commands
+$ protostar --help          # list commands, one line each
+$ protostar --help --all    # and the environment variables and exit codes
 $ protostar --version, -v   # print the version (e.g. 0.1.0)
 ```
 
-`--help` ends with the environment variables protostar reads and its exit codes (`0`, `1`, `2`, `3`, `100`; the full
-list is in [JSON output](json-output.md#exit-codes)).
+`--help` lists the commands, one line each, and ends with the line that names `protostar --help --all`. That adds the
+environment variables protostar reads and its exit codes (`0`, `1`, `2`, `3`, `100`; the full list is in
+[JSON output](json-output.md#exit-codes)). Each option in a command's help is one line; what it means at more length is
+in sections under the options, such as `GOING AHEAD` in `setup --help`.
+
+### Standard output and standard error {#streams}
+
+Standard output carries what a command was asked for: tables, lists, a file's text, the steps of a run. Error and
+warning lines go to standard error, so `protostar skills list > skills.txt` keeps the table and the terminal still shows
+`Not signed in`. Until council wave 6 (cli#354) only a refused command line went to standard error, and a token or
+registry error came out on standard output with the data. `--json` is unchanged: its output, errors included, is on
+standard output and standard error is empty.
 
 ### Never ask: `--no-input` {#no-input}
 
