@@ -71,7 +71,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         public bool Json { get; init; }
 
         [CommandOption("--verbose")]
-        [Description("Show the plan's settings entries by their keys with their values in full, instead of in words.")]
+        [Description("Show settings by their keys and full values.")]
         public bool Verbose { get; init; }
 
         public override ValidationResult Validate() =>

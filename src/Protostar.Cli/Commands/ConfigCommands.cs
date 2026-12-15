@@ -236,7 +236,7 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
         public bool Force { get; init; }
 
         [CommandOption("--verbose")]
-        [Description("Show each entry by its key with its value in full, instead of in words.")]
+        [Description("Show each entry by its key and full value.")]
         public bool Verbose { get; init; }
     }
 
