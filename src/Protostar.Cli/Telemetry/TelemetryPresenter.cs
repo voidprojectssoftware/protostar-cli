@@ -199,7 +199,7 @@ internal static class TelemetryPresenter
         else if (report.Disabled)
             Theme.Line($"{Theme.NothingYet}Nothing is sent while {CliTelemetry.DisabledVariable} is true.");
         else if (report.Notes.Any(n => n.Code is "invalidVariable" or "invalidSetting"))
-            Theme.Line($"{Theme.Warning}Nothing is sent until the endpoint is fixed: `protostar telemetry endpoint URL` saves a new one.");
+            Theme.Line($"{Theme.Warning}[{Theme.Warn}]Nothing is sent[/] until the endpoint is fixed: `protostar telemetry endpoint URL` saves a new one.");
         else
             Theme.Line($"{Theme.NothingYet}Nothing is sent. `protostar telemetry endpoint URL` saves an endpoint for every command and hook, such as http://localhost:4318.");
     }

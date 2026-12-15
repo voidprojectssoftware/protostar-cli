@@ -13,7 +13,7 @@ public sealed class ErrorLinesTests
     [InlineData("[#af5f00]![/] [#af5f00]Skipped:[/] no claude command.")]
     [InlineData("  [bold red]Failed[/] to reach the registry.")]
     public void A_line_that_opens_in_the_failure_or_warning_colour_goes_to_standard_error(string markup) =>
-        Assert.True(ErrorLines.IsErrorLine(new Markup(markup), Options()));
+        Assert.Equal(ErrorLines.Line.Error, ErrorLines.Classify(new Markup(markup), Options()));
 
     [Theory]
     [InlineData("Skills: done. [#af5f00]1 kept[/].")]
@@ -22,7 +22,7 @@ public sealed class ErrorLinesTests
     [InlineData("[grey]No skills on this machine.[/]")]
     [InlineData("")]
     public void Data_a_report_or_a_question_stays_on_standard_output(string markup) =>
-        Assert.False(ErrorLines.IsErrorLine(new Markup(markup), Options()));
+        Assert.NotEqual(ErrorLines.Line.Error, ErrorLines.Classify(new Markup(markup), Options()));
 
     [Fact]
     public void A_table_with_a_failed_cell_is_data()
@@ -30,7 +30,7 @@ public sealed class ErrorLinesTests
         var table = new Table().AddColumn("State");
         table.AddRow("[red]failed[/]");
 
-        Assert.False(ErrorLines.IsErrorLine(table, Options()));
+        Assert.Equal(ErrorLines.Line.Layout, ErrorLines.Classify(table, Options()));
     }
 
     [Fact]
@@ -45,6 +45,24 @@ public sealed class ErrorLinesTests
         Assert.Equal("✓ Pushed 1 skill.", output.ToString().Trim());
         Assert.Equal("Not signed in. Run `protostar setup`.", errors.ToString().Trim());
     }
+
+    [Fact]
+    public void The_lines_that_carry_an_error_on_go_with_it_and_the_next_line_of_text_does_not()
+    {
+        var (output, errors) = (new StringWriter(), new StringWriter());
+        var console = new ErrorLines(Plain(output), Plain(errors));
+
+        console.MarkupLine("[red]Not found:[/] no machine is named laptop. Name one by its id:");
+        console.MarkupLine("  old-laptop  [grey]3b0ea196[/]");
+        console.MarkupLine("[grey]Nothing was sent.[/]");
+        console.MarkupLine("Skills: done.");
+        console.MarkupLine("  money-math");
+
+        Assert.Equal(["Not found: no machine is named laptop. Name one by its id:", "  old-laptop  3b0ea196", "Nothing was sent."], Lines(errors));
+        Assert.Equal(["Skills: done.", "  money-math"], Lines(output));
+    }
+
+    private static string[] Lines(StringWriter writer) => writer.ToString().Replace("\r", "").TrimEnd('\n').Split('\n');
 
     private static RenderOptions Options()
     {

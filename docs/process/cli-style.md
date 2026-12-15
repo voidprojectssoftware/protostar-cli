@@ -74,7 +74,8 @@ Tests draw it with a fixed seed through `Mark.Draw`.
 - **Errors and warnings go to standard error, the rest to standard output** (council wave 6), so a script that reads
   standard output gets only data. `Program` installs `ErrorLines`, the one place the stream is chosen: a line of text
   whose first visible text is in `Theme.Fail` or `Theme.Warn` goes to standard error. Start an error or warning line that
-  way, as the symbols already do: `{Theme.Failed}[{Theme.Fail}]Not sent:[/] ...`, or on a pipe `[{Theme.Fail}]...[/]`. A
+  way, as the symbols already do: `{Theme.Failed}[{Theme.Fail}]Not sent:[/] ...`, or on a pipe `[{Theme.Fail}]...[/]`. The
+  lines right after it that carry it on, indented or opening muted or with a command in the accent, go with it. A
   question (`Theme.Decision`) and a table, even with a red cell, stay on standard output. `--json` writes standard output
   itself and is not affected.
 - Tables are for lists of items with the same fields. Build every one with `CliTable` (see Tables).

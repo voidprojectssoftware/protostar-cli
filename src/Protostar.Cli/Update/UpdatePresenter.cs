@@ -124,7 +124,7 @@ internal static class UpdatePresenter
                 Theme.Line($"  [{Theme.Accent}]protostar update{(pinned ? $" --version {result.To}" : chosen is null ? "" : $" --channel {track}")}[/]");
                 return exit;
             case UpdateOutcome.Stopped:
-                AnsiConsole.MarkupLine($"{Theme.Warning}Stopped. {stillHere}");
+                AnsiConsole.MarkupLine($"{Theme.Warning}[{Theme.Warn}]Stopped.[/] {stillHere}");
                 return exit;
             default:
                 var symbol = result.Outcome == UpdateOutcome.Refused ? Theme.Warning : Theme.Failed;
