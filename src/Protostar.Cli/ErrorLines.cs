@@ -41,14 +41,16 @@ internal sealed class ErrorLines : IAnsiConsole
     }
 
     /// <summary>A console on standard error that draws as <paramref name="output"/> does: the same colours, symbols and width.</summary>
+    /// <remarks>Standard error sent to a file gets no escape codes, even when standard output is a terminal.</remarks>
     public static IAnsiConsole StandardError(IAnsiConsole output)
     {
         var capabilities = output.Profile.Capabilities;
+        var plain = Console.IsErrorRedirected || !capabilities.Ansi;
         var errors = AnsiConsole.Create(new AnsiConsoleSettings
         {
             Out = new AnsiConsoleOutput(Console.Error),
-            Ansi = capabilities.Ansi ? AnsiSupport.Yes : AnsiSupport.No,
-            ColorSystem = (ColorSystemSupport)capabilities.ColorSystem,
+            Ansi = plain ? AnsiSupport.No : AnsiSupport.Yes,
+            ColorSystem = plain ? ColorSystemSupport.NoColors : (ColorSystemSupport)capabilities.ColorSystem,
             Interactive = InteractionSupport.No,
         });
         errors.Profile.Capabilities.Unicode = capabilities.Unicode;
