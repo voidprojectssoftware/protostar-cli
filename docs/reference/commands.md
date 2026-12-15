@@ -1618,8 +1618,11 @@ written to the registry.
   setting the other machine dropped leaves this one too, and this machine's own extras stay.
 - **Conflicts:** an entry changed here since the last pull of that machine, and changed there too. Both values are shown,
   and it is written only with `--force`. An entry changed (or removed) only here is kept as it is.
-- **Home folder:** `~` at the start of a path becomes this machine's home, in settings, hooks, MCP servers and scripts.
-  Markdown files (`CLAUDE.md`, commands, output styles) are written as stored.
+- **Home folder:** settings and hooks keep `~/` as stored, so `Read(~/notes/**)` and `~/.claude/statusline.sh` read the
+  same on every machine: Claude Code expands `~/` in a permission rule, and a shell expands it in a status line or hook
+  command. In MCP servers, marketplaces and scripts, which no shell may read first, `~` at the start of a path becomes
+  this machine's home, as does `~\` in a setting from Windows. Markdown files (`CLAUDE.md`, commands, output styles) are
+  written as stored.
 - **Secrets:** no secret value comes from the registry, which never has one. An MCP server keeps this machine's `env` and
   `headers` values, those the other machine does not name included. One this machine lacks is left out, and listed with
   every other missing value for `protostar configs secrets`. A file the other machine held back whole, or a value the

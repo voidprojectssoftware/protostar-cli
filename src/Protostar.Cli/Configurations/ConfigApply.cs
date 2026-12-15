@@ -62,7 +62,8 @@ internal sealed record ApplyItems(IReadOnlyList<ApplyItem> Items, IReadOnlyList<
 /// </para>
 /// <para>
 /// It also turns the source's value into what this machine writes: <c>~</c> at the start of a path becomes this machine's
-/// home, except in Markdown files, and each held-back value is filled from this machine's own entry at the same place. An MCP
+/// home, except in Markdown files and where Claude Code expands it itself (<see cref="KeepsHome"/>), and each held-back value
+/// is filled from this machine's own entry at the same place. An MCP
 /// server's <c>env</c> or <c>headers</c> value this machine lacks is left out and listed; any other held-back or redacted
 /// value stops the entry from being written. No value from the registry fills a secret: it has none.
 /// </para>
@@ -284,8 +285,25 @@ internal static partial class ConfigApply
     public static string ExpandHome(string text, string home) =>
         HomeMark().Replace(text, _ => Path.TrimEndingDirectorySeparator(home));
 
+    /// <summary>Whether an entry of <paramref name="kind"/> keeps <c>~/</c> as it is stored, for Claude Code to expand.</summary>
+    /// <remarks>
+    /// Settings and hooks: Claude Code reads <c>~/</c> in a permission rule itself, and runs a status line or hook command in a
+    /// shell, which expands it. Kept, a setting reads the same on every machine, whoever its user is (council wave 5). Only
+    /// <c>~/</c>: a Windows path stored as <c>~\</c> is still expanded, since a shell does not expand <c>~</c> before a
+    /// backslash. Files, MCP servers and marketplaces are expanded whole: a server's command and arguments reach the program
+    /// with no shell, and a script may quote the path.
+    /// </remarks>
+    public static bool KeepsHome(string kind) => kind is "setting" or "hook";
+
+    // A value of an entry that keeps ~/ (KeepsHome): only ~\ is expanded.
+    private static string ExpandBackslashHome(string text, string home) =>
+        BackslashHomeMark().Replace(text, _ => Path.TrimEndingDirectorySeparator(home));
+
     [GeneratedRegex(@"(?<=^|[\s""'=:,;(])~(?=[/\\]|$)", RegexOptions.CultureInvariant)]
     private static partial Regex HomeMark();
+
+    [GeneratedRegex(@"(?<=^|[\s""'=:,;(])~(?=\\)", RegexOptions.CultureInvariant)]
+    private static partial Regex BackslashHomeMark();
 
     private sealed record Built(ConfigurationWrite? Write, IReadOnlyList<string> Missing, string? Problem);
 
@@ -311,6 +329,7 @@ internal static partial class ConfigApply
         }
 
         var missing = new List<string>();
+        var keepHome = KeepsHome(kind);
         var unfilled = false;
         var redacted = false;
         var value = Fill(theirs["value"], mine?.Value, depth: kind == LocalMcpServers.Kind ? 0 : -1, shown: false);
@@ -321,7 +340,7 @@ internal static partial class ConfigApply
             return new Built(null, [], $"it holds a value {sourceName} kept to itself, and this machine has none to put there");
         return new Built(new ConfigurationWrite(key, kind, value, Shown: shown, Previous: previous), missing.Distinct().ToList(), null);
 
-        // The source's value with home expanded and each held-back value taken from this machine's at the same place.
+        // The source's value with home expanded where it must be, and each held-back value taken from this machine's at the same place.
         JsonNode? Fill(JsonNode? node, JsonNode? local, int depth, bool shown)
         {
             switch (node)
@@ -391,7 +410,7 @@ internal static partial class ConfigApply
                 case JsonValue v when v.TryGetValue<string>(out var text):
                     if (text.Contains("[redacted:", StringComparison.Ordinal))
                         redacted = true;
-                    return JsonValue.Create(ExpandHome(text, home));
+                    return JsonValue.Create(keepHome ? ExpandBackslashHome(text, home) : ExpandHome(text, home));
 
                 default:
                     return node?.DeepClone();
