@@ -42,7 +42,7 @@ internal static class HelpSections
     private static readonly HelpSection SigningIn = new(
         "Signing in",
         "`protostar auth token create` makes an access token. A value given to --token is kept in your shell history and " +
-        "shown to other users by ps; --token-stdin is not. The machine's name defaults to the host name, or with " +
+        "shown to other users by ps; --token-stdin is not, and on a terminal it asks for the token and hides what is typed. The machine's name defaults to the host name, or with " +
         "PROTOSTAR_TOKEN, the token's name. `protostar machines rename` changes it later.",
         []);
 
@@ -53,9 +53,9 @@ internal static class HelpSections
         [
             new("Going ahead",
                 "Setup prints its plan, then asks once on a terminal. --yes goes ahead without asking, and also backs up this " +
-                "machine's sessions, installs what another machine added since the last sync, and writes the settings of the " +
-                "cluster this machine keeps to. With no terminal and no --yes, setup goes ahead but leaves out the session " +
-                "backup and the cluster's settings. --json asks nothing either: --yes decides.",
+                "machine's sessions and writes the settings of the cluster this machine keeps to. With no terminal to ask on, " +
+                "or with --json, CI, --no-input or PROTOSTAR_TOKEN, setup without --yes signs in, prints the plan, writes " +
+                "nothing else and exits 1. Another machine's settings come only with --settings-from.",
                 []),
             new("Checkouts",
                 "Setup looks for checkouts of your projects in the folder it runs in, and two levels below it, and brings each " +
