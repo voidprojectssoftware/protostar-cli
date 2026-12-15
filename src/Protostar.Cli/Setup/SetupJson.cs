@@ -38,6 +38,8 @@ internal static class SetupJson
             return null;
         if (result.Steps.FirstOrDefault(s => s is { Step: SetupStep.SignIn, Outcome: SetupOutcome.Failed }) is { } signIn)
             return (SignInCode(signIn), Markup.Remove(string.Join(" ", SetupPresenter.Body(signIn, catalog, pushCommand, summaryFollows: false))));
+        if (result.NeedsYes)
+            return (SessionsJson.NeedsYes, "Nothing after the sign-in was written: with --json nothing is asked, and --yes was not given. Add --yes to go ahead.");
         var failed = result.Steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => SetupPresenter.Part(s.Step)).ToList();
         return failed.Count > 0
             ? (SessionsJson.Incomplete, $"Setup ran, but {string.Join(", ", failed)} failed; see the steps.")

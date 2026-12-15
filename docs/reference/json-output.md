@@ -431,9 +431,11 @@ object `incomplete` followed on standard error.
 ## `setup`
 
 One object, printed when setup has run its steps. An invalid registry URL prints the error object `invalid_registry`
-instead, on both outputs. Nothing is asked: `--yes` backs up the sessions, applies the
-cluster's configuration and writes the settings `--settings-from` names, and without it they are left. Another
-machine's settings are applied only when `--settings-from` names it.
+instead, on both outputs. Nothing is asked, so setup goes ahead only with `--yes`, which also backs up the sessions,
+applies the cluster's configuration and writes the settings `--settings-from` names. Without `--yes`, setup signs in,
+puts its plan in the object and writes nothing else: `ok` is `false`, `steps` holds the sign-in alone, `error.code` is
+`needs_yes`, and the exit code is `1` (cli#352; until then it went ahead). A plan with nothing to write goes ahead
+without `--yes`. Another machine's settings are applied only when `--settings-from` names it.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -441,7 +443,7 @@ machine's settings are applied only when `--settings-from` names it.
 | `registry` | string | The registry set up with. |
 | `steps` | array | One record per step, in the order they ran; see below. |
 | `decisions`, `kept`, `new` | array | As in [`sync`](#sync). |
-| `error` | object | Only when `ok` is `false`: `code` and `message`, as in the [error object](#errors). The sign-in's code when it failed (`invalid_token`, `registry_unreachable`, `registry_incompatible`, `session_expired`, `not_signed_in`, `access_token_in_use` for `--token` while `PROTOSTAR_TOKEN` is set), otherwise `incomplete` when a step failed, or `unknown_harness` when there is no harness. Until cli#346 a failed setup had no `error`. |
+| `error` | object | Only when `ok` is `false`: `code` and `message`, as in the [error object](#errors). The sign-in's code when it failed (`invalid_token`, `registry_unreachable`, `registry_incompatible`, `session_expired`, `not_signed_in`, `access_token_in_use` for `--token` while `PROTOSTAR_TOKEN` is set), otherwise `needs_yes` when setup had something to write and no `--yes` (it wrote nothing after the sign-in), `incomplete` when a step failed, or `unknown_harness` when there is no harness. Until cli#346 a failed setup had no `error`. |
 | `plan` | object | What setup was about to write before it wrote anything, as its plan shows it without `--json`: `writes` (each with `kind`, `skill`, `agent` or `memory`, `directory`, `project` or `null` for personal ones, `new` and `updated`), `hooks` (the settings files the capture hooks go into) and `settingsFrom` (`machine`, `version`, `changes`, and `problem` when the machine's settings could not be compared; `null` without `--settings-from`). `null` when setup stopped before it. |
 
 Every step has `step` (`signIn`, `hooks`, `cluster`, `checkouts`, `skills`, `agents`, `memory`, `clusterConfiguration`,
@@ -817,6 +819,7 @@ codes add fields of their own, listed below.
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
 | `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` (its short name), `origin` and `files`. Give its whole name or id. | `memories show`; MCP `get_memory` |
 | `ambiguous_agent` | More than one of your agents has that name (a personal and a project agent, or several projects). The error adds `agents`: objects with `name`, `projectId`, `project` and `version`. Give `project`. | MCP `get_agent` |
+| `needs_yes` | Not printed on its own. `setup` puts it in its object's `error` when it had something to write, nothing could be asked, and `--yes` was not given: it signed in, showed its plan in `plan`, and wrote nothing else. Run it again with `--yes`. Until cli#352 setup went ahead. | `setup` |
 | `incomplete`, `interrupted` | Not printed on its own. A push or sync that ran prints its records, which say what failed or was left part way, with exit code `1` (`130` for Ctrl+C). `setup` puts `incomplete` in its object's `error` when a step other than the sign-in failed. Until cli#337 these followed on standard error. | `setup` |
 | `cannot_update` | This protostar cannot update itself where it is: a development build, no release binary for the platform, or a folder you cannot write to. | `update` |
 | `update_failed` | The update went wrong on the way; the old version is in place. | `update` |

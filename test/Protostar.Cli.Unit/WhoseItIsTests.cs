@@ -71,25 +71,51 @@ public sealed class WhoseItIsTests
         Assert.DoesNotContain(MachineLabels.UnregisteredNote, output);
     }
 
+    // cli#352: a count alone, "Everything on this account is yours: 1 machine", read as this one while setup talked about
+    // old-laptop (council wave 6), so the line names the machines.
     [Theory]
-    [InlineData(null, 0, "")]
-    [InlineData(0, 0, " Everything on this account is yours: no machines yet.")]
-    [InlineData(1, 0, " Everything on this account is yours: 1 machine.")]
-    [InlineData(5, 0, " Everything on this account is yours: 5 machines.")]
-    [InlineData(1, 1, " Everything on this account is yours: 1 machine and 1 connected app.")]
-    [InlineData(2, 3, " Everything on this account is yours: 2 machines and 3 connected apps.")]
-    [InlineData(0, 1, " Everything on this account is yours: 1 connected app, no machines yet.")]
-    public void The_sign_in_says_whose_the_account_is(int? machines, int apps, string expected) =>
-        Assert.Equal(expected, SignInPresenter.Account(machines is { } n ? new AccountMachineCount(n, apps) : null));
+    [InlineData(null, false, 0, "")]
+    [InlineData("", false, 0, " No machine backs up here yet.")]
+    [InlineData("", false, 1, " No machine backs up here yet; 1 connected app (`protostar machines` explains it).")]
+    [InlineData("old-laptop", false, 0, " old-laptop already backs up here.")]
+    [InlineData("old-laptop", false, 1, " old-laptop already backs up here; 1 connected app (`protostar machines` explains it).")]
+    [InlineData("", true, 0, " This machine already backs up here.")]
+    [InlineData("old-laptop", true, 2, " This machine and old-laptop already back up here; 2 connected apps (`protostar machines` explains them).")]
+    [InlineData("old-laptop,desk", false, 0, " old-laptop and desk already back up here.")]
+    [InlineData("a,b,c", false, 0, " a, b and c already back up here.")]
+    [InlineData("a,b,c,d,e", false, 0, " a, b and 3 more machines already back up here.")]
+    public void The_sign_in_names_the_machines_that_back_up_to_the_account(string? others, bool thisMachine, int apps, string expected)
+    {
+        var count = others is null ? null : new AccountMachineCount(0, apps)
+        {
+            Others = others.Split(',', StringSplitOptions.RemoveEmptyEntries),
+            RecordedAs = thisMachine ? "here" : null,
+            NamedHere = "here",
+        };
+
+        Assert.Equal(expected, SignInPresenter.Account(count));
+    }
+
+    // cli#352: one access token's machine is named after the host by `auth login --token` and after the token in PROTOSTAR_TOKEN,
+    // so the one record in the registry changed name between the two (the wave 6 proof's vm-dev-01 and council-1).
+    [Theory]
+    [InlineData(true, " This machine already backs up here. This machine is 'vm-dev-01' in the registry, and backs up from here as 'council-1', the name of the access token in PROTOSTAR_TOKEN. Pass the same `--machine-name NAME` both ways to keep one name.")]
+    [InlineData(false, " This machine already backs up here. This machine is 'council-1' in the registry, and backs up from here as 'vm-dev-01'. Pass the same `--machine-name NAME` both ways to keep one name.")]
+    public void The_sign_in_says_when_this_machine_is_in_the_registry_under_another_name(bool environment, string expected)
+    {
+        var (recorded, here) = environment ? ("vm-dev-01", "council-1") : ("council-1", "vm-dev-01");
+
+        Assert.Equal(expected, SignInPresenter.Account(new AccountMachineCount(1) { RecordedAs = recorded, NamedHere = here, NamedByEnvironmentToken = environment }));
+    }
 
     [Fact]
-    public void Auth_status_says_the_account_is_yours_with_its_machines()
+    public void Auth_status_names_the_accounts_machines()
     {
         var check = new SessionCheck(Registry, null, SessionVerification.Verified, "priya");
 
-        var output = Render(200, () => SignInPresenter.RenderStatus(check, RegistrySource.Flag, machines: new AccountMachineCount(3)));
+        var output = Render(200, () => SignInPresenter.RenderStatus(check, RegistrySource.Flag, machines: new AccountMachineCount(2) { Others = ["old-laptop"], RecordedAs = "here", NamedHere = "here" }));
 
-        Assert.Contains("Signed in to https://registry.test as priya. Everything on this account is yours: 3 machines.", output);
+        Assert.Contains("Signed in to https://registry.test as priya. This machine and old-laptop already back up here.", output);
     }
 
     [Theory]

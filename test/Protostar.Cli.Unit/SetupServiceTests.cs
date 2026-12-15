@@ -327,6 +327,8 @@ public sealed class SetupServiceTests
     {
         _sessions.Pending(("s1", TranscriptKind.Session, null, 100));
 
+        _hooks.Change = HookChange.Unchanged;
+
         var result = await Run(yes: false, canAsk: false);
 
         var sessions = result.Steps[7];
@@ -360,6 +362,8 @@ public sealed class SetupServiceTests
             ("s1.agent-a", TranscriptKind.Subagent, "s1", 20),
             ("s2.agent-b", TranscriptKind.Subagent, "s2", 5),
             ("s3", TranscriptKind.Session, null, 0));
+
+        _hooks.Change = HookChange.Unchanged;
 
         var result = await Run(yes: false, canAsk: false);
 
@@ -599,13 +603,13 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
-    public async Task Setup_applies_its_clusters_configuration_after_memory_and_without_a_terminal_leaves_it_as_a_decision()
+    public async Task Setup_applies_its_clusters_configuration_after_memory_and_unanswered_leaves_it_as_a_decision()
     {
         _clusters.Report = new ClusterReport("containers");
         _clusters.Configuration = new Protostar.Cli.Registry.RemoteClusterMember(Guid.NewGuid(), "global");
         _configurations.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
 
-        var result = await Run(yes: false);
+        var result = await Run(yes: false, canAsk: true);
 
         var step = result.Steps.Single(s => s.Step == SetupStep.ClusterConfiguration);
         Assert.Equal(SetupOutcome.NeedsDecision, step.Outcome);
@@ -1301,9 +1305,9 @@ public sealed class SetupServiceTests
     }
 
     [Theory]
-    [InlineData(false, false)]
+    [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task Without_a_terminal_or_with_yes_setup_never_applies_another_machines_setup(bool yes, bool canAsk)
+    public async Task With_yes_setup_never_applies_another_machines_setup(bool yes, bool canAsk)
     {
         _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
         _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
@@ -1496,9 +1500,8 @@ public sealed class SetupServiceTests
 
     [Theory]
     [InlineData(true, true)]
-    [InlineData(false, false)]
     [InlineData(true, false)]
-    public async Task With_yes_or_without_a_terminal_the_plan_is_printed_and_not_asked(bool yes, bool canAsk)
+    public async Task With_yes_the_plan_is_printed_and_not_asked(bool yes, bool canAsk)
     {
         _signIn.Verification = SessionVerification.Verified;
         _planAnswer = PlanAnswer.No;
@@ -1508,6 +1511,41 @@ public sealed class SetupServiceTests
         Assert.Equal([false], _plans.Select(p => p.Ask));
         Assert.False(result.Declined);
         Assert.Contains("hooks", _calls);
+    }
+
+    // cli#352. As configs pull and the deletes: with no one to ask, only --yes goes ahead. Council testers who only wanted to
+    // sign in found hooks, skills and memory in their checkouts.
+    [Fact]
+    public async Task Without_yes_or_a_terminal_setup_signs_in_prints_the_plan_and_writes_nothing_else()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _planner.Writes.Add(new PlannedWrite(PlannedKind.Skill, "/repos/acme-web/.claude/skills", "acme-web", 1, 0));
+
+        var result = await Run(yes: false, canAsk: false);
+
+        Assert.Equal([false], _plans.Select(p => p.Ask));
+        Assert.True(result.NeedsYes);
+        Assert.False(result.Succeeded);
+        Assert.Equal([SetupStep.SignIn], result.Steps.Select(s => s.Step));
+        Assert.Equal(["check", "hooks dry-run", "plan"], _calls);
+        Assert.DoesNotContain(_configuration.Calls, c => c != "configs others");
+        Assert.Equal(1, SetupPresenter.Render(result));
+        var (code, message) = SetupJson.Error(result, new HarnessCatalog([]), $"")!.Value;
+        Assert.Equal("needs_yes", code);
+        Assert.Contains("Add --yes to go ahead.", message);
+    }
+
+    [Fact]
+    public async Task Without_yes_or_a_terminal_a_plan_that_writes_nothing_goes_ahead_as_on_a_terminal()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _hooks.Change = HookChange.Unchanged;
+
+        var result = await Run(yes: false, canAsk: false);
+
+        Assert.True(_plans[0].Plan.IsEmpty);
+        Assert.False(result.NeedsYes);
+        Assert.Contains(result.Steps, s => s.Step == SetupStep.Sessions);
     }
 
     [Fact]
@@ -1733,9 +1771,9 @@ public sealed class SetupServiceTests
         var result = await Run(yes: false, canAsk: false, settingsFrom: "old-laptop");
 
         Assert.Empty(_configuration.Plans.Applied);
-        Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoTerminal), Outcome(result, SetupStep.Configuration));
-        Assert.Contains("old-laptop's settings were not applied: there is no terminal to ask on, and --yes was not given.", StepText(SetupStep.Configuration, summaryFollows: false));
-        Assert.DoesNotContain("--settings-from", StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.Equal("old-laptop", result.Plan!.Settings!.Machine);
+        Assert.True(result.NeedsYes);
+        Assert.Equal([SetupStep.SignIn], result.Steps.Select(s => s.Step));
     }
 
     [Fact]

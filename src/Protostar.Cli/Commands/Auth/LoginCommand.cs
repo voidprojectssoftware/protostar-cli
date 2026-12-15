@@ -51,7 +51,7 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         public string? Token { get; init; }
 
         [CommandOption("--token-stdin")]
-        [Description("Like --token, with the access token read from standard input, such as a pipe or a file.")]
+        [Description("Like --token, with the access token read from standard input, such as a pipe or a file. On a terminal, it asks for it and hides what is typed.")]
         public bool TokenStdin { get; init; }
 
         [CommandOption("--machine-name <NAME>")]
@@ -63,7 +63,7 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
             MachineName is not null && Machines.MachineName.Check(MachineName, "--machine-name") is { } badName ? ValidationResult.Error(badName) :
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
-            : TokenStdin && !Terminal.InputRedirected ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar auth login --token-stdin < token.txt`.")
+            : TokenStdin && !TokenInput.Available ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar auth login --token-stdin < token.txt`.")
             : ValidationResult.Success();
     }
 
@@ -89,8 +89,7 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
 
         if (settings.Token is not null || settings.TokenStdin)
         {
-            // Console.In reads synchronously and ignores cancellation, so the read runs on the thread pool.
-            var value = settings.Token ?? await Task.Run(Console.In.ReadToEnd, CancellationToken.None).WaitAsync(cancellation);
+            var value = settings.Token ?? await TokenInput.ReadAsync(cancellation);
             var signedIn = await Waiting.ForAsync($"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInWithTokenAsync(registry, value.Trim(), cancellation));
             var named = signedIn.Succeeded ? await NameAsync(settings, cancellation) : null;
             var exit = SignInPresenter.RenderTokenSignIn(signedIn, named is { Renamed: true } ? named.Name : signedIn.Succeeded ? _identity.Get().Name : null);

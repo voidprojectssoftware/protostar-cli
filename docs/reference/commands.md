@@ -37,9 +37,10 @@ list is in [JSON output](json-output.md#exit-codes)).
 
 `--no-input`, before or after any command, means nothing is asked: every question takes its safe default and says
 which, on one line, such as `Back up now? No: the default, as --no-input was given.` A command that needs a yes to go on
-(a delete, `update --version`) stops instead and says to pass `--yes`. `CI=true`, `PROTOSTAR_NO_INPUT=1` and an
-access token in `PROTOSTAR_TOKEN` do the same, so a container started with `docker -t`, which has a terminal, never
-waits for an answer that never comes (`Going ahead: PROTOSTAR_TOKEN is set.`). Without any of them a command asks only
+(a delete, `update --version`, `configs pull`, `setup` with something to write) stops instead and says to pass `--yes`.
+`CI=true`, `PROTOSTAR_NO_INPUT=1` and an access token in `PROTOSTAR_TOKEN` do the same, so a container started with
+`docker -t`, which has a terminal, never waits for an answer that never comes (`Nothing else was written:
+PROTOSTAR_TOKEN is set. Run `protostar setup --yes` to go ahead.`). Without any of them a command asks only
 when standard output is a terminal and a person can answer: on standard input, or, when standard input is a pipe (as
 with `--token-stdin`), on the terminal itself (`/dev/tty`, `CONIN$` on Windows), as ssh and sudo do. A typed value,
 such as a secret for `configs secrets`, is only ever read from standard input.
@@ -64,8 +65,12 @@ On a machine that keeps to a [cluster](#sync-one-cluster), skills, agents and me
 machine: the skills, agents and memory files that come down, with counts and the folder each goes to; the project
 skills, agents and memory it writes for each checkout it found; the capture hooks and the `settings.json` they go into;
 and, with `--settings-from`, the other machine's settings. Every checkout it found is named, also one with nothing new
-to bring. On a terminal, without `--yes` or `--json`, it asks once, "Go ahead?", yes by default; a no writes nothing. With `--yes` or no terminal it does not ask, but still prints the plan,
-so a log shows what was intended. A run with nothing to write shows no plan.
+to bring. On a terminal, without `--yes` or `--json`, it asks once, "Go ahead?", yes by default; a no writes nothing. With `--yes` it does not ask, but still prints the plan,
+so a log shows what was intended. With no one to ask (no terminal, `--json`, `CI=true`, `--no-input` or
+`PROTOSTAR_TOKEN`) and no `--yes`, setup signs in, prints the plan, writes nothing else, and ends with
+`Nothing else was written: there is no terminal to ask on. Run `protostar setup --yes` to go ahead.` (exit `1`), as
+`configs pull` and the deletes do. Until cli#352 it went ahead there: a script that ran `setup` without `--yes` now
+stops after the sign-in. A run with nothing to write shows no plan, and goes ahead without `--yes`.
 
 **Checkouts already on the machine.** Setup looks for git checkouts in the folder it runs in and in each
 `--projects` folder, and two levels below each, never deeper and never anywhere else. It passes over hidden folders
@@ -81,8 +86,8 @@ backs up this machine's Claude Code setup as its snapshot, unless the access tok
 *skipped*, never *already done*). As `protostar sync` does, it sends nothing when the setup is unchanged since its last
 backup. Setup never applies another machine's settings on its own. `--settings-from NAME` brings them in the same
 run: the plan shows what they would change here, as `configs pull --machine NAME` does, and a yes to the plan (or
-`--yes`) writes them before the backup, so the backup holds them. With no terminal and no `--yes` they are shown and
-not written. Without the flag, on a terminal, when the account has exactly one other machine's setup, or one pushed at
+`--yes`) writes them before the backup, so the backup holds them. With no terminal and no `--yes` they are shown, and
+setup writes nothing after the sign-in. Without the flag, on a terminal, when the account has exactly one other machine's setup, or one pushed at
 least 30 days after every other, the plan lists it as "Also bring settings from old-laptop: off", with what it would
 change here, and its one question takes a third answer: `Go ahead? [y/s/n] (y)`. `s` goes ahead and brings them too;
 `y` goes ahead without them. There is no second question. With `--yes`, `--json` or nobody to ask, it is not offered.
@@ -94,7 +99,8 @@ the machine it came from, and comes down with the rest on a yes. On a machine's 
 everything is new.
 
 **`--json`.** One object at the end instead of the steps, with a record per step: see
-[JSON output](json-output.md#setup). Nothing is asked; `--yes` gives the answers a terminal would.
+[JSON output](json-output.md#setup). Nothing is asked; `--yes` gives the answers a terminal would. Without `--yes`,
+setup signs in and writes nothing else, and the object's `error.code` is `needs_yes`.
 
 The MCP step runs `claude mcp add --scope user protostar -- <path to protostar> mcp`
 once, through Claude Code's own command rather than by editing `~/.claude.json`.
@@ -106,12 +112,12 @@ that folder as `CLAUDE_CONFIG_DIR`.
 | Option | Description |
 |---|---|
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. Saved as the default once sign-in succeeds. |
-| `-y`, `--yes` | Go ahead without asking: setup still prints its plan first, then backs up this machine's sessions, installs what another machine added since the last sync, and writes the settings a cluster made with `protostar clusters` shares, if this machine keeps to one. Without it, setup shows its plan and asks once on a terminal; with no terminal it goes ahead but leaves the session backup and the cluster's settings. Setup never applies another machine's settings on its own. To bring another machine's settings too, add `--settings-from NAME`. |
+| `-y`, `--yes` | Go ahead without asking, after printing the plan. Without it, setup asks once on a terminal; with no terminal to ask on, or with `--json`, `CI`, `--no-input` or `PROTOSTAR_TOKEN`, it signs in, prints the plan and writes nothing else. It also backs up this machine's sessions and writes the settings its cluster shares; another machine's settings come only with `--settings-from`. |
 | `--settings-from <MACHINE>` | Also apply this machine's Claude Code settings from another of your machines, by name or id, as `configs pull --machine NAME` does. Setup shows what would change in its plan first, and writes it on a yes, or with `--yes`. |
 | `--no-browser` | Print the sign-in URL instead of opening a browser. |
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider. |
 | `--token <TOKEN>` | Sign in with an access token instead of a browser, as `auth login --token` does. The value stays in your shell history and is shown to other users by `ps`; prefer `--token-stdin`. |
-| `--token-stdin` | Like `--token`, with the token read from standard input: `protostar setup --token-stdin -y < token.txt`. |
+| `--token-stdin` | Like `--token`, with the token read from standard input: `protostar setup --token-stdin -y < token.txt`. On a terminal, with nothing piped in, it asks `Paste your access token (hidden):` and shows nothing of what is typed; with `--no-input`, `CI` or `PROTOSTAR_TOKEN` it is refused there. |
 | `--machine-name <NAME>` | Name this machine in the registry, as history, sessions, search and every table show it. Defaults to the host name; with an access token in `PROTOSTAR_TOKEN`, the token's name. [`machines rename`](#protostar-machines-rename-new) changes it later. |
 | `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Override the harness config root. |
@@ -3002,12 +3008,15 @@ Refused while `PROTOSTAR_TOKEN` is set, since that access token would be used in
 | `--no-browser` | Print the sign-in URL instead of opening a browser automatically. |
 | `--timeout <SECONDS>` | How long to wait for the browser sign-in to complete (default `300`). |
 | `--token <TOKEN>` | Sign this machine in with an [access token](configuration.md#access-tokens) instead of a browser. The value stays in your shell history and is shown to other users by `ps`; `--token-stdin` avoids both. |
-| `--token-stdin` | As `--token`, reading the token from standard input, such as a pipe or a file. |
+| `--token-stdin` | As `--token`, reading the token from standard input, such as a pipe or a file. On a terminal it asks for the token and shows nothing of what is typed. |
 | `--machine-name <NAME>` | Name this machine in the registry once signed in, as [`machines rename`](#protostar-machines-rename-new) does. Defaults to the host name; with an access token in `PROTOSTAR_TOKEN`, the token's name. |
 
 With `--token` or `--token-stdin` the registry is asked about the token first; a wrong, revoked or expired token, or a
 registry that does not answer, saves nothing and says why. The token is stored in `credentials.json` as a browser
-sign-in is, and this machine is the token's, named after this host in the registry unless `--machine-name` gives it another name. When the browser sign-in starts on a machine
+sign-in is, and this machine is the token's, named after this host in the registry unless `--machine-name` gives it another name.
+The same token in `PROTOSTAR_TOKEN` names that one machine after the token instead, so a machine used both ways is
+renamed by each; the sign-in line of `setup` and `auth status` says so when it happens. Give the same `--machine-name`
+both ways to keep one name. When the browser sign-in starts on a machine
 with no display, or in an SSH session, it prints the two commands of this route on one line.
 See [Remote machines](../get-started/authenticate.md#remote-machines).
 

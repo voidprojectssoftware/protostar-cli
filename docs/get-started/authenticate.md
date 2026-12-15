@@ -132,8 +132,13 @@ pass it on standard input:
 $ protostar auth login --registry https://registry.example --token-stdin < token.txt
 ```
 
+With nothing piped in, on a terminal, `--token-stdin` asks `Paste your access token (hidden):` and shows nothing of what
+you type or paste, as a password prompt does.
+
 An access token lasts 90 days unless you choose otherwise (`--expires`, at most `365d`). Make another with the same name
-when it runs out and sign in with it again: with the same name it stays the same machine.
+when it runs out and sign in with it again: with the same name it stays the same machine. The same token in `PROTOSTAR_TOKEN` is the
+same machine too, but names it after the token, so a machine used both ways changes name in the registry; `setup` and
+`auth status` say so when they see it. Give the same `--machine-name` both ways to keep one name.
 
 ## Containers and other headless machines
 

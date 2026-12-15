@@ -31,11 +31,9 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         public string? Registry { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Go ahead without asking: setup still prints its plan first, then backs up this machine's sessions, installs what another machine added since the last sync, " +
-            "and writes the settings a cluster made with `protostar clusters` shares, if this machine keeps to one. " +
-            "Without it, setup shows its plan and asks once on a terminal; with no terminal it goes ahead but leaves the session backup and the cluster's settings. " +
-            "Setup never applies another machine's settings on its own. To bring another machine's settings too, add `--settings-from NAME`. " +
-            "Without --yes, on a terminal, the plan lists the one other machine's settings, off, and answering s to its question brings them.")]
+        [Description("Go ahead without asking, after printing the plan. Without it, setup asks once on a terminal; with no terminal to ask on, " +
+            "or with --json, CI, --no-input or PROTOSTAR_TOKEN, it signs in, prints the plan and writes nothing else. " +
+            "It also backs up this machine's sessions and writes the settings its cluster shares; another machine's settings come only with --settings-from.")]
         public bool Yes { get; init; }
 
         [CommandOption("--no-browser")]
@@ -52,7 +50,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         public string? Token { get; init; }
 
         [CommandOption("--token-stdin")]
-        [Description("Like --token, with the access token read from standard input, such as a pipe or a file.")]
+        [Description("Like --token, with the access token read from standard input, such as a pipe or a file. On a terminal, it asks for it and hides what is typed.")]
         public bool TokenStdin { get; init; }
 
         [CommandOption("--projects <DIR>")]
@@ -82,7 +80,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         public override ValidationResult Validate() =>
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
-            : TokenStdin && !Terminal.InputRedirected ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar setup --token-stdin < token.txt`.")
+            : TokenStdin && !TokenInput.Available ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar setup --token-stdin < token.txt`.")
             : SettingsFrom is { } from && string.IsNullOrWhiteSpace(from) ? ValidationResult.Error("--settings-from names one of your machines, as `protostar machines` lists them.")
             : MachineName is not null && Machines.MachineName.Check(MachineName, "--machine-name") is { } badName ? ValidationResult.Error(badName)
             : Projects.FirstOrDefault(p => !Directory.Exists(p)) is { } missing ? ValidationResult.Error($"--projects names a folder that does not exist: {missing}")
@@ -93,8 +91,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
     {
         // Ctrl+C during the session backup stops it cleanly, with the ledger intact, rather than killing the process.
         using var ctrlC = new CtrlCCancellation(cancellation);
-        // Console.In reads synchronously and ignores cancellation, so the read runs on the thread pool, as in `auth login`.
-        var token = settings.TokenStdin ? await Task.Run(Console.In.ReadToEnd, CancellationToken.None).WaitAsync(cancellation) : settings.Token;
+        var token = settings.TokenStdin ? await TokenInput.ReadAsync(cancellation) : settings.Token;
         var request = new SetupRequest(
             settings.Registry,
             settings.HarnessHome,
