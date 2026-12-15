@@ -533,8 +533,11 @@ app.Configure(config =>
 AnsiConsole.Profile.Width = CliTable.OutputWidth(
     Environment.GetEnvironmentVariable("COLUMNS"), Console.IsOutputRedirected, AnsiConsole.Profile.Width);
 
-// Lines wrap at spaces, but a word wider than the line (a path, a URL) is never split across two (cli#348).
-AnsiConsole.Console = new WholeWordsConsole(AnsiConsole.Console);
+// Lines wrap at spaces, but a word wider than the line (a path, a URL) is never split across two (cli#348). Error and warning
+// lines go to standard error, so standard output is only what was asked for (council wave 6); --json writes its own.
+AnsiConsole.Console = UsageErrors.WantsJson(args)
+    ? new WholeWordsConsole(AnsiConsole.Console)
+    : new ErrorLines(new WholeWordsConsole(AnsiConsole.Console), new WholeWordsConsole(ErrorLines.StandardError(AnsiConsole.Console)));
 
 // The telemetry providers were built while the command was set up; from here the root span is the current activity.
 if (telemetry is not null)
