@@ -51,6 +51,24 @@ Feature: The scripting contract
     And standard output is the JSON error "invalid_token"
     And standard error is empty
 
+  # Council wave 6: in plain mode too, errors go to standard error and standard output carries only data.
+  Scenario: a refused access token in plain mode is on standard error, with standard output empty
+    Given PROTOSTAR_TOKEN is "protostar_pat_revoked1"
+    And a registry that refuses every access token
+    When I run protostar with "search notes --registry {registry}"
+    Then the exit code is 1
+    And standard output is empty
+    And standard error contains "PROTOSTAR_TOKEN"
+
+  Scenario: a malformed access token in plain mode is on standard error, and the local list on standard output
+    Given a global skill named "solo" in the harness
+    And PROTOSTAR_TOKEN is "bogus123"
+    When I run protostar with "skills list --registry https://localhost:9 --harness-home {harnessHome}"
+    Then the exit code is 1
+    And standard output contains "solo"
+    And standard output does not contain "PROTOSTAR_TOKEN"
+    And standard error contains "PROTOSTAR_TOKEN does not hold a protostar access token"
+
   Scenario: a push refused for a read-only access token says how to get one that can write
     Given a global skill named "solo" in the harness
     And PROTOSTAR_TOKEN is "protostar_pat_readonly1"
@@ -58,6 +76,7 @@ Feature: The scripting contract
     When I run protostar with "skills push --registry {registry} --harness-home {harnessHome}"
     Then the exit code is 1
     And the output, with line breaks joined, contains "Create one with write access where you are signed in through the browser: `protostar auth token create --name NAME`."
+    And the output, with line breaks joined, contains "In a container, set PROTOSTAR_TOKEN to a token with write access."
 
   Scenario: update --help carries the pin lines whole, for a terminal without a browser
     When I run protostar with "update --help"

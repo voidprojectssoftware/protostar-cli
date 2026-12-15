@@ -449,6 +449,14 @@ public sealed partial class CliSteps : IDisposable
     public void ThenStandardErrorIsEmpty() =>
         Assert.True(Result.StandardError.Length == 0, $"Standard error is not empty: {Result.StandardError}");
 
+    [Then("standard error contains {string}")]
+    public void ThenStandardErrorContains(string expected) =>
+        Assert.True(Result.StandardError.Contains(expected, StringComparison.Ordinal), $"Standard error does not contain '{expected}': {Result.StandardError}");
+
+    [Then("standard output contains {string}")]
+    public void ThenStandardOutputContains(string expected) =>
+        Assert.True(Result.StandardOutput.Contains(expected, StringComparison.Ordinal), $"Standard output does not contain '{expected}': {Result.StandardOutput}");
+
     [Then("the harness settings contain {string}")]
     public void ThenTheHarnessSettingsContain(string text) =>
         Assert.Contains(text, _harness.ReadSettings());

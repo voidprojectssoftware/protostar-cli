@@ -223,6 +223,24 @@ public sealed class CliTableTests
         Assert.Equal("/elsewhere/x", CliTable.FromHome("/elsewhere/x"));
     }
 
+    [Fact]
+    public void LeftOut_names_the_columns_left_out_and_the_width_that_shows_them()
+    {
+        string? narrow = null;
+        string? wide = null;
+        void Build(CliTable table)
+        {
+            table.Column("Machine").Column("System", drop: 1).Column("Memory pulled", drop: 2);
+            table.AddRow("old-laptop", "Linux 6.8.0-149-generic x64", "12 files");
+        }
+
+        Render(25, table => { Build(table); narrow = table.LeftOut("and --json has everything."); });
+        Render(200, table => { Build(table); wide = table.LeftOut("and --json has everything."); });
+
+        Assert.Equal("System and Memory pulled are left out at 25 columns; 60 columns show them, and --json has everything.", narrow);
+        Assert.Null(wide);
+    }
+
     private static string Render(int width, Action<CliTable> build)
     {
         var output = new StringWriter();
