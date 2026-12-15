@@ -40,6 +40,9 @@ args = Terminal.Configure(args);
 // A bare group that lists (`protostar agents`) runs its list; one with nothing to list shows its help, both with exit 0 (cli#348).
 args = BareGroups.Expand(args);
 
+// `--help --all` adds the environment variables and exit codes to the root help; Spectre has no such option (council wave 6).
+(var wholeHelp, args) = GroupedHelp.TakeAll(args);
+
 // Business-logic services are registered in the DI container and constructor-injected into commands.
 // This keeps commands thin and lets unit tests substitute fakes for the file- and network-touching
 // services instead of reaching for real disk or registries.
@@ -195,10 +198,38 @@ app.Configure(config =>
     // was backed up, and looking after this copy of protostar. Subcommand help stays Spectre's flat list.
     config.SetHelpProvider(new GroupedHelp(config.Settings,
     [
-        new("Get started", ["setup", "status", "sync", "auth"]),
-        new("Your resources", ["skills", "agents", "memories", "sessions", "configs", "projects", "clusters", "machines"]),
-        new("Find", ["search", "mcp"]),
-        new("This install", ["install", "update", "changelog", "install-hooks", "telemetry", "uninstall"]),
+        new("Get started",
+        [
+            new("setup", "Set up this machine in one step. Safe to run again."),
+            new("status", "Show whether this machine is syncing, and what to fix."),
+            new("sync", "Bring this machine level with your others."),
+            new("auth", "Sign in, sign out, and manage access tokens."),
+        ]),
+        new("Your resources",
+        [
+            new("skills", "List, create, edit, back up and pull skills."),
+            new("agents", "List, create, edit, back up and pull custom agents."),
+            new("memories", "Back up, browse and pull your agents' memory."),
+            new("sessions", "Back up session transcripts and read them back."),
+            new("configs", "Back up, compare and apply Claude Code settings."),
+            new("projects", "See or link the project this folder belongs to."),
+            new("clusters", "Sync only some skills, agents and projects."),
+            new("machines", "List your machines and what each backed up."),
+        ]),
+        new("Find",
+        [
+            new("search", "Search backed-up sessions and memory."),
+            new("mcp", "Give coding agents the registry's tools over MCP."),
+        ]),
+        new("This install",
+        [
+            new("install", "Install protostar and add it to PATH."),
+            new("update", "Replace this protostar with the newest release."),
+            new("changelog", "Print this version's release notes."),
+            new("install-hooks", "Install the hooks that back up as you work."),
+            new("telemetry", "Show or set where telemetry goes."),
+            new("uninstall", "Remove an installed protostar."),
+        ]),
     ],
     [
         new(AuthConstants.TokenEnvVar, "An access token to use instead of any stored sign-in, for a container or CI. `protostar auth token create` makes one. Nothing is asked while it is set."),
@@ -224,7 +255,8 @@ app.Configure(config =>
             new("100", "update --check: a newer version is out."),
         ],
         StartHere = "protostar setup",
-        Sections = new Dictionary<string, HelpSection> { ["update"] = UpdatePresenter.PinHelp },
+        Sections = HelpSections.All,
+        All = wholeHelp,
     });
 
     // Every option belongs to a subcommand; one typed before it (`skills --global-only push`) is refused with the

@@ -23,8 +23,8 @@ internal interface IMemoryReader
 /// <param name="Path">Only this file, by its path in the memory folder; <c>null</c> for every file.</param>
 /// <param name="Version">That version of <paramref name="Path"/>, which it needs; <c>null</c> for the current one.</param>
 /// <param name="Directory">The folder <c>.</c> stands for; <c>null</c> when the caller has none, and <c>.</c> is then text like any other.</param>
-/// <param name="Id">One file by its id (registry ADR 0009) instead of <paramref name="Project"/> and <paramref name="Path"/>; <c>null</c> to name it by those.</param>
-internal sealed record MemoryReadRequest(string? Registry, string Project, string? Path, int? Version = null, string? Directory = null, Guid? Id = null);
+/// <param name="Id">One file by its id (registry ADR 0009), or the start of it, instead of <paramref name="Project"/> and <paramref name="Path"/>; <c>null</c> to name it by those.</param>
+internal sealed record MemoryReadRequest(string? Registry, string Project, string? Path, int? Version = null, string? Directory = null, MemoryFileId? Id = null);
 
 /// <summary>Whether <see cref="IMemoryReader.ReadAsync"/> found what it was asked for.</summary>
 internal enum MemoryReadOutcome
@@ -132,17 +132,58 @@ internal sealed class MemoryReader : IMemoryReader
 /// <summary>Finds the project a memory command names, as <c>memories show</c>, <c>create</c> and <c>edit</c> take it.</summary>
 internal static class MemoryProjects
 {
-    /// <summary>Where the memory file <paramref name="id"/> names is filed now, or the result to stop with when the registry has no file by it.</summary>
-    /// <remarks>An id absorbed when a stand-in was replaced (registry ADR 0009) finds the file it was taken into.</remarks>
+    /// <summary>Where the memory file <paramref name="named"/> names is filed now, or the result to stop with when the registry has no file by it.</summary>
+    /// <remarks>
+    /// An id absorbed when a stand-in was replaced (registry ADR 0009) finds the file it was taken into. The start of an id
+    /// is looked for in every project's list of files, and must start exactly one id.
+    /// </remarks>
     public static async Task<(RemoteMemoryFileLocation? Located, MemoryReadResult? Stopped)> LocateAsync(
-        IMemoryApi api, Uri registry, string token, Guid id, CancellationToken cancellationToken)
+        IMemoryApi api, Uri registry, string token, MemoryFileId named, CancellationToken cancellationToken)
     {
+        Guid id;
+        if (named.Whole is { } whole)
+        {
+            id = whole;
+        }
+        else
+        {
+            var (found, stopped) = await ByStartAsync(api, registry, token, named, cancellationToken);
+            if (stopped is not null)
+                return (null, stopped);
+            id = found;
+        }
+
         var located = await api.LocateMemoryFileAsync(registry, token, id, cancellationToken);
         if (located.Ok)
             return (located.Value, null);
         return (null, located.MemoryUnknown
             ? MemoryReadResult.NotFound($"No memory file has the id {id}.", registry)
             : MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, located.Error, registry));
+    }
+
+    // The one file whose id starts with the text given, from every project's list.
+    private static async Task<(Guid Id, MemoryReadResult? Stopped)> ByStartAsync(
+        IMemoryApi api, Uri registry, string token, MemoryFileId start, CancellationToken cancellationToken)
+    {
+        var projects = await api.ListMemoryProjectsAsync(registry, token, cancellationToken);
+        if (!projects.Ok)
+            return (default, MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, projects.Error, registry));
+
+        var matches = new List<Guid>();
+        foreach (var project in projects.Value!)
+        {
+            var files = await api.ListMemoryFilesAsync(registry, token, project.ProjectId, cancellationToken);
+            if (!files.Ok)
+                return (default, MemoryReadResult.Fail(SessionSyncFailure.RegistryUnreachable, files.Error, registry));
+            matches.AddRange(files.Value!.Files.Select(f => f.Id).OfType<Guid>().Where(start.Matches));
+        }
+
+        return matches.Distinct().ToList() switch
+        {
+            [var only] => (only, null),
+            [] => (default, MemoryReadResult.NotFound($"No memory file has an id starting {start}.", registry)),
+            var several => (default, MemoryReadResult.NotFound($"{several.Count} memory files have an id starting {start}. Give more of it.", registry)),
+        };
     }
 
     /// <summary>The project <paramref name="project"/> names, or the result to stop with when there is none, or more than one.</summary>

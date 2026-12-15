@@ -27,12 +27,11 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
     public sealed class Settings : MemorySettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("Sync only the skills, agents and projects in this cluster, and apply its configuration after a preview, now and in every later sync and setup (hooks never apply one). Omit to keep to the cluster named last, or to sync everything when none was.")]
+        [Description("Keep to this cluster. See CLUSTERS below.")]
         public string? Name { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Install what another machine added since this machine last synced, and apply the configuration of the cluster this machine keeps to, without asking. " +
-            "Without a terminal the new items are installed and named with their machine, and the configuration is not applied.")]
+        [Description("Install what is new and apply the cluster's settings.")]
         public bool Yes { get; init; }
 
         [CommandOption("--all")]
@@ -40,7 +39,7 @@ internal sealed class SyncCommand : AsyncCommand<SyncCommand.Settings>
         public bool All { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON object at the end instead of the steps and summary: ok, the steps with what each pushed and pulled, decisions, kept and notBackedUp. See docs/reference/json-output.md.")]
+        [Description("Print one JSON object instead of the steps.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>

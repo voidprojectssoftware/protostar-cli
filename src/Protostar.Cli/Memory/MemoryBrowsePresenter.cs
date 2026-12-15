@@ -105,7 +105,7 @@ internal static class MemoryBrowsePresenter
                     Markup.Escape(file.Path) + (file.Erased ? $" [{Theme.Warn}]erased from the registry[/]" : file.DeletedAt is not null ? $" [{Theme.Warn}]deleted from the registry[/]" : ""),
                 };
                 if (ids)
-                    cells.Add(file.Id is { } id ? $"[{Theme.Muted}]{id}[/]" : "");
+                    cells.Add(file.Id is { } id ? $"[{Theme.Muted}]{MemoryFileId.Short(id)}[/]" : "");
                 cells.Add(file.Versions?.ToString(CultureInfo.InvariantCulture) ?? "-");
                 cells.Add(file.WrittenAt is { } written ? written.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : $"[{Theme.Muted}]-[/]");
                 cells.Add(Copies(file.Copies, table));

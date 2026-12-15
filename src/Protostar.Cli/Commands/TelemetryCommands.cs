@@ -16,7 +16,7 @@ internal sealed class TelemetryShowCommand : Command<TelemetryShowCommand.Settin
     public sealed class Settings : CommandSettings
     {
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the report. Header names only, never their values.")]
+        [Description("Print one JSON object instead of the report.")]
         public bool Json { get; init; }
     }
 
@@ -34,7 +34,7 @@ internal sealed class TelemetryEndpointCommand : Command<TelemetryEndpointComman
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "[URL]")]
-        [Description("The OTLP endpoint, an absolute http or https URL such as http://localhost:4318.")]
+        [Description("The OTLP endpoint, such as http://localhost:4318.")]
         public string? Url { get; init; }
 
         [CommandOption("--clear")]
@@ -42,11 +42,11 @@ internal sealed class TelemetryEndpointCommand : Command<TelemetryEndpointComman
         public bool Clear { get; init; }
 
         [CommandOption("--header <NAME=VALUE>")]
-        [Description("A header to send with every export, such as a collector's API key. Repeat it for more. Replaces the headers saved before; the values are never printed.")]
+        [Description("A header to send, such as an API key. Repeatable.")]
         public string[] Headers { get; init; } = [];
 
         [CommandOption("--json")]
-        [Description("Print one JSON object, as `protostar telemetry --json` does, with changed added.")]
+        [Description("Print one JSON object instead of text.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
@@ -85,7 +85,7 @@ internal sealed class TelemetryTestCommand : AsyncCommand<TelemetryTestCommand.S
     public sealed class Settings : CommandSettings
     {
         [CommandOption("--json")]
-        [Description("Print one JSON object: accepted, outcome, endpoint, elapsedMs and deadlineMs.")]
+        [Description("Print one JSON object instead of text.")]
         public bool Json { get; init; }
     }
 

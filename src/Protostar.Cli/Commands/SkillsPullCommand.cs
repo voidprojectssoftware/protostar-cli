@@ -26,7 +26,7 @@ internal sealed class SkillsPullCommand : AsyncCommand<SkillsPullCommand.Setting
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("Registry skill name(s) to pull. Omit to pull every skill in the registry.")]
+        [Description("Skills to pull. Omit to pull every skill.")]
         public string[] Names { get; init; } = [];
 
         [CommandOption("-H|--harness <ID>")]
@@ -34,11 +34,11 @@ internal sealed class SkillsPullCommand : AsyncCommand<SkillsPullCommand.Setting
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("The folder whose project skills to install. Defaults to the current directory.")]
+        [Description("The folder whose project skills to install.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
@@ -46,15 +46,15 @@ internal sealed class SkillsPullCommand : AsyncCommand<SkillsPullCommand.Setting
         public bool GlobalOnly { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         [CommandOption("--force")]
-        [Description("Overwrite skills that have local changes, including ones changed here and in the registry (keep theirs).")]
+        [Description("Overwrite local changes with the registry's.")]
         public bool Force { get; init; }
 
         [CommandOption("--version <N>")]
-        [Description("Install version N of the one named skill instead of its current version, to recover earlier work. Local changes are still kept unless --force.")]
+        [Description("Install version N of the named skill.")]
         public int? Version { get; init; }
     }
 

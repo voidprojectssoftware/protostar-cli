@@ -12,19 +12,19 @@ namespace Protostar.Cli.Commands;
 internal class SkillChangeSettings : CommandSettings
 {
     [CommandOption("--project <DIR>")]
-    [Description("The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. When both exist, a current registry refuses and names them (pick one with --id or --personal-only); an older one takes the project skill.")]
+    [Description("The folder whose project skill is meant.")]
     public string? Project { get; init; }
 
     [CommandOption("--personal-only|--global-only")]
-    [Description("Only the personal skill of that name, even when this folder's project has one.")]
+    [Description("Only the personal skill, even if the project has one.")]
     public bool GlobalOnly { get; init; }
 
     [CommandOption("--registry <URL>")]
-    [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+    [Description("The registry's URL, instead of the one setup saved.")]
     public string? Registry { get; init; }
 
     [CommandOption("--id <ID>")]
-    [Description("The skill's id, as `protostar skills list --json` prints it, instead of its name. It names the skill wherever it is filed, and stays the same through a rename.")]
+    [Description("The skill's id, instead of its name.")]
     public string? Id { get; init; }
 
     public SkillTargetRequest Target(string name, string needs) =>
@@ -53,20 +53,20 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
         public string Name { get; init; } = "";
 
         [CommandOption("-y|--yes")]
-        [Description("Delete without asking. Needed when input is not a terminal.")]
+        [Description("Delete without asking.")]
         public bool Yes { get; init; }
 
         [CommandOption("--local")]
-        [Description("Also remove this machine's copies, without asking. A copy with changes never pushed is kept.")]
+        [Description("Also remove this machine's copies, without asking.")]
         public bool Local { get; init; }
 
         [CommandOption("--keep-local")]
-        [Description("Keep this machine's copies, without asking. Without --local or this, a terminal is asked and a script keeps them.")]
+        [Description("Keep this machine's copies, without asking.")]
         public bool KeepLocal { get; init; }
 
 
         [CommandOption("--json")]
-        [Description("Print the delete as JSON, for agents and scripts. Needs --yes, as nothing is asked; with --local the copies removed are listed.")]
+        [Description("Print JSON instead of text. Needs --yes.")]
         public bool Json { get; init; }
 
         /// <summary>What to do with this machine's copies: remove (true), keep (false), or ask (<c>null</c>).</summary>
@@ -121,7 +121,7 @@ internal sealed class SkillsRenameCommand : AsyncCommand<SkillsRenameCommand.Set
     public sealed class Settings : SkillChangeSettings
     {
         [CommandArgument(0, "[OLD]")]
-        [Description("The registry skill's exact current name; with --id, the name it takes.")]
+        [Description("The skill's current name; with --id, its new name.")]
         public string OldName { get; init; } = "";
 
         [CommandArgument(1, "[NEW]")]
@@ -168,7 +168,7 @@ internal sealed class SkillsDismissCommand : AsyncCommand<SkillsDismissCommand.S
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "<NAME>")]
-        [Description("The local copy's skill name, as `protostar skills list` lists it under \"gone from the registry\".")]
+        [Description("The skill's name, as `protostar skills list` shows it.")]
         public string[] Names { get; init; } = [];
 
         [CommandOption("-H|--harness <ID>")]
@@ -176,11 +176,11 @@ internal sealed class SkillsDismissCommand : AsyncCommand<SkillsDismissCommand.S
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("The folder whose project skills count too. Defaults to the current directory.")]
+        [Description("The folder whose project skills count too.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
@@ -188,7 +188,7 @@ internal sealed class SkillsDismissCommand : AsyncCommand<SkillsDismissCommand.S
         public bool GlobalOnly { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
     }
 

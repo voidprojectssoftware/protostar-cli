@@ -116,7 +116,7 @@ public sealed partial class CommandReferenceTests
     }
 
     /// <summary>Runs <c>protostar cli explain</c> from the build beside this test and reads its tree.</summary>
-    private static CommandNode Explain(bool hidden)
+    internal static CommandNode Explain(bool hidden)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host ? host : "dotnet")
         {
@@ -146,7 +146,7 @@ public sealed partial class CommandReferenceTests
     private static partial Regex Reference();
 
     /// <summary>A command or branch of the tree <c>cli explain</c> draws, with its subcommands and aliases by name.</summary>
-    private sealed partial class CommandNode
+    internal sealed partial class CommandNode
     {
         public Dictionary<string, CommandNode> Children { get; } = [];
 

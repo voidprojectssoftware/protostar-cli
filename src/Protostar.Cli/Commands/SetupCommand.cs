@@ -27,54 +27,47 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
     public sealed class Settings : CommandSettings
     {
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Go ahead without asking, after printing the plan. Without it, setup asks once on a terminal; with no terminal to ask on, " +
-            "or with --json, CI, --no-input or PROTOSTAR_TOKEN, it signs in, prints the plan and writes nothing else. " +
-            "It also backs up this machine's sessions and writes the settings its cluster shares; another machine's settings come only with --settings-from.")]
+        [Description("Go ahead without asking. See GOING AHEAD below.")]
         public bool Yes { get; init; }
 
         [CommandOption("--no-browser")]
-        [Description("Print the sign-in URL instead of opening a browser automatically.")]
+        [Description("Print the sign-in URL instead of opening a browser.")]
         public bool NoBrowser { get; init; }
 
         [CommandOption("--provider <NAME>")]
-        [Description("Skip the registry's sign-in chooser and go straight to this provider (e.g. github).")]
+        [Description("Sign in with this provider, such as github.")]
         public string? Provider { get; init; }
 
         [CommandOption("--token <TOKEN>")]
-        [Description("Sign this machine in with an access token instead of a browser (`protostar auth token create` makes one). " +
-            "A value given here is kept in your shell history and shown to other users by ps; --token-stdin is not.")]
+        [Description("Sign in with an access token instead of a browser.")]
         public string? Token { get; init; }
 
         [CommandOption("--token-stdin")]
-        [Description("Like --token, with the access token read from standard input, such as a pipe or a file. On a terminal, it asks for it and hides what is typed.")]
+        [Description("Read the access token from standard input.")]
         public bool TokenStdin { get; init; }
 
         [CommandOption("--projects <DIR>")]
-        [Description("Also look for checkouts of your registry's projects in this folder, and two levels below it, and bring each one its project's skills, agents and memory. " +
-            "Setup always looks in the folder it runs in the same way. Give it more than once for several folders.")]
+        [Description("Also look for checkouts in this folder. Repeatable.")]
         public string[] Projects { get; init; } = [];
 
         [CommandOption("--settings-from <MACHINE>")]
-        [Description("Also apply this machine's Claude Code settings from another of your machines, by its name or id, as `protostar configs pull --machine NAME` does. " +
-            "Setup shows what would change in its plan first, and writes it on a yes, or with --yes.")]
+        [Description("Also bring this other machine's settings.")]
         public string? SettingsFrom { get; init; }
 
         [CommandOption("--machine-name <NAME>")]
-        [Description("Name this machine in the registry, as history, sessions, search and every table show it. " +
-            "Defaults to the host name; with an access token in PROTOSTAR_TOKEN, the token's name. `protostar machines rename` changes it later.")]
+        [Description("This machine's name in the registry.")]
         public string? MachineName { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON object at the end instead of the steps: ok, one record per step, decisions, kept and new. " +
-            "Nothing is asked; --yes decides. For agents and scripts; see docs/reference/json-output.md.")]
+        [Description("Print one JSON object instead of the steps. Asks nothing.")]
         public bool Json { get; init; }
 
         [CommandOption("--verbose")]

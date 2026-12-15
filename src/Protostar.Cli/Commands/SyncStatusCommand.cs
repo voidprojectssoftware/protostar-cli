@@ -18,19 +18,19 @@ internal sealed class SyncStatusCommand : AsyncCommand<SyncStatusCommand.Setting
     public sealed class Settings : CommandSettings
     {
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--offline")]
-        [Description("Do not ask the registry anything, such as whether the sign-in is still good or what it has that this machine does not; answer from this machine alone.")]
+        [Description("Answer from this machine alone; ask the registry nothing.")]
         public bool Offline { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the report, for agents and scripts.")]
+        [Description("Print one JSON object instead of the report.")]
         public bool Json { get; init; }
     }
 

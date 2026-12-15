@@ -16,7 +16,7 @@ namespace Protostar.Cli.Commands;
 internal class SessionsSettings : CommandSettings
 {
     [CommandOption("--registry <URL>")]
-    [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+    [Description("The registry's URL, instead of the one setup saved.")]
     public string? Registry { get; init; }
 }
 
@@ -28,7 +28,7 @@ internal class LocalSessionsSettings : SessionsSettings
     public string? Harness { get; init; }
 
     [CommandOption("--harness-home <DIR>")]
-    [Description("Override the harness config root (testing or a non-default location).")]
+    [Description("Claude Code's config folder, instead of ~/.claude.")]
     public string? HarnessHome { get; init; }
 }
 
@@ -72,11 +72,11 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
         public bool SessionEnded { get; init; }
 
         [CommandOption("--verify")]
-        [Description("Ask the registry what it holds of every backed-up transcript, in batches, and back up again what it lost.")]
+        [Description("Back up again what the registry lost.")]
         public bool Verify { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per transcript, instead of progress and a table, for agents and scripts.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
 
         // Hooks run on every turn; a verify costs requests even when nothing changed, so it is never part of one. A
@@ -142,15 +142,15 @@ internal sealed class SessionsStatusCommand : AsyncCommand<SessionsStatusCommand
     public sealed class Settings : LocalSessionsSettings
     {
         [CommandOption("-a|--all")]
-        [Description("List every transcript, backed up ones too, not only the pending ones.")]
+        [Description("List every transcript, not only the pending ones.")]
         public bool All { get; init; }
 
         [CommandOption("--verify")]
-        [Description("Also ask the registry what it holds, to confirm the backups are really there (before wiping a machine). Changes nothing.")]
+        [Description("Also check the registry really holds the backups.")]
         public bool Verify { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per transcript, instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
     }
 
@@ -178,7 +178,7 @@ internal sealed class SessionsListCommand : AsyncCommand<SessionsListCommand.Set
     public sealed class Settings : LocalSessionsSettings
     {
         [CommandOption("-p|--project <ID|NAME>")]
-        [Description("Only sessions in this project: its name or id, or text in its name.")]
+        [Description("Only this project's sessions, by name or id.")]
         public string? Project { get; init; }
 
         [CommandOption("--machine <ID>")]
@@ -194,7 +194,7 @@ internal sealed class SessionsListCommand : AsyncCommand<SessionsListCommand.Set
         public int Limit { get; init; } = 25;
 
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per session, instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
     }
 
@@ -221,7 +221,7 @@ internal sealed class SessionsDeleteCommand : AsyncCommand<SessionsDeleteCommand
     public sealed class Settings : SessionsSettings
     {
         [CommandArgument(0, "<ID>")]
-        [Description("The session's id or its key, as `protostar sessions list` shows them, or enough of the key's start to name one session. A whole id that is the registry's id for a session wins over a key that is the same. With --yes, a whole id or key.")]
+        [Description("The session's id or key, or the start of its key.")]
         public string Id { get; init; } = "";
 
         [CommandOption("-H|--harness <ID>")]
@@ -229,15 +229,15 @@ internal sealed class SessionsDeleteCommand : AsyncCommand<SessionsDeleteCommand
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root where this machine's transcript is looked for (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Delete without asking. Needed when input is not a terminal, and only accepted with the session's whole id.")]
+        [Description("Delete without asking. Needs the whole id or key.")]
         public bool Yes { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print the session deleted as JSON, its `sessions list --json` record, for agents and scripts. Needs --yes, as nothing is asked.")]
+        [Description("Print JSON instead of text. Needs --yes.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
@@ -283,11 +283,11 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
     public sealed class Settings : SessionsSettings
     {
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root whose skills count as installed here (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandArgument(0, "<ID>")]
-        [Description("The session's id or its key, as `protostar sessions list` shows them, or enough of the key's start to name one session. A whole id that is the registry's id for a session wins over a key that is the same. A subagent's id or whole key works too.")]
+        [Description("The session's id or key, or the start of its key.")]
         public string Id { get; init; } = "";
 
         [CommandOption("-H|--harness <ID>")]
@@ -295,11 +295,11 @@ internal sealed class SessionsShowCommand : AsyncCommand<SessionsShowCommand.Set
         public string? Harness { get; init; }
 
         [CommandOption("--full")]
-        [Description("Also show each tool call in full: its input and result (an edit or write as the lines it took out and put in), and each subagent's conversation where it ran.")]
+        [Description("Show tool calls and subagents in full.")]
         public bool Full { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print JSON Lines, one record per line for each message, instead of the conversation, for agents and scripts.")]
+        [Description("Print JSON Lines, one per message, instead.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>

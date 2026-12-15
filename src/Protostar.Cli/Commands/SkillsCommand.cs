@@ -29,11 +29,11 @@ internal sealed class SkillsCommand : Command<SkillsCommand.Settings>
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("Where to start looking for project-scoped skills. Defaults to the current directory.")]
+        [Description("The folder whose project skills count too.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]

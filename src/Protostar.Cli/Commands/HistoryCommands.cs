@@ -22,11 +22,11 @@ internal sealed class SkillsHistoryCommand : AsyncCommand<SkillsHistoryCommand.S
     public sealed class Settings : SkillChangeSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("The skill's exact name. A skill deleted from the registry is listed too, with what the registry kept of it. Not given with --id.")]
+        [Description("The skill's exact name. Not given with --id.")]
         public string Name { get; init; } = "";
 
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the table, for agents and scripts.")]
+        [Description("Print one JSON object instead of a table.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() => ValidateNamed(Name);
@@ -55,7 +55,7 @@ internal sealed class SkillsDiffCommand : AsyncCommand<SkillsDiffCommand.Setting
     public sealed class Settings : SkillChangeSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("The skill's exact name. Not given with --id: then the versions come first, `protostar skills diff --id ID 1 3`.")]
+        [Description("The skill's exact name. Not given with --id.")]
         public string Name { get; init; } = "";
 
         [CommandArgument(1, "[V1]")]
@@ -67,15 +67,15 @@ internal sealed class SkillsDiffCommand : AsyncCommand<SkillsDiffCommand.Setting
         public int? To { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the diff, for agents and scripts.")]
+        [Description("Print one JSON object instead of the diff.")]
         public bool Json { get; init; }
 
         [CommandOption("--local")]
-        [Description("Compare this machine's copy with the registry's current version, instead of two versions. Sends nothing.")]
+        [Description("Compare this machine's copy with the current version.")]
         public bool Local { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root where --local looks for this machine's copy (testing or a non-default location).")]
+        [Description("Claude Code's config folder, for --local.")]
         public string? HarnessHome { get; init; }
 
         public override ValidationResult Validate() =>
@@ -111,11 +111,11 @@ internal sealed class AgentsHistoryCommand : AsyncCommand<AgentsHistoryCommand.S
     public sealed class Settings : AgentChangeSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("The agent's exact name. An agent deleted from the registry is listed too, with what the registry kept of it. Not given with --id.")]
+        [Description("The agent's exact name. Not given with --id.")]
         public string Name { get; init; } = "";
 
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the table, for agents and scripts.")]
+        [Description("Print one JSON object instead of a table.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() => ValidateNamed(Name);
@@ -144,7 +144,7 @@ internal sealed class AgentsDiffCommand : AsyncCommand<AgentsDiffCommand.Setting
     public sealed class Settings : AgentChangeSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("The agent's exact name. Not given with --id: then the versions come first, `protostar agents diff --id ID 1 3`.")]
+        [Description("The agent's exact name. Not given with --id.")]
         public string Name { get; init; } = "";
 
         [CommandArgument(1, "[V1]")]
@@ -156,15 +156,15 @@ internal sealed class AgentsDiffCommand : AsyncCommand<AgentsDiffCommand.Setting
         public int? To { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the diff, for agents and scripts.")]
+        [Description("Print one JSON object instead of the diff.")]
         public bool Json { get; init; }
 
         [CommandOption("--local")]
-        [Description("Compare this machine's copy with the registry's current version, instead of two versions. Sends nothing.")]
+        [Description("Compare this machine's copy with the current version.")]
         public bool Local { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root where --local looks for this machine's copy (testing or a non-default location).")]
+        [Description("Claude Code's config folder, for --local.")]
         public string? HarnessHome { get; init; }
 
         public override ValidationResult Validate() =>

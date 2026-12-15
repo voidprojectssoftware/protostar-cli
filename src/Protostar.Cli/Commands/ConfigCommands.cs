@@ -14,7 +14,7 @@ namespace Protostar.Cli.Commands;
 internal class ConfigSettings : CommandSettings
 {
     [CommandOption("--registry <URL>")]
-    [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+    [Description("The registry's URL, instead of the one setup saved.")]
     public string? Registry { get; init; }
 }
 
@@ -23,15 +23,15 @@ internal class ConfigSettings : CommandSettings
 internal class ConfigTargetSettings : ConfigSettings
 {
     [CommandArgument(0, "[NAME]")]
-    [Description("A named configuration, as `protostar configs list` shows them.")]
+    [Description("A named configuration.")]
     public string? Name { get; init; }
 
     [CommandOption("--machine <MACHINE>")]
-    [Description("A machine's snapshot instead, by the machine's name or id, as `protostar configs list` shows them.")]
+    [Description("A machine's snapshot instead, by name or id.")]
     public string? Machine { get; init; }
 
     [CommandOption("--id <ID>")]
-    [Description("A machine's snapshot instead, by the snapshot's own id, as `protostar configs list --json` gives it.")]
+    [Description("A machine's snapshot instead, by the snapshot's id.")]
     public string? Id { get; init; }
 
     /// <summary>What names a machine's snapshot: <c>--id</c>, or the machine's name or id.</summary>
@@ -72,7 +72,7 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
     public sealed class Settings : ConfigSettings
     {
         [CommandOption("--harness-home <DIR>")]
-        [Description("Read Claude Code's setup from this folder instead of ~/.claude.")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--from-hook", IsHidden = true)]
@@ -113,7 +113,7 @@ internal sealed class ConfigListCommand : AsyncCommand<ConfigListCommand.Setting
     public sealed class Settings : ConfigSettings
     {
         [CommandOption("--json")]
-        [Description("Print a JSON object with one record per snapshot and per configuration instead of tables.")]
+        [Description("Print one JSON object instead of tables.")]
         public bool Json { get; init; }
     }
 
@@ -139,7 +139,7 @@ internal sealed class ConfigShowCommand : AsyncCommand<ConfigShowCommand.Setting
         public int? Version { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print it as JSON: the configuration or machine, the version and the document with every entry.")]
+        [Description("Print JSON instead of text.")]
         public bool Json { get; init; }
     }
 
@@ -163,15 +163,15 @@ internal sealed class ConfigDiffCommand : AsyncCommand<ConfigDiffCommand.Setting
     public sealed class Settings : ConfigSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("A named configuration, as `protostar configs list` shows them. Sides are compared in the order given, names and --machine alike.")]
+        [Description("Named configurations to compare.")]
         public string[] Names { get; init; } = [];
 
         [CommandOption("--machine <MACHINE>")]
-        [Description("A machine, by name or id, as `protostar configs list` shows them. Give two sides to compare them; one to compare it with this machine as it is now.")]
+        [Description("A machine to compare, by name or id.")]
         public string[] Machines { get; init; } = [];
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Read this machine's Claude Code setup from this folder instead of ~/.claude, when it is a side.")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--json")]
@@ -224,15 +224,15 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
     public sealed class Settings : ConfigTargetSettings
     {
         [CommandOption("--harness-home <DIR>")]
-        [Description("Apply to the Claude Code setup in this folder instead of ~/.claude.")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Write without asking, entries tied to another machine included. Needed when input is not a terminal.")]
+        [Description("Write without asking.")]
         public bool Yes { get; init; }
 
         [CommandOption("--force")]
-        [Description("In a conflict, an entry changed both here and in the source since the last pull, write the source's side.")]
+        [Description("In a conflict, take the source's side.")]
         public bool Force { get; init; }
 
         [CommandOption("--verbose")]
@@ -278,11 +278,11 @@ internal sealed class ConfigCreateCommand : AsyncCommand<ConfigCreateCommand.Set
         public string Name { get; init; } = "";
 
         [CommandOption("--from-machine <MACHINE>")]
-        [Description("Copy this machine's current snapshot, by the machine's name or id. Later changes on that machine do not change the copy.")]
+        [Description("Copy a machine's snapshot, by its name or id.")]
         public string? FromMachine { get; init; }
 
         [CommandOption("--from <FILE>")]
-        [Description($"Take the document from FILE, or from standard input with `{Draft.FromStandardInput}`: JSON as `configs show --json` prints a document. Env and header values are refused; write each as {{\"heldBack\": true}}.")]
+        [Description("Take the document from FILE, or --from=- for standard input.")]
         public string? From { get; init; }
 
         public override ValidationResult Validate() => (FromMachine is null) == (From is null)
@@ -323,7 +323,7 @@ internal sealed class ConfigEditCommand : AsyncCommand<ConfigEditCommand.Setting
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
-        [Description($"Take the new document from FILE, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor. It is based on the current version.")]
+        [Description("Take the document from FILE, or --from=- for standard input.")]
         public string? From { get; init; }
     }
 
@@ -393,11 +393,11 @@ internal sealed class ConfigDeleteCommand : AsyncCommand<ConfigDeleteCommand.Set
     public sealed class Settings : ConfigTargetSettings
     {
         [CommandOption("-y|--yes")]
-        [Description("Delete without asking. Needed when input is not a terminal.")]
+        [Description("Delete without asking.")]
         public bool Yes { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print what was deleted as JSON, the record `configs list --json` prints for it with its type, for agents and scripts. Needs --yes, as nothing is asked.")]
+        [Description("Print JSON instead of text. Needs --yes.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
@@ -437,11 +437,11 @@ internal sealed class ConfigSecretsCommand : Command<ConfigSecretsCommand.Settin
     public sealed class Settings : CommandSettings
     {
         [CommandOption("--harness-home <DIR>")]
-        [Description("Fill in the Claude Code setup in this folder instead of ~/.claude.")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print the missing values' names and places as JSON, and ask nothing. Never prints a value.")]
+        [Description("Print what is missing as JSON; ask nothing.")]
         public bool Json { get; init; }
     }
 

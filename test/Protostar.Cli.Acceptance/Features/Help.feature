@@ -11,7 +11,7 @@ Feature: Help lists available commands
 
   Scenario: Descriptions in help keep their full stops
     When I run protostar with "--help"
-    Then the output contains "Remove an installed protostar binary."
+    Then the output contains "Remove an installed protostar."
 
   Scenario: agents --help lists list and hides the old name remote, as skills --help does
     When I run protostar with "agents --help"

@@ -31,7 +31,7 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("Agent name(s) to back up, as the 'name' in their front matter. Omit to back up every agent found.")]
+        [Description("Agents to back up. Omit to back up every agent.")]
         public string[] Names { get; init; } = [];
 
         [CommandOption("-H|--harness <ID>")]
@@ -39,11 +39,11 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("Where to start looking for project agents. Defaults to the current directory.")]
+        [Description("The folder whose project agents count too.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only")]
@@ -51,19 +51,19 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
         public bool PersonalOnly { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         [CommandOption("--force")]
-        [Description("Upload even if unchanged since the last backup, replace the registry's version when it changed elsewhere since this copy was synced (keep mine), and restore an agent deleted or renamed in the registry.")]
+        [Description("Push even if unchanged, over the registry's version.")]
         public bool Force { get; init; }
 
         [CommandOption("--as <NEW-NAME>")]
-        [Description("Push the one named agent as a new registry agent with this name, and move the file here to NEW-NAME.md to match (keep both).")]
+        [Description("Push the named agent as a new agent (keep both).")]
         public string? As { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per agent file and what the push did with it, instead of the table. See docs/reference/json-output.md.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
 
         [CommandOption("--from-hook", IsHidden = true)]
@@ -128,7 +128,7 @@ internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Setting
         public string[] Names { get; init; } = [];
 
         [CommandOption("--version <N>")]
-        [Description("Compare the one named agent with its version N instead of its current version: what `agents pull NAME --version N` would do.")]
+        [Description("Compare the named agent with its version N.")]
         public int? Version { get; init; }
 
         [CommandOption("-H|--harness <ID>")]
@@ -136,11 +136,11 @@ internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Setting
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("The folder whose project agents to list. Defaults to the current directory.")]
+        [Description("The folder whose project agents to list.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only")]
@@ -148,19 +148,19 @@ internal sealed class AgentsListCommand : AsyncCommand<AgentsListCommand.Setting
         public bool PersonalOnly { get; init; }
 
         [CommandOption("--local")]
-        [Description("Only the agents on this machine, without contacting the registry.")]
+        [Description("Only this machine's agents; the registry is not asked.")]
         public bool Local { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per agent, instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
 
         [CommandOption("--ids")]
-        [Description("Show each agent's registry id under its name. `--json` always has them.")]
+        [Description("Show each agent's registry id.")]
         public bool Ids { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         public override ValidationResult Validate() =>
@@ -202,7 +202,7 @@ internal sealed class AgentsPullCommand : AsyncCommand<AgentsPullCommand.Setting
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("Registry agent name(s) to pull. Omit to pull every agent in the registry.")]
+        [Description("Agents to pull. Omit to pull every agent.")]
         public string[] Names { get; init; } = [];
 
         [CommandOption("-H|--harness <ID>")]
@@ -210,11 +210,11 @@ internal sealed class AgentsPullCommand : AsyncCommand<AgentsPullCommand.Setting
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("The folder whose project agents to install. Defaults to the current directory.")]
+        [Description("The folder whose project agents to install.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only")]
@@ -222,15 +222,15 @@ internal sealed class AgentsPullCommand : AsyncCommand<AgentsPullCommand.Setting
         public bool PersonalOnly { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         [CommandOption("--force")]
-        [Description("Overwrite agents that have local changes, including ones changed here and in the registry (keep theirs).")]
+        [Description("Overwrite local changes with the registry's.")]
         public bool Force { get; init; }
 
         [CommandOption("--version <N>")]
-        [Description("Install version N of the one named agent instead of its current version, to recover earlier work. Local changes are still kept unless --force.")]
+        [Description("Install version N of the named agent.")]
         public int? Version { get; init; }
     }
 

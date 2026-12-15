@@ -72,8 +72,15 @@ Feature: The scripting contract
     And standard output is empty
     And the output contains "Unknown option --hookx"
 
-  Scenario: root help lists the environment variables protostar reads
+  # Council wave 6: the root help is short, and its last line names the whole one, so Dev still finds these.
+  Scenario: root help names the help that has the environment variables and exit codes
     When I run protostar with "--help"
+    Then the exit code is 0
+    And the output does not contain "ENVIRONMENT:"
+    And the output contains "protostar --help --all adds environment variables and exit codes."
+
+  Scenario: root help lists the environment variables protostar reads
+    When I run protostar with "--help --all"
     Then the exit code is 0
     And the output contains "ENVIRONMENT:"
     And the output contains "PROTOSTAR_TOKEN"
@@ -85,7 +92,7 @@ Feature: The scripting contract
 
   # cli#337: a script's author looks for the exit codes in the root help first.
   Scenario: root help ends with the exit codes
-    When I run protostar with "--help"
+    When I run protostar with "--help --all"
     Then the exit code is 0
     And the output contains "EXIT CODES:"
     And the output matches "(?m)^\s+2\s+The command line was refused\."

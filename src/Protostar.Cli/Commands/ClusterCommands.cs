@@ -11,7 +11,7 @@ namespace Protostar.Cli.Commands;
 internal class ClusterSettings : CommandSettings
 {
     [CommandOption("--registry <URL>")]
-    [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+    [Description("The registry's URL, instead of the one setup saved.")]
     public string? Registry { get; init; }
 }
 
@@ -34,7 +34,7 @@ internal sealed class ClusterListCommand : AsyncCommand<ClusterListCommand.Setti
     public sealed class Settings : ClusterSettings
     {
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per cluster with its members, instead of a table.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
     }
 
@@ -53,7 +53,7 @@ internal sealed class ClusterShowCommand : AsyncCommand<ClusterShowCommand.Setti
     public sealed class Settings : NamedClusterSettings
     {
         [CommandOption("--json")]
-        [Description("Print a JSON object, with each member's id and name, instead of a table.")]
+        [Description("Print one JSON object instead of a table.")]
         public bool Json { get; init; }
     }
 
@@ -72,7 +72,7 @@ internal sealed class ClusterCreateCommand : AsyncCommand<ClusterCreateCommand.S
     public sealed class Settings : ClusterSettings
     {
         [CommandArgument(0, "<NAME>")]
-        [Description("What to call it: up to 64 letters, digits, '.', '_' and '-', starting with a letter or digit. Not 'all'.")]
+        [Description("Its name: letters, digits, '.', '_' and '-'.")]
         public string Name { get; init; } = "";
     }
 
@@ -114,11 +114,11 @@ internal sealed class ClusterDeleteCommand : AsyncCommand<ClusterDeleteCommand.S
     public sealed class Settings : NamedClusterSettings
     {
         [CommandOption("-y|--yes")]
-        [Description("Delete without asking. Needed when input is not a terminal.")]
+        [Description("Delete without asking.")]
         public bool Yes { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print the cluster deleted as JSON, the record `clusters show --json` prints, for agents and scripts. Needs --yes, as nothing is asked.")]
+        [Description("Print JSON instead of text. Needs --yes.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
@@ -138,7 +138,7 @@ internal sealed class ClusterDeleteCommand : AsyncCommand<ClusterDeleteCommand.S
 internal sealed class ClusterMembersSettings : NamedClusterSettings
 {
     [CommandArgument(1, "<ITEM>")]
-    [Description("A personal skill, a personal agent or a project, by name. Put its kind in front when more than one has the name: skill:NAME, agent:NAME or project:NAME. project:. is this folder's project, and a project's id works as its name.")]
+    [Description("Skills, agents or projects, by name or kind:NAME.")]
     public string[] Items { get; init; } = [];
 
     public override ValidationResult Validate() =>
