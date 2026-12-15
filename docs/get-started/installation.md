@@ -94,8 +94,8 @@ protostar v0.1.0
 Back up and sync your Claude Code skills, agents,
 memory, sessions and settings across machines.
 
-Start here: `protostar setup`
-It signs you in and sets this machine up.
+Start here: `protostar setup --registry URL`
+It signs you in there and sets this machine up.
 ```
 
 On a terminal both come with the Void Projects mark, drawn differently every time; a script that
