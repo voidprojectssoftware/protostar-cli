@@ -629,7 +629,8 @@ lists is pushed; otherwise only the named ones. You must be
 Each skill is uploaded on its own, so one refused skill does not stop the rest. For
 each skill you see one of:
 
-- **new version vN**: the registry stored a new version.
+- **new (v1)**: the registry did not have this skill, and stored it as its first version.
+- **updated to vN**: the registry had this skill, and stored your edit as version N.
 - **unchanged (vN)**: the registry already had exactly this content.
 - **refused**: the registry would not store it (for example, it is over the size
   limit or its SKILL.md is missing), with the reason.

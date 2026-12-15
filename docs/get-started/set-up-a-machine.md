@@ -125,7 +125,7 @@ https://localhost:7443/connect/authorize?...
 ✓ Sign-in: done. Signed in to https://localhost:7443 as alice.
 ✓ Hooks: done. Claude Code: wrote capture hooks (~/.claude/settings.json)
 ✓ Skills: done. Pushed: 1 backed up. Pulled: 2 installed.
-  brew: new version v1
+  brew: new (v1)
   greet-user: installed v1
   tidy-imports: installed v1
 ✓ Agents: done. Pulled: 2 installed. 1 left for other projects' checkouts.
