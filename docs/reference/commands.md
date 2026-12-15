@@ -1569,6 +1569,10 @@ every client (it needs the `config-diff` capability). A read-only access token m
   `/home/bob/.claude/x` are equal.
 - A held-back value compares by name only: present on both is equal, whatever the values are; present on one side is a
   difference.
+- A changed setting shows only its parts that differ, each on a line: `-` for the left side's value, `+` for the right's,
+  then which side has it ("only on laptop" when the other lacks it). An object is read key by key (`permissions.allow`
+  is `allow` under `settings/permissions`), a list of plain values as a set, so one rule added is that one rule, and
+  any other list by position (`[0].command`). Piped, the same words without colour.
 - A changed file shows a line diff when both sides are UTF-8 text of at most 64 KiB; otherwise its size and hash.
 - A value tied to its machine is marked: a path outside the home folder, a Windows drive path, a shell script when the
   other machine runs Windows, a PowerShell script when it does not.
@@ -1578,7 +1582,11 @@ $ protostar configs diff --machine laptop --machine desktop
 Comparing laptop (linux, version 1) with desktop (windows, version 1).
 
 Only on laptop:
-  mcp/db  {"args":["--data","~/data"],"type":"stdio","command":"/opt/db/bin/db-mcp"}
+  mcp/db
+    args     --data
+             ~/data
+    type     stdio
+    command  /opt/db/bin/db-mcp
     machine-specific on laptop: a path outside the home folder: /opt/db/bin/db-mcp
   settings/env/GITHUB_TOKEN  held back
 
@@ -1592,10 +1600,13 @@ Different:
     -Use tabs.
     +Use spaces.
   settings/model
-    laptop   "opus"
-    desktop  "sonnet"
+    - opus    on laptop
+    + sonnet  on desktop
+  settings/permissions
+    - allow  Read(~/notes/**)  only on laptop
+    + allow  Bash(npm test)    only on desktop
 
-✓ 2 only on laptop, 2 different, 4 the same. 1 tied to its machine.
+✓ 2 only on laptop, 3 different, 4 the same. 1 tied to its machine.
 ```
 
 | Option | |

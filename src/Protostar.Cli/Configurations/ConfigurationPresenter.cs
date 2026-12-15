@@ -221,71 +221,15 @@ internal static partial class ConfigurationPresenter
             return 0;
         }
 
-        var left = SideName(diff.Left);
-        var right = SideName(diff.Right);
-        AnsiConsole.MarkupLine($"Comparing {SideTitle(diff.Left)} with {SideTitle(diff.Right)}.");
-
-        foreach (var (change, heading) in new[] { ("only-left", $"Only on {left}:"), ("only-right", $"Only on {right}:"), ("changed", "Different:") })
+        foreach (var line in DiffLines(diff))
         {
-            var entries = diff.Entries.Where(e => e.Change == change).ToList();
-            if (entries.Count == 0)
-                continue;
-
-            AnsiConsole.WriteLine();
-            AnsiConsole.MarkupLine(Markup.Escape(heading));
-            foreach (var entry in entries)
-            {
-                if (change == "changed")
-                {
-                    Theme.Line($"  {Markup.Escape(entry.Key)}");
-                    if (entry.TextDiff is { Length: > 0 } text)
-                    {
-                        foreach (var line in text.TrimEnd('\n').Split('\n'))
-                            Theme.Line($"    {DiffLine(line)}");
-                    }
-                    else
-                    {
-                        var width = Math.Max(left.Length, right.Length);
-                        Theme.Line($"    [{Theme.Muted}]{Markup.Escape(left.PadRight(width))}[/]  {Value(entry.Left!)}");
-                        Theme.Line($"    [{Theme.Muted}]{Markup.Escape(right.PadRight(width))}[/]  {Value(entry.Right!)}");
-                    }
-                }
-                else
-                {
-                    Theme.Line($"  {Markup.Escape(entry.Key)}  {Value((entry.Left ?? entry.Right)!)}");
-                }
-
-                foreach (var mark in entry.MachineSpecific)
-                    Theme.Line($"    [{Theme.Warn}]machine-specific on {Markup.Escape(mark.Side == "left" ? left : right)}: {Markup.Escape(mark.Reason)}[/]");
-            }
+            if (line.Length == 0)
+                AnsiConsole.WriteLine();
+            else
+                Theme.Line(line);
         }
 
-        var counts = new[]
-        {
-            (diff.Entries.Count(e => e.Change == "only-left"), $"only on {left}"),
-            (diff.Entries.Count(e => e.Change == "only-right"), $"only on {right}"),
-            (diff.Entries.Count(e => e.Change == "changed"), "different"),
-            (diff.Equal, "the same"),
-        }.Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}");
-        var marked = diff.Entries.Count(e => e.MachineSpecific.Count > 0);
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine(diff.Entries.Count == 0
-            ? $"{Theme.Done}No differences: {diff.Equal} {(diff.Equal == 1 ? "entry is" : "entries are")} the same."
-            : $"{Theme.Done}{Markup.Escape(string.Join(", ", counts))}." + (marked > 0 ? $" {marked} tied to {(marked == 1 ? "its" : "their")} machine." : ""));
         return 0;
-
-        static string SideName(ConfigDiffSide side) => side.Configuration ?? (side.Version is null ? "this machine" : side.MachineName!);
-
-        static string SideTitle(ConfigDiffSide side) => side switch
-        {
-            { Configuration: { } named } => $"the configuration [{Theme.Accent}]{Markup.Escape(named)}[/] (version {side.Version})",
-            { Version: { } version } => $"[{Theme.Accent}]{Markup.Escape(side.MachineName!)}[/] ({Markup.Escape(side.OperatingSystem)}, version {version})",
-            _ => Now(side),
-        };
-
-        static string Now(ConfigDiffSide side) => side.MachineName is null or "this machine"
-            ? $"this machine as it is now ({Markup.Escape(side.OperatingSystem)}, not stored)"
-            : $"this machine as it is now ([{Theme.Accent}]{Markup.Escape(side.MachineName)}[/], {Markup.Escape(side.OperatingSystem)}, not stored)";
     }
 
     // A line of a unified diff, coloured by what it does; the leading +, - or space says the same without colour.
