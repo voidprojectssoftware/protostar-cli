@@ -44,6 +44,9 @@ internal static class SessionsJson
     /// <summary>The registry speaks an API version this CLI does not.</summary>
     public const string RegistryIncompatible = "registry_incompatible";
 
+    /// <summary>An access token in <c>PROTOSTAR_TOKEN</c> is used, so another cannot take its place: <c>setup --token</c> with it set.</summary>
+    public const string AccessTokenInUse = "access_token_in_use";
+
     /// <summary>The access token in use is read-only, so there is no push.</summary>
     public const string ReadOnlyToken = "read_only_token";
 

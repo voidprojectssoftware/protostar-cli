@@ -69,7 +69,7 @@ internal sealed class InstallHooksCommand : Command<InstallHooksCommand.Settings
         var interactive = !settings.Yes
             && !settings.All
             && settings.Harness is not { Length: > 0 }
-            && Terminal.CanAsk;
+            && Terminal.CanType;
         HarnessSelector? selector = interactive ? HookInstallPresenter.Prompt : null;
 
         var result = settings.Remove ? _hooks.Uninstall(options, selector) : _hooks.Install(options, selector);

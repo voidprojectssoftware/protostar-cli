@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Memory;
+using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Setup;
@@ -82,6 +83,11 @@ internal static class SyncJson
             return ClusterConfiguration(json, applied);
         if (step.Step == SetupStep.Configuration)
             return SetupBackup(json, step, catalog);
+        if (step.Step == SetupStep.Checkouts)
+        {
+            json["found"] = Found(step.Checkouts);
+            return json;
+        }
 
         var (pushed, pulled, problems) = step.Step switch
         {
@@ -120,6 +126,13 @@ internal static class SyncJson
             json["problems"] = new JsonArray([.. said.Select(p => (JsonNode)JsonValue.Create(p))]);
         return json;
     }
+
+    /// <summary>The checkouts a search found, each with its <c>project</c> and <c>directory</c>, for the <c>checkouts</c> step of <c>sync</c> and <c>setup</c>.</summary>
+    internal static JsonArray Found(CheckoutSearch? search) => new([.. (search?.Found ?? []).Select(c => (JsonNode)new JsonObject
+    {
+        ["project"] = c.ProjectName,
+        ["directory"] = c.Directory,
+    })]);
 
     // The cluster's configuration: which one, the keys written, and why nothing was when nothing was.
     private static JsonObject ClusterConfiguration(JsonObject json, ClusterConfigurationResult applied)

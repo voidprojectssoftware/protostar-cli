@@ -40,10 +40,8 @@ public sealed class SetupServiceTests
     private readonly FakeConfigurations _configurations = new();
     private readonly FakeMachine _machine = new();
     private Protostar.Cli.Sync.PullAnswer _configurationAnswer = Protostar.Cli.Sync.PullAnswer.NoTerminal;
-    private Protostar.Cli.Sync.PullAnswer _offerAnswer = Protostar.Cli.Sync.PullAnswer.Declined;
-    private readonly List<string> _offered = [];
     private readonly FakeNewItems _newItems = new();
-    private bool _planAnswer = true;
+    private PlanAnswer _planAnswer = PlanAnswer.Yes;
     private readonly List<(SetupPlan Plan, bool Ask)> _plans = [];
     private readonly FakePlanner _planner = new();
     private readonly List<string> _calls = [];
@@ -1259,20 +1257,24 @@ public sealed class SetupServiceTests
         Assert.Contains("protostar configs pull --machine vm-dev-01", StepText(SetupStep.Configuration, summaryFollows: false));
     }
 
-    // cli#307: setup offers the old machine's settings on a terminal, no by default, and never without one.
+    // cli#307, cli#346: setup offers the old machine's settings on a terminal, as a line of its plan that is off, and its one
+    // question turns it on. Never without someone to ask.
 
     [Fact]
-    public async Task On_a_terminal_setup_offers_the_one_other_machines_setup_and_applies_it_on_yes_before_the_backup()
+    public async Task On_a_terminal_the_plan_offers_the_one_other_machines_setup_and_its_answer_applies_it_before_the_backup()
     {
         var oldLaptop = new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow);
         _configuration.Others.Add(oldLaptop);
         _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
-        _offerAnswer = Protostar.Cli.Sync.PullAnswer.Write;
+        _planAnswer = PlanAnswer.Also;
 
         var result = await Run(yes: false, canAsk: true);
 
         Assert.Equal(["configs others", $"configs plan {oldLaptop.MachineId}", "configs apply", "configs push"], _configuration.Calls);
-        Assert.Single(_offered);
+        var (plan, ask) = Assert.Single(_plans);
+        Assert.True(ask);
+        Assert.True(plan.Offers);
+        Assert.Equal("old-laptop", plan.Offer!.Machine);
         var step = result.Steps.Single(s => s.Step == SetupStep.Configuration);
         Assert.Equal(SetupOutcome.Done, step.Outcome);
         var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
@@ -1281,16 +1283,17 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
-    public async Task Declining_the_offer_writes_nothing_and_keeps_the_hint()
+    public async Task A_plain_yes_to_the_plan_leaves_the_offered_settings_off_and_keeps_the_hint()
     {
         _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
         _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
-        _offerAnswer = Protostar.Cli.Sync.PullAnswer.Declined;
+        _planAnswer = PlanAnswer.Yes;
 
         var result = await Run(yes: false, canAsk: true);
 
         Assert.Empty(_configuration.Plans.Applied);
-        Assert.Single(_offered);
+        Assert.True(Assert.Single(_plans).Plan.Offers);
+        Assert.Contains("hooks", _calls);
         var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
         Assert.Contains("Not applied, as you chose.", text);
         Assert.Contains("protostar configs pull --machine old-laptop", text);
@@ -1304,12 +1307,12 @@ public sealed class SetupServiceTests
     {
         _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
         _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
-        _offerAnswer = Protostar.Cli.Sync.PullAnswer.Write;
+        _planAnswer = PlanAnswer.Also;
 
         await Run(yes, canAsk);
 
         Assert.Equal(["configs others", "configs push"], _configuration.Calls);
-        Assert.Empty(_offered);
+        Assert.Null(Assert.Single(_plans).Plan.Offer);
         var text = Spectre.Console.Markup.Remove(StepText(SetupStep.Configuration, summaryFollows: false));
         Assert.Contains("only when you name it with --settings-from", text);
         Assert.Contains("protostar configs pull --machine old-laptop", text);
@@ -1478,7 +1481,7 @@ public sealed class SetupServiceTests
     public async Task A_no_to_the_plan_writes_nothing_after_the_sign_in()
     {
         _signIn.Verification = SessionVerification.Verified;
-        _planAnswer = false;
+        _planAnswer = PlanAnswer.No;
 
         var result = await Run(yes: false, canAsk: true, settingsFrom: "old-laptop");
 
@@ -1498,7 +1501,7 @@ public sealed class SetupServiceTests
     public async Task With_yes_or_without_a_terminal_the_plan_is_printed_and_not_asked(bool yes, bool canAsk)
     {
         _signIn.Verification = SessionVerification.Verified;
-        _planAnswer = false;
+        _planAnswer = PlanAnswer.No;
 
         var result = await Run(yes, canAsk);
 
@@ -1537,6 +1540,105 @@ public sealed class SetupServiceTests
         Assert.Contains("--settings-from NAME", text);
     }
 
+    // cli#346: the one other machine's settings are a line of the plan, off, with their preview and the answer that turns them on.
+    [Fact]
+    public async Task The_plan_shows_the_offered_settings_off_with_their_preview_and_the_answer_that_brings_them()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+        _configuration.Plans.Entries.Add(("settings/model", Protostar.Cli.Configurations.ApplyStep.Add, false));
+
+        var result = await Run(yes: false, canAsk: true);
+
+        var text = string.Join('\n', SetupPresenter.PlanView(result.Plan!, yes: false).Lines(decorated: false, glyphs: false));
+        Assert.Contains("\n  Also bring settings from old-laptop: off (configuration, version 3)\n", text);
+        Assert.Contains("settings/model", text);
+        Assert.EndsWith("Answer s to bring old-laptop's settings too. y goes ahead without them.", text);
+        Assert.DoesNotContain("--settings-from NAME", text);
+        Assert.Empty(_configuration.Plans.Applied);
+    }
+
+    [Fact]
+    public async Task Nothing_to_change_from_the_other_machine_is_not_offered()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "old-laptop", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
+
+        var result = await Run(yes: false, canAsk: true);
+
+        Assert.False(result.Plan!.Offers);
+        Assert.Contains("--settings-from NAME", string.Join('\n', SetupPresenter.PlanView(result.Plan, yes: false).Lines(decorated: false, glyphs: false)));
+    }
+
+    // cli#346: every checkout setup found is in the plan, one with nothing to bring too.
+    [Fact]
+    public async Task The_plan_names_every_checkout_found_also_one_with_nothing_new()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _checkouts.Found.Add(new FoundCheckout("/repos/acme-web", Guid.NewGuid(), "acme-web"));
+        _checkouts.Found.Add(new FoundCheckout("/repos/data-pipeline", Guid.NewGuid(), "data-pipeline"));
+        _planner.Writes.Add(new PlannedWrite(PlannedKind.Skill, "/repos/acme-web/.claude/skills", "acme-web", 1, 0));
+
+        var result = await Run(yes: true, projectStart: "/repos");
+
+        var text = string.Join('\n', SetupPresenter.PlanView(result.Plan!, yes: true).Lines(decorated: false, glyphs: false));
+        Assert.Matches(@"\n  Into your checkout of acme-web\n    1 project skill +/repos/acme-web/.claude/skills\n", text);
+        Assert.Matches(@"\n  Into your checkout of data-pipeline\n    nothing new +/repos/data-pipeline\n", text);
+    }
+
+    // cli#346: a failed setup --json carries .error.code, as the help tells scripts to read; the sign-in's own when it failed.
+    [Fact]
+    public async Task A_failed_setup_json_has_an_error_code_and_a_good_one_none()
+    {
+        _signIn.Failure = SignInFailure.Rejected;
+        var refused = await Run(yes: true, token: "protostar_pat_bogus");
+        Assert.Equal("invalid_token", SetupJson.Error(refused, new HarnessCatalog([]), $"protostar sessions push")?.Code);
+
+        _signIn.Failure = SignInFailure.RegistryUnreachable;
+        var down = await Run(yes: true, token: "protostar_pat_bogus");
+        Assert.Equal("registry_unreachable", SetupJson.Error(down, new HarnessCatalog([]), $"protostar sessions push")?.Code);
+
+        _signIn.Failure = SignInFailure.None;
+        _signIn.Verification = SessionVerification.Verified;
+        var fine = await Run(yes: true);
+        Assert.True(fine.Succeeded);
+        Assert.Null(SetupJson.Error(fine, new HarnessCatalog([]), $"protostar sessions push"));
+    }
+
+    // cli#346: sync run in a folder above the checkouts brings each its project's items, and says which it found.
+    [Fact]
+    public async Task Sync_in_a_folder_above_the_checkouts_finds_them_and_names_them()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _checkouts.Found.Add(new FoundCheckout("/repos/acme-web", Guid.NewGuid(), "acme-web"));
+        _checkouts.Found.Add(new FoundCheckout("/repos/data-pipeline", Guid.NewGuid(), "data-pipeline"));
+
+        var result = await Sync(projectStart: "/repos");
+
+        var found = result.Steps.Single(s => s.Step == SetupStep.Checkouts);
+        Assert.Equal(SetupOutcome.AlreadyDone, found.Outcome);
+        Assert.Equal(["/repos"], Assert.Single(_checkouts.Roots));
+        var line = Spectre.Console.Markup.Remove(string.Join('\n', SetupPresenter.StepLines(found, new HarnessCatalog([]), $"protostar sessions push", summaryFollows: true)));
+        Assert.Contains("found 2 checkouts of your projects", line);
+        Assert.Contains("acme-web", line);
+        Assert.Contains("data-pipeline", line);
+        Assert.Equal(["acme-web", "data-pipeline"], SyncJson.Step(found, new HarnessCatalog([]))["found"]!.AsArray().Select(c => c!["project"]!.GetValue<string>()));
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Sync_in_a_checkout_looks_for_no_others()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _checkouts.StartIsCheckout = true;
+        _checkouts.Found.Add(new FoundCheckout("/repos/data-pipeline", Guid.NewGuid(), "data-pipeline"));
+
+        var result = await Sync(projectStart: "/repos/acme-web");
+
+        Assert.DoesNotContain(result.Steps, s => s.Step == SetupStep.Checkouts);
+        Assert.Empty(_checkouts.Roots);
+    }
+
     // cli#336, S1: --settings-from brings another machine's settings in the same run.
 
     [Fact]
@@ -1561,7 +1663,7 @@ public sealed class SetupServiceTests
         Assert.True(_configuration.Calls.IndexOf("configs apply") < _configuration.Calls.IndexOf("configs push"));
         Assert.Equal(SetupOutcome.Done, result.Steps.Single(s => s.Step == SetupStep.Configuration).Outcome);
         Assert.Contains("Applied old-laptop's settings here, version 3: 2 added.", StepText(SetupStep.Configuration, summaryFollows: false));
-        Assert.Empty(_offered);
+        Assert.Null(result.Plan.Offer);
     }
 
     // cli#347, T5: what waits only for the claude command is skipped, amber, and setup still succeeds.
@@ -1617,7 +1719,7 @@ public sealed class SetupServiceTests
         var result = await Run(yes: false, canAsk: true, settingsFrom: "old-laptop");
 
         Assert.Equal([true], _plans.Select(p => p.Ask));
-        Assert.Empty(_offered);
+        Assert.Null(Assert.Single(_plans).Plan.Offer);
         Assert.Single(_configuration.Plans.Applied);
         Assert.Equal(SetupOutcome.Done, result.Steps.Single(s => s.Step == SetupStep.Configuration).Outcome);
     }
@@ -1749,7 +1851,7 @@ public sealed class SetupServiceTests
     {
         _calls.Clear();
         _reported.Clear();
-        var service = new SyncService(_signIn, Steps(), new HarnessCatalog(_harnesses), _clusters, _newItems);
+        var service = new SyncService(_signIn, Steps(), new HarnessCatalog(_harnesses), _clusters, _newItems, _checkouts);
         return await service.RunAsync(new SyncScope(Registry, "/harness", projectStart), _reported.Add, CancellationToken.None, confirmNew: confirmNew);
     }
 
@@ -1782,15 +1884,10 @@ public sealed class SetupServiceTests
         (_, sync) => sync(null))
     {
         ConfirmConfiguration = _ => _configurationAnswer,
-        OfferSetup = plan =>
-        {
-            _offered.Add(plan.Source.Name);
-            return _offerAnswer;
-        },
         ShowPlan = (plan, ask) =>
         {
             _plans.Add((plan, ask));
-            return !ask || _planAnswer;
+            return ask ? _planAnswer : PlanAnswer.Yes;
         },
     };
 
@@ -2103,11 +2200,17 @@ public sealed class SetupServiceTests
         public string? Error { get; set; }
         public List<IReadOnlyList<string>> Roots { get; } = [];
 
+        /// <summary>Whether the folder sync runs in is in a checkout, so nothing is looked for below it.</summary>
+        public bool StartIsCheckout { get; set; }
+
         public Task<CheckoutSearch> FindAsync(Uri registry, IReadOnlyList<string> roots, string? start, CancellationToken cancellationToken)
         {
             Roots.Add(roots);
             return Task.FromResult(new CheckoutSearch(roots, Found, Error));
         }
+
+        public async Task<CheckoutSearch?> FindBelowAsync(Uri registry, string folder, CancellationToken cancellationToken) =>
+            StartIsCheckout ? null : await FindAsync(registry, [folder], null, cancellationToken);
     }
 
     private sealed class FakeConfiguration : IConfigurationService

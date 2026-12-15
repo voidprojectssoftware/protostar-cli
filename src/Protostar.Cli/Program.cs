@@ -201,7 +201,7 @@ app.Configure(config =>
         new("This install", ["install", "update", "changelog", "install-hooks", "telemetry", "uninstall"]),
     ],
     [
-        new(AuthConstants.TokenEnvVar, "An access token to use instead of any stored sign-in, for a container or CI. `protostar auth token create` makes one."),
+        new(AuthConstants.TokenEnvVar, "An access token to use instead of any stored sign-in, for a container or CI. `protostar auth token create` makes one. Nothing is asked while it is set."),
         new(AuthConstants.RegistryEnvVar, "The registry, when --registry is not given. Before the one setup or auth login saved."),
         new(ProtostarPaths.ConfigDirEnvVar, "The folder for the sign-in, ledgers and logs, as a full path. Defaults to ~/.protostar."),
         new(UpdateNotice.OptOutVariable, "Set to any value to stop the notice of a newer version and the what's-new notes."),
@@ -211,7 +211,7 @@ app.Configure(config =>
         new(CliTelemetry.EndpointVariable, "Where to send telemetry (OTLP), before the endpoint `protostar telemetry endpoint` saved. Nothing is sent without one."),
         new(CliTelemetry.DisabledVariable, "Set to true to send no telemetry, whatever endpoint is configured."),
         new("NO_COLOR", "Set to any value for output without colour."),
-        new(Terminal.NoInputVariable, $"Set to 1 to never ask, like {Terminal.NoInputOption} on any command or CI=true. Each question takes its safe default and says which."),
+        new(Terminal.NoInputVariable, $"Set to 1 to never ask, like {Terminal.NoInputOption} on any command, CI=true or {AuthConstants.TokenEnvVar}. Each question takes its safe default and says which."),
     ])
     {
         Tagline = CliInfo.Tagline,

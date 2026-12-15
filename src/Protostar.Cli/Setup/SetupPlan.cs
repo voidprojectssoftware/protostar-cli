@@ -32,8 +32,22 @@ internal sealed record SetupPlan
     /// <summary>The machine <c>--settings-from</c> names, with its plan or why there is none; <c>null</c> without the flag.</summary>
     public SetupOffer? Settings { get; init; }
 
+    /// <summary>The one other machine's settings, offered off by default as a line of the plan; <c>null</c> when none is offered.</summary>
+    /// <remarks>
+    /// Offered only when there is someone to ask, without <c>--yes</c> or <c>--settings-from</c>, and when one other machine's
+    /// setup is the obvious match (<see cref="SetupOffer.Candidate"/>). The plan's one question turns it on (council wave 5):
+    /// there is no second question. A comparison that failed is kept here, so the configuration step can say so, but not asked about.
+    /// </remarks>
+    public SetupOffer? Offer { get; init; }
+
+    /// <summary>Whether <see cref="Offer"/> would change something here, so the plan shows it and its question can turn it on.</summary>
+    public bool Offers => Offer?.Planned?.Value?.Chosen(force: false, flagged: true).Count > 0;
+
+    /// <summary>Checkouts of the registry's projects that setup found, the one it runs in first; each is named in the plan, also with nothing to bring.</summary>
+    public IReadOnlyList<FoundCheckout> Checkouts { get; init; } = [];
+
     /// <summary>Whether the plan writes nothing on this machine, so there is nothing to show or ask.</summary>
-    public bool IsEmpty => Writes.Count == 0 && Hooks.Count == 0 && Settings is null;
+    public bool IsEmpty => Writes.Count == 0 && Hooks.Count == 0 && Settings is null && !Offers;
 }
 
 /// <summary>What would come down into one folder.</summary>

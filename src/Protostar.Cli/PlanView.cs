@@ -77,6 +77,28 @@ internal sealed class PlanView
         return Terminal.Confirm(Question(question, yesByDefault), question);
     }
 
+    /// <summary>Prints the plan and asks <paramref name="question"/> with a third answer beside yes and no: <paramref name="also"/>, yes with what the plan lists as off turned on.</summary>
+    /// <param name="question">One question, such as "Go ahead?".</param>
+    /// <param name="also">The third answer, one letter the plan's notes explain, such as <c>s</c> for "and bring the settings too".</param>
+    /// <remarks>
+    /// Still one question (council wave 5): what is off is a line of the plan, and this answer turns it on, rather than a
+    /// second question after the first. Yes by default, for a plan the person started. Without a person to ask it takes yes,
+    /// as <see cref="Ask"/> does, and what is off stays off.
+    /// </remarks>
+    public PlanAnswer Ask(string question, string also)
+    {
+        using var paused = Waiting.Pause();
+        Print();
+        if (!Terminal.CanAsk)
+            return Terminal.Confirm(Question(question, yesByDefault: true), question) ? PlanAnswer.Yes : PlanAnswer.No;
+        return Terminal.Choose($"{Theme.Decision}{question}", ["y", also, "n"], "y", Style.Parse(Theme.Muted), Style.Parse(Theme.Accent)) switch
+        {
+            "y" => PlanAnswer.Yes,
+            "n" => PlanAnswer.No,
+            _ => PlanAnswer.Also,
+        };
+    }
+
     /// <summary>The question as Spectre asks it: the decision mark, the words, and the answers in the palette.</summary>
     internal static ConfirmationPrompt Question(string question, bool yesByDefault) =>
         new($"{Theme.Decision}{question}")
@@ -124,6 +146,19 @@ internal sealed class PlanView
         decorated ? $"[{Theme.Muted}]{(glyphs ? "╰" : "`")}[/] {closing}" : Markup.Remove(closing).Replace("[", "[[").Replace("]", "]]");
 
     private static int Width(string markup) => Markup.Remove(markup).Length;
+}
+
+/// <summary>The answer to a plan's question that has a third answer (<see cref="PlanView.Ask(string, string)"/>).</summary>
+internal enum PlanAnswer
+{
+    /// <summary>Stop: nothing is written.</summary>
+    No,
+
+    /// <summary>Go ahead with what the plan lists as on.</summary>
+    Yes,
+
+    /// <summary>Go ahead, and with what the plan lists as off too.</summary>
+    Also,
 }
 
 /// <summary>One line of a <see cref="PlanView"/>: what, with a count, and beside it, muted, where it goes or what it means.</summary>

@@ -18,6 +18,10 @@ internal interface ICheckoutFinder
     /// <param name="start">The folder setup runs in; its own checkout is left out, as setup brings it everything already.</param>
     /// <param name="cancellationToken">Stops the search.</param>
     Task<CheckoutSearch> FindAsync(Uri registry, IReadOnlyList<string> roots, string? start, CancellationToken cancellationToken);
+
+    /// <summary>The checkouts below <paramref name="folder"/> when it is not in a checkout itself; <c>null</c> when it is, and nothing was looked for.</summary>
+    /// <remarks>For <c>sync</c>, which brings the checkout it runs in everything through its steps, and so looks below only a folder above the checkouts (cli#346).</remarks>
+    Task<CheckoutSearch?> FindBelowAsync(Uri registry, string folder, CancellationToken cancellationToken);
 }
 
 /// <summary>A checkout on this machine and the registry project it is in.</summary>
@@ -103,6 +107,10 @@ internal sealed class CheckoutFinder : ICheckoutFinder
 
         return new CheckoutSearch(searched, found) { Start = started };
     }
+
+    /// <inheritdoc />
+    public async Task<CheckoutSearch?> FindBelowAsync(Uri registry, string folder, CancellationToken cancellationToken) =>
+        _facts.Resolve(folder) is { IsGit: true } ? null : await FindAsync(registry, [folder], null, cancellationToken);
 
     private static bool SamePath(string a, string b) => string.Equals(
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),

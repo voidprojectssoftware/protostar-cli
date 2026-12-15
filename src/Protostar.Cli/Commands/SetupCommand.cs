@@ -34,7 +34,8 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         [Description("Go ahead without asking: setup still prints its plan first, then backs up this machine's sessions, installs what another machine added since the last sync, " +
             "and writes the settings a cluster made with `protostar clusters` shares, if this machine keeps to one. " +
             "Without it, setup shows its plan and asks once on a terminal; with no terminal it goes ahead but leaves the session backup and the cluster's settings. " +
-            "Setup never applies another machine's settings on its own. To bring another machine's settings too, add `--settings-from NAME`.")]
+            "Setup never applies another machine's settings on its own. To bring another machine's settings too, add `--settings-from NAME`. " +
+            "Without --yes, on a terminal, the plan lists the one other machine's settings, off, and answering s to its question brings them.")]
         public bool Yes { get; init; }
 
         [CommandOption("--no-browser")]
@@ -118,8 +119,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             {
                 StepStarted = step => waiting.Say(SetupPresenter.Doing(step, registry)),
                 ConfirmConfiguration = ConfigurationPresenter.AskForCluster(settings.Yes, !request.CanAsk, settings.Json),
-                OfferSetup = ConfigurationPresenter.OfferSetup,
-                ShowPlan = settings.Json ? (_, _) => true : SetupPresenter.ShowPlan(settings.Yes),
+                ShowPlan = settings.Json ? (_, _) => PlanAnswer.Yes : SetupPresenter.ShowPlan(settings.Yes),
             };
             result = await _setup.RunAsync(request, interaction, ctrlC.Token);
         }

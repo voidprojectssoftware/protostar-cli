@@ -1,3 +1,4 @@
+using System.Text;
 using CliWrap;
 using CliWrap.Buffered;
 
@@ -7,7 +8,7 @@ namespace Protostar.Cli.Acceptance.Support;
 /// Locates the built protostar binary and runs it as a child process, the way a user would.
 /// Output capture is buffered; stdout/stderr and the exit code are returned for assertions.
 /// </summary>
-public static class CliRunner
+public static partial class CliRunner
 {
     private static readonly Lazy<string> LazyBinary = new(ResolveBinary);
 
@@ -28,6 +29,9 @@ public static class CliRunner
 
     /// <summary>What <c>PROTOSTAR_CONFIG_DIR</c> is for the scenario's runs, instead of <see cref="ConfigDir"/>; <c>null</c> by default.</summary>
     public static readonly AsyncLocal<string?> ConfigDirOverride = new();
+
+    /// <summary>The folder the scenario's runs start in; <c>null</c> for the test run's own.</summary>
+    public static readonly AsyncLocal<string?> WorkingDirectory = new();
 
     /// <summary>Whether the scenario's runs have <c>NO_COLOR</c> set; unset by default, whatever the developer's shell has.</summary>
     public static readonly AsyncLocal<bool> NoColor = new();
@@ -65,7 +69,7 @@ public static class CliRunner
 
     /// <summary>Runs the binary with <paramref name="stdin"/> piped in and then closed.</summary>
     public static async Task<BufferedCommandResult> RunAsync(IEnumerable<string> args, string stdin) =>
-        await CliWrap.Cli.Wrap(BinaryPath)
+        await InFolder(CliWrap.Cli.Wrap(BinaryPath))
             .WithArguments(args)
             .WithEnvironmentVariables(Isolated)
             .WithStandardInputPipe(PipeSource.FromString(stdin))
@@ -79,7 +83,7 @@ public static class CliRunner
     /// </summary>
     public static async Task<BufferedCommandResult> RunBinaryAsync(string binaryPath, IEnumerable<string> args)
     {
-        return await CliWrap.Cli.Wrap(binaryPath)
+        return await InFolder(CliWrap.Cli.Wrap(binaryPath))
             .WithArguments(args)
             .WithEnvironmentVariables(Isolated)
             // Non-zero exits are expected in some scenarios; assert on them rather than throwing.
@@ -108,15 +112,27 @@ public static class CliRunner
 
     /// <summary>
     /// Runs the binary on a pseudo-terminal, as a container started with <c>docker -t</c> does, with <paramref name="typed"/> typed
-    /// into it and the terminal then held open, and says how long it ran. Linux only: <c>script</c> from util-linux makes the terminal.
+    /// into it once a question is on the terminal and the terminal then held open, and says how long it ran. Linux only:
+    /// <c>script</c> from util-linux makes the terminal.
     /// </summary>
     /// <param name="killAfter">How long to wait before killing it, so a run that waits for an answer fails the scenario instead of the run.</param>
-    public static async Task<(BufferedCommandResult Result, TimeSpan Elapsed)> RunOnTerminalAsync(IEnumerable<string> args, string typed, TimeSpan killAfter)
+    /// <param name="piped">Text piped into protostar's standard input, as <c>echo $TOKEN | protostar</c> does, so only its output is the terminal; <c>null</c> for none.</param>
+    /// <remarks>
+    /// What is typed waits for a question's answers (<c>[y/n]</c>, <c>[y/s/n]</c>) to be on the terminal, not for a time: typed
+    /// earlier, the terminal echoes it before the question, and on a slow runner a fixed delay is too early (cli#346). A
+    /// question that never comes leaves it untyped, and the scenario's assertions say so.
+    /// </remarks>
+    public static async Task<(BufferedCommandResult Result, TimeSpan Elapsed)> RunOnTerminalAsync(IEnumerable<string> args, string typed, TimeSpan killAfter, string? piped = null)
     {
-        var line = string.Join(' ', args.Prepend(BinaryPath).Select(a => "'" + a.Replace("'", "'\\''", StringComparison.Ordinal) + "'"));
+        var line = string.Join(' ', args.Prepend(BinaryPath).Select(Quoted));
+        if (piped is not null)
+            line = $"printf '%s\\n' {Quoted(piped)} | {line}";
         using var kill = new CancellationTokenSource(killAfter);
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var result = await CliWrap.Cli.Wrap("script")
+        var output = new StringBuilder();
+        var error = new StringBuilder();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = await InFolder(CliWrap.Cli.Wrap("script"))
             .WithArguments(["--quiet", "--return", "--command", line, "/dev/null"])
             // A person's terminal, not a CI service's: Spectre takes GITHUB_ACTIONS (and other services' variables) to mean nobody can answer.
             .WithEnvironmentVariables(env =>
@@ -124,18 +140,52 @@ public static class CliRunner
                 Isolated(env);
                 env.Set(CiServiceVariables.ToDictionary(v => v, string? (_) => null));
             })
-            // What is typed goes in once the prompt can be up; then the terminal stays open, as a person's would, until it exits.
             .WithStandardInputPipe(PipeSource.Create(async (stdin, cancellationToken) =>
             {
-                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
-                await stdin.WriteAsync(System.Text.Encoding.UTF8.GetBytes(typed), cancellationToken);
-                await stdin.FlushAsync(cancellationToken);
+                if (typed.Length > 0)
+                {
+                    await asked.Task.WaitAsync(cancellationToken);
+                    await stdin.WriteAsync(Encoding.UTF8.GetBytes(typed), cancellationToken);
+                    await stdin.FlushAsync(cancellationToken);
+                }
+
                 await Task.Delay(Timeout.Infinite, cancellationToken);
             }))
+            // Read as it comes, not by lines: a question has no line end until it is answered.
+            .WithStandardOutputPipe(PipeTarget.Create(async (stream, cancellationToken) =>
+            {
+                var decoder = Encoding.UTF8.GetDecoder();
+                var bytes = new byte[4096];
+                var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
+                int read;
+                while ((read = await stream.ReadAsync(bytes, cancellationToken)) > 0)
+                {
+                    var count = decoder.GetChars(bytes, 0, read, chars, 0);
+                    lock (output)
+                    {
+                        output.Append(chars, 0, count);
+                        if (Answers().IsMatch(output.ToString()))
+                            asked.TrySetResult();
+                    }
+                }
+            }))
+            .WithStandardErrorPipe(PipeTarget.ToStringBuilder(error))
             .WithValidation(CommandResultValidation.None)
-            .ExecuteBufferedAsync(kill.Token);
-        return (result, started.Elapsed);
+            .ExecuteAsync(kill.Token);
+        string text;
+        lock (output)
+            text = output.ToString();
+        return (new BufferedCommandResult(result.ExitCode, result.StartTime, result.ExitTime, text, error.ToString()), started.Elapsed);
     }
+
+    // The answers a question shows, escape codes and all in between: "[y/n]", "[y/s/n]".
+    [System.Text.RegularExpressions.GeneratedRegex(@"\[y/(?:\x1B\[[0-9;]*m)?[a-z/]*n\]")]
+    private static partial System.Text.RegularExpressions.Regex Answers();
+
+    private static string Quoted(string word) => "'" + word.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
+    private static CliWrap.Command InFolder(CliWrap.Command command) =>
+        WorkingDirectory.Value is { } folder ? command.WithWorkingDirectory(folder) : command;
 
     /// <summary>
     /// Runs a whole command line through the platform shell, the way a harness runs an installed hook: the line is

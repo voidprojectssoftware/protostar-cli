@@ -436,7 +436,7 @@ internal sealed class ConfigSecretsCommand : Command<ConfigSecretsCommand.Settin
     protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var found = _config.FindSecrets(settings.HarnessHome);
-        if (ConfigurationPresenter.RenderSecrets(found, settings.Json, !Terminal.CanAsk) is { } stopped)
+        if (ConfigurationPresenter.RenderSecrets(found, settings.Json, !Terminal.CanType) is { } stopped)
             return stopped;
         return ConfigurationPresenter.RenderSecretsWritten(_config.WriteSecrets(found!, ConfigurationPresenter.AskSecrets(found!)));
     }

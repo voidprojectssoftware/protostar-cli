@@ -43,8 +43,8 @@ internal interface ISetupService
     /// <para>
     /// The configuration step names the named configurations and the other machines' setups, then backs up this machine's
     /// Claude Code setup, as <c>configs push</c> does. On a terminal without <c>--yes</c>, when one other machine's setup is the
-    /// obvious match (<see cref="SetupOffer.Candidate"/>), it first shows what that would change here and asks, no by default
-    /// (cli#307). It never applies one otherwise: which machine to copy is the user's choice, and <c>configs pull</c> shows what it would change first.
+    /// obvious match (<see cref="SetupOffer.Candidate"/>), the plan lists what that would change here as a line that is off, and
+    /// the plan's one question can turn it on (cli#307, cli#346). It never applies one otherwise: which machine to copy is the user's choice, and <c>configs pull</c> shows what it would change first.
     /// </para>
     /// </remarks>
     Task<SetupResult> RunAsync(SetupRequest request, SetupInteraction interaction, CancellationToken cancellationToken);
@@ -85,23 +85,24 @@ internal sealed record SetupInteraction(
     Func<SessionBacklog, bool> ConfirmBackup,
     Func<SessionBacklog, Func<IProgress<SessionSyncProgress>?, Task<SessionSyncResult>>, Task<SessionSyncResult>> RunBackup)
 {
-    /// <summary>Shows what setup is about to write, and asks to go ahead when the second argument is true; returns whether to go ahead.</summary>
-    /// <remarks>Asked only on a terminal without <c>--yes</c> or <c>--json</c>, and only when the plan writes something. A no stops setup before it writes anything.</remarks>
-    public Func<SetupPlan, bool, bool> ShowPlan { get; init; } = (_, _) => true;
+    /// <summary>Shows what setup is about to write, and asks to go ahead when the second argument is true; returns the answer.</summary>
+    /// <remarks>
+    /// Asked only on a terminal without <c>--yes</c> or <c>--json</c>, and only when the plan writes something. A no stops setup
+    /// before it writes anything. <see cref="PlanAnswer.Also"/> goes ahead and applies <see cref="SetupPlan.Offer"/> too; a
+    /// plan that was not asked about goes ahead with <see cref="PlanAnswer.Yes"/>.
+    /// </remarks>
+    public Func<SetupPlan, bool, PlanAnswer> ShowPlan { get; init; } = (_, _) => PlanAnswer.Yes;
 
     /// <summary>Called as each step begins, so a slow one can be named while it runs.</summary>
     public Action<SetupStep> StepStarted { get; init; } = _ => { };
 
     /// <summary>Shows the plan for the cluster's configuration and answers it; without one, nothing is written, as without a terminal.</summary>
     public Func<PullPlan, PullAnswer> ConfirmConfiguration { get; init; } = _ => PullAnswer.NoTerminal;
-
-    /// <summary>Shows what another machine's setup would change here and asks whether to apply it, no by default; only called on a terminal without <c>--yes</c>.</summary>
-    public Func<PullPlan, PullAnswer> OfferSetup { get; init; } = _ => PullAnswer.Declined;
 }
 
 /// <summary>What setup did with another machine's setup it offered to apply here (cli#307).</summary>
 /// <param name="Machine">The machine whose setup it is, by name.</param>
-/// <remarks>The same plan and apply as <c>configs pull --machine NAME</c>, never with <c>--force</c>. Offered only on a terminal, without <c>--yes</c>.</remarks>
+/// <remarks>The same plan and apply as <c>configs pull --machine NAME</c>, never with <c>--force</c>. Offered only on a terminal, without <c>--yes</c>, in the plan (<see cref="SetupPlan.Offer"/>).</remarks>
 internal sealed record SetupOffer(string Machine)
 {
     /// <summary>How much newer than every other snapshot the newest must be to count as the obvious one to offer.</summary>

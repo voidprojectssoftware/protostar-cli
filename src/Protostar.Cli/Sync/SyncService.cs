@@ -2,6 +2,7 @@ using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
+using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Setup;
 
@@ -100,9 +101,12 @@ internal sealed class SyncService : ISyncService
     private readonly IHarnessCatalog _catalog;
     private readonly IClusterChoice _clusters;
     private readonly INewItemFinder _newItems;
+    private readonly ICheckoutFinder? _checkouts;
 
-    public SyncService(ISignInService signIn, ISyncSteps steps, IHarnessCatalog catalog, IClusterChoice clusters, INewItemFinder? newItems = null)
+    public SyncService(ISignInService signIn, ISyncSteps steps, IHarnessCatalog catalog, IClusterChoice clusters, INewItemFinder? newItems = null,
+        ICheckoutFinder? checkouts = null)
     {
+        _checkouts = checkouts;
         _newItems = newItems ?? NoNewItems.Instance;
         _signIn = signIn;
         _steps = steps;
@@ -145,9 +149,24 @@ internal sealed class SyncService : ISyncService
             return new SyncResult(registry, SyncStop.NoCluster, null, []) { ClusterProblem = cluster.Problem };
 
         scope = scope with { PullOnly = pullOnly, Cluster = cluster.Filter };
+        var steps = new List<SetupStepResult>();
+
+        // Run in a folder above the checkouts, such as ~/repos, sync brings each checkout below it its project's skills,
+        // agents and memory, as setup does, and says which it found (cli#346). In a checkout, the steps bring that one.
+        if (_checkouts is not null && scope.ProjectStart is { } start)
+        {
+            stepStarted?.Invoke(SetupStep.Checkouts);
+            if (await _checkouts.FindBelowAsync(registry, start, cancellationToken) is { } search && (search.Found.Count > 0 || search.Error is not null))
+            {
+                scope = scope with { Checkouts = search.Found };
+                var found = new SetupStepResult(SetupStep.Checkouts, search.Error is null ? SetupOutcome.AlreadyDone : SetupOutcome.Failed) { Checkouts = search };
+                steps.Add(found);
+                stepFinished(found);
+            }
+        }
+
         await _steps.PrimeAsync(scope, cancellationToken);
         scope = await NewItemsAsync(_newItems, scope, confirmNew, cancellationToken);
-        var steps = new List<SetupStepResult>();
         foreach (var (step, run) in new (SetupStep, Func<SyncScope, CancellationToken, Task<SetupStepResult>>)[]
         {
             (SetupStep.Skills, _steps.SkillsAsync), (SetupStep.Agents, _steps.AgentsAsync), (SetupStep.Memory, _steps.MemoryAsync),
