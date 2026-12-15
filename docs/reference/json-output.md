@@ -377,10 +377,10 @@ the error object instead, on both outputs.
 | `notBackedUp` | array | Skills and agents the push refused, one sentence each. |
 | `new` | array | The skills and agents another machine added since this machine last synced (empty on its first sync): `type` (`skill`, `agent`), `name`, `project` (`null` for a personal one), `machine` (the one that pushed it; `null` when the registry does not say) and `declined` (always `false` here: with `--json` nothing is asked, so they are installed; their `pulled` records say how that went). |
 
-The `clusterConfiguration` step has `step`, `outcome`, `skip` (`declined` never appears with `--json`, which asks nothing), `configuration` (its name), `version` (the one planned), `written` (the keys applied here) and `problems` when it could not be planned. With `--json` nothing is previewed or asked: `--yes` applies, and without it nothing is written.
+The `clusterConfiguration` step has `step`, `outcome`, `skip` (`declined` never appears with `--json`, which asks nothing; `noClaudeCommand` when the only entries left need Claude Code's `claude` command, which is not a failure), `configuration` (its name), `version` (the one planned), `written` (the keys applied here) and `problems` when it could not be planned. With `--json` nothing is previewed or asked: `--yes` applies, and without it nothing is written.
 
 The `configuration` step has `step`, `outcome` (`done` for a new version, `alreadyDone`, `skipped`, `failed`), `skip`
-when skipped (`registryTooOld`, `noHarness`, `readOnlyToken`), `snapshot` when it ran (`machine`, `version`, `created`
+when skipped (`registryTooOld`, `noHarness`, `readOnlyToken`; in `setup`, also `noTerminal`, and `noClaudeCommand` when the only entries of `--settings-from` left need Claude Code's `claude` command), `snapshot` when it ran (`machine`, `version`, `created`
 for a new version, `sent`, `unchanged` when the setup matched its last backup and nothing was asked of the registry,
 `entries`, `heldBack`, a count of values kept on this machine) and `problems` when it could not be backed up.
 
