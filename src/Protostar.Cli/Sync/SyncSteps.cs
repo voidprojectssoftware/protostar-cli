@@ -292,9 +292,9 @@ internal sealed class SyncSteps : ISyncSteps
         }
 
         result = result with { Pulled = _configurations.ApplyPull(plan, force: false, flagged: result.Answer == PullAnswer.Write) };
-        return Step(result.Pulled.Outcomes.Any(o => !o.Done) ? SetupOutcome.Failed
-            : result.Pulled.Outcomes.Count > 0 ? SetupOutcome.Done
-            : SetupOutcome.AlreadyDone);
+        return result.Pulled.Failed.Count > 0 ? Step(SetupOutcome.Failed)
+            : result.Pulled.Skipped.Count > 0 ? Step(SetupOutcome.Skipped, SetupSkip.NoClaudeCommand)
+            : Step(result.Pulled.Outcomes.Count > 0 ? SetupOutcome.Done : SetupOutcome.AlreadyDone);
     }
 
     /// <inheritdoc />

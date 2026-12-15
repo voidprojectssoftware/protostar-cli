@@ -39,7 +39,16 @@ internal sealed record ConfigurationWrite(
 /// <param name="Done">Whether it was written or removed.</param>
 /// <param name="Commands">The commands run for it, or, when <paramref name="Done"/> is false and nothing ran, the commands to run; secret values as placeholders.</param>
 /// <param name="Problem">Why it was not done; <c>null</c> when it was.</param>
-internal sealed record ConfigurationWriteOutcome(string Key, bool Done, IReadOnlyList<string> Commands, string? Problem);
+internal sealed record ConfigurationWriteOutcome(string Key, bool Done, IReadOnlyList<string> Commands, string? Problem)
+{
+    /// <summary>Whether it was left only because this machine lacks an optional tool, such as Claude Code's <c>claude</c> command.</summary>
+    /// <remarks>
+    /// Not a failure: what else the pull wrote stands, and the same pull writes it once the tool is installed. Such an entry is
+    /// shown as skipped (amber) and does not set exit code 1 on its own (council wave 5). Set only by the harness that found
+    /// the tool missing, never read from <see cref="Problem"/>'s words.
+    /// </remarks>
+    public bool Optional { get; init; }
+}
 
 /// <summary>A harness setup as read from disk.</summary>
 /// <param name="Home">The home folder the harness's paths are under, which a push stores as <c>~</c>.</param>

@@ -123,7 +123,10 @@ internal sealed record SetupOffer(string Machine)
     public bool Applied => Pulled?.Outcomes.Any(o => o.Done) == true;
 
     /// <summary>Whether a write failed.</summary>
-    public bool Failed => Pulled?.Outcomes.Any(o => !o.Done) == true;
+    public bool Failed => Pulled?.Failed.Count > 0;
+
+    /// <summary>Whether an entry was skipped only because this machine lacks an optional tool (<see cref="ConfigPulled.Skipped"/>).</summary>
+    public bool Skipped => Pulled?.Skipped.Count > 0;
 
     /// <summary>The setup to offer: the one other machine's, or the newest when every other is <see cref="ClearlyNewest"/> older; <c>null</c> when only the person can choose.</summary>
     public static RemoteSnapshot? Candidate(IReadOnlyList<RemoteSnapshot> others)
@@ -215,7 +218,7 @@ internal enum SetupSkip
     /// <summary>There was no terminal to ask on and <c>--yes</c> was not given.</summary>
     NoTerminal,
 
-    /// <summary>The <c>claude</c> command was not found, so the command that registers the MCP server is printed instead.</summary>
+    /// <summary>The <c>claude</c> command was not found: the MCP server's registration, or the entries of another machine's settings that go through it, are printed as commands instead. Optional, so amber, never a failure.</summary>
     NoClaudeCommand,
 
     /// <summary>The access token in use is read-only, so nothing can be backed up.</summary>

@@ -52,7 +52,7 @@ public sealed class ConfigApplyTests
         new("laptop", 2, DateTimeOffset.UnixEpoch, entries.ToDictionary(e => e.Key, e => new ConfigLedgerEntry(ConfigApply.EntryHash(e.Local), ConfigApply.EntryHash(e.Source), e.Written)));
 
     [Fact]
-    public void Never_pulled_adds_and_changes_with_this_machines_home_and_removes_nothing()
+    public void Never_pulled_adds_and_changes_and_removes_nothing()
     {
         var model = Setting("settings/model", "opus");
         var hook = new JsonObject { ["key"] = "hooks/PostToolUse/Edit", ["kind"] = "hook", ["value"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = "~/.claude/hooks/format.sh \"$1\"" }) };
@@ -64,7 +64,7 @@ public sealed class ConfigApplyTests
         Assert.Equal(["hooks/PostToolUse/Edit", "settings/model"], plan.Items.Select(i => i.Key));
         var add = plan.Items[0];
         Assert.Equal(ApplyStep.Add, add.Step);
-        Assert.Equal("/home/bob/.claude/hooks/format.sh \"$1\"", add.Write!.Value![0]!["command"]!.GetValue<string>());
+        Assert.Equal("~/.claude/hooks/format.sh \"$1\"", add.Write!.Value![0]!["command"]!.GetValue<string>());
         Assert.Equal(ApplyStep.Change, plan.Items[1].Step);
         Assert.Equal("opus", plan.Items[1].Write!.Value!.GetValue<string>());
     }
@@ -211,6 +211,45 @@ public sealed class ConfigApplyTests
         var item = Assert.Single(Plan(Of(Diff("only-right", null, server, "a path outside the home folder: /opt/db/bin/db-mcp")), [server], []).Items);
 
         Assert.Equal(["a path outside the home folder: /opt/db/bin/db-mcp"], item.Flags);
+    }
+
+    [Fact]
+    public void A_setting_keeps_home_as_tilde_from_one_home_to_another_and_back_while_a_server_gets_this_machines_home()
+    {
+        // Alice's machine stores her home as ~ (council wave 5: Priya's ~/ paths came back absolute).
+        var alice = new HarnessConfiguration("/home/alice",
+        [
+            new("settings/permissions", "setting", new JsonObject { ["allow"] = new JsonArray("Read(/home/alice/notes/**)", "Read(~/docs/**)", "Read(/srv/shared/**)") }),
+            new("settings/statusLine", "setting", new JsonObject { ["type"] = "command", ["command"] = "/home/alice/.claude/statusline.sh" }),
+            new("hooks/Stop/", "hook", new JsonArray(new JsonObject { ["type"] = "command", ["command"] = "~\\.claude\\stop.ps1" })),
+            new("mcp/files", "mcp-server", new JsonObject { ["command"] = "npx", ["args"] = new JsonArray("/home/alice/notes") }),
+        ], []);
+        var stored = ConfigApply.Entries(JsonNode.Parse(ConfigurationDocument.Build("claude-code", alice, ignoreCase: false).Json)!.AsObject());
+        Assert.Equal("Read(~/notes/**)", stored["settings/permissions"]["value"]!["allow"]![0]!.GetValue<string>());
+
+        // Bob's machine, another home: settings and hooks keep ~/ as stored, a server's argument gets Bob's home.
+        var plan = Plan(Of([.. stored.Values.Select(e => Diff("only-right", null, e))]), [.. stored.Values], []);
+        var written = plan.Items.ToDictionary(i => i.Key, i => i.Write!.Value!);
+        Assert.Equal(["Read(~/notes/**)", "Read(~/docs/**)", "Read(/srv/shared/**)"], written["settings/permissions"]["allow"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal("~/.claude/statusline.sh", written["settings/statusLine"]["command"]!.GetValue<string>());
+        Assert.Equal("/home/bob\\.claude\\stop.ps1", written["hooks/Stop/"][0]!["command"]!.GetValue<string>());
+        Assert.Equal("/home/bob/notes", written["mcp/files"]["args"]![0]!.GetValue<string>());
+
+        // Read back on Bob's machine, every entry is what Alice's stored: nothing differs and the next pull writes nothing.
+        var bob = new HarnessConfiguration(Home, [.. plan.Items.Select(i => new HarnessConfigurationEntry(i.Key, i.Kind, i.Write!.Value!.DeepClone()))], []);
+        var back = ConfigApply.Entries(JsonNode.Parse(ConfigurationDocument.Build("claude-code", bob, ignoreCase: false).Json)!.AsObject());
+        Assert.All(stored.Keys, key => Assert.Equal(ConfigApply.EntryHash(stored[key]), ConfigApply.EntryHash(back[key])));
+        Assert.Empty(Plan(Of([.. stored.Values.Select(e => Diff("changed", back[e["key"]!.GetValue<string>()], e))]), [.. stored.Values], [.. back.Values]).Items);
+    }
+
+    [Fact]
+    public void An_absolute_path_this_machine_wrote_before_still_counts_as_the_same_as_the_sources_tilde()
+    {
+        var theirs = Setting("settings/statusLine", new JsonObject { ["command"] = "~/.claude/statusline.sh" });
+        var mine = new HarnessConfigurationEntry("settings/statusLine", "setting", new JsonObject { ["command"] = "/home/bob/.claude/statusline.sh" });
+        var here = ConfigApply.Entries(JsonNode.Parse(ConfigurationDocument.Build("claude-code", new HarnessConfiguration(Home, [mine], []), ignoreCase: false).Json)!.AsObject());
+
+        Assert.Empty(Plan(Of(Diff("changed", here["settings/statusLine"], theirs)), [theirs], [.. here.Values]).Items);
     }
 
     [Theory]

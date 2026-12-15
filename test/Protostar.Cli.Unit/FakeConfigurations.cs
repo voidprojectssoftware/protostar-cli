@@ -47,11 +47,14 @@ internal sealed class FakeConfigurations : IConfigurationService
         return Task.FromResult(new ConfigRun<PullPlan>(plan, true, SessionSyncFailure.None, null, Registry, null));
     }
 
+    /// <summary>What writing an entry does, by key; <c>null</c> (or a <c>null</c> answer) writes it.</summary>
+    public Func<string, ConfigurationWriteOutcome?>? Outcome { get; set; }
+
     public ConfigPulled ApplyPull(PullPlan plan, bool force, bool flagged)
     {
         var chosen = plan.Chosen(force, flagged);
         Applied.Add(([.. chosen.Select(i => i.Key)], flagged, force));
-        return new ConfigPulled(plan, [.. chosen.Select(i => new ConfigurationWriteOutcome(i.Key, true, [], null))], true, force, flagged);
+        return new ConfigPulled(plan, [.. chosen.Select(i => Outcome?.Invoke(i.Key) ?? new ConfigurationWriteOutcome(i.Key, true, [], null))], true, force, flagged);
     }
 
     public Task<ConfigRun<ConfigListing>> OtherSetupsAsync(string? registry, CancellationToken cancellationToken) => throw new NotSupportedException();

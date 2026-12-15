@@ -226,6 +226,10 @@ internal static class SetupPresenter
         if (failed == 0 && result.NoHarness)
             return (false, NoHarness("this machine is not set up", "protostar setup"));
 
+        // Only what needs the claude command was left: setup is finished, and the steps above say what to run once it is there.
+        if (failed + decisions == 0 && result.Steps.Where(s => s.Outcome == SetupOutcome.Skipped && !Expected(s.Skip)).All(s => s.Skip == SetupSkip.NoClaudeCommand))
+            return (false, [$"{Theme.Warning}[{Theme.Warn}]Setup finished. Only what needs Claude Code's `claude` command was skipped.[/] Install Claude Code, then run the commands above.", .. after]);
+
         return (false,
         [
             failed > 0 ? $"{Theme.Failed}[{Theme.Fail}]Setup finished with {failed} failed step{(failed == 1 ? "" : "s")}.[/] Fix it and run `protostar setup` again; finished steps are not repeated.{alsoDecisions}"
@@ -283,6 +287,8 @@ internal static class SetupPresenter
         {
             if (step.Outcome == SetupOutcome.Failed)
                 left.Add($"{Part(step.Step)} (failed, see above)");
+            else if (WaitingForClaude(step) is var (count, of) && count > 0)
+                left.Add($"{Entries(count)} of {of} ({Why(SetupSkip.NoClaudeCommand)})");
             else if (step.Outcome == SetupOutcome.Skipped && !Expected(step.Skip) && Why(step.Skip) is { } why)
                 left.Add($"{Part(step.Step)} ({why})");
         }
@@ -407,6 +413,8 @@ internal static class SetupPresenter
             SetupOutcome.AlreadyDone => (Theme.Done, $"[{Theme.Ok}]already done[/]"),
             SetupOutcome.NeedsDecision => (Theme.Decision, $"[{Theme.Warn}]needs a decision ({step.Decisions})[/]"),
             SetupOutcome.Skipped when Expected(step.Skip) => (Theme.NothingYet, $"[{Theme.Muted}]skipped[/]"),
+            // Settings written, only the entries that need the claude command left: say what is in, not "skipped".
+            SetupOutcome.Skipped when Applied(step) => (Theme.Warning, $"[{Theme.Warn}]done, except what needs `claude`[/]"),
             SetupOutcome.Skipped => (Theme.Warning, $"[{Theme.Warn}]skipped[/]"),
             _ => (Theme.Failed, $"[{Theme.Fail}]failed[/]"),
         };
@@ -548,7 +556,7 @@ internal static class SetupPresenter
         var lines = new List<string> { done.Count > 0 ? $"Applied {name}'s settings here, version {plan.Version}: {counts}." : $"Nothing of {name}'s settings was applied." };
         foreach (var failed in pulled.Outcomes.Where(o => !o.Done))
         {
-            lines.Add($"[{Theme.Fail}]Not applied: {Markup.Escape(failed.Key)}: {Markup.Escape(failed.Problem ?? "")}[/]");
+            lines.Add(ConfigurationPresenter.NotApplied(failed));
             lines.AddRange(failed.Commands.Select(c => $"  To apply it by hand: {Markup.Escape(c)}"));
         }
         if (plan.MissingSecrets.Count > 0)
@@ -561,9 +569,11 @@ internal static class SetupPresenter
     internal static string BackedUp(ConfigPush? push) => push switch
     {
         null => "Not backed up: the access token is read-only.",
+        // Why it went up, so a sync run only to check does not read as one that changed something (council wave 5).
+        { Created: true, Version: > 1 } => $"Backed up this machine's Claude Code setup as version {push.Version}: its settings changed since version {push.Version - 1}.",
         { Created: true } => $"Backed up this machine's Claude Code setup as version {push.Version}.",
-        { Unchanged: true } => $"This machine's Claude Code setup is unchanged since version {push.Version}, so nothing was sent.",
-        _ => $"This machine's Claude Code setup is backed up (version {push.Version}).",
+        // Unchanged since the last backup here, or already in the registry as that version: nothing was sent either way.
+        _ => $"Settings unchanged since version {push.Version}, so nothing was backed up.",
     };
 
     /// <summary>Every item in <paramref name="step"/> only the user can settle, each named with its kind, then the commands that settle it.</summary>
@@ -702,7 +712,7 @@ internal static class SetupPresenter
             lines.AddRange(done.Select(o => $"  {Markup.Escape(o.Key)}"));
             foreach (var failed in pulled.Outcomes.Where(o => !o.Done))
             {
-                lines.Add($"[{Theme.Fail}]Not applied: {Markup.Escape(failed.Key)}: {Markup.Escape(failed.Problem ?? "")}[/]");
+                lines.Add(ConfigurationPresenter.NotApplied(failed));
                 lines.AddRange(failed.Commands.Select(c => $"  To apply it by hand: {Markup.Escape(c)}"));
             }
 
@@ -1013,4 +1023,17 @@ internal static class SetupPresenter
     private static string Count(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
 
     private static string Entries(int n) => n == 1 ? "1 entry" : $"{n} entries";
+
+    // A settings step that wrote something and left only what needs the claude command.
+    private static bool Applied(SetupStepResult step) => step is { Outcome: SetupOutcome.Skipped, Skip: SetupSkip.NoClaudeCommand }
+        && (step.Offer?.Applied == true || step.ClusterConfiguration?.Pulled?.Outcomes.Any(o => o.Done) == true);
+
+    /// <summary>For a settings step skipped for want of the <c>claude</c> command, how many entries wait for it and whose they are.</summary>
+    internal static (int Count, string Of) WaitingForClaude(SetupStepResult step) => step switch
+    {
+        { Skip: not SetupSkip.NoClaudeCommand } => (0, ""),
+        { Offer: { Pulled: { } pulled } offer } => (pulled.Skipped.Count, $"[{Theme.Accent}]{Markup.Escape(offer.Machine)}[/]'s settings"),
+        { ClusterConfiguration: { Pulled: { } pulled } applied } => (pulled.Skipped.Count, $"the configuration [{Theme.Accent}]{Markup.Escape(applied.Configuration)}[/]"),
+        _ => (0, ""),
+    };
 }
