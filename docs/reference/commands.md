@@ -1662,8 +1662,10 @@ Marketplaces are added first, with `claude plugin marketplace add SOURCE --scope
 URL, a `marketplace.json` URL or a folder, with `--sparse` for a sparse checkout), then plugins are installed with
 `claude plugin install NAME@MARKETPLACE --scope user`. A plugin whose marketplace could not be added is not tried. A
 marketplace source the CLI cannot take (an npm package, a folder inside a repository, a URL fetched with headers) is listed
-as not written. Without a `claude` command, MCP servers, marketplaces and plugins are listed with the commands to run,
-secret values shown as placeholders.
+as not written. Without a `claude` command, MCP servers, marketplaces and plugins are listed as skipped, with the
+commands to run, secret values shown as placeholders. Claude Code's command is optional, so a skip is amber and leaves
+the exit code at 0; run the same pull again once Claude Code is installed and it writes only what is still missing.
+Any other entry that could not be written fails the pull (exit 1). `setup` and `sync` treat these the same way.
 
 ```console
 $ protostar configs pull --machine laptop

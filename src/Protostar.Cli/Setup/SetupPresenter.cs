@@ -572,8 +572,8 @@ internal static class SetupPresenter
         // Why it went up, so a sync run only to check does not read as one that changed something (council wave 5).
         { Created: true, Version: > 1 } => $"Backed up this machine's Claude Code setup as version {push.Version}: its settings changed since version {push.Version - 1}.",
         { Created: true } => $"Backed up this machine's Claude Code setup as version {push.Version}.",
-        { Unchanged: true } => $"Settings unchanged since version {push.Version}, so nothing was backed up.",
-        _ => $"This machine's Claude Code setup is backed up (version {push.Version}).",
+        // Unchanged since the last backup here, or already in the registry as that version: nothing was sent either way.
+        _ => $"Settings unchanged since version {push.Version}, so nothing was backed up.",
     };
 
     /// <summary>Every item in <paramref name="step"/> only the user can settle, each named with its kind, then the commands that settle it.</summary>

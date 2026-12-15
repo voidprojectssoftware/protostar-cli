@@ -108,7 +108,7 @@ $ protostar setup
   tidy: kept, removed from the registry: Deleted from the registry (at v1) after this copy last synced. This copy is kept: remove it if you no longer want it, or run `protostar skills push tidy --force` to restore it.
 ✓ Agents: already done. Nothing to push or pull.
 ✓ Memory: already done. Nothing to push or pull.
-✓ Configuration: already done. This machine's Claude Code setup is backed up (version 4). No configuration and no other machine's setup is in the registry yet.
+✓ Configuration: already done. Settings unchanged since version 4, so nothing was backed up. No configuration and no other machine's setup is in the registry yet.
 ✓ MCP server: already done. Claude Code already has a server named protostar; left as it is.
 ✓ Sessions: already done. All 3 transcripts backed up.
 
@@ -173,7 +173,7 @@ $ protostar setup
 ✓ Skills: already done. Nothing to push or pull.
 ✓ Agents: already done. Nothing to push or pull.
 ✓ Memory: already done. Nothing to push or pull.
-✓ Configuration: already done. This machine's Claude Code setup is backed up (version 4). No configuration and no other machine's setup is in the registry yet.
+✓ Configuration: already done. Settings unchanged since version 4, so nothing was backed up. No configuration and no other machine's setup is in the registry yet.
 ✓ MCP server: already done. Claude Code already has a server named protostar; left as it is.
 ✓ Sessions: already done. All 3 transcripts backed up.
 
