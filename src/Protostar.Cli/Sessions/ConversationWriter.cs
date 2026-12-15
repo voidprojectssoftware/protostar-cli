@@ -197,21 +197,25 @@ internal sealed class ConversationWriter
     // Lays out a line too wide for <paramref name="width"/> as WholeWords lays out a line of markup: the text is cut into
     // words and runs of white space, a word taking in every style it spans; a piece that does not fit ends the line, and
     // white space that would start a wrapped line is dropped. A word wider than the whole line is never cut, unlike
-    // Spectre: it starts a line of its own and runs past the edge (cli#348). Lines left empty are not returned.
+    // Spectre: it starts a line of its own, after the line's indentation if it has nothing else, and runs past the edge
+    // (cli#348). Lines left empty are not returned.
     private static List<List<Span>> Split(ReadOnlySpan<Span> spans, int width)
     {
         var lines = new List<List<Span>> { new() };
         var used = 0;
+        var words = false;
         foreach (var (parts, space, length) in Tokens(spans))
         {
-            if (used > 0 && used + length > width)
+            if (words && used + length > width)
             {
                 lines.Add([]);
                 used = 0;
+                words = false;
                 if (space)
                     continue;
             }
 
+            words |= !space;
             lines[^1].AddRange(parts);
             used += length;
         }

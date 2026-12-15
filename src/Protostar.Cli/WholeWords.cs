@@ -47,13 +47,16 @@ internal sealed class WholeWords : IRenderable
         var output = new List<Segment>();
         var used = 0;
         var wrapped = false;
+        var words = false;
         foreach (var (parts, space, cells) in Tokens(line))
         {
-            if (used > 0 && used + cells > width)
+            // Indentation alone never wraps away from the word after it: a long path keeps its indent and runs past the edge.
+            if (words && used + cells > width)
             {
                 // As Spectre does, white space that would start a wrapped line is dropped, so a line never ends on an empty one.
                 wrapped = true;
                 used = 0;
+                words = false;
                 if (space)
                     continue;
             }
@@ -61,6 +64,7 @@ internal sealed class WholeWords : IRenderable
             if (wrapped)
                 output.Add(Segment.LineBreak);
             wrapped = false;
+            words |= !space;
             output.AddRange(parts);
             used += cells;
         }

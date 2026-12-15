@@ -49,6 +49,16 @@ public sealed class WholeWordsTests
     }
 
     [Fact]
+    public void An_indented_path_wider_than_the_line_keeps_its_indent()
+    {
+        var (console, output) = At(80, ansi: false);
+
+        console.MarkupLine($"      {LongPath}");
+
+        Assert.Equal([$"      {LongPath}"], Lines(output));
+    }
+
+    [Fact]
     public void Text_that_fits_is_written_as_it_is()
     {
         var (console, output) = At(80, ansi: false);
