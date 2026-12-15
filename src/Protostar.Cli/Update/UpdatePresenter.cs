@@ -134,7 +134,7 @@ internal static class UpdatePresenter
                 AnsiConsole.MarkupLine($"{symbol}[{Theme.Fail}]{what}[/] {Markup.Escape(result.Problem!)} {(result.Outcome == UpdateOutcome.Failed && !check ? stillHere : "")}".TrimEnd());
                 if (result.OfferInstaller)
                 {
-                    AnsiConsole.MarkupLine($"To install {(result.Asked is null ? "the newest release" : result.Asked.Text)} in your own folder instead:");
+                    AnsiConsole.MarkupLine($"[{Theme.Muted}]To install {(result.Asked is null ? "the newest release" : result.Asked.Text)} in your own folder instead:[/]");
                     Theme.Line($"  [{Theme.Accent}]{Markup.Escape(Installer(result.Channel, OperatingSystem.IsWindows(), result.Asked))}[/]");
                 }
 
