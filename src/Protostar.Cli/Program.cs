@@ -30,6 +30,9 @@ using Protostar.Cli.Update;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
+// Before anything touches the console: no stray `ESC[?1h ESC=` in a terminal's output (cli#348).
+Terminal.QuietKeypad();
+
 // --no-input, CI=true or PROTOSTAR_NO_INPUT=1: no command asks anything (cli#337). The option is global, so it is taken off
 // the command line before anything else reads it.
 args = Terminal.Configure(args);
@@ -493,6 +496,9 @@ app.Configure(config =>
 // cell (#255). Every line and table is laid out for this width instead.
 AnsiConsole.Profile.Width = CliTable.OutputWidth(
     Environment.GetEnvironmentVariable("COLUMNS"), Console.IsOutputRedirected, AnsiConsole.Profile.Width);
+
+// Lines wrap at spaces, but a word wider than the line (a path, a URL) is never split across two (cli#348).
+AnsiConsole.Console = new WholeWordsConsole(AnsiConsole.Console);
 
 // The telemetry providers were built while the command was set up; from here the root span is the current activity.
 if (telemetry is not null)
