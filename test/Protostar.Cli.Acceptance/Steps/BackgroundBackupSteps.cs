@@ -263,7 +263,8 @@ public sealed class BackgroundBackupSteps : IDisposable
     {
         var status = await RunStatusAsync();
         Assert.True(exitCode == status.ExitCode, $"status exited {status.ExitCode}:\n{status.StandardOutput}{status.StandardError}");
-        Assert.Contains(text, status.StandardOutput.ReplaceLineEndings(" "), StringComparison.Ordinal);
+        // What needs attention is a warning, so it is on standard error (cli#354).
+        Assert.Contains(text, status.StandardError.ReplaceLineEndings(" "), StringComparison.Ordinal);
     }
 
     [Then("protostar status --offline --json reports the problem {string}")]
