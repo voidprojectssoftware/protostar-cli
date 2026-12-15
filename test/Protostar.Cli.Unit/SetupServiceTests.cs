@@ -1570,7 +1570,7 @@ public sealed class SetupServiceTests
         var result = await Run(yes: true);
 
         Assert.Equal(2, result.Plan!.Writes.Count);
-        var text = string.Join('\n', SetupPresenter.PlanView(result.Plan, yes: true).Lines(decorated: false, glyphs: false));
+        var text = string.Join('\n', SetupPresenter.PlanView(result.Plan).Lines(decorated: false, glyphs: false));
         Assert.Contains("Here is what setup will change on this machine.", text);
         Assert.Matches(@"\n  From the registry\n    5 skills +/harness/skills\n", text);
         Assert.Matches(@"\n  Into your checkout of acme-web\n    1 project skill +/repos/acme-web/.claude/skills\n", text);
@@ -1588,10 +1588,11 @@ public sealed class SetupServiceTests
 
         var result = await Run(yes: false, canAsk: true);
 
-        var text = string.Join('\n', SetupPresenter.PlanView(result.Plan!, yes: false).Lines(decorated: false, glyphs: false));
+        var text = string.Join('\n', SetupPresenter.PlanView(result.Plan!).Lines(decorated: false, glyphs: false));
         Assert.Contains("\n  Also bring settings from old-laptop: off (configuration, version 3)\n", text);
-        Assert.Contains("settings/model", text);
-        Assert.EndsWith("Answer s to bring old-laptop's settings too. y goes ahead without them.", text);
+        Assert.Contains("\n      model", text);
+        // What s means is on the question itself (council wave 6), not in a note above the preview.
+        Assert.DoesNotContain("Answer s", text);
         Assert.DoesNotContain("--settings-from NAME", text);
         Assert.Empty(_configuration.Plans.Applied);
     }
@@ -1605,7 +1606,7 @@ public sealed class SetupServiceTests
         var result = await Run(yes: false, canAsk: true);
 
         Assert.False(result.Plan!.Offers);
-        Assert.Contains("--settings-from NAME", string.Join('\n', SetupPresenter.PlanView(result.Plan, yes: false).Lines(decorated: false, glyphs: false)));
+        Assert.Contains("--settings-from NAME", string.Join('\n', SetupPresenter.PlanView(result.Plan).Lines(decorated: false, glyphs: false)));
     }
 
     // cli#346: every checkout setup found is in the plan, one with nothing to bring too.
@@ -1619,7 +1620,7 @@ public sealed class SetupServiceTests
 
         var result = await Run(yes: true, projectStart: "/repos");
 
-        var text = string.Join('\n', SetupPresenter.PlanView(result.Plan!, yes: true).Lines(decorated: false, glyphs: false));
+        var text = string.Join('\n', SetupPresenter.PlanView(result.Plan!).Lines(decorated: false, glyphs: false));
         Assert.Matches(@"\n  Into your checkout of acme-web\n    1 project skill +/repos/acme-web/.claude/skills\n", text);
         Assert.Matches(@"\n  Into your checkout of data-pipeline\n    nothing new +/repos/data-pipeline\n", text);
     }
@@ -1689,10 +1690,11 @@ public sealed class SetupServiceTests
         var result = await Run(yes: true, canAsk: false, settingsFrom: "old-laptop");
 
         Assert.Equal("old-laptop", result.Plan!.Settings!.Machine);
-        var plan = string.Join('\n', SetupPresenter.PlanView(result.Plan, yes: true).Lines(decorated: false, glyphs: false));
+        var plan = string.Join('\n', SetupPresenter.PlanView(result.Plan).Lines(decorated: false, glyphs: false));
         Assert.Contains("Settings from old-laptop (configuration, version 3)", plan);
-        Assert.Matches(@"\n  Settings from old-laptop \(configuration, version 3\)\n    2 to add, 2 already the same +/home/x/.claude/settings.json\n    To add\n      settings/model\b", plan);
-        Assert.Contains("settings/model", plan);
+        Assert.Matches(@"\n  Settings from old-laptop \(configuration, version 3\)\n    2 to add, 2 already the same +/home/x/.claude/settings.json\n    To add\n      model\n", plan);
+        Assert.DoesNotContain("settings/model", plan);
+        Assert.Contains("settings/model", string.Join('\n', SetupPresenter.PlanView(result.Plan, verbose: true).Lines(decorated: false, glyphs: false)));
         Assert.Contains("tied to old-laptop", plan);
         var (keys, flagged, force) = Assert.Single(_configuration.Plans.Applied);
         Assert.Equal(["settings/model", "env/NOTES"], keys);

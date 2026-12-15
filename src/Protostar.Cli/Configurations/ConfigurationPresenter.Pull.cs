@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Spectre.Console;
@@ -25,12 +26,15 @@ internal static partial class ConfigurationPresenter
     }
 
     /// <summary>The preview of a pull as a <see cref="Cli.PlanView"/>: where it comes from, then each entry under what the pull does with it, then the counts.</summary>
-    internal static PlanView PlanView(PullPlan plan, bool force)
+    /// <param name="plan">The pull.</param>
+    /// <param name="force"><c>--force</c>.</param>
+    /// <param name="verbose"><c>--verbose</c>: each entry by its key, with its value in full, instead of in words.</param>
+    internal static PlanView PlanView(PullPlan plan, bool force, bool verbose = false)
     {
         var view = new PlanView(
             $"This pulls [{Theme.Accent}]{Markup.Escape(plan.Source.Name)}[/] ({Markup.Escape(plan.Source.Describe)}, version {plan.Version}) " +
             $"onto this machine ({Markup.Escape(plan.ThisMachine.OperatingSystem)}).");
-        AddPlan(view, plan, force);
+        AddPlan(view, plan, force, verbose: verbose);
         return view.Note(Markup.Escape(string.Join(", ", PlanCounts(plan)) + "."));
     }
 
@@ -39,7 +43,9 @@ internal static partial class ConfigurationPresenter
     /// <param name="plan">The pull.</param>
     /// <param name="force"><c>--force</c>: conflicts are written as the source has them.</param>
     /// <param name="depth">How far under the group before its groups sit: 1 in setup's plan, under the settings they come from.</param>
-    internal static void AddPlan(PlanView view, PullPlan plan, bool force, int depth = 0)
+    /// <param name="verbose"><c>--verbose</c>: each entry by its key, with its value in full, as JSON; otherwise in a few words (<see cref="EntryWords"/>).</param>
+    /// <remarks>Every entry has a line either way, and every held-back value this machine lacks is named: only how they read changes (council wave 6).</remarks>
+    internal static void AddPlan(PlanView view, PullPlan plan, bool force, int depth = 0, bool verbose = false)
     {
         var source = plan.Source.Name;
         var sections = new (ApplyStep Step, string Heading)[]
@@ -54,12 +60,12 @@ internal static partial class ConfigurationPresenter
             (ApplyStep.NotWritten, "Not written"),
         };
         foreach (var (step, heading) in sections)
-            view.Group(Markup.Escape(heading), plan.Items.Where(i => i.Step == step).Select(i => PlanItem(i, source)), depth);
+            view.Group(Markup.Escape(heading), plan.Items.Where(i => i.Step == step).Select(i => PlanItem(i, source, verbose)), depth);
 
         if (plan.MissingSecrets.Count > 0)
         {
             view.Group(Markup.Escape($"Secret values {source} has and this machine does not (the registry never holds them)"),
-                plan.MissingSecrets.Select(key => new PlanItem(Markup.Escape(key))), depth);
+                plan.MissingSecrets.Select(key => verbose ? new PlanItem(Markup.Escape(key)) : SecretItem(key)), depth);
             view.Note($"Set them here with {Command("protostar configs secrets")}.");
         }
     }
@@ -80,14 +86,15 @@ internal static partial class ConfigurationPresenter
     /// <param name="yes"><c>--yes</c>: write without asking, as a container does.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
     /// <param name="json"><c>--json</c>: standard output holds only the result, so nothing is shown and nothing asked; <paramref name="yes"/> alone decides.</param>
-    public static Func<PullPlan, Sync.PullAnswer> AskForCluster(bool yes, bool inputRedirected, bool json = false) => plan =>
+    /// <param name="verbose"><c>--verbose</c>: the preview's values in full.</param>
+    public static Func<PullPlan, Sync.PullAnswer> AskForCluster(bool yes, bool inputRedirected, bool json = false, bool verbose = false) => plan =>
     {
         if (json)
             return yes ? Sync.PullAnswer.Write : Sync.PullAnswer.NoTerminal;
 
         using var paused = Waiting.Pause();
         AnsiConsole.WriteLine();
-        var (exit, flagged) = ConfirmPull(plan, yes, inputRedirected, force: false);
+        var (exit, flagged) = ConfirmPull(plan, yes, inputRedirected, force: false, verbose);
         return exit switch
         {
             null => flagged ? Sync.PullAnswer.Write : Sync.PullAnswer.WriteUntied,
@@ -101,11 +108,12 @@ internal static partial class ConfigurationPresenter
     /// <param name="yes"><c>--yes</c>: write everything chosen, entries tied to the source's machine included, without asking.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
     /// <param name="force"><c>--force</c>.</param>
+    /// <param name="verbose"><c>--verbose</c>: the preview's values in full.</param>
     /// <returns><c>Exit</c> to stop with that code; otherwise whether to write the entries tied to the source's machine.</returns>
     /// <remarks>The plan is the question's: printed whole, then the question under it, as every plan is (cli#336).</remarks>
-    public static (int? Exit, bool Flagged) ConfirmPull(PullPlan plan, bool yes, bool inputRedirected, bool force)
+    public static (int? Exit, bool Flagged) ConfirmPull(PullPlan plan, bool yes, bool inputRedirected, bool force, bool verbose = false)
     {
-        var view = PlanView(plan, force);
+        var view = PlanView(plan, force, verbose);
         var plain = plan.Chosen(force, flagged: false).Count;
         var flagged = plan.Chosen(force, flagged: true).Count - plain;
         if (plain + flagged == 0 || yes)
@@ -142,8 +150,11 @@ internal static partial class ConfigurationPresenter
         return (null, withFlagged);
     }
 
-    /// <summary>Says what the pull wrote, what it could not, and what is left to decide.</summary>
-    public static int RenderPulled(ConfigPulled pulled)
+    /// <summary>Says what the pull wrote, what it could not, what is left to decide, and how the backup that followed went.</summary>
+    /// <param name="pulled">What the pull did.</param>
+    /// <param name="backup">The backup of this machine's setup after the pull (<see cref="IConfigurationService.BackUpAsync"/>); <c>null</c> when nothing was written, so none was tried.</param>
+    /// <param name="catalog">The harnesses, for a failed backup's message.</param>
+    public static int RenderPulled(ConfigPulled pulled, ConfigRun<ConfigPush>? backup = null, IHarnessCatalog? catalog = null)
     {
         var plan = pulled.Plan;
         var source = plan.Source.Name;
@@ -220,6 +231,14 @@ internal static partial class ConfigurationPresenter
         if (!pulled.LedgerWritten)
             Theme.Line($"{Theme.Warning}[{Theme.Warn}]Could not record this pull in config-ledger.json, so the next pull cannot tell what this one wrote.[/]");
 
+        // Backed up in the same run, so `status` reads the pulled settings as in step and `sync` has nothing to send (council
+        // wave 6). A read-only access token backs nothing up, which is what it is for: nothing to say.
+        if (backup is { Ok: true, Value: { Created: true } push })
+            Theme.Line($"{Theme.Done}{Setup.SetupPresenter.BackedUp(push)}");
+        else if (backup is { Ok: false } && backup.Failure != Sessions.SessionSyncFailure.ReadOnlyToken)
+            Theme.Line($"{Theme.Warning}[{Theme.Warn}]Not backed up: {Markup.Escape(backup.Refusal?.Title ?? (catalog is null ? null : Sessions.SessionsPresenter.FailureMessage(backup.Failure, backup.Detail, backup.Registry, catalog)) ?? "the registry did not say why")}[/] " +
+                $"{Command("protostar sync")} backs it up later.");
+
         return exit;
     }
 
@@ -238,13 +257,15 @@ internal static partial class ConfigurationPresenter
 
     private static string Entries(int n) => n == 1 ? "1 entry" : $"{n} entries";
 
-    private static PlanItem PlanItem(ApplyItem item, string source)
+    // One entry: by its name and its value in words, or with --verbose by its key and its value in full.
+    private static PlanItem PlanItem(ApplyItem item, string source, bool verbose)
     {
+        string? Shown(JsonObject entry) => verbose ? Value(entry) : EntryWords.Value(entry) is { } words ? Markup.Escape(words) : null;
         var aside = item.Step switch
         {
             ApplyStep.KeptHere or ApplyStep.NotWritten => Markup.Escape(item.Reason ?? ""),
-            ApplyStep.Remove => item.Here is { } here ? Value(here) : null,
-            ApplyStep.Add => item.There is { } there ? Value(there) : null,
+            ApplyStep.Remove => item.Here is { } here ? Shown(here) : null,
+            ApplyStep.Add => item.There is { } there ? Shown(there) : null,
             _ => null,
         };
 
@@ -258,8 +279,8 @@ internal static partial class ConfigurationPresenter
             else
             {
                 var width = Math.Max("this machine".Length, source.Length);
-                details.Add($"[{Theme.Muted}]{Markup.Escape("this machine".PadRight(width))}[/]  {(item.Here is { } here ? Value(here) : $"[{Theme.Muted}]removed[/]")}");
-                details.Add($"[{Theme.Muted}]{Markup.Escape(source.PadRight(width))}[/]  {(item.There is { } there ? Value(there) : $"[{Theme.Muted}]none[/]")}");
+                details.Add($"[{Theme.Muted}]{Markup.Escape("this machine".PadRight(width))}[/]  {(item.Here is { } here ? Shown(here) ?? "" : $"[{Theme.Muted}]removed[/]")}");
+                details.Add($"[{Theme.Muted}]{Markup.Escape(source.PadRight(width))}[/]  {(item.There is { } there ? Shown(there) ?? "" : $"[{Theme.Muted}]none[/]")}");
             }
         }
 
@@ -270,7 +291,15 @@ internal static partial class ConfigurationPresenter
         }
 
         details.AddRange(item.Flags.Select(flag => $"[{Theme.Warn}]tied to {Markup.Escape(source)}: {Markup.Escape(flag)}[/]"));
-        details.AddRange(item.MissingSecrets.Select(missing => $"[{Theme.Muted}]written without {Markup.Escape(missing)}, which this machine has no value for[/]"));
-        return new PlanItem(Markup.Escape(item.Key), aside) { Details = details };
+        details.AddRange(item.MissingSecrets.Select(missing =>
+            $"[{Theme.Muted}]written without {Markup.Escape(verbose ? missing : EntryWords.Secret(missing).Name)}, which this machine has no value for[/]"));
+        return new PlanItem(Markup.Escape(verbose ? item.Key : EntryWords.Name(item.Key)), aside) { Details = details };
+    }
+
+    // A held-back value this machine lacks: its name, and beside it where it goes.
+    private static PlanItem SecretItem(string key)
+    {
+        var (name, where) = EntryWords.Secret(key);
+        return new PlanItem(Markup.Escape(name), where is null ? null : Markup.Escape(where));
     }
 }

@@ -110,9 +110,10 @@ Feature: Setting up a machine in one command
       And my one other machine "old-laptop" has its settings in the registry
       When I run protostar with "setup --registry {registry} --harness-home {harnessHome} --token protostar_pat_laptop" on a terminal, typing "s\r"
       Then the output contains "Also bring settings from old-laptop: off (linux, version 1)"
-      And the output contains "settings/model"
-      And the output contains "Answer s to bring old-laptop's settings too. y goes ahead without them."
-      And the output contains "Go ahead? [y/s/n] (y): s"
+      And the output matches "\n\S* +model +sonnet\r?\n"
+      And the output does not contain "settings/model"
+      And the output contains "s also bring old-laptop's settings"
+      And the output contains "n stop [y/s/n] (y): s"
       And the output does not contain "Apply old-laptop's settings here?"
       And the output contains "Configuration: done. Applied old-laptop's settings here, version 1: 2 added."
       And the harness settings have "model" as "sonnet"
@@ -123,7 +124,8 @@ Feature: Setting up a machine in one command
       And my one other machine "old-laptop" has its settings in the registry
       When I run protostar with "setup --registry {registry} --harness-home {harnessHome} --token protostar_pat_laptop" on a terminal, typing "\r"
       Then the output contains "Also bring settings from old-laptop: off"
-      And the output contains "Go ahead? [y/s/n] (y):"
+      And the output contains "Go ahead? y yes"
+      And the output contains "n stop [y/s/n] (y):"
       And the output does not contain "Applied old-laptop's settings"
       And the harness settings have no "model"
 
