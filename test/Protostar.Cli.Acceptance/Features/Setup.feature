@@ -50,6 +50,7 @@ Feature: Setting up a machine in one command
     And standard output is a JSON object whose steps are "signIn, hooks, skills, agents, memory, configuration, mcp, sessions"
     And standard output is a JSON object whose every step has "outcome" and "message"
     And standard output is a JSON object whose "ok" is "false"
+    And standard output is a JSON object whose "error.code" is "registry_unreachable"
     And standard error is empty
     And standard output holds no escape codes
     And the harness settings contain "capture --hook"
@@ -99,3 +100,78 @@ Feature: Setting up a machine in one command
       | --token protostar_pat_hunter2 --token-stdin     | with --token or --token-stdin             |
       | --token protostar_pat_hunter2 --no-browser      | are for the browser sign-in               |
       | --projects /no/such/folder/for/protostar        | --projects names a folder that does not exist |
+
+  # cli#346. One question in setup: the one other machine's settings are a line of the plan, off, and one answer turns it on.
+  Rule: setup asks one question, and the one other machine's settings are a line of its plan
+
+    Scenario: On a terminal the plan shows the other machine's settings off, and answering s brings them
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      And my one other machine "old-laptop" has its settings in the registry
+      When I run protostar with "setup --registry {registry} --harness-home {harnessHome} --token protostar_pat_laptop" on a terminal, typing "s\r"
+      Then the output contains "Also bring settings from old-laptop: off (linux, version 1)"
+      And the output contains "settings/model"
+      And the output contains "Answer s to bring old-laptop's settings too. y goes ahead without them."
+      And the output contains "Go ahead? [y/s/n] (y): s"
+      And the output does not contain "Apply old-laptop's settings here?"
+      And the output contains "Configuration: done. Applied old-laptop's settings here, version 1: 2 added."
+      And the harness settings have "model" as "sonnet"
+
+    Scenario: On a terminal a plain yes goes ahead without the other machine's settings
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      And my one other machine "old-laptop" has its settings in the registry
+      When I run protostar with "setup --registry {registry} --harness-home {harnessHome} --token protostar_pat_laptop" on a terminal, typing "\r"
+      Then the output contains "Also bring settings from old-laptop: off"
+      And the output contains "Go ahead? [y/s/n] (y):"
+      And the output does not contain "Applied old-laptop's settings"
+      And the harness settings have no "model"
+
+    Scenario: setup --yes never brings another machine's settings
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      And my one other machine "old-laptop" has its settings in the registry
+      When I run protostar with "setup --yes --registry {registry} --harness-home {harnessHome} --token protostar_pat_laptop" on a terminal
+      Then it finished within 30 seconds
+      And the output does not contain "Also bring settings from old-laptop"
+      And the output does not contain "Applied old-laptop's settings"
+      And the harness settings have no "model"
+
+  # cli#346. An access token in the environment is automation: setup goes ahead with its safe answers and says why.
+  Rule: with PROTOSTAR_TOKEN set nothing is asked, even on a terminal
+
+    Scenario: PROTOSTAR_TOKEN on a terminal: setup does not wait, says why, and brings no other machine's settings
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      And my one other machine "old-laptop" has its settings in the registry
+      And PROTOSTAR_TOKEN is "protostar_pat_container"
+      When I run protostar with "setup --registry {registry} --harness-home {harnessHome}" on a terminal
+      Then it finished within 30 seconds
+      And the output contains "Going ahead: PROTOSTAR_TOKEN is set."
+      And the output does not contain "Go ahead?"
+      And the harness settings have no "model"
+
+  # cli#346. Standard input is the token; the question is asked on the terminal, and typed there.
+  Rule: with standard input piped and a terminal on standard output, the question is asked on the terminal
+
+    Scenario: A token piped into setup --token-stdin, and the plan's question answered on the terminal
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      When I run protostar with "setup --registry {registry} --harness-home {harnessHome} --token-stdin" on a terminal, with "protostar_pat_piped" piped in, typing "n\r"
+      Then it finished within 30 seconds
+      And the output contains "Sign-in: done"
+      And the output contains "Go ahead? [y/n] (y): n"
+      And the output does not contain "there is no terminal to ask on"
+      And the output does not contain "protostar_pat_piped"
+
+  # cli#346. setup in the folder above the checkouts, as a person who cloned their projects into ~/repos runs it from ~/repos.
+  Rule: setup finds checkouts below the folder it runs in, and its plan names each
+
+    Scenario: setup in the folder above two checkouts lists both in its plan
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      And checkouts of my projects "acme-web, data-pipeline" in the folder I am in
+      When I run protostar with "setup --registry {registry} --harness-home {harnessHome} --token protostar_pat_laptop" on a terminal, typing "y\r"
+      Then the output contains "Into your checkout of acme-web"
+      And the output contains "Into your checkout of data-pipeline"
+      And the output contains "Checkouts: found 2 checkouts of your projects"

@@ -29,6 +29,9 @@ public static class CliRunner
     /// <summary>What <c>PROTOSTAR_CONFIG_DIR</c> is for the scenario's runs, instead of <see cref="ConfigDir"/>; <c>null</c> by default.</summary>
     public static readonly AsyncLocal<string?> ConfigDirOverride = new();
 
+    /// <summary>The folder the scenario's runs start in; <c>null</c> for the test run's own.</summary>
+    public static readonly AsyncLocal<string?> WorkingDirectory = new();
+
     /// <summary>Whether the scenario's runs have <c>NO_COLOR</c> set; unset by default, whatever the developer's shell has.</summary>
     public static readonly AsyncLocal<bool> NoColor = new();
 
@@ -65,7 +68,7 @@ public static class CliRunner
 
     /// <summary>Runs the binary with <paramref name="stdin"/> piped in and then closed.</summary>
     public static async Task<BufferedCommandResult> RunAsync(IEnumerable<string> args, string stdin) =>
-        await CliWrap.Cli.Wrap(BinaryPath)
+        await InFolder(CliWrap.Cli.Wrap(BinaryPath))
             .WithArguments(args)
             .WithEnvironmentVariables(Isolated)
             .WithStandardInputPipe(PipeSource.FromString(stdin))
@@ -79,7 +82,7 @@ public static class CliRunner
     /// </summary>
     public static async Task<BufferedCommandResult> RunBinaryAsync(string binaryPath, IEnumerable<string> args)
     {
-        return await CliWrap.Cli.Wrap(binaryPath)
+        return await InFolder(CliWrap.Cli.Wrap(binaryPath))
             .WithArguments(args)
             .WithEnvironmentVariables(Isolated)
             // Non-zero exits are expected in some scenarios; assert on them rather than throwing.
@@ -111,12 +114,15 @@ public static class CliRunner
     /// into it and the terminal then held open, and says how long it ran. Linux only: <c>script</c> from util-linux makes the terminal.
     /// </summary>
     /// <param name="killAfter">How long to wait before killing it, so a run that waits for an answer fails the scenario instead of the run.</param>
-    public static async Task<(BufferedCommandResult Result, TimeSpan Elapsed)> RunOnTerminalAsync(IEnumerable<string> args, string typed, TimeSpan killAfter)
+    /// <param name="piped">Text piped into protostar's standard input, as <c>echo $TOKEN | protostar</c> does, so only its output is the terminal; <c>null</c> for none.</param>
+    public static async Task<(BufferedCommandResult Result, TimeSpan Elapsed)> RunOnTerminalAsync(IEnumerable<string> args, string typed, TimeSpan killAfter, string? piped = null)
     {
-        var line = string.Join(' ', args.Prepend(BinaryPath).Select(a => "'" + a.Replace("'", "'\\''", StringComparison.Ordinal) + "'"));
+        var line = string.Join(' ', args.Prepend(BinaryPath).Select(Quoted));
+        if (piped is not null)
+            line = $"printf '%s\\n' {Quoted(piped)} | {line}";
         using var kill = new CancellationTokenSource(killAfter);
         var started = System.Diagnostics.Stopwatch.StartNew();
-        var result = await CliWrap.Cli.Wrap("script")
+        var result = await InFolder(CliWrap.Cli.Wrap("script"))
             .WithArguments(["--quiet", "--return", "--command", line, "/dev/null"])
             // A person's terminal, not a CI service's: Spectre takes GITHUB_ACTIONS (and other services' variables) to mean nobody can answer.
             .WithEnvironmentVariables(env =>
@@ -136,6 +142,11 @@ public static class CliRunner
             .ExecuteBufferedAsync(kill.Token);
         return (result, started.Elapsed);
     }
+
+    private static string Quoted(string word) => "'" + word.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
+    private static CliWrap.Command InFolder(CliWrap.Command command) =>
+        WorkingDirectory.Value is { } folder ? command.WithWorkingDirectory(folder) : command;
 
     /// <summary>
     /// Runs a whole command line through the platform shell, the way a harness runs an installed hook: the line is
