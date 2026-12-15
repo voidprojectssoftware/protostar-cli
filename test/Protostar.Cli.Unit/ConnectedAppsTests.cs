@@ -54,8 +54,8 @@ public sealed class ConnectedAppsTests
 
         var apps = Array.IndexOf(lines, "Connected apps");
         Assert.Contains(lines[..apps], l => l == MachinesPresenter.LastSeen);
-        Assert.Contains(lines[apps..], l => l == MachinesPresenter.ConnectedApps);
-        Assert.Contains(lines[apps..], l => l == MachinesPresenter.ThisCli);
+        Assert.Contains(MachinesPresenter.ConnectedApps, string.Join('\n', lines[apps..]));
+        Assert.Contains(MachinesPresenter.ThisCli, string.Join('\n', lines[apps..]));
         Assert.Contains("`protostar auth login`", MachinesPresenter.ThisCli);
     }
 

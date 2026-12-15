@@ -121,16 +121,16 @@ internal static class MachinesPresenter
 
     /// <summary>What "last seen" means, under the table, said once (council wave 5: "1 min ago? I haven't opened that laptop").</summary>
     /// <remarks>The registry moves it when a machine registers (at setup or its first backup) and when it sends a session or its settings.</remarks>
-    internal const string LastSeen = "Last seen is when the machine last sent the registry something: a backup, or its sign-in.";
+    internal const string LastSeen = "Last seen: when the machine last sent the registry a backup or its sign-in.";
 
     /// <summary>What a connected app is, under their list.</summary>
-    internal const string ConnectedApps = "A connected app is a program signed in to the registry's MCP tools. What it writes is filed under its name.";
+    internal const string ConnectedApps = "A connected app is a program signed in to the registry's MCP tools.\nWhat it writes is filed under its name.";
 
     /// <summary>
     /// What the connected app named after this CLI's OAuth client is: the <c>/mcp</c> sign-in <c>auth login</c> makes, which the
     /// registry files apart from the machine it came from (registry#220).
     /// </summary>
-    internal const string ThisCli = $"{AuthConstants.ClientId} is not another computer. It is the sign-in `protostar mcp` uses, which `protostar auth login` makes on your machines.";
+    internal const string ThisCli = $"{AuthConstants.ClientId} is not another computer.\nIt is the sign-in `protostar mcp` uses, made by `protostar auth login`.";
 
     private static string None => $"[{Theme.Muted}]none[/]";
 
