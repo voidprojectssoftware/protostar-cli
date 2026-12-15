@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Mcp;
 using Protostar.Cli.Sessions;
@@ -22,14 +23,41 @@ internal static class SetupJson
         if (result.InvalidRegistry is { } invalid)
             return SessionsJson.Error(SessionsJson.InvalidRegistry, invalid);
 
-        SessionsJson.WriteObject(Object(result, catalog, pushCommand));
+        var json = Object(result, catalog, pushCommand);
+        // A failure carries .error.code too, as the help tells scripts to read it (cli#346); the steps still say what each did.
+        if (Error(result, catalog, pushCommand) is var (code, message))
+            json["error"] = new JsonObject { ["code"] = code, ["message"] = message };
+        SessionsJson.WriteObject(json);
+        return result.Succeeded ? 0 : 1;
+    }
+
+    /// <summary>The code and message of a setup that did not succeed: the sign-in's own when it failed, as every other command names it, otherwise which steps failed; <c>null</c> on success.</summary>
+    internal static (string Code, string Message)? Error(SetupResult result, IHarnessCatalog catalog, FormattableString pushCommand)
+    {
         if (result.Succeeded)
-            return 0;
+            return null;
+        if (result.Steps.FirstOrDefault(s => s is { Step: SetupStep.SignIn, Outcome: SetupOutcome.Failed }) is { } signIn)
+            return (SignInCode(signIn), Markup.Remove(string.Join(" ", SetupPresenter.Body(signIn, catalog, pushCommand, summaryFollows: false))));
         var failed = result.Steps.Where(s => s.Outcome == SetupOutcome.Failed).Select(s => SetupPresenter.Part(s.Step)).ToList();
         return failed.Count > 0
-            ? SessionsJson.Error(SessionsJson.Incomplete, $"Setup ran, but {string.Join(", ", failed)} failed; see the steps.")
-            : SessionsJson.Error(SessionsJson.UnknownHarness, "No supported harness was found on this machine, so this machine is not set up.");
+            ? (SessionsJson.Incomplete, $"Setup ran, but {string.Join(", ", failed)} failed; see the steps.")
+            : (SessionsJson.UnknownHarness, "No supported harness was found on this machine, so this machine is not set up.");
     }
+
+    // The error code a failed sign-in has in every other command: a registry that did not answer or speaks another API, an
+    // access token it refused (a sign-in only fails as rejected when one was given, since a script has no browser), a sign-in
+    // that expired or could not be read, an access token in PROTOSTAR_TOKEN that the one given would not replace, or none.
+    private static string SignInCode(SetupStepResult signIn) => signIn switch
+    {
+        { TokenOverridden: true } => SessionsJson.AccessTokenInUse,
+        { SignIn.Failure: SignInFailure.RegistryUnreachable or SignInFailure.NotARegistry } => SessionsJson.RegistryUnreachable,
+        { SignIn.Failure: SignInFailure.Incompatible } => SessionsJson.RegistryIncompatible,
+        { SignIn.Failure: SignInFailure.Rejected } => SessionsJson.InvalidToken,
+        { SessionCheck.Verification: SessionVerification.Unreachable } => SessionsJson.RegistryUnreachable,
+        { SessionCheck: { Verification: SessionVerification.Rejected, IsAccessToken: true } } => SessionsJson.InvalidToken,
+        { SessionCheck.Verification: SessionVerification.Rejected or SessionVerification.Unreadable } => SessionsJson.SessionExpired,
+        _ => SessionsJson.NotSignedIn,
+    };
 
     /// <summary>The object for a setup that ran its steps.</summary>
     internal static JsonObject Object(SetupResult result, IHarnessCatalog catalog, FormattableString pushCommand) => new()

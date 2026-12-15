@@ -100,24 +100,29 @@ internal static class SetupPresenter
 
     /// <summary>How setup shows its plan on this console: printed, then asked about once when there is someone to ask (cli#336).</summary>
     /// <param name="yes"><c>--yes</c>, which the line under an unasked plan names as the reason it goes ahead.</param>
-    public static Func<SetupPlan, bool, bool> ShowPlan(bool yes) => (plan, ask) =>
+    public static Func<SetupPlan, bool, PlanAnswer> ShowPlan(bool yes) => (plan, ask) =>
     {
         if (plan.IsEmpty)
-            return true;
+            return PlanAnswer.Yes;
         using var paused = Waiting.Pause();
         AnsiConsole.WriteLine();
         var view = PlanView(plan, yes);
         if (ask)
         {
-            var go = view.Ask("Go ahead?", yesByDefault: true);
+            // Another machine's settings are a line of the plan, off, and one more answer to its one question turns them on.
+            var answer = plan.Offers ? view.Ask("Go ahead?", also: BringSettings)
+                : view.Ask("Go ahead?", yesByDefault: true) ? PlanAnswer.Yes : PlanAnswer.No;
             AnsiConsole.WriteLine();
-            return go;
+            return answer;
         }
 
         view.Print(yes ? "Going ahead: --yes was given." : $"Going ahead: {Markup.Escape(Terminal.WhyNotAsked)}.");
         AnsiConsole.WriteLine();
-        return true;
+        return PlanAnswer.Yes;
     };
+
+    // The answer to the plan's question that also brings the offered machine's settings: s for settings.
+    private const string BringSettings = "s";
 
     /// <summary>Setup's plan as a <see cref="Cli.PlanView"/>: what comes down to this machine, what goes into each checkout, the hooks, and the settings.</summary>
     /// <param name="plan">What setup found it would write.</param>
@@ -142,8 +147,12 @@ internal static class SetupPresenter
             Where(w));
 
         view.Group("From the registry", plan.Writes.Where(w => w.Project is null).Select(Item));
+        static string IntoCheckout(string project) => $"Into your checkout of [{Theme.Accent}]{Markup.Escape(project)}[/]";
         foreach (var project in plan.Writes.Where(w => w.Project is not null).GroupBy(w => w.Project!))
-            view.Group($"Into your checkout of [{Theme.Accent}]{Markup.Escape(project.Key)}[/]", project.OrderBy(w => w.Kind).Select(Item));
+            view.Group(IntoCheckout(project.Key), project.OrderBy(w => w.Kind).Select(Item));
+        // A checkout found with nothing to bring is named too, so the plan shows every checkout setup found (cli#346).
+        foreach (var checkout in plan.Checkouts.Where(c => plan.Writes.All(w => w.Project != c.ProjectName)))
+            view.Group(IntoCheckout(checkout.ProjectName), new PlanItem("nothing new", Cli.PlanView.Path(checkout.Directory)));
         view.Group("New since this machine last synced", plan.New.Select(i => new PlanItem(
             $"{(i.Kind == ClusterItemKind.Agent ? "agent" : "skill")} [{Theme.Accent}]{Markup.Escape(i.Project is { } p ? $"{i.Name} ({p})" : i.Name)}[/]",
             $"from {Markup.Escape(i.Machine ?? "another machine")}")));
@@ -171,6 +180,15 @@ internal static class SetupPresenter
             {
                 view.Group($"Settings from {name}", new PlanItem($"[{Theme.Warn}]could not be compared:[/] {Markup.Escape(failed.Refusal?.Title ?? failed.Detail ?? "the registry did not say why")}"));
             }
+        }
+        else if (plan is { Offers: true, Offer: { Planned.Value: { } offered } offer })
+        {
+            // Off by default: the plan's one question turns it on, with its own answer (council wave 5).
+            var name = $"[{Theme.Accent}]{Markup.Escape(offer.Machine)}[/]";
+            view.Group($"Also bring settings from {name}: [{Theme.Warn}]off[/] ({Markup.Escape(offered.Source.Describe)}, version {offered.Version})",
+                new PlanItem(Markup.Escape(string.Join(", ", ConfigurationPresenter.PlanCounts(offered))), Cli.PlanView.Path(offered.Location.SettingsPath)));
+            ConfigurationPresenter.AddPlan(view, offered, force: false, depth: 1);
+            view.Note($"Answer {BringSettings} to bring {name}'s settings too. y goes ahead without them.");
         }
         else
         {

@@ -134,8 +134,11 @@ internal sealed class SetupService : ISetupService
         }
 
         interaction.StepStarted(SetupStep.Plan);
-        var plan = await PlanAsync(request, scope, whyNoSync, whyNotSignedIn, cancellationToken);
-        if (!interaction.ShowPlan(plan, request.CanAsk && !request.Yes && !plan.IsEmpty))
+        // The other machines' setups before the plan, which may offer one of them (cli#346); the configuration step names them.
+        var others = whyNotSignedIn == SetupSkip.None ? await _configuration.OtherSetupsAsync(request.Registry, cancellationToken) : null;
+        var plan = await PlanAsync(request, scope, search, others, whyNoSync, whyNotSignedIn, cancellationToken);
+        var answer = interaction.ShowPlan(plan, request.CanAsk && !request.Yes && !plan.IsEmpty);
+        if (answer == PlanAnswer.No)
             return new SetupResult(registry, null, steps) { Plan = plan, Declined = true };
 
         interaction.StepStarted(SetupStep.Hooks);
@@ -173,7 +176,7 @@ internal sealed class SetupService : ISetupService
         }
 
         interaction.StepStarted(SetupStep.Configuration);
-        Finish(await ConfigurationAsync(request, whyNotSignedIn, pullOnly, plan.Settings, interaction, cancellationToken) with { CarriedConfiguration = carried });
+        Finish(await ConfigurationAsync(request, whyNotSignedIn, pullOnly, others, plan, answer == PlanAnswer.Also, cancellationToken) with { CarriedConfiguration = carried });
 
         interaction.StepStarted(SetupStep.Mcp);
         Finish(RegisterMcp(request.HarnessHome));
@@ -187,14 +190,17 @@ internal sealed class SetupService : ISetupService
         return new SetupResult(registry, null, steps) { Plan = plan };
     }
 
-    // What the run is about to write here: the hooks, what the pulls bring down, and the settings --settings-from names.
-    private async Task<SetupPlan> PlanAsync(SetupRequest request, SyncScope scope, SetupSkip whyNoSync, SetupSkip whyNotSignedIn, CancellationToken cancellationToken)
+    // What the run is about to write here: the hooks, what the pulls bring down, and the settings --settings-from names or,
+    // without it, those of the one obvious other machine, off until the plan's question turns them on.
+    private async Task<SetupPlan> PlanAsync(SetupRequest request, SyncScope scope, CheckoutSearch? search, ConfigRun<ConfigListing>? others,
+        SetupSkip whyNoSync, SetupSkip whyNotSignedIn, CancellationToken cancellationToken)
     {
         var hooks = _hooks.Install(new HookInstallOptions { RootOverride = request.HarnessHome, DryRun = true });
         var plan = new SetupPlan
         {
             Hooks = [.. hooks.Results.Where(r => r.Change is { Change: not HookChange.Unchanged }).Select(r => r.Change!.SettingsPath).Distinct(StringComparer.Ordinal)],
             New = scope.New,
+            Checkouts = search is null ? [] : [.. new[] { search.Start }.OfType<FoundCheckout>(), .. search.Found],
         };
         if (whyNoSync == SetupSkip.None)
             plan = plan with { Writes = await _planner.PlanAsync(scope, cancellationToken) };
@@ -206,6 +212,17 @@ internal sealed class SetupService : ISetupService
                 {
                     Planned = await _configuration.PlanPullAsync(request.Registry, request.HarnessHome, ConfigSide.OfMachine(machine), cancellationToken),
                     Asked = true,
+                },
+            };
+        }
+        // Only with someone to ask: never under --yes, --json or no-input, so `setup --yes` in CI copies no laptop's settings (cli#340).
+        else if (request.CanAsk && !request.Yes && others?.Value is { } listing && SetupOffer.Candidate(listing.Snapshots) is { } candidate)
+        {
+            plan = plan with
+            {
+                Offer = new SetupOffer(candidate.MachineName)
+                {
+                    Planned = await _configuration.PlanPullAsync(request.Registry, request.HarnessHome, ConfigSide.OfMachine(candidate.MachineId.ToString()), cancellationToken),
                 },
             };
         }
@@ -273,13 +290,14 @@ internal sealed class SetupService : ISetupService
     }
 
 
-    // Names the other machines' setups, offers to apply the one that is the obvious match on a terminal (cli#307), then backs up
-    // this machine's setup (not with a read-only access token, which backs nothing up), so the backup records what was applied.
-    // Choosing among several is left to `configs pull`: it needs the user to pick the machine.
+    // Names the other machines' setups, applies the settings the plan listed and its answer chose, then backs up this machine's
+    // setup (not with a read-only access token, which backs nothing up), so the backup records what was applied. Choosing among
+    // several machines is left to `configs pull`: it needs the user to pick the machine.
     private async Task<SetupStepResult> ConfigurationAsync(
-        SetupRequest request, SetupSkip whyNot, bool pullOnly, SetupOffer? settingsFrom, SetupInteraction interaction, CancellationToken cancellationToken)
+        SetupRequest request, SetupSkip whyNot, bool pullOnly, ConfigRun<ConfigListing>? others, SetupPlan plan, bool bringOffered, CancellationToken cancellationToken)
     {
-        if (whyNot != SetupSkip.None)
+        // Not signed in, so the other setups were not asked for.
+        if (others is null)
             return new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, whyNot);
 
         SetupStepResult? NotRun<T>(ConfigRun<T> run) => run switch
@@ -290,13 +308,12 @@ internal sealed class SetupService : ISetupService
             _ => new SetupStepResult(SetupStep.Configuration, SetupOutcome.Failed),
         };
 
-        var others = await _configuration.OtherSetupsAsync(request.Registry, cancellationToken);
         // --settings-from was shown in the plan and answered with it: a yes there, or --yes, writes it; without either there was
-        // no one to ask, so nothing is written, as `configs pull` does. Without the flag, the one obvious machine is offered.
-        var offer = settingsFrom is not null ? ApplySettings(settingsFrom, request.Yes || request.CanAsk)
-            : request.CanAsk && !request.Yes && others.Value is { } listing && SetupOffer.Candidate(listing.Snapshots) is { } candidate
-            ? await OfferAsync(request, candidate, interaction, cancellationToken)
-            : null;
+        // no one to ask, so nothing is written, as `configs pull` does. The one obvious machine's, offered off in the plan, is
+        // written only when the plan's answer turned it on.
+        var offer = plan.Settings is { } settingsFrom ? ApplySettings(settingsFrom, request.Yes || request.CanAsk)
+            : plan.Offer is { } offered && plan.Offers ? bringOffered ? ApplySettings(offered, go: true) : offered with { Answer = PullAnswer.Declined }
+            : plan.Offer;
 
         // The same backup as sync's, so nothing is sent when the setup is unchanged since its last backup.
         var push = pullOnly ? null : await _configuration.BackUpAsync(request.Registry, request.HarnessHome, cancellationToken);
@@ -334,22 +351,6 @@ internal sealed class SetupService : ISetupService
         return go
             ? settings with { Answer = PullAnswer.Write, Pulled = _configuration.ApplyPull(plan, force: false, flagged: true) }
             : settings with { Answer = PullAnswer.NoTerminal };
-    }
-
-    // The preview of the other machine's setup, the question, and the writes, as `configs pull --machine NAME` does them.
-    private async Task<SetupOffer> OfferAsync(SetupRequest request, RemoteSnapshot candidate, SetupInteraction interaction, CancellationToken cancellationToken)
-    {
-        var offer = new SetupOffer(candidate.MachineName)
-        {
-            Planned = await _configuration.PlanPullAsync(request.Registry, request.HarnessHome, ConfigSide.OfMachine(candidate.MachineId.ToString()), cancellationToken),
-        };
-        if (offer.Planned.Value is not { } plan || plan.Chosen(force: false, flagged: true).Count == 0)
-            return offer;
-
-        offer = offer with { Answer = interaction.OfferSetup(plan) };
-        return offer.Answer is PullAnswer.Write or PullAnswer.WriteUntied
-            ? offer with { Pulled = _configuration.ApplyPull(plan, force: false, flagged: offer.Answer == PullAnswer.Write) }
-            : offer;
     }
 
     // Needs no registry, so it runs signed in or not. A missing `claude` is a skip, not a failure: the step prints the

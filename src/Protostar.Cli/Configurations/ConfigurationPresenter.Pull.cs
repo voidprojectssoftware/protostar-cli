@@ -96,24 +96,14 @@ internal static partial class ConfigurationPresenter
         };
     };
 
-    /// <summary>How <c>setup</c> offers the one other machine's setup: the preview <c>configs pull --machine NAME</c> shows, then one question, no by default (cli#307).</summary>
-    public static Sync.PullAnswer OfferSetup(PullPlan plan)
-    {
-        using var paused = Waiting.Pause();
-        AnsiConsole.WriteLine();
-        var (exit, flagged) = ConfirmPull(plan, yes: false, inputRedirected: false, force: false, question: $"Apply {Markup.Escape(plan.Source.Name)}'s settings here?");
-        return exit is null ? flagged ? Sync.PullAnswer.Write : Sync.PullAnswer.WriteUntied : Sync.PullAnswer.Declined;
-    }
-
     /// <summary>Shows the plan and asks whether to write it; returns the answers, or the exit code when nothing is to be written.</summary>
     /// <param name="plan">The plan to show.</param>
     /// <param name="yes"><c>--yes</c>: write everything chosen, entries tied to the source's machine included, without asking.</param>
     /// <param name="inputRedirected">Standard input is not a terminal, so there is nobody to ask.</param>
     /// <param name="force"><c>--force</c>.</param>
     /// <returns><c>Exit</c> to stop with that code; otherwise whether to write the entries tied to the source's machine.</returns>
-    /// <param name="question">The first question; <c>null</c> asks whether to write the changes, as <c>configs pull</c> does.</param>
     /// <remarks>The plan is the question's: printed whole, then the question under it, as every plan is (cli#336).</remarks>
-    public static (int? Exit, bool Flagged) ConfirmPull(PullPlan plan, bool yes, bool inputRedirected, bool force, string? question = null)
+    public static (int? Exit, bool Flagged) ConfirmPull(PullPlan plan, bool yes, bool inputRedirected, bool force)
     {
         var view = PlanView(plan, force);
         var plain = plan.Chosen(force, flagged: false).Count;
@@ -141,7 +131,7 @@ internal static partial class ConfigurationPresenter
             return (0, false);
         }
 
-        if (!view.Ask(question ?? (plain == 1 ? "Write this change to this machine?" : $"Write these {plain} changes to this machine?"), yesByDefault: false))
+        if (!view.Ask(plain == 1 ? "Write this change to this machine?" : $"Write these {plain} changes to this machine?", yesByDefault: false))
         {
             AnsiConsole.MarkupLine("Nothing was written.");
             return (0, false);

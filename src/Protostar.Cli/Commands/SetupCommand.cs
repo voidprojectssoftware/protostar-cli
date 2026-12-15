@@ -118,8 +118,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             {
                 StepStarted = step => waiting.Say(SetupPresenter.Doing(step, registry)),
                 ConfirmConfiguration = ConfigurationPresenter.AskForCluster(settings.Yes, !request.CanAsk, settings.Json),
-                OfferSetup = ConfigurationPresenter.OfferSetup,
-                ShowPlan = settings.Json ? (_, _) => true : SetupPresenter.ShowPlan(settings.Yes),
+                ShowPlan = settings.Json ? (_, _) => PlanAnswer.Yes : SetupPresenter.ShowPlan(settings.Yes),
             };
             result = await _setup.RunAsync(request, interaction, ctrlC.Token);
         }

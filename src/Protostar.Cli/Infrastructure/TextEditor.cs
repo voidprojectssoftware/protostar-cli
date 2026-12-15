@@ -28,7 +28,7 @@ internal sealed class TextEditor : ITextEditor
         var named = Environment.GetEnvironmentVariable("VISUAL") is { Length: > 0 } visual ? visual
             : Environment.GetEnvironmentVariable("EDITOR") is { Length: > 0 } editor ? editor
             : null;
-        if (named is null && !Terminal.CanAsk)
+        if (named is null && !Terminal.CanType)
             return $"{(Terminal.NoInput is null ? "There is no terminal to open an editor in" : $"No editor opens, as {Terminal.WhyNotAsked}")}. Set EDITOR, or pass --from FILE (or {Draft.FromStandardInput} for standard input).";
 
         var start = named is not null ? Shell(named, path) : Default(path);
