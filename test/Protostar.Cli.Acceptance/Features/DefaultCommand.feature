@@ -7,4 +7,4 @@ Feature: Default command guidance
     When I run protostar with no arguments
     Then the exit code is 0
     And the output contains "Back up and sync your Claude Code skills"
-    And the output contains "Start here: `protostar setup`"
+    And the output contains "Start here: `protostar setup --registry URL`"

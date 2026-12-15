@@ -43,7 +43,10 @@ internal static class MachinesPresenter
         var apps = machines.Where(m => m.Machine.ConnectedApp).ToList();
         if (computers.Count > 0)
         {
-            ComputerTable(computers, result.SnapshotsKnown, label).Write();
+            var table = ComputerTable(computers, result.SnapshotsKnown, label);
+            table.Write();
+            if (table.LeftOut("and `protostar machines --json` has everything.") is { } leftOut)
+                Theme.Line($"[{Theme.Muted}]{Markup.Escape(leftOut)}[/]");
             AnsiConsole.MarkupLine($"[{Theme.Muted}]{LastSeen}[/]");
         }
 

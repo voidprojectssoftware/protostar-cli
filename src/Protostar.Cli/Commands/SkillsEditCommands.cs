@@ -121,7 +121,7 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         {
             draft = Draft.Create(SkillEditService.Manifest, check.Template);
             if (_editor.Edit(draft) is { } problem)
-                return SkillEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template));
+                return SkillEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template), SkillEditPresenter.CreateHelp);
             manifest = File.ReadAllBytes(draft);
         }
 

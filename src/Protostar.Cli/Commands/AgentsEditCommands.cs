@@ -119,7 +119,7 @@ internal sealed class AgentsCreateCommand : AsyncCommand<AgentsCreateCommand.Set
         {
             draft = Draft.Create($"{settings.Name}.md", check.Template);
             if (_editor.Edit(draft) is { } problem)
-                return AgentEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template));
+                return AgentEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template), AgentEditPresenter.CreateHelp);
             content = File.ReadAllBytes(draft);
         }
 

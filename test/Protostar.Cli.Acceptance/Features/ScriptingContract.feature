@@ -111,9 +111,12 @@ Feature: The scripting contract
     And the output contains "Cannot check for a newer version here."
     And the output contains "development build"
     And the output does not contain "Not updated"
-    And the output contains "To pin a version in a container image or on a CI runner (sh, then PowerShell):"
-    And the output contains "sh -s -- --version VERSION"
-    And the output contains "https://docs.voidprojects.ai/cli/get-started/installation"
+
+  # Council wave 6: a check says whether there is an update and the one command to run, not every install line.
+  Scenario: update --check prints at most one command to run
+    When I run protostar with "update --check"
+    Then the output does not contain "To pin"
+    And the output does not contain "sh -s -- --version VERSION"
 
   Scenario: update --check --json names the same channel as changelog does
     When I run protostar with "update --check --json"

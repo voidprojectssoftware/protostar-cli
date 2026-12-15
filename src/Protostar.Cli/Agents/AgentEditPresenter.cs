@@ -79,13 +79,19 @@ internal static class AgentEditPresenter
     }
 
     /// <summary>Prints why the editor step failed, keeping the draft, and returns the exit code.</summary>
-    public static int RenderEditorProblem(string problem, string? draft)
+    /// <param name="format">For a create, the help that shows the file's format, so a file for --from can be written from it.</param>
+    public static int RenderEditorProblem(string problem, string? draft, string? format = null)
     {
         Theme.Line($"{Theme.Failed}[{Theme.Fail}]{Markup.Escape(problem)}[/]");
         if (draft is not null)
             Theme.Line($"[{Theme.Muted}]Nothing was sent. The file is at {Markup.Escape(draft)}[/]");
+        if (format is not null)
+            Theme.Line($"[{Theme.Accent}]`{format}`[/] shows the file's format.");
         return 1;
     }
+
+    /// <summary>The help that shows an agent file's format, for <see cref="RenderEditorProblem"/>.</summary>
+    public const string CreateHelp = "protostar agents create --help";
 
     /// <summary>Prints how an edit ended and returns the exit code: 0 when the edit is in the registry or nothing changed.</summary>
     public static int RenderEdit(AgentEditResult result)

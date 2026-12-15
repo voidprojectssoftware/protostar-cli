@@ -89,28 +89,11 @@ internal static class UpdatePresenter
     /// <param name="chosen">The track given with <c>--channel</c>, which the printed command has to repeat.</param>
     /// <param name="check">Whether only a check was asked for (<c>--check</c>), so nothing is said to be "not updated".</param>
     /// <param name="pinned">Whether a version was asked for with <c>--version</c>, which the printed command has to repeat.</param>
+    /// <remarks>
+    /// <c>--check</c> says whether there is a newer version and the one command to run; how to pin a version in an image is
+    /// in <c>update --help</c> (<see cref="PinHelp"/>), not in every check (council wave 6).
+    /// </remarks>
     public static int Render(UpdateResult result, ReleaseChannel? chosen, bool check, bool pinned = false)
-    {
-        var exit = RenderResult(result, chosen, check, pinned);
-        if (check && result.Outcome is not UpdateOutcome.Stopped)
-            RenderPin(result);
-        return exit;
-    }
-
-    // How to install exactly one version where protostar does not update itself: in an image, on a CI runner (cli#326).
-    private static void RenderPin(UpdateResult result)
-    {
-        var version = result.Asked?.Text
-            ?? result.To?.Text
-            ?? (ReleaseVersion.Parse(result.From) is { Channel: ReleaseChannel.Stable } stable ? stable.Text : "VERSION");
-        AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine($"To pin {(version == "VERSION" ? "a version" : version)} in a container image or on a CI runner (sh, then PowerShell):");
-        Theme.Line($"  [{Theme.Accent}]{Markup.Escape(Pinned(windows: false, version))}[/]");
-        Theme.Line($"  [{Theme.Accent}]{Markup.Escape(Pinned(windows: true, version))}[/]");
-        Theme.Line($"[{Theme.Muted}]More in[/] {InstallationDocs}");
-    }
-
-    private static int RenderResult(UpdateResult result, ReleaseChannel? chosen, bool check, bool pinned)
     {
         var exit = ExitCode(result);
         var track = ReleaseFeed.Name(result.Channel);
