@@ -160,13 +160,19 @@ testers found files in their checkouts before they had seen that setup would put
 - **Each line is a count, then where it goes.** "5 skills", not five names; the destination beside it, muted and lined up,
   written with `PlanView.Path`: the home folder as `~`, a long path cut at its start. Details (a diff, what an entry is
   tied to) go under their line, indented further.
+- **Settings in words.** A settings entry is a line of its own, named for people with its value summarised
+  (`EntryWords`): `model  opus`, `permissions  7 allow, 3 deny`, `MCP server linear  http, https://…`, `CLAUDE.md  494 bytes`.
+  Never raw JSON: testers read `{"deny":[...],"allow":[...]}` as noise (council wave 6). The summary never hides a change:
+  every entry written keeps its line, and every held-back value is named. `--verbose` shows keys and full values.
 - **Muted notes last:** what the plan leaves alone, and how to change that.
 - **One question, last,** with `Theme.Decision`'s `?`, and the answers in the palette. Yes by default for a plan the person
   started (setup, new items); no by default for a delete or another machine's settings. Ask only through `PlanView.Ask`,
   only when there is someone to ask (`Terminal.CanAsk`), never with `--yes` or `--json`.
 - **Something offered is a line that is off, never a second question.** Setup lists the one other machine's settings as
-  "Also bring settings from old-laptop: off", with their preview, and a note naming the third answer that turns them on:
-  `Go ahead? [y/s/n] (y)` (`PlanView.Ask(question, also)`). Council wave 5: a second question after the plan waited in a
+  "Also bring settings from old-laptop: off", with their preview, and the question says what each answer means on its own
+  line: `Go ahead? y yes · s also bring old-laptop's settings · n stop [y/s/n] (y)` (`PlanView.Ask(question, also)`,
+  `SetupPresenter.OfferQuestion`). Council wave 6: with the meaning only above a long preview, Jun "had no idea what `s`
+  meant until I scrolled up". Council wave 5: a second question after the plan waited in a
   container, and Priya needed another command for her settings three waves running.
 - **Without a question, the plan still prints,** so a log shows what was intended, and ends where the question would be with
   whether it goes ahead: "Going ahead: --yes was given." With no one to ask, only `--yes` goes ahead: setup ends its plan

@@ -100,17 +100,18 @@ internal static class SetupPresenter
 
     /// <summary>How setup shows its plan on this console: printed, then asked about once when there is someone to ask (cli#336).</summary>
     /// <param name="yes"><c>--yes</c>, which the line under an unasked plan names as the reason it goes ahead.</param>
-    public static Func<SetupPlan, bool, PlanAnswer> ShowPlan(bool yes) => (plan, ask) =>
+    /// <param name="verbose"><c>--verbose</c>: settings entries by their keys, with their values in full.</param>
+    public static Func<SetupPlan, bool, PlanAnswer> ShowPlan(bool yes, bool verbose = false) => (plan, ask) =>
     {
         if (plan.IsEmpty)
             return PlanAnswer.Yes;
         using var paused = Waiting.Pause();
         AnsiConsole.WriteLine();
-        var view = PlanView(plan, yes);
+        var view = PlanView(plan, verbose);
         if (ask)
         {
             // Another machine's settings are a line of the plan, off, and one more answer to its one question turns them on.
-            var answer = plan.Offers ? view.Ask("Go ahead?", also: BringSettings)
+            var answer = plan.Offers ? view.Ask(OfferQuestion(plan.Offer!.Machine), also: BringSettings)
                 : view.Ask("Go ahead?", yesByDefault: true) ? PlanAnswer.Yes : PlanAnswer.No;
             AnsiConsole.WriteLine();
             return answer;
@@ -125,11 +126,18 @@ internal static class SetupPresenter
     // The answer to the plan's question that also brings the offered machine's settings: s for settings.
     private const string BringSettings = "s";
 
+    /// <summary>The plan's question when it offers another machine's settings, with what each answer means on the same line.</summary>
+    /// <remarks>Council wave 6: the meaning of <c>s</c> was only above a long preview, and Jun "had no idea what s meant until I scrolled up".</remarks>
+    internal static string OfferQuestion(string machine)
+    {
+        var dot = Theme.Glyphs ? " · " : ", ";
+        return $"Go ahead? y yes{dot}{BringSettings} also bring [{Theme.Accent}]{Markup.Escape(machine)}[/]'s settings{dot}n stop";
+    }
+
     /// <summary>Setup's plan as a <see cref="Cli.PlanView"/>: what comes down to this machine, what goes into each checkout, the hooks, and the settings.</summary>
     /// <param name="plan">What setup found it would write.</param>
-    /// <param name="yes"><c>--yes</c>. Unused since cli#352, when setup that cannot ask stopped writing anything without it; left for
-    /// cli#353, which changes this method in parallel, to drop.</param>
-    internal static PlanView PlanView(SetupPlan plan, bool yes)
+    /// <param name="verbose"><c>--verbose</c>: settings entries by their keys, with their values in full, instead of in words.</param>
+    internal static PlanView PlanView(SetupPlan plan, bool verbose = false)
     {
         var view = new PlanView("Here is what setup will change on this machine.");
         static string Kind(PlannedKind kind, int n, bool project) => (kind, project) switch
@@ -171,7 +179,7 @@ internal static class SetupPresenter
                 {
                     view.Group($"Settings from {name} ({Markup.Escape(pull.Source.Describe)}, version {pull.Version})",
                         new PlanItem(Markup.Escape(string.Join(", ", ConfigurationPresenter.PlanCounts(pull))), Cli.PlanView.Path(pull.Location.SettingsPath)));
-                    ConfigurationPresenter.AddPlan(view, pull, force: false, depth: 1);
+                    ConfigurationPresenter.AddPlan(view, pull, force: false, depth: 1, verbose);
                 }
             }
             else if (settings.Planned is { } failed)
@@ -185,8 +193,7 @@ internal static class SetupPresenter
             var name = $"[{Theme.Accent}]{Markup.Escape(offer.Machine)}[/]";
             view.Group($"Also bring settings from {name}: [{Theme.Warn}]off[/] ({Markup.Escape(offered.Source.Describe)}, version {offered.Version})",
                 new PlanItem(Markup.Escape(string.Join(", ", ConfigurationPresenter.PlanCounts(offered))), Cli.PlanView.Path(offered.Location.SettingsPath)));
-            ConfigurationPresenter.AddPlan(view, offered, force: false, depth: 1);
-            view.Note($"Answer {BringSettings} to bring {name}'s settings too. y goes ahead without them.");
+            ConfigurationPresenter.AddPlan(view, offered, force: false, depth: 1, verbose);
         }
         else
         {
@@ -596,7 +603,10 @@ internal static class SetupPresenter
     internal static string BackedUp(ConfigPush? push) => push switch
     {
         null => "Not backed up: the access token is read-only.",
-        // Why it went up, so a sync run only to check does not read as one that changed something (council wave 5).
+        // Why it went up, so a sync run only to check does not read as one that changed something (council wave 5), and what
+        // changed, in a few words, so a version nobody expected is not a silent upload (council wave 6).
+        { Created: true, Version: > 1, Changes: { } changes } when EntryWords.Changes(changes) is { } what =>
+            $"Backed up this machine's Claude Code setup as version {push.Version}: {Markup.Escape(what)} changed since version {push.Version - 1}.",
         { Created: true, Version: > 1 } => $"Backed up this machine's Claude Code setup as version {push.Version}: its settings changed since version {push.Version - 1}.",
         { Created: true } => $"Backed up this machine's Claude Code setup as version {push.Version}.",
         // Unchanged since the last backup here, or already in the registry as that version: nothing was sent either way.

@@ -89,8 +89,9 @@ run: the plan shows what they would change here, as `configs pull --machine NAME
 `--yes`) writes them before the backup, so the backup holds them. With no terminal and no `--yes` they are shown, and
 setup writes nothing after the sign-in. Without the flag, on a terminal, when the account has exactly one other machine's setup, or one pushed at
 least 30 days after every other, the plan lists it as "Also bring settings from old-laptop: off", with what it would
-change here, and its one question takes a third answer: `Go ahead? [y/s/n] (y)`. `s` goes ahead and brings them too;
-`y` goes ahead without them. There is no second question. With `--yes`, `--json` or nobody to ask, it is not offered.
+change here, and its one question takes a third answer, each meaning on the question line itself:
+`Go ahead? y yes · s also bring old-laptop's settings · n stop [y/s/n] (y)`. `s` goes ahead and brings them too; `y` goes
+ahead without them. There is no second question. With `--yes`, `--json` or nobody to ask, it is not offered.
 Otherwise it names the commands: `configs pull NAME` (or `--machine M`), which shows what would change before
 it writes anything, and `setup --settings-from M`.
 
@@ -122,6 +123,7 @@ that folder as `CLAUDE_CONFIG_DIR`.
 | `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Override the harness config root. |
 | `--json` | Print one JSON object at the end instead of the steps. See [JSON output](json-output.md#setup). |
+| `--verbose` | Show the plan's settings entries by their keys with their values in full, as `configs pull --verbose` does. |
 
 See [Set up a machine](../get-started/set-up-a-machine.md).
 
@@ -1686,6 +1688,15 @@ written to the registry.
   one per name. A pull never uninstalls either.
 - **Protostar's own hooks and MCP server** are never written or removed: `setup` manages them on each machine.
 
+The preview gives every entry its own line, named in words with its value summarised: `model  opus`,
+`permissions  7 allow, 3 deny`, `status line  ~/.claude/statusline.sh`, `MCP server linear  http, https://…`,
+`CLAUDE.md  494 bytes`. A changed entry shows both values the same way, and a file its line diff. `--verbose` shows each
+entry by its key with its value in full, as JSON.
+
+When the pull wrote anything, this machine's setup is backed up in the same run, as `sync` would back it up (not with a
+read-only access token). So `protostar status` reads the settings as in step straight after, and the next `sync` has
+nothing to send. A backup that fails is named, amber, and leaves the exit code as the pull's.
+
 How it writes: `settings.json` is read, changed key by key, and written through a temporary file, keeping every key the
 pull does not name. A hook entry replaces only the other handlers of its event and matcher. Files are written only under
 `~/.claude/`, with their executable bit. MCP servers go through Claude Code's own command, never by editing
@@ -1710,15 +1721,15 @@ Any other entry that could not be written fails the pull (exit 1). `setup` and `
 $ protostar configs pull --machine laptop
 ✦ This pulls laptop (linux, version 3) onto this machine (windows).
 │ To add
-│   mcp/db                {"args":["--data","~/data"],"type":"stdio","command":"/opt/db/bin/db-mcp"}
+│   MCP server db  stdio, /opt/db/bin/db-mcp --data ~/data
 │     tied to laptop: a path outside the home folder: /opt/db/bin/db-mcp
-│   settings/permissions  {"allow":["Bash(git status)"]}
+│   permissions    1 allow
 │ To change
-│   settings/model
-│     this machine  "sonnet"
-│     laptop        "opus"
+│   model
+│     this machine  sonnet
+│     laptop        opus
 │ Secret values laptop has and this machine does not (the registry never holds them)
-│   settings/env/GITHUB_TOKEN
+│   GITHUB_TOKEN   env
 │ Set them here with `protostar configs secrets`.
 │ 2 to add, 1 to change, 9 already the same.
 ? Write these 2 changes to this machine? [y/n] (n): y
@@ -1727,6 +1738,7 @@ Also write the 1 entry tied to laptop (marked above)? [y/n] (n): n
   settings/model
   settings/permissions
 - 1 entry tied to laptop not written, as you chose.
+✓ Backed up this machine's Claude Code setup as version 4: model and permissions changed since version 3.
 ```
 
 Without a terminal and without `--yes`, it shows the preview, writes nothing and exits `1`. It also exits `1` when a
@@ -1738,6 +1750,7 @@ conflict is left unwritten or an MCP server, marketplace or plugin could not be 
 | `--harness-home <DIR>` | Apply to the setup in this folder instead of `~/.claude`. `.claude.json` is then read, and `claude` run, with this folder as `CLAUDE_CONFIG_DIR`. |
 | `-y`, `--yes` | Write without asking, the entries tied to the other machine included. Needed without a terminal. |
 | `--force` | In a conflict, write the other machine's side. |
+| `--verbose` | Show each entry by its key with its value in full, instead of in words. |
 
 ### `protostar configs secrets` {#config-secrets}
 

@@ -168,6 +168,10 @@ internal sealed record ConfigPush(
 {
     /// <summary>Whether the setup was unchanged since its last backup, so the registry was not asked at all (<see cref="IConfigurationService.BackUpAsync"/>).</summary>
     public bool Unchanged { get; init; }
+
+    /// <summary>For a new version after an earlier one, the registry's diff of the two, the earlier on the left; <c>null</c> when it was not asked or could not say.</summary>
+    /// <remarks>Only <see cref="IConfigurationService.BackUpAsync"/> asks, so <c>sync</c> and <c>setup</c> can say what changed in a few words (council wave 6).</remarks>
+    public IReadOnlyList<ConfigDiffEntry>? Changes { get; init; }
 }
 
 /// <summary>Production <see cref="IConfigurationService"/>.</summary>
@@ -210,7 +214,12 @@ internal sealed partial class ConfigurationService : IConfigurationService
     }
 
     /// <inheritdoc />
-    public async Task<ConfigRun<ConfigPush>> PushAsync(string? registryOption, string? harnessHome, CancellationToken cancellationToken)
+    public Task<ConfigRun<ConfigPush>> PushAsync(string? registryOption, string? harnessHome, CancellationToken cancellationToken) =>
+        PushAsync(registryOption, harnessHome, describe: false, cancellationToken);
+
+    // describe: before a new version, ask the registry what differs from the last, so the person is told what went up. Not
+    // for `configs push` and the hook's push, which say nothing about it and should not wait for one more request.
+    private async Task<ConfigRun<ConfigPush>> PushAsync(string? registryOption, string? harnessHome, bool describe, CancellationToken cancellationToken)
     {
         if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
             return Refused<ConfigPush>(null, $"Claude Code was not found on this machine, so there is no setup to back up.", NoHarness);
@@ -228,18 +237,22 @@ internal sealed partial class ConfigurationService : IConfigurationService
                 return new ConfigReply<ConfigPush>(default, built.Refusal, false);
             var (document, local) = built.Value!;
 
+            IReadOnlyList<ConfigDiffEntry>? changes = null;
             ConfigPush Pushed(bool sent, bool created, int version)
             {
                 _ledger.RecordPushed(registry, location.ConfigDir, Fingerprint(read), version);
-                return new(sent, created, version, document.EntryCount, document.HeldBack, [.. read.Notes, .. local.Notes], machine, local.Skipped);
+                return new(sent, created, version, document.EntryCount, document.HeldBack, [.. read.Notes, .. local.Notes], machine, local.Skipped) { Changes = changes };
             }
 
             // The registry's hash of its current version is this machine's own when nothing changed: then nothing is sent.
             var listed = await _api.ListSnapshotsAsync(registry, token, cancellationToken);
             if (!listed.Ok)
                 return new ConfigReply<ConfigPush>(default, listed.Refusal, false);
-            if (listed.Value!.FirstOrDefault(s => s.MachineId == machine.Id && s.Harness == Harness) is { } current && current.DocumentHash == document.Hash)
+            var current = listed.Value!.FirstOrDefault(s => s.MachineId == machine.Id && s.Harness == Harness);
+            if (current is not null && current.DocumentHash == document.Hash)
                 return new ConfigReply<ConfigPush>(Pushed(false, false, current.Version), null, true);
+            if (describe && current is not null)
+                changes = await ChangesAsync(registry, token, machine, current.Version, document, cancellationToken);
 
             var pushed = await _api.PushSnapshotAsync(registry, token, machine.Id, document.ToPush(), cancellationToken);
             if (pushed.Refusal?.Type == ConfigRefusal.UnknownMachine && await RegisterAsync(registry, token, machine, cancellationToken))
@@ -248,6 +261,19 @@ internal sealed partial class ConfigurationService : IConfigurationService
                 ? new ConfigReply<ConfigPush>(Pushed(true, pushed.Value!.Status == "created", pushed.Value.Version), null, true)
                 : new ConfigReply<ConfigPush>(default, pushed.Refusal, false);
         }, cancellationToken);
+    }
+
+    // The registry's diff of this machine's stored version with the document about to go up. Best effort: a registry without
+    // diffs, or one that does not answer, leaves the backup to say only its version.
+    private async Task<IReadOnlyList<ConfigDiffEntry>?> ChangesAsync(
+        Uri registry, string token, MachineInfo machine, int version, ConfigurationDocument document, CancellationToken cancellationToken)
+    {
+        if (!(await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.ConfigDiff)).Ok)
+            return null;
+        var stored = new JsonObject { ["machineId"] = machine.Id, ["version"] = version };
+        var now = new JsonObject { ["machineId"] = machine.Id, ["operatingSystem"] = machine.OperatingSystem, ["document"] = document.ToPush() };
+        var diff = await _api.DiffAsync(registry, token, stored, now, cancellationToken);
+        return diff.Ok ? diff.Value!.Entries : null;
     }
 
     /// <inheritdoc />
@@ -263,7 +289,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
     {
         using var span = CliActivity.Source.StartActivity("ConfigurationService.BackUp");
         span?.SetTag(CliAttributes.ResourceKind, "snapshot");
-        var run = Unchanged(registryOption, harnessHome) ?? await PushAsync(registryOption, harnessHome, cancellationToken);
+        var run = Unchanged(registryOption, harnessHome) ?? await PushAsync(registryOption, harnessHome, describe: true, cancellationToken);
         if (span is null)
             return run;
 

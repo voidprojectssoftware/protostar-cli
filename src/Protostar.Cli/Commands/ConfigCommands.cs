@@ -234,6 +234,10 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
         [CommandOption("--force")]
         [Description("In a conflict, an entry changed both here and in the source since the last pull, write the source's side.")]
         public bool Force { get; init; }
+
+        [CommandOption("--verbose")]
+        [Description("Show each entry by its key with its value in full, instead of in words.")]
+        public bool Verbose { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -244,10 +248,18 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
         if (ConfigurationPresenter.RenderPullPlan(planned, _catalog) is { } stopped)
             return stopped;
 
-        var (exit, flagged) = ConfigurationPresenter.ConfirmPull(planned.Value!, settings.Yes, !Terminal.CanAsk, settings.Force);
+        var (exit, flagged) = ConfigurationPresenter.ConfirmPull(planned.Value!, settings.Yes, !Terminal.CanAsk, settings.Force, settings.Verbose);
         if (exit is { } code)
             return code;
-        return ConfigurationPresenter.RenderPulled(_config.ApplyPull(planned.Value!, settings.Force, flagged));
+        var pulled = _config.ApplyPull(planned.Value!, settings.Force, flagged);
+
+        // What was written is backed up in the same run, so `status` reads it as in step and `sync` has nothing to send.
+        var backup = pulled.Outcomes.Any(o => o.Done)
+            ? await Waiting.ForAsync($"Backing up this machine's setup to {Waiting.Registry(settings.Registry)}", () => _config.BackUpAsync(settings.Registry, settings.HarnessHome, cancellation))
+            : null;
+        if (backup is not null)
+            CapturePresenter.RecordSettled(backup, CaptureRecords.Append);
+        return ConfigurationPresenter.RenderPulled(pulled, backup, _catalog);
     }
 }
 

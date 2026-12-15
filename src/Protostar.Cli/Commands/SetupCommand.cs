@@ -77,6 +77,10 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             "Nothing is asked; --yes decides. For agents and scripts; see docs/reference/json-output.md.")]
         public bool Json { get; init; }
 
+        [CommandOption("--verbose")]
+        [Description("Show the plan's settings entries by their keys with their values in full, instead of in words.")]
+        public bool Verbose { get; init; }
+
         public override ValidationResult Validate() =>
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
@@ -115,8 +119,8 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
                 : SetupPresenter.Interaction(_catalog, pushCommand, settings.Registry, CaptureRecords.Append)) with
             {
                 StepStarted = step => waiting.Say(SetupPresenter.Doing(step, registry)),
-                ConfirmConfiguration = ConfigurationPresenter.AskForCluster(settings.Yes, !request.CanAsk, settings.Json),
-                ShowPlan = settings.Json ? (_, _) => PlanAnswer.Yes : SetupPresenter.ShowPlan(settings.Yes),
+                ConfirmConfiguration = ConfigurationPresenter.AskForCluster(settings.Yes, !request.CanAsk, settings.Json, settings.Verbose),
+                ShowPlan = settings.Json ? (_, _) => PlanAnswer.Yes : SetupPresenter.ShowPlan(settings.Yes, settings.Verbose),
             };
             result = await _setup.RunAsync(request, interaction, ctrlC.Token);
         }
