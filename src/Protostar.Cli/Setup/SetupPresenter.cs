@@ -569,8 +569,10 @@ internal static class SetupPresenter
     internal static string BackedUp(ConfigPush? push) => push switch
     {
         null => "Not backed up: the access token is read-only.",
+        // Why it went up, so a sync run only to check does not read as one that changed something (council wave 5).
+        { Created: true, Version: > 1 } => $"Backed up this machine's Claude Code setup as version {push.Version}: its settings changed since version {push.Version - 1}.",
         { Created: true } => $"Backed up this machine's Claude Code setup as version {push.Version}.",
-        { Unchanged: true } => $"This machine's Claude Code setup is unchanged since version {push.Version}, so nothing was sent.",
+        { Unchanged: true } => $"Settings unchanged since version {push.Version}, so nothing was backed up.",
         _ => $"This machine's Claude Code setup is backed up (version {push.Version}).",
     };
 

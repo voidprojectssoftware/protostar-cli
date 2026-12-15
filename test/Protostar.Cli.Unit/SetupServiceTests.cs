@@ -1206,7 +1206,7 @@ public sealed class SetupServiceTests
         Assert.Equal(SetupOutcome.Done, step.Outcome);
         Assert.Equal(["configs others", "configs push"], _configuration.Calls);
         var text = StepText(SetupStep.Configuration, summaryFollows: false);
-        Assert.Contains("Backed up this machine's Claude Code setup as version 3.", text);
+        Assert.Contains("Backed up this machine's Claude Code setup as version 3: its settings changed since version 2.", text);
         Assert.Contains("In the registry: the setup of vm-dev-01.", text);
         Assert.Contains("protostar configs pull --machine vm-dev-01", text);
         Assert.Contains("1 other machine's setup in the registry, not applied here", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));

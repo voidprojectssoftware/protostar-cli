@@ -165,7 +165,7 @@ $ protostar sync
   greet: installed v1
 ✓ Agents: already done. Nothing to push or pull.
 ✓ Memory: done. Pushed: 1 backed up.
-✓ Configuration: done. Backed up this machine's Claude Code setup as version 3.
+✓ Configuration: done. Backed up this machine's Claude Code setup as version 3: its settings changed since version 2.
 
 Summary (https://registry.example)
   Up: 1 memory file and this machine's setup.

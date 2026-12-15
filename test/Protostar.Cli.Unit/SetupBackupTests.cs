@@ -137,6 +137,15 @@ public sealed class SetupBackupTests : IDisposable
     }
 
     [Fact]
+    public void The_step_says_settings_unchanged_or_why_they_went_up()
+    {
+        // A sync run only to check reads as one (council wave 5): unchanged says so, a new version says what changed.
+        Assert.Equal("Settings unchanged since version 3, so nothing was backed up.", SetupPresenter.BackedUp(Push(created: false) with { Unchanged = true, Version = 3 }));
+        Assert.Equal("Backed up this machine's Claude Code setup as version 3: its settings changed since version 2.", SetupPresenter.BackedUp(Push(created: true) with { Version = 3 }));
+        Assert.Equal("Backed up this machine's Claude Code setup as version 1.", SetupPresenter.BackedUp(Push(created: true) with { Version = 1 }));
+    }
+
+    [Fact]
     public void A_registry_too_old_for_snapshots_is_left_out_by_name_and_the_sync_still_succeeds()
     {
         var result = Backup(new(null, false, SessionSyncFailure.Incompatible, null, new Uri(Registry), null));
