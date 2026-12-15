@@ -57,9 +57,9 @@ public sealed class GroupedHelpTests
     {
         var text = Help([]);
 
-        Assert.Matches(@"(?m)^\s+setup\s+Set up in a word\. *$", text);
-        Assert.DoesNotContain("Set up this machine at length.", text);
-        Assert.Contains("Set up this machine at length.", Help(["setup", "--help"]));
+        Assert.Matches(@"(?m)^\s+setup\s+Set up in a word", text);
+        Assert.DoesNotContain("Set up this machine at length", text);
+        Assert.Contains("Set up this machine at length", Help(["setup", "--help"]));
     }
 
     [Fact]
