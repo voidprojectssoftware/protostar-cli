@@ -164,6 +164,10 @@ testers found files in their checkouts before they had seen that setup would put
 - **One question, last,** with `Theme.Decision`'s `?`, and the answers in the palette. Yes by default for a plan the person
   started (setup, new items); no by default for a delete or another machine's settings. Ask only through `PlanView.Ask`,
   only when there is someone to ask (`Terminal.CanAsk`), never with `--yes` or `--json`.
+- **Something offered is a line that is off, never a second question.** Setup lists the one other machine's settings as
+  "Also bring settings from old-laptop: off", with their preview, and a note naming the third answer that turns them on:
+  `Go ahead? [y/s/n] (y)` (`PlanView.Ask(question, also)`). Council wave 5: a second question after the plan waited in a
+  container, and Priya needed another command for her settings three waves running.
 - **Without a question, the plan still prints,** so a log shows what was intended, and ends where the question would be with
   why it goes ahead: "Going ahead: --yes was given." A plan that writes nothing is not shown at all.
 - **Decoration follows the symbols' rules.** On a terminal with colour, a muted rail (`│`) runs from the star to the
@@ -209,13 +213,17 @@ Every question goes through `Terminal` (`src/Protostar.Cli/Infrastructure/Termin
 `AnsiConsole.Confirm`, `AnsiConsole.Prompt` or reads `Console.IsInputRedirected`: `TerminalArchitectureTests` reads the
 IL and fails the build on one that does (cli#321, cli#337).
 
-- **`Terminal.CanAsk`** is whether there is a person to ask: nothing said not to, and standard input and standard output
-  are both a terminal. Both, because a question on a piped standard output is read by a script, and one on a piped
-  standard input is answered by it. Check it before showing what a question is about, and never ask with `--yes` or
-  `--json`.
-- **`--no-input`, `CI=true` or `PROTOSTAR_NO_INPUT=1` say never to ask** (`Terminal.NoInput`), even on a terminal: a
-  container started with `docker -t` has one, and waited at a question until it was killed. `--no-input` is global:
-  `Program` takes it off the command line, so no command declares it.
+- **`Terminal.CanAsk`** is whether there is a person to ask: nothing said not to, standard output is a terminal, and a
+  person answers on standard input or on the terminal itself. A question on a piped standard output is read by a script,
+  so never there. With standard input a pipe (`--token-stdin`), the answer is read from `/dev/tty` (`CONIN$` on Windows),
+  as ssh and sudo do; where that cannot be opened (CI, cron), there is no one to ask. Check it before showing what a
+  question is about, and never ask with `--yes` or `--json`.
+- **`Terminal.CanType`** is whether a typed value or an editor can be had: `CanAsk`, with standard input the terminal
+  itself. A secret or an editor never reads the terminal behind a pipe.
+- **`--no-input`, `CI=true`, `PROTOSTAR_NO_INPUT=1` or an access token in `PROTOSTAR_TOKEN` say never to ask**
+  (`Terminal.NoInput`), even on a terminal: a container started with `docker -t` has one, and waited at a question until
+  it was killed (council waves 4 and 5). The token is how a container signs in, so it says the same. `--no-input` is
+  global: `Program` takes it off the command line, so no command declares it.
 - **`Terminal.Confirm(question, safeDefault)`** asks a yes or no. Give it the answer that changes nothing, or least:
   when it cannot ask, it takes that answer and says so on one line, `Back up now? No: the default, as --no-input was
   given.` A question with no safe default, such as a delete, checks `CanAsk` first and stops with what to pass instead.
@@ -223,7 +231,9 @@ IL and fails the build on one that does (cli#321, cli#337).
   without asking." It names the option or variable, or says there is no terminal to ask on.
 - **`PlanView.Ask(question, yesByDefault)`** asks under a plan through `Terminal.Confirm`, so it never waits either: without a
   person to ask it prints the plan, then `Go ahead? Yes: the default, as CI is set.`
-- **`Terminal.Prompt(prompt)`** shows any other prompt, only after `CanAsk`: a typed value has no default to take.
+- **`Terminal.Choose(question, answers, default)`** asks for one of a few letters, only after `CanAsk`: a plan's third
+  answer (`PlanView.Ask(question, also)`).
+- **`Terminal.Prompt(prompt)`** shows any other prompt, only after `CanType`: a typed value has no default to take.
 - **`Terminal.InputRedirected`** is standard input as data (`--token-stdin`, a hook's payload), never whether to ask.
 
 ## Words

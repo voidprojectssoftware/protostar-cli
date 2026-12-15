@@ -117,11 +117,7 @@ internal static class SetupJson
                 json["cluster"] = step.Cluster?.Name;
                 break;
             case SetupStep.Checkouts:
-                json["found"] = new JsonArray([.. (step.Checkouts?.Found ?? []).Select(c => (JsonNode)new JsonObject
-                {
-                    ["project"] = c.ProjectName,
-                    ["directory"] = c.Directory,
-                })]);
+                json["found"] = SyncJson.Found(step.Checkouts);
                 break;
             case SetupStep.Configuration:
                 if (step.ConfigPush?.Value is { } pushed)

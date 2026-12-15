@@ -18,6 +18,20 @@ public sealed class TerminalTests
     public void The_option_CI_or_the_variable_says_never_to_ask(bool option, string? ci, string? variable, string expected) =>
         Assert.Equal(Enum.Parse<NoInputSource>(expected), Terminal.From(option, ci, variable));
 
+    // cli#346: an access token in the environment is how a container or a CI job signs in, and nobody is there to answer.
+    [Theory]
+    [InlineData("protostar_pat_abc", "Token")]
+    [InlineData("anything", "Token")]
+    [InlineData("  ", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void An_access_token_in_the_environment_says_never_to_ask(string? token, string? expected) =>
+        Assert.Equal(expected is null ? null : Enum.Parse<NoInputSource>(expected), Terminal.From(option: false, ci: null, variable: null, token));
+
+    [Fact]
+    public void The_option_CI_and_the_variable_name_themselves_before_the_token() =>
+        Assert.Equal(NoInputSource.Ci, Terminal.From(option: false, ci: "true", variable: null, token: "protostar_pat_abc"));
+
     [Theory]
     [InlineData(null, null)]
     [InlineData("false", "0")]
@@ -38,6 +52,7 @@ public sealed class TerminalTests
     [InlineData("Option", "Back up now? No: the default, as --no-input was given.")]
     [InlineData("Ci", "Back up now? No: the default, as CI is set.")]
     [InlineData("Variable", "Back up now? No: the default, as PROTOSTAR_NO_INPUT is set.")]
+    [InlineData("Token", "Back up now? No: the default, as PROTOSTAR_TOKEN is set.")]
     [InlineData(null, "Back up now? No: the default, as there is no terminal to ask on.")]
     public void A_question_it_cannot_ask_says_on_one_line_which_answer_it_took_and_why(string? source, string line) =>
         Assert.Equal(line, Terminal.TookDefault("Back up now?", answer: false, source is null ? null : Enum.Parse<NoInputSource>(source)));

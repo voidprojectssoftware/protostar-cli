@@ -38,10 +38,12 @@ internal static partial class Terminal
     /// <remarks>
     /// Standard output, because a question on a piped standard output is read by a script. Standard input, or failing that the
     /// terminal opened directly, because a question answered from a piped standard input is answered by the pipe. A command
-    /// never asks without this, nor with <c>--yes</c> or <c>--json</c> (cli#307).
+    /// never asks without this, nor with <c>--yes</c> or <c>--json</c> (cli#307). Spectre counts a console with a piped standard
+    /// input as one nobody answers, so with a pipe whether the terminal opens is what decides; where there is none, such as on
+    /// a CI runner, it does not.
     /// </remarks>
     public static bool CanAsk => NoInput is null && (Assumed.Value ||
-        (!Console.IsOutputRedirected && AnsiConsole.Profile.Capabilities.Interactive && (!Console.IsInputRedirected || Tty.Value is not null)));
+        (!Console.IsOutputRedirected && (Console.IsInputRedirected ? Tty.Value is not null : AnsiConsole.Profile.Capabilities.Interactive)));
 
     /// <summary>True when the run may ask for a typed value or open an editor: <see cref="CanAsk"/>, with standard input the terminal itself.</summary>
     public static bool CanType => CanAsk && (Assumed.Value || !Console.IsInputRedirected);
@@ -126,7 +128,8 @@ internal static partial class Terminal
         };
         prompt.AddChoices(answers);
         prompt.DefaultValue(defaultAnswer);
-        return answers.First(a => string.Equals(a, AnsiConsole.Prompt(prompt), StringComparison.OrdinalIgnoreCase));
+        var typed = AnsiConsole.Prompt(prompt);
+        return answers.First(a => string.Equals(a, typed, StringComparison.OrdinalIgnoreCase));
     }
 
     // Whether the person answers on standard input, where Spectre reads, rather than on the terminal opened for it.

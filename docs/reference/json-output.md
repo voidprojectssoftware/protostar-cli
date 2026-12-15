@@ -68,14 +68,42 @@ codes. The output without `--json` is unchanged.
 - **Nothing is asked.** `--json` never waits for an answer; a command that would ask
   takes `--yes` instead, as the [deletes](#deletes) and `update --version` do. To stop
   every other command from asking too, pass `--no-input` or set `CI=true` or
-  `PROTOSTAR_NO_INPUT=1` (see [Configuration](configuration.md)).
+  `PROTOSTAR_NO_INPUT=1`; an access token in `PROTOSTAR_TOKEN` does the same (see
+  [Configuration](configuration.md)).
 - **Names are camelCase. Absent values are left out**, never written as `null`.
   Enum values are camelCase strings (`neverBackedUp`, `upToDate`). Sizes are
   bytes, as integers. Times are ISO 8601 with an offset
   (`2026-11-19T10:00:00+00:00`).
 - **A list that failed is never an array.** See [A list that failed](#a-list-that-failed).
+- **Check the exit code first.** See [In a script](#in-a-script).
 - **Fields may be added** in later versions. Read the fields you need and ignore
   the rest. A field is not removed or renamed without a major version.
+
+## In a script {#in-a-script}
+
+A command's output has one shape when it worked and another when it did not: a list is an array on success and the
+[error object](#a-list-that-failed) on failure, and `setup` and `sync` print their own object either way, with
+`ok: false` and, for `setup`, `error`. So branch on the exit code first, then read `.error.code` when it is not `0`:
+
+```bash
+if out=$(protostar skills list --json); then
+  jq -r '.[].name' <<<"$out"
+else
+  echo "protostar failed: $(jq -r '.error.code // "see the steps"' <<<"$out")" >&2
+fi
+```
+
+One `jq` filter that reads both shapes, for a pipeline with no `if`:
+
+```bash
+protostar skills list --json | jq -r 'if type == "array" then .[].name else "error: \(.error.code)" end'
+```
+
+`setup --json` is an object either way. Its `error` is there only when `ok` is `false`:
+
+```bash
+protostar setup --yes --json | jq -r 'if .ok then "set up" else .error.code end'
+```
 
 ## Ids
 
@@ -371,7 +399,7 @@ the error object instead, on both outputs.
 | `pullOnly` | boolean | `true` when the access token in use is read-only, so nothing was pushed. |
 | `cluster` | string | The cluster the sync kept to; absent when it synced everything. |
 | `forgotCluster` | string | The cluster `--all` made this machine forget. |
-| `steps` | array | `skills`, `agents` and `memory`, in that order, then `clusterConfiguration` when the cluster carries one, then `configuration`, the backup of this machine's setup; see below. |
+| `steps` | array | `checkouts` when sync ran in a folder that is not a checkout and found checkouts below it (`found`: `project` and `directory` of each, as in [`setup`](#setup)), then `skills`, `agents` and `memory`, in that order, then `clusterConfiguration` when the cluster carries one, then `configuration`, the backup of this machine's setup; see below. |
 | `decisions` | array | What only you can settle: a pull record of each skill and agent (`changedBoth`, `localChanges`, `removedInRegistry`, `conflict`), and for memory `{"type":"memoryConflict","directory":...,"copy":...}`, the copy to merge and delete. For the cluster's configuration, `{"type":"configurationNotApplied","configuration":...,"changes":N}` when it would change this machine and `--yes` was not given, and `{"type":"configurationConflict","configuration":...,"entries":N}` for entries changed both here and in it (`protostar configs pull NAME --force` settles them). |
 | `kept` | array | With a read-only access token: a pull record of each skill and agent with local changes, kept as they are. Not a decision. |
 | `notBackedUp` | array | Skills and agents the push refused, one sentence each. |
@@ -413,6 +441,7 @@ machine's settings are applied only when `--settings-from` names it.
 | `registry` | string | The registry set up with. |
 | `steps` | array | One record per step, in the order they ran; see below. |
 | `decisions`, `kept`, `new` | array | As in [`sync`](#sync). |
+| `error` | object | Only when `ok` is `false`: `code` and `message`, as in the [error object](#errors). The sign-in's code when it failed (`invalid_token`, `registry_unreachable`, `registry_incompatible`, `session_expired`, `not_signed_in`, `access_token_in_use` for `--token` while `PROTOSTAR_TOKEN` is set), otherwise `incomplete` when a step failed, or `unknown_harness` when there is no harness. Until cli#346 a failed setup had no `error`. |
 | `plan` | object | What setup was about to write before it wrote anything, as its plan shows it without `--json`: `writes` (each with `kind`, `skill`, `agent` or `memory`, `directory`, `project` or `null` for personal ones, `new` and `updated`), `hooks` (the settings files the capture hooks go into) and `settingsFrom` (`machine`, `version`, `changes`, and `problem` when the machine's settings could not be compared; `null` without `--settings-from`). `null` when setup stopped before it. |
 
 Every step has `step` (`signIn`, `hooks`, `cluster`, `checkouts`, `skills`, `agents`, `memory`, `clusterConfiguration`,
@@ -431,6 +460,8 @@ when it was skipped (`notSignedIn`, `registryUnreachable`, `noHarness`, `registr
 | `configuration` | `backedUp` (`version`, `created`, and `unchanged` when it matched its last backup so nothing was sent) when this machine's setup was backed up, `settingsFrom` (`machine`, `applied`) with `--settings-from`, `otherMachines` and `configurations` (names). |
 | `mcp` | `command`, the command to run yourself, when `claude` was not found or failed. |
 | `sessions` | `pending`: `sessions`, `transcripts` and `bytes` not backed up before the step. |
+
+`setup --json` never offers another machine's settings: nothing is asked, so they come only with `--settings-from`.
 
 The exit code is the one without `--json`: `1` when a step failed or there is no harness (`ok` is `false`, and the
 steps say which), otherwise `0`.
@@ -778,7 +809,7 @@ codes add fields of their own, listed below.
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
 | `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memories list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memories show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
 | `read_only_token` | The access token in use is read-only, so there is no push. The message names the fix: create one with write access where you are signed in through the browser, `protostar auth token create --name NAME`. | `sessions push`, `skills push`, `agents push`, `memories push`, `projects rename` |
-| `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. | `auth token list` |
+| `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. For `setup`, `--token` or `--token-stdin` was given while `PROTOSTAR_TOKEN` is set, which would still be used. | `auth token list`, `setup` |
 | `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show`; `projects rename`; the [deletes](#deletes) |
 | `ambiguous` | A skill or agent name means more than one; the message names them. Give `--id`. | `skills`, `agents` commands that take a name |
 | `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
@@ -786,7 +817,7 @@ codes add fields of their own, listed below.
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
 | `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` (its short name), `origin` and `files`. Give its whole name or id. | `memories show`; MCP `get_memory` |
 | `ambiguous_agent` | More than one of your agents has that name (a personal and a project agent, or several projects). The error adds `agents`: objects with `name`, `projectId`, `project` and `version`. Give `project`. | MCP `get_agent` |
-| `incomplete`, `interrupted` | No longer printed. A push or sync that ran prints its records, which say what failed or was left part way, with exit code `1` (`130` for Ctrl+C). Until cli#337 these followed on standard error. | |
+| `incomplete`, `interrupted` | Not printed on its own. A push or sync that ran prints its records, which say what failed or was left part way, with exit code `1` (`130` for Ctrl+C). `setup` puts `incomplete` in its object's `error` when a step other than the sign-in failed. Until cli#337 these followed on standard error. | `setup` |
 | `cannot_update` | This protostar cannot update itself where it is: a development build, no release binary for the platform, or a folder you cannot write to. | `update` |
 | `update_failed` | The update went wrong on the way; the old version is in place. | `update` |
 | `invalid_usage` | The command line was refused before anything ran: an unknown command or option, a misplaced option, a missing argument, or an invalid value such as `search --kind other`. Exit code `2`. | every command, when `--json` is anywhere on the command line |

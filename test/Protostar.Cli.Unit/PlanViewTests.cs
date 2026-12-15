@@ -108,6 +108,33 @@ public sealed class PlanViewTests
         Assert.True(text.IndexOf("stay as they are", StringComparison.Ordinal) < text.IndexOf("Go ahead? [y/n] (y)", StringComparison.Ordinal), text);
     }
 
+    // cli#346: what is off in a plan is turned on by a third answer to its one question, never by a second question.
+    [Theory]
+    [InlineData('y', "Yes")]
+    [InlineData('s', "Also")]
+    [InlineData('S', "Also")]
+    [InlineData('n', "No")]
+    [InlineData('\r', "Yes")]
+    public void A_third_answer_is_still_one_question_with_yes_by_default(char key, string expected)
+    {
+        var output = new StringWriter();
+        var inner = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Ansi = AnsiSupport.No, ColorSystem = ColorSystemSupport.NoColors, Out = new AnsiConsoleOutput(output), Interactive = InteractionSupport.Yes,
+        });
+        inner.Profile.Width = 160;
+        PlanAnswer answer;
+        using (Terminal.AssumeTerminal())
+        using (FlowConsole.Capture(new Answering(inner, key)))
+            answer = Sample().Ask("Go ahead?", also: "s");
+
+        Assert.Equal(Enum.Parse<PlanAnswer>(expected), answer);
+        var text = output.ToString().Replace("\r", "");
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(text, "Go ahead\\?"));
+        Assert.Contains("Go ahead? [y/s/n] (y):", text);
+        Assert.True(text.IndexOf("stay as they are", StringComparison.Ordinal) < text.IndexOf("Go ahead?", StringComparison.Ordinal), text);
+    }
+
     [Fact]
     public void A_question_no_by_default_says_so()
     {

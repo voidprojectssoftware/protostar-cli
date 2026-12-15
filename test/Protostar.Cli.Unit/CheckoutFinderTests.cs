@@ -50,6 +50,35 @@ public sealed class CheckoutFinderTests : IDisposable
         Assert.Null(search.Error);
     }
 
+    // cli#346: the scan never walks a big tree. Hidden folders and node_modules are passed over, and nothing below a checkout is looked in.
+    [Fact]
+    public async Task Hidden_folders_node_modules_and_folders_inside_a_checkout_are_not_looked_in()
+    {
+        var found = Checkout("acme-web");
+        Checkout(Path.Combine("acme-web", "vendor-repo"));
+        Checkout(Path.Combine(".cache", "acme-old"));
+        Checkout(Path.Combine("node_modules", "left-pad"));
+
+        var search = await Find();
+
+        Assert.Equal([found], search.Found.Select(f => f.Directory));
+        Assert.Equal([found], CheckoutScan.Under(_root, CheckoutFinder.Depth));
+    }
+
+    [Fact]
+    public async Task Below_a_folder_above_the_checkouts_both_are_found_and_in_a_checkout_nothing_is_looked_for()
+    {
+        var web = Checkout("acme-web");
+        var api = Checkout("acme-api");
+        var finder = new CheckoutFinder(new Tokens(() => _session), new Facts(), _projects, new Machine());
+
+        var below = await finder.FindBelowAsync(Registry, _root, CancellationToken.None);
+        var inside = await finder.FindBelowAsync(Registry, web, CancellationToken.None);
+
+        Assert.Equal([api, web], below!.Found.Select(f => f.Directory));
+        Assert.Null(inside);
+    }
+
     [Fact]
     public async Task A_worktree_counts_and_a_repo_the_registry_does_not_know_is_left_out()
     {

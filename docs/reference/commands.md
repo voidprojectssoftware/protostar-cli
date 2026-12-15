@@ -37,9 +37,12 @@ list is in [JSON output](json-output.md#exit-codes)).
 
 `--no-input`, before or after any command, means nothing is asked: every question takes its safe default and says
 which, on one line, such as `Back up now? No: the default, as --no-input was given.` A command that needs a yes to go on
-(a delete, `update --version`) stops instead and says to pass `--yes`. `CI=true` and `PROTOSTAR_NO_INPUT=1` do the same,
-so a container started with `docker -t`, which has a terminal, never waits for an answer that never comes. Without any
-of them a command asks only when standard input and standard output are both a terminal.
+(a delete, `update --version`) stops instead and says to pass `--yes`. `CI=true`, `PROTOSTAR_NO_INPUT=1` and an
+access token in `PROTOSTAR_TOKEN` do the same, so a container started with `docker -t`, which has a terminal, never
+waits for an answer that never comes (`Going ahead: PROTOSTAR_TOKEN is set.`). Without any of them a command asks only
+when standard output is a terminal and a person can answer: on standard input, or, when standard input is a pipe (as
+with `--token-stdin`), on the terminal itself (`/dev/tty`, `CONIN$` on Windows), as ssh and sudo do. A typed value,
+such as a secret for `configs secrets`, is only ever read from standard input.
 
 ## `protostar setup`
 
@@ -60,12 +63,13 @@ On a machine that keeps to a [cluster](#sync-one-cluster), skills, agents and me
 **The plan first.** Once signed in, and before it writes anything, setup shows what it is about to change on this
 machine: the skills, agents and memory files that come down, with counts and the folder each goes to; the project
 skills, agents and memory it writes for each checkout it found; the capture hooks and the `settings.json` they go into;
-and, with `--settings-from`, the other machine's settings. On a terminal, without `--yes` or `--json`, it asks once,
-"Go ahead?", yes by default; a no writes nothing. With `--yes` or no terminal it does not ask, but still prints the plan,
+and, with `--settings-from`, the other machine's settings. Every checkout it found is named, also one with nothing new
+to bring. On a terminal, without `--yes` or `--json`, it asks once, "Go ahead?", yes by default; a no writes nothing. With `--yes` or no terminal it does not ask, but still prints the plan,
 so a log shows what was intended. A run with nothing to write shows no plan.
 
 **Checkouts already on the machine.** Setup looks for git checkouts in the folder it runs in and in each
-`--projects` folder, and two levels below each, never deeper and never anywhere else. It asks the registry which
+`--projects` folder, and two levels below each, never deeper and never anywhere else. It passes over hidden folders
+and `node_modules`, and looks in nothing below a checkout it found. It asks the registry which
 project each one is in, by its root commit, then its `origin` URL, as a session backup does. Each checkout of one of
 your projects gets that project's skills, agents and memory, by the same rules as a pull: nothing changed there is
 overwritten, and project skills are only written on the checkout's default branch. A **Checkouts** line lists them.
@@ -79,8 +83,10 @@ backup. Setup never applies another machine's settings on its own. `--settings-f
 run: the plan shows what they would change here, as `configs pull --machine NAME` does, and a yes to the plan (or
 `--yes`) writes them before the backup, so the backup holds them. With no terminal and no `--yes` they are shown and
 not written. Without the flag, on a terminal, when the account has exactly one other machine's setup, or one pushed at
-least 30 days after every other, setup offers it after the plan and asks "Apply old-laptop's settings here?", no by
-default. Otherwise it names the commands: `configs pull NAME` (or `--machine M`), which shows what would change before
+least 30 days after every other, the plan lists it as "Also bring settings from old-laptop: off", with what it would
+change here, and its one question takes a third answer: `Go ahead? [y/s/n] (y)`. `s` goes ahead and brings them too;
+`y` goes ahead without them. There is no second question. With `--yes`, `--json` or nobody to ask, it is not offered.
+Otherwise it names the commands: `configs pull NAME` (or `--machine M`), which shows what would change before
 it writes anything, and `setup --settings-from M`.
 
 **New from another machine.** What another machine added since this machine last synced is listed in the plan, with
@@ -126,6 +132,9 @@ does not stop the others; the summary names it.
 The git checkout you run it in always gets its project's memory, from the root or
 any folder inside it, even when you have just cloned it and never opened it in
 your harness. Other checkouts are found from the sessions your harness recorded.
+Run in a folder that is not in a checkout, such as `~/repos`, it also looks for
+checkouts there and two levels below, as [`setup`](#protostar-setup) does, and
+gives each its project's skills, agents and memory; a **Checkouts** line lists them.
 
 Last, it backs up this machine's Claude Code setup as its [snapshot](#protostar-configs-push), on a **Configuration**
 line. It compares the setup with a fingerprint of its last backup, kept on this machine (the same one the `SessionEnd`
