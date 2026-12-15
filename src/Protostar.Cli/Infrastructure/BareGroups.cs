@@ -37,7 +37,18 @@ internal static class BareGroups
         return [group, command, .. options];
     }
 
-    // Nothing after the group, or only options, and not a request for help.
-    private static bool Bare(string[] rest) =>
-        rest.Length == 0 || (rest[0].StartsWith('-') && !rest.Any(a => a is "-h" or Help or "-?"));
+    // Nothing after the group, or only options and what may be their values, and not a request for help. A word after a
+    // value (`sessions --harness-home DIR status`) is a command typed after its options, which OptionGuard explains.
+    private static bool Bare(string[] rest)
+    {
+        if (rest.Any(a => a is "-h" or Help or "-?"))
+            return false;
+        for (var i = 0; i < rest.Length; i++)
+        {
+            if (!rest[i].StartsWith('-') && (i == 0 || !rest[i - 1].StartsWith('-')))
+                return false;
+        }
+
+        return true;
+    }
 }

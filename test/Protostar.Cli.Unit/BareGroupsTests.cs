@@ -25,6 +25,7 @@ public sealed class BareGroupsTests
     [InlineData("auth login")]
     [InlineData("auth --registry https://r")]
     [InlineData("auth token --help")]
+    [InlineData("sessions --harness-home /h status")]
     public void Anything_else_is_left_as_it_is(string typed) =>
         Assert.Equal(typed.Split(' '), BareGroups.Expand(typed.Split(' ')));
 }
