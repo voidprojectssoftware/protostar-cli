@@ -191,6 +191,8 @@ internal static class SyncPresenter
             {
                 SetupSkip.RegistryTooOld => "the registry does not support them yet.",
                 SetupSkip.Declined => $"you chose not to apply {Markup.Escape(step.ClusterConfiguration?.Configuration ?? "the configuration")}, so it was not written.",
+                SetupSkip.NoClaudeCommand when SetupPresenter.WaitingForClaude(step) is var (count, of) =>
+                    $"{(count == 1 ? "1 entry" : $"{count} entries")} of {of} {(count == 1 ? "needs" : "need")} Claude Code's `claude` command. Install Claude Code, then run [{Theme.Accent}]`protostar sync`[/] again.",
                 _ => "no supported harness was found on this machine.",
             });
         }

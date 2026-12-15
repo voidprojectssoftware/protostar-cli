@@ -465,6 +465,23 @@ public sealed class ClusterSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_configuration_whose_servers_wait_for_the_claude_command_is_left_out_not_failed()
+    {
+        _clusters.Add("containers", configuration: "global");
+        _configurations.Entries.AddRange([("settings/model", ApplyStep.Change, false), ("mcp/fetch", ApplyStep.Add, false)]);
+        _configurations.Outcome = key => key == "mcp/fetch" ? new ConfigurationWriteOutcome(key, false, [], "no claude command was found") { Optional = true } : null;
+
+        var result = await Sync("containers", ask: _ => PullAnswer.Write);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoClaudeCommand), (result.Steps[^2].Outcome, result.Steps[^2].Skip));
+        var summary = Summary(result);
+        Assert.Contains("1 entry of the configuration global needs Claude Code's `claude` command. Install Claude Code, then run `protostar sync` again.", summary);
+        Assert.Contains("Synced, except for what was left out.", summary);
+        Assert.DoesNotContain("Failed", summary);
+    }
+
+    [Fact]
     public async Task Without_a_terminal_and_without_yes_nothing_is_written_and_the_sync_exits_with_a_decision()
     {
         _clusters.Add("containers", configuration: "global");

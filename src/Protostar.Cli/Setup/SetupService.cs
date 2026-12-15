@@ -312,6 +312,7 @@ internal sealed class SetupService : ISetupService
             (_, { Failed: true }) => (SetupOutcome.Failed, SetupSkip.None),
             (_, { Asked: true, Planned.Ok: false }) => (SetupOutcome.Failed, SetupSkip.None),
             (_, { Asked: true, Answer: PullAnswer.NoTerminal }) => (SetupOutcome.Skipped, SetupSkip.NoTerminal),
+            (_, { Skipped: true }) => (SetupOutcome.Skipped, SetupSkip.NoClaudeCommand),
             ({ Value.Created: true }, _) or (_, { Applied: true }) => (SetupOutcome.Done, SetupSkip.None),
             (null, _) => (SetupOutcome.Skipped, SetupSkip.ReadOnlyToken),
             _ => (SetupOutcome.AlreadyDone, SetupSkip.None),

@@ -84,7 +84,7 @@ internal sealed partial class ClaudeCodeHarness
         {
             var command = Printed([.. arguments], configDir, null);
             if (claude is null)
-                return new ConfigurationWriteOutcome(key, false, [command], "no claude command was found");
+                return NoClaude(key, [command]);
             var (exit, said) = _claude.Run(claude, arguments, configDir);
             return exit == 0
                 ? new ConfigurationWriteOutcome(key, true, [command], null)
@@ -267,7 +267,7 @@ internal sealed partial class ClaudeCodeHarness
             byHand.Add(Printed(Add((write.Shown ?? write.Value)?.ToJsonString(CompactJson) ?? "{}"), configDir, write.Folder));
 
         if (_claude.Find() is not { } claude)
-            return new ConfigurationWriteOutcome(write.Key, false, byHand, "no claude command was found");
+            return NoClaude(write.Key, byHand);
 
         var ran = new List<string>();
         if (removes)
@@ -303,6 +303,10 @@ internal sealed partial class ClaudeCodeHarness
 
         static string Said(string output, int exit) => output.Trim() is { Length: > 0 } text ? text : $"claude exited with {exit}.";
     }
+
+    // Without a claude command, the servers, marketplaces and plugins wait for Claude Code to be installed: optional, not failed.
+    private static ConfigurationWriteOutcome NoClaude(string key, IReadOnlyList<string> commands) =>
+        new(key, false, commands, "no claude command was found") { Optional = true };
 
     /// <summary>Whether an MCP server's definition holds a secret value: any <c>env</c> or <c>headers</c> value, or a string the secret patterns match.</summary>
     internal static bool HoldsSecret(JsonObject server) =>

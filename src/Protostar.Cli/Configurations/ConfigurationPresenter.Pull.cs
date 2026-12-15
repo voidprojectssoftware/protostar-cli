@@ -159,7 +159,8 @@ internal static partial class ConfigurationPresenter
         var source = plan.Source.Name;
         var steps = plan.Items.ToDictionary(i => i.Key, i => i.Step, StringComparer.Ordinal);
         var done = pulled.Outcomes.Where(o => o.Done).ToList();
-        var failed = pulled.Outcomes.Where(o => !o.Done).ToList();
+        var failed = pulled.Failed;
+        var skipped = pulled.Skipped;
 
         if (pulled.Outcomes.Count == 0 && plan.Items.Any(i => i.Write is not null))
         {
@@ -187,9 +188,9 @@ internal static partial class ConfigurationPresenter
             }
         }
 
-        foreach (var outcome in failed)
+        foreach (var outcome in pulled.Outcomes.Where(o => !o.Done))
         {
-            Theme.Line($"{Theme.Failed}[{Theme.Fail}]Not applied: {Markup.Escape(outcome.Key)}: {Markup.Escape(outcome.Problem ?? "")}[/]");
+            Theme.Line(NotApplied(outcome));
             if (outcome.Commands.Count > 0)
             {
                 AnsiConsole.MarkupLine(outcome.Commands.Any(c => c.Contains(ConfigApply.SecretPlaceholder, StringComparison.Ordinal))
@@ -209,6 +210,10 @@ internal static partial class ConfigurationPresenter
                 : $"{Theme.Warning}[{Theme.Warn}]Nothing was applied.[/] Run {Command(plan.Source.Again)} again once each is fixed.");
         }
 
+        // Left only for want of an optional tool: amber, exit 0, and the one thing to do later.
+        if (skipped.Count > 0)
+            Theme.Line(SkippedLine(skipped.Count, failed.Count > 0 ? 0 : done.Count, plan.Source.Again));
+
         var exit = failed.Count > 0 ? 1 : 0;
         var conflicts = plan.Items.Count(i => i.Step == ApplyStep.Conflict && i.Write is not null);
         if (conflicts > 0 && !pulled.Force)
@@ -227,6 +232,21 @@ internal static partial class ConfigurationPresenter
 
         return exit;
     }
+
+    /// <summary>The line for an entry a pull did not write: amber and "skipped" when only an optional tool is missing, otherwise red.</summary>
+    internal static string NotApplied(ConfigurationWriteOutcome outcome) => outcome.Optional
+        ? $"{Theme.Warning}[{Theme.Warn}]Skipped: {Markup.Escape(outcome.Key)}: {Markup.Escape(outcome.Problem ?? "")}[/]"
+        : $"{Theme.Failed}[{Theme.Fail}]Not applied: {Markup.Escape(outcome.Key)}: {Markup.Escape(outcome.Problem ?? "")}[/]";
+
+    /// <summary>What a pull left for an optional tool, and the one thing to do later: what went in, what was skipped, the command to run again.</summary>
+    /// <param name="skipped">Entries skipped (<see cref="ConfigPulled.Skipped"/>).</param>
+    /// <param name="written">Entries written.</param>
+    /// <param name="again">The command that writes them once the tool is there.</param>
+    internal static string SkippedLine(int skipped, int written, string again) =>
+        $"{Theme.Warning}[{Theme.Warn}]{(written > 0 ? $"{Entries(written)} written; " : "")}{Entries(skipped)} skipped, as {(skipped == 1 ? "it needs" : "they need")} Claude Code's `claude` command.[/] " +
+        $"Install Claude Code, then run {Command(again)} again: it writes only what is still missing.";
+
+    private static string Entries(int n) => n == 1 ? "1 entry" : $"{n} entries";
 
     private static PlanItem PlanItem(ApplyItem item, string source)
     {

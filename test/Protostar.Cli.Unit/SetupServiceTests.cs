@@ -1564,6 +1564,49 @@ public sealed class SetupServiceTests
         Assert.Empty(_offered);
     }
 
+    // cli#347, T5: what waits only for the claude command is skipped, amber, and setup still succeeds.
+
+    [Fact]
+    public async Task Settings_from_whose_servers_wait_for_the_claude_command_end_amber_and_succeed()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.Plans.Entries.Add(("settings/model", ApplyStep.Add, false));
+        _configuration.Plans.Entries.Add(("mcp/fetch", ApplyStep.Add, false));
+        _configuration.Plans.Outcome = key => key == "mcp/fetch"
+            ? new ConfigurationWriteOutcome(key, false, ["claude mcp add-json --scope user fetch '{}'"], "no claude command was found") { Optional = true }
+            : null;
+
+        var result = await Run(yes: true, canAsk: false, settingsFrom: "old-laptop");
+
+        Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoClaudeCommand), Outcome(result, SetupStep.Configuration));
+        Assert.True(result.Succeeded);
+        var step = StepText(SetupStep.Configuration, summaryFollows: false);
+        Assert.Contains("Configuration: done, except what needs `claude`. Applied old-laptop's settings here, version 3: 1 added.", step);
+        Assert.Contains("Skipped: mcp/fetch: no claude command was found", step);
+        Assert.DoesNotContain("Not applied", step);
+        var (clean, lines) = SetupPresenter.Closing(result);
+        Assert.False(clean);
+        Assert.StartsWith($"{Theme.Warning}[{Theme.Warn}]Setup finished. Only what needs Claude Code's `claude` command was skipped.[/]", lines[0]);
+        Assert.DoesNotContain("failed", string.Join('\n', lines));
+        Assert.Contains("1 entry of old-laptop's settings (the `claude` command was not found)", Spectre.Console.Markup.Remove(lines[^1]));
+    }
+
+    [Fact]
+    public async Task Settings_from_with_an_entry_that_failed_for_another_reason_still_fail_the_step()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _configuration.Plans.Entries.Add(("settings/model", ApplyStep.Add, false));
+        _configuration.Plans.Entries.Add(("mcp/fetch", ApplyStep.Add, false));
+        _configuration.Plans.Outcome = key => key == "mcp/fetch" ? new ConfigurationWriteOutcome(key, false, [], "claude exited with 1.") : null;
+
+        var result = await Run(yes: true, canAsk: false, settingsFrom: "old-laptop");
+
+        Assert.Equal((SetupOutcome.Failed, SetupSkip.None), Outcome(result, SetupStep.Configuration));
+        Assert.False(result.Succeeded);
+        Assert.Contains("Not applied: mcp/fetch: claude exited with 1.", StepText(SetupStep.Configuration, summaryFollows: false));
+        Assert.Contains("Setup finished with 1 failed step.", Spectre.Console.Markup.Remove(SetupPresenter.Closing(result).Lines[0]));
+    }
+
     [Fact]
     public async Task Settings_from_on_a_terminal_are_written_on_a_yes_to_the_plan_with_no_second_question()
     {

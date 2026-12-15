@@ -53,7 +53,14 @@ internal sealed record PullSource(string Name, string Describe, string LedgerKey
 /// <param name="LedgerWritten">Whether the ledger was recorded; when not, the next pull cannot tell what this one wrote.</param>
 /// <param name="Force">Whether conflicts were written.</param>
 /// <param name="Flagged">Whether entries tied to the source's machine were written.</param>
-internal sealed record ConfigPulled(PullPlan Plan, IReadOnlyList<ConfigurationWriteOutcome> Outcomes, bool LedgerWritten, bool Force, bool Flagged);
+internal sealed record ConfigPulled(PullPlan Plan, IReadOnlyList<ConfigurationWriteOutcome> Outcomes, bool LedgerWritten, bool Force, bool Flagged)
+{
+    /// <summary>The entries that could not be written for a reason to fix: these make the pull fail.</summary>
+    public IReadOnlyList<ConfigurationWriteOutcome> Failed => [.. Outcomes.Where(o => !o.Done && !o.Optional)];
+
+    /// <summary>The entries left only because this machine lacks an optional tool (<see cref="ConfigurationWriteOutcome.Optional"/>): skipped, not failed.</summary>
+    public IReadOnlyList<ConfigurationWriteOutcome> Skipped => [.. Outcomes.Where(o => !o.Done && o.Optional)];
+}
 
 internal sealed partial class ConfigurationService
 {
