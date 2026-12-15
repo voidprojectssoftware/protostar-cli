@@ -76,17 +76,18 @@ internal sealed class SetupService : ISetupService
         }
 
         var signIn = await SignInAsync(registry, request.SignIn, request.Token, cancellationToken);
-        if (signIn.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone)
-            signIn = signIn with { AccountMachines = await _account.CountAsync(registry, cancellationToken) };
-        Finish(signIn);
         // None when signed in; otherwise why the steps that need the registry are skipped.
         var whyNotSignedIn = signIn.Outcome is SetupOutcome.Done or SetupOutcome.AlreadyDone ? SetupSkip.None
             : signIn.SessionCheck?.Verification == SessionVerification.Unreachable || signIn.SignIn?.Failure == SignInFailure.RegistryUnreachable
                 ? SetupSkip.RegistryUnreachable
                 : SetupSkip.NotSignedIn;
-        // After the sign-in, since a token's machine is known only once the registry has described the token.
+        // After the sign-in, since a token's machine is known only once the registry has described the token. Before the
+        // account's machines are read, so the sign-in line names this machine as this run registers it.
         if (whyNotSignedIn == SetupSkip.None && request.MachineName is { } name && name != _machine.Get().Name)
             _machine.Rename(name);
+        if (whyNotSignedIn == SetupSkip.None)
+            signIn = signIn with { AccountMachines = await _account.CountAsync(registry, cancellationToken) };
+        Finish(signIn);
 
         var pullOnly = (signIn.SignIn?.Token ?? signIn.SessionCheck?.Token) is { ReadOnly: true };
         var scope = new SyncScope(request.Registry, request.HarnessHome, request.ProjectStart, pullOnly);
@@ -140,6 +141,11 @@ internal sealed class SetupService : ISetupService
         var answer = interaction.ShowPlan(plan, request.CanAsk && !request.Yes && !plan.IsEmpty);
         if (answer == PlanAnswer.No)
             return new SetupResult(registry, null, steps) { Plan = plan, Declined = true };
+        // With no one to ask and no --yes, a plan that writes something is not carried out: setup signed in, showed it, and
+        // stops, as `configs pull` and the deletes do. A person who wanted only to sign in found hooks, skills and memory in
+        // their checkouts (council wave 6). A plan that writes nothing goes ahead, as it does on a terminal, unasked.
+        if (!request.Yes && !request.CanAsk && !plan.IsEmpty)
+            return new SetupResult(registry, null, steps) { Plan = plan, NeedsYes = true };
 
         interaction.StepStarted(SetupStep.Hooks);
         var hooks = InstallHooks(request.HarnessHome);
@@ -308,11 +314,11 @@ internal sealed class SetupService : ISetupService
             _ => new SetupStepResult(SetupStep.Configuration, SetupOutcome.Failed),
         };
 
-        // --settings-from was shown in the plan and answered with it: a yes there, or --yes, writes it; without either there was
-        // no one to ask, so nothing is written, as `configs pull` does. The one obvious machine's, offered off in the plan, is
-        // written only when the plan's answer turned it on.
-        var offer = plan.Settings is { } settingsFrom ? ApplySettings(settingsFrom, request.Yes || request.CanAsk)
-            : plan.Offer is { } offered && plan.Offers ? bringOffered ? ApplySettings(offered, go: true) : offered with { Answer = PullAnswer.Declined }
+        // --settings-from was shown in the plan and answered with it: a yes there, or --yes, writes it (setup that could ask no one
+        // stopped after the plan). The one obvious machine's, offered off in the plan, is written only when the plan's answer
+        // turned it on.
+        var offer = plan.Settings is { } settingsFrom ? ApplySettings(settingsFrom)
+            : plan.Offer is { } offered && plan.Offers ? bringOffered ? ApplySettings(offered) : offered with { Answer = PullAnswer.Declined }
             : plan.Offer;
 
         // The same backup as sync's, so nothing is sent when the setup is unchanged since its last backup.
@@ -328,7 +334,6 @@ internal sealed class SetupService : ISetupService
         {
             (_, { Failed: true }) => (SetupOutcome.Failed, SetupSkip.None),
             (_, { Asked: true, Planned.Ok: false }) => (SetupOutcome.Failed, SetupSkip.None),
-            (_, { Asked: true, Answer: PullAnswer.NoTerminal }) => (SetupOutcome.Skipped, SetupSkip.NoTerminal),
             (_, { Skipped: true }) => (SetupOutcome.Skipped, SetupSkip.NoClaudeCommand),
             ({ Value.Created: true }, _) or (_, { Applied: true }) => (SetupOutcome.Done, SetupSkip.None),
             (null, _) => (SetupOutcome.Skipped, SetupSkip.ReadOnlyToken),
@@ -344,14 +349,10 @@ internal sealed class SetupService : ISetupService
 
     // The settings --settings-from names, written as `configs pull --machine NAME --yes` writes them: entries tied to that machine
     // included, since the plan marked each one, and never with --force.
-    private SetupOffer ApplySettings(SetupOffer settings, bool go)
-    {
-        if (settings.Planned?.Value is not { } plan || plan.Chosen(force: false, flagged: true).Count == 0)
-            return settings;
-        return go
-            ? settings with { Answer = PullAnswer.Write, Pulled = _configuration.ApplyPull(plan, force: false, flagged: true) }
-            : settings with { Answer = PullAnswer.NoTerminal };
-    }
+    private SetupOffer ApplySettings(SetupOffer settings) =>
+        settings.Planned?.Value is not { } plan || plan.Chosen(force: false, flagged: true).Count == 0
+            ? settings
+            : settings with { Answer = PullAnswer.Write, Pulled = _configuration.ApplyPull(plan, force: false, flagged: true) };
 
     // Needs no registry, so it runs signed in or not. A missing `claude` is a skip, not a failure: the step prints the
     // command, and running setup again on this machine would not change it.

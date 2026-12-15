@@ -53,8 +53,32 @@ $ protostar setup --projects ~/repos
 ? Go ahead? [y/n] (y):
 ```
 
-A no writes nothing. With `--yes`, or with no terminal (a script, a pipe), setup does not ask: it prints the same plan,
-without the symbols, ending with "Going ahead", so a log shows what was intended.
+A no writes nothing. With `--yes` setup does not ask: it prints the same plan, ending with "Going ahead: --yes was
+given.", so a log shows what was intended.
+
+With no terminal to ask on (a script, a pipe), or with `--json`, `CI=true`, `--no-input` or an access token in
+`PROTOSTAR_TOKEN`, setup does not ask either, and without `--yes` it does not go ahead. It signs you in, prints the
+plan, writes nothing else and exits `1`, as [`configs pull`](../reference/commands.md#protostar-configs-pull) and the
+deletes do:
+
+```console
+$ protostar setup --token-stdin < token.txt
+Sign-in: done. Signed in to https://registry.example as priya with the access token 'laptop' (until 2027-03-14 04:09). old-laptop already backs up here.
+
+Here is what setup will change on this machine.
+  From the registry
+    5 skills         ~/.claude/skills
+  Claude Code
+    capture hooks    ~/.claude/settings.json
+  Your Claude Code settings stay as they are. `--settings-from NAME` brings another machine's too.
+Not going ahead without --yes.
+
+Nothing else was written: there is no terminal to ask on. Run `protostar setup --yes` to go ahead.
+```
+
+Run it again with `--yes` (your sign-in is kept, so the token is not needed again), or on a terminal to be asked. A
+plan with nothing to write goes ahead without `--yes`, as it does unasked on a terminal. Until cli#352 setup went ahead
+with no terminal, so a script that ran `protostar setup` without `--yes` now stops after the sign-in: add `--yes`.
 
 ## Bring another machine's settings too
 
@@ -67,8 +91,8 @@ $ protostar setup --settings-from old-laptop
 
 The plan then shows what they would change here, entry by entry, as
 [`configs pull --machine old-laptop`](../reference/commands.md#protostar-configs-pull) does, and a yes writes them with
-everything else. With `--yes` they are written without asking; with no terminal and no `--yes` they are shown and not
-written. Secret values never leave the machine they were set on, so the plan names them and
+everything else. With `--yes` they are written without asking; with no terminal and no `--yes` they are shown, and
+setup writes nothing after the sign-in. Secret values never leave the machine they were set on, so the plan names them and
 `protostar configs secrets` sets them here.
 
 Hooks go in before skills are pulled, so a skill you use the moment it arrives
@@ -157,8 +181,10 @@ setup never starts that upload without a yes. It shows how much is waiting, then
 - on a terminal, it asks `Back up now?` (the default is no);
 - with `--yes`, it backs up straight away, with a progress bar. Ctrl+C stops it
   cleanly, and `protostar sessions push` carries on later;
-- with no terminal (a script, a pipe) and no `--yes`, it skips the backup and
-  prints the exact `protostar sessions push` command to run.
+- with no terminal (a script, a pipe) and no `--yes`, setup stops after its plan
+  when it has anything to write (above). When it has nothing to write and goes
+  ahead, it skips the backup and prints the exact `protostar sessions push`
+  command to run.
 
 Whichever you choose, the installed hooks back up new activity from then on.
 
@@ -193,11 +219,11 @@ rest still run, so one run tells you everything that needs attention.
 | Option | Description |
 |---|---|
 | `--registry <URL>` | The registry to use. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. Saved as the default once you are signed in, so hooks use it too. |
-| `-y`, `--yes` | Go ahead without asking: the plan is still printed. Also backs up this machine's sessions without asking. Never applies another machine's settings on its own: to bring another machine's settings too, add `--settings-from NAME`. |
+| `-y`, `--yes` | Go ahead without asking: the plan is still printed. Needed to go ahead with no terminal to ask on, and with `--json`, `CI=true`, `--no-input` or `PROTOSTAR_TOKEN`; without it setup signs in, prints the plan and writes nothing else. Also backs up this machine's sessions without asking. Never applies another machine's settings on its own: to bring another machine's settings too, add `--settings-from NAME`. |
 | `--settings-from <MACHINE>` | Also apply another of your machines' Claude Code settings, shown in the plan first. See [Bring another machine's settings too](#bring-another-machines-settings-too). |
 | `--no-browser` | Print the sign-in URL instead of opening a browser (for SSH or headless machines; see [Authenticate](./authenticate.md#headless-machines)). |
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider (for example `github`). |
-| `--token-stdin` | Sign in with an access token read from standard input instead of a browser: `protostar setup --token-stdin -y < token.txt`. See [Remote machines](authenticate.md#remote-machines). |
+| `--token-stdin` | Sign in with an access token read from standard input instead of a browser: `protostar setup --token-stdin -y < token.txt`. On a terminal, with nothing piped in, setup asks `Paste your access token (hidden):` and shows nothing of what you type. See [Remote machines](authenticate.md#remote-machines). |
 | `--token <TOKEN>` | The same, with the token on the command line, where your shell history keeps it and `ps` shows it to other users. |
 | `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Use a non-default harness config root, as [install-hooks](./connect-your-harness.md#pointing-at-a-non-default-harness-location) does. |

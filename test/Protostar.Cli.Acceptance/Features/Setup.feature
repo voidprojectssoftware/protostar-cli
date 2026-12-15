@@ -13,9 +13,9 @@ Feature: Setting up a machine in one command
     And the output contains "--projects"
     And the output, with line breaks joined, contains "shell history"
 
-  Scenario: An unreachable registry fails sign-in but hooks are still installed
+  Scenario: An unreachable registry fails sign-in, and with --yes hooks are still installed
     Given a fake claude-code harness
-    When I run protostar with "setup --registry https://127.0.0.1:1 --harness-home {harnessHome}"
+    When I run protostar with "setup --yes --registry https://127.0.0.1:1 --harness-home {harnessHome}"
     Then the exit code is 1
     And the output contains "Sign-in: failed"
     And the output contains "Hooks: done"
@@ -28,7 +28,7 @@ Feature: Setting up a machine in one command
   Scenario Outline: An unreachable registry fails sign-in step by step when already signed in (<token> token)
     Given a fake claude-code harness
     And a stored session for "https://127.0.0.1:2" whose access token is <token>
-    When I run protostar with "setup --registry https://127.0.0.1:2 --harness-home {harnessHome}"
+    When I run protostar with "setup --yes --registry https://127.0.0.1:2 --harness-home {harnessHome}"
     Then the exit code is 1
     And the output contains "Sign-in: failed. Could not reach the registry at https://127.0.0.1:2"
     And the output contains "Hooks: done"
@@ -45,7 +45,7 @@ Feature: Setting up a machine in one command
   # SetupServiceTests (Setup_json_has_one_record_per_step_with_its_outcome_and_message).
   Scenario: setup --json prints one object with a record per step, and nothing else on standard output
     Given a fake claude-code harness
-    When I run protostar with "setup --registry https://127.0.0.1:1 --harness-home {harnessHome} --json"
+    When I run protostar with "setup --yes --registry https://127.0.0.1:1 --harness-home {harnessHome} --json"
     Then the exit code is 1
     And standard output is a JSON object whose steps are "signIn, hooks, skills, agents, memory, configuration, mcp, sessions"
     And standard output is a JSON object whose every step has "outcome" and "message"
@@ -65,7 +65,7 @@ Feature: Setting up a machine in one command
 
   Scenario: setup with an access token from standard input signs in without a browser, and a registry that does not answer saves nothing
     Given a fake claude-code harness
-    When I run protostar with "setup --registry https://127.0.0.1:4 --harness-home {harnessHome} --token-stdin" and "protostar_pat_hunter4" on standard input
+    When I run protostar with "setup --yes --registry https://127.0.0.1:4 --harness-home {harnessHome} --token-stdin" and "protostar_pat_hunter4" on standard input
     Then the exit code is 1
     And the output contains "Sign-in: failed. Could not reach the registry"
     And the output contains "Hooks: done"
@@ -137,19 +137,88 @@ Feature: Setting up a machine in one command
       And the output does not contain "Applied old-laptop's settings"
       And the harness settings have no "model"
 
-  # cli#346. An access token in the environment is automation: setup goes ahead with its safe answers and says why.
+  # cli#346. An access token in the environment is automation: nothing is asked. cli#352: it goes ahead only with --yes.
   Rule: with PROTOSTAR_TOKEN set nothing is asked, even on a terminal
 
-    Scenario: PROTOSTAR_TOKEN on a terminal: setup does not wait, says why, and brings no other machine's settings
+    Scenario: PROTOSTAR_TOKEN and --yes on a terminal: setup does not wait, goes ahead, and brings no other machine's settings
       Given a fake claude-code harness
       And a registry that takes the access token, where nothing is backed up yet
       And my one other machine "old-laptop" has its settings in the registry
       And PROTOSTAR_TOKEN is "protostar_pat_container"
+      When I run protostar with "setup --yes --registry {registry} --harness-home {harnessHome}" on a terminal
+      Then it finished within 30 seconds
+      And the output contains "Going ahead: --yes was given."
+      And the output does not contain "Go ahead?"
+      And the output contains "Hooks: done"
+      And the harness settings contain "capture --hook"
+      And the harness settings have no "model"
+
+    Scenario: PROTOSTAR_TOKEN on a terminal without --yes: setup does not wait, and writes nothing after the sign-in
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      And PROTOSTAR_TOKEN is "protostar_pat_container"
       When I run protostar with "setup --registry {registry} --harness-home {harnessHome}" on a terminal
       Then it finished within 30 seconds
-      And the output contains "Going ahead: PROTOSTAR_TOKEN is set."
+      And the exit code is 1
+      And the output contains "Not going ahead without --yes."
+      And the output contains "Nothing else was written: PROTOSTAR_TOKEN is set. Run `protostar setup --yes` to go ahead."
       And the output does not contain "Go ahead?"
-      And the harness settings have no "model"
+      And the harness has no settings file
+
+  # cli#352. With no one to ask, setup signs in, shows its plan, and writes nothing else without --yes, as configs pull and the
+  # deletes do: council testers who wanted only to sign in found hooks, skills and memory in their checkouts (wave 6).
+  Rule: with no terminal to ask on, setup goes ahead only with --yes
+
+    Scenario: setup piped without --yes signs in, shows the plan, and writes nothing else
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      When I run protostar with "setup --registry {registry} --harness-home {harnessHome} --token-stdin" and "protostar_pat_piped" on standard input
+      Then the exit code is 1
+      And the output contains "Sign-in: done"
+      And the output contains "Here is what setup will change on this machine."
+      And the output contains "Not going ahead without --yes."
+      And the output contains "Nothing else was written: there is no terminal to ask on. Run `protostar setup --yes` to go ahead."
+      And the output does not contain "Hooks:"
+      And the output does not contain "protostar_pat_piped"
+      And the harness has no settings file
+
+    Scenario: setup piped with --yes goes ahead as before
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      When I run protostar with "setup --yes --registry {registry} --harness-home {harnessHome} --token-stdin" and "protostar_pat_piped" on standard input
+      Then the output contains "Sign-in: done"
+      And the output contains "Going ahead: --yes was given."
+      And the output contains "Hooks: done"
+      And the output does not contain "Nothing else was written"
+      And the harness settings contain "capture --hook"
+
+    Scenario: setup --json without --yes names the error needs_yes, and writes nothing after the sign-in
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      When I run protostar with "setup --json --registry {registry} --harness-home {harnessHome} --token-stdin" and "protostar_pat_piped" on standard input
+      Then the exit code is 1
+      And standard output is a JSON object whose "ok" is "false"
+      And standard output is a JSON object whose "error.code" is "needs_yes"
+      And standard output is a JSON object whose steps are "signIn"
+      And the harness has no settings file
+
+  # cli#352. Standard input is the terminal: the token is asked for, and what is typed is not shown (council wave 6).
+  Rule: --token-stdin on a terminal asks for the token and hides it
+
+    Scenario: A token typed for --token-stdin on a terminal is not echoed, and signs in
+      Given a fake claude-code harness
+      And a registry that takes the access token, where nothing is backed up yet
+      When I run protostar with "setup --yes --registry {registry} --harness-home {harnessHome} --token-stdin" on a terminal, typing "protostar_pat_typed\r"
+      Then it finished within 30 seconds
+      And the output contains "Paste your access token (hidden):"
+      And the output contains "Sign-in: done. Signed in to"
+      And the output does not contain "protostar_pat_typed"
+
+    Scenario: --token-stdin on a terminal under --no-input is still refused
+      When I run protostar with "setup --no-input --registry https://unused.invalid --token-stdin" on a terminal
+      Then it finished within 30 seconds
+      And the exit code is 2
+      And the output contains "--token-stdin reads the access token from a pipe or a file"
 
   # cli#346. Standard input is the token; the question is asked on the terminal, and typed there.
   Rule: with standard input piped and a terminal on standard output, the question is asked on the terminal

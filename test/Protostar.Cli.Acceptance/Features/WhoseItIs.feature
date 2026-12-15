@@ -18,10 +18,10 @@ Feature: Saying whose it is
        {"id":"6f1c2a8e-0000-8000-8000-000000000005","name":"Claude Code (localhost)","operatingSystem":"mcp-client","registeredAt":"2026-12-13T09:00:00Z","lastSeenAt":"2026-12-14T08:00:00Z"}]
       """
 
-  Scenario: auth status says the account is yours, with how many machines and connected apps it has
+  Scenario: auth status names the machines that back up to the account, and counts its connected apps
     When I run protostar with "auth status --registry {registry}"
     Then the exit code is 0
-    And the output, with line breaks joined, contains "as priya. Everything on this account is yours: 3 machines and 1 connected app."
+    And the output, with line breaks joined, contains "as priya. This machine, sofia-laptop and old-laptop already back up here; 1 connected app (`protostar machines` explains it)."
 
   Scenario: machines lists an MCP client under connected apps, and --json keeps it with its kind
     When I run protostar with "machines --registry {registry}"

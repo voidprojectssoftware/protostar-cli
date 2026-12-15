@@ -116,7 +116,8 @@ internal static class SetupPresenter
             return answer;
         }
 
-        view.Print(yes ? "Going ahead: --yes was given." : $"Going ahead: {Markup.Escape(Terminal.WhyNotAsked)}.");
+        // Without a person to ask, only --yes goes ahead; the closing line says what to run (cli#352).
+        view.Print(yes ? "Going ahead: --yes was given." : "Not going ahead without --yes.");
         AnsiConsole.WriteLine();
         return PlanAnswer.Yes;
     };
@@ -126,7 +127,8 @@ internal static class SetupPresenter
 
     /// <summary>Setup's plan as a <see cref="Cli.PlanView"/>: what comes down to this machine, what goes into each checkout, the hooks, and the settings.</summary>
     /// <param name="plan">What setup found it would write.</param>
-    /// <param name="yes"><c>--yes</c>: settings named with <c>--settings-from</c> are written even with no terminal to ask on.</param>
+    /// <param name="yes"><c>--yes</c>. Unused since cli#352, when setup that cannot ask stopped writing anything without it; left for
+    /// cli#353, which changes this method in parallel, to drop.</param>
     internal static PlanView PlanView(SetupPlan plan, bool yes)
     {
         var view = new PlanView("Here is what setup will change on this machine.");
@@ -170,10 +172,6 @@ internal static class SetupPresenter
                     view.Group($"Settings from {name} ({Markup.Escape(pull.Source.Describe)}, version {pull.Version})",
                         new PlanItem(Markup.Escape(string.Join(", ", ConfigurationPresenter.PlanCounts(pull))), Cli.PlanView.Path(pull.Location.SettingsPath)));
                     ConfigurationPresenter.AddPlan(view, pull, force: false, depth: 1);
-                    if (!yes && !Infrastructure.Terminal.CanAsk)
-                        view.Note(Infrastructure.Terminal.NoInput is null
-                            ? "Settings are not written without --yes when there is no terminal to ask on."
-                            : $"Settings are not written without --yes, as {Markup.Escape(Infrastructure.Terminal.WhyNotAsked)}.");
                 }
             }
             else if (settings.Planned is { } failed)
@@ -214,6 +212,12 @@ internal static class SetupPresenter
             return 0;
         }
 
+        if (result.NeedsYes)
+        {
+            Theme.Line(NeedsYes(result));
+            return 1;
+        }
+
         AnsiConsole.WriteLine();
         var (clean, lines) = Closing(result);
         if (clean)
@@ -222,6 +226,13 @@ internal static class SetupPresenter
             Array.ForEach(lines, Theme.Line);
         return result.Succeeded ? 0 : 1;
     }
+
+    /// <summary>The closing line of a setup that had no one to ask and no <c>--yes</c>, so it wrote nothing after the sign-in (cli#352).</summary>
+    /// <remarks>"Nothing else" after a sign-in that worked, which is what was asked for; "Nothing" after one that failed.</remarks>
+    internal static string NeedsYes(SetupResult result) =>
+        $"{Theme.Warning}[{Theme.Warn}]Nothing {(SignedIn(result) ? "else " : "")}was written:[/] {Markup.Escape(Terminal.WhyNotAsked)}. Run [{Theme.Accent}]`protostar setup --yes`[/] to go ahead.";
+
+    private static bool SignedIn(SetupResult result) => result.Steps.Any(s => s is { Step: SetupStep.SignIn, Outcome: SetupOutcome.Done or SetupOutcome.AlreadyDone });
 
     // Whether nothing failed, was skipped or needs a decision, and the closing lines; a clean run's are short, to fit beside the
     // mark. The last line always says what is on this machine now and what was left, and why.
@@ -560,8 +571,6 @@ internal static class SetupPresenter
         var name = $"[{Theme.Accent}]{Markup.Escape(offer.Machine)}[/]";
         if (planned.Value is not { } plan)
             return [$"[{(offer.Asked ? Theme.Fail : Theme.Warn)}]Could not compare {name}'s settings with this machine:[/] {Markup.Escape(planned.Refusal?.Title ?? SessionsPresenter.FailureMessage(planned.Failure, planned.Detail, planned.Registry, catalog) ?? "")}"];
-        if (offer is { Answer: PullAnswer.NoTerminal })
-            return [$"[{Theme.Warn}]{name}'s settings were not applied:[/] {Markup.Escape(Terminal.WhyNotAsked)}, and --yes was not given. Add --yes to apply them."];
         if (offer.Pulled is not { } pulled)
             return offer.Answer is null ? [$"This machine already has {name}'s settings, version {plan.Version}, where it can."] : [];
 

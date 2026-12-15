@@ -379,8 +379,11 @@ internal sealed record SetupResult(Uri? Registry, string? InvalidRegistry, IRead
     /// <summary>Whether the person answered no to the plan, so nothing after the sign-in ran.</summary>
     public bool Declined { get; init; }
 
+    /// <summary>Whether there was no one to ask and no <c>--yes</c>, so nothing after the sign-in ran though the plan had something to write.</summary>
+    public bool NeedsYes { get; init; }
+
     /// <summary>True when the run went ahead, no step failed and there was a harness to set up. Any other skipped step is not a failure.</summary>
-    public bool Succeeded => InvalidRegistry is null && !NoHarness && Steps.All(s => s.Outcome != SetupOutcome.Failed);
+    public bool Succeeded => InvalidRegistry is null && !NeedsYes && !NoHarness && Steps.All(s => s.Outcome != SetupOutcome.Failed);
 
     /// <summary>True when there was no harness to set up, so at most the sign-in was done.</summary>
     /// <remarks>Read from the hooks step, the one step that looks for a harness whether or not sign-in worked.</remarks>

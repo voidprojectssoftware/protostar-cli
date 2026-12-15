@@ -129,20 +129,43 @@ internal static class SignInPresenter
         return exit;
     }
 
-    /// <summary>What the account is, after a sign-in line: " Everything on this account is yours: 1 machine and 1 connected app."; empty when the count is not known.</summary>
+    // How many other machines the account line names before it counts the rest.
+    private const int NamedMachines = 3;
+
+    /// <summary>What the account holds, after a sign-in line: " old-laptop already backs up here; 1 connected app (`protostar machines` explains it)."; empty when it is not known.</summary>
     /// <remarks>
-    /// Council testers who all signed in "as dev" read each other's machines and items as strangers' (wave 3). On a real account
-    /// every machine is its owner's, and saying so with the count explains the names that lists and questions show. Machines
-    /// are computers: an MCP client the registry registered as a machine is counted apart, so one laptop never reads as 2 (cli#331).
+    /// Council testers who all signed in "as dev" read each other's machines and items as strangers' (wave 3), and a count alone,
+    /// "Everything on this account is yours: 1 machine", read as this one while setup talked about old-laptop (wave 6). So the
+    /// line names the machines that back up to the account. Machines are computers: an MCP client the registry registered as a
+    /// machine is counted apart, so one laptop never reads as 2 (cli#331). When this machine is in the registry under another
+    /// name than the one it now registers with, as an access token's machine is between `auth login --token` (the host's name)
+    /// and <c>PROTOSTAR_TOKEN</c> (the token's name), the line says so: it is one machine, renamed (cli#352).
     /// </remarks>
-    internal static string Account(AccountMachineCount? count) => count switch
+    internal static string Account(AccountMachineCount? count)
     {
-        null => "",
-        { Machines: 0, ConnectedApps: 0 } => " Everything on this account is yours: no machines yet.",
-        { Machines: 0, ConnectedApps: var apps } => $" Everything on this account is yours: {SessionsPresenter.Count(apps, "connected app")}, no machines yet.",
-        { ConnectedApps: 0, Machines: var n } => $" Everything on this account is yours: {SessionsPresenter.Count(n, "machine")}.",
-        var (n, apps) => $" Everything on this account is yours: {SessionsPresenter.Count(n, "machine")} and {SessionsPresenter.Count(apps, "connected app")}.",
-    };
+        if (count is null)
+            return "";
+        var others = count.Others.Count > NamedMachines
+            ? [.. count.Others.Take(NamedMachines - 1).Select(Markup.Escape), $"{count.Others.Count - NamedMachines + 1} more machines"]
+            : count.Others.Select(Markup.Escape).ToList();
+        // A machine's name keeps its case, so only "this machine" opens with a capital.
+        List<string> backers = [.. count.RecordedAs is null ? [] : new[] { "This machine" }, .. others];
+        var who = backers.Count == 0 ? "No machine backs up here yet" : $"{Joined(backers)} already {(backers.Count == 1 ? "backs" : "back")} up here";
+        var apps = count.ConnectedApps == 0 ? "" : $"; {SessionsPresenter.Count(count.ConnectedApps, "connected app")} (`protostar machines` explains {(count.ConnectedApps == 1 ? "it" : "them")})";
+        return $" {who}{apps}.{Renamed(count)}";
+    }
+
+    // One machine under two names: what the registry has, and what this run registers it as from now on.
+    private static string Renamed(AccountMachineCount count)
+    {
+        if (count is not { RecordedAs: { } recorded, NamedHere: { } here } || recorded == here)
+            return "";
+        var why = count.NamedByEnvironmentToken ? $", the name of the access token in {AuthConstants.TokenEnvVar}" : "";
+        return $" This machine is '{Markup.Escape(recorded)}' in the registry, and backs up from here as '{Markup.Escape(here)}'{why}. Pass the same `--machine-name NAME` both ways to keep one name.";
+    }
+
+    private static string Joined(IReadOnlyList<string> names) =>
+        names.Count == 1 ? names[0] : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
 
     /// <summary>The <c>auth status --json</c> object: <c>ok</c>, <c>registry</c>, <c>registrySource</c> and <c>signIn</c>, named as in <c>protostar status --json</c>.</summary>
     internal static JsonObject StatusJson(SessionCheck check, RegistrySource source) => new()

@@ -118,7 +118,7 @@ public static partial class CliRunner
     /// <param name="killAfter">How long to wait before killing it, so a run that waits for an answer fails the scenario instead of the run.</param>
     /// <param name="piped">Text piped into protostar's standard input, as <c>echo $TOKEN | protostar</c> does, so only its output is the terminal; <c>null</c> for none.</param>
     /// <remarks>
-    /// What is typed waits for a question's answers (<c>[y/n]</c>, <c>[y/s/n]</c>) to be on the terminal, not for a time: typed
+    /// What is typed waits for a question's answers (<c>[y/n]</c>, <c>[y/s/n]</c>) or a hidden prompt to be on the terminal, not for a time: typed
     /// earlier, the terminal echoes it before the question, and on a slow runner a fixed delay is too early (cli#346). A
     /// question that never comes leaves it untyped, and the scenario's assertions say so.
     /// </remarks>
@@ -132,6 +132,12 @@ public static partial class CliRunner
         var output = new StringBuilder();
         var error = new StringBuilder();
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string Snapshot()
+        {
+            lock (output)
+                return output.ToString();
+        }
+
         var result = await InFolder(CliWrap.Cli.Wrap("script"))
             .WithArguments(["--quiet", "--return", "--command", line, "/dev/null"])
             // A person's terminal, not a CI service's: Spectre takes GITHUB_ACTIONS (and other services' variables) to mean nobody can answer.
@@ -145,6 +151,10 @@ public static partial class CliRunner
                 if (typed.Length > 0)
                 {
                     await asked.Task.WaitAsync(cancellationToken);
+                    // A hidden prompt is drawn just before the read that turns the terminal's echo off, and text typed in between is
+                    // echoed: a person reads the prompt before typing, so a moment's pause stands in for that.
+                    if (HiddenPrompt().IsMatch(Snapshot()))
+                        await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
                     await stdin.WriteAsync(Encoding.UTF8.GetBytes(typed), cancellationToken);
                     await stdin.FlushAsync(cancellationToken);
                 }
@@ -178,8 +188,12 @@ public static partial class CliRunner
         return (new BufferedCommandResult(result.ExitCode, result.StartTime, result.ExitTime, text, error.ToString()), started.Elapsed);
     }
 
-    // The answers a question shows, escape codes and all in between: "[y/n]", "[y/s/n]".
-    [System.Text.RegularExpressions.GeneratedRegex(@"\[y/(?:\x1B\[[0-9;]*m)?[a-z/]*n\]")]
+    // A prompt for a value typed without echo, such as --token-stdin's on a terminal.
+    [System.Text.RegularExpressions.GeneratedRegex(@"\(hidden\):")]
+    private static partial System.Text.RegularExpressions.Regex HiddenPrompt();
+
+    // The answers a question shows, escape codes and all in between: "[y/n]", "[y/s/n]"; or a prompt for a hidden value.
+    [System.Text.RegularExpressions.GeneratedRegex(@"\[y/(?:\x1B\[[0-9;]*m)?[a-z/]*n\]|\(hidden\):")]
     private static partial System.Text.RegularExpressions.Regex Answers();
 
     private static string Quoted(string word) => "'" + word.Replace("'", "'\\''", StringComparison.Ordinal) + "'";

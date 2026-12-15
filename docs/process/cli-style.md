@@ -169,7 +169,9 @@ testers found files in their checkouts before they had seen that setup would put
   `Go ahead? [y/s/n] (y)` (`PlanView.Ask(question, also)`). Council wave 5: a second question after the plan waited in a
   container, and Priya needed another command for her settings three waves running.
 - **Without a question, the plan still prints,** so a log shows what was intended, and ends where the question would be with
-  why it goes ahead: "Going ahead: --yes was given." A plan that writes nothing is not shown at all.
+  whether it goes ahead: "Going ahead: --yes was given." With no one to ask, only `--yes` goes ahead: setup ends its plan
+  "Not going ahead without --yes." and its run with what was not written and the command that goes ahead (cli#352), as
+  `configs pull` and the deletes do. A plan that writes nothing is not shown at all.
 - **Decoration follows the symbols' rules.** On a terminal with colour, a muted rail (`│`) runs from the star to the
   question; with ASCII only, `*` and `|`. Piped or with `NO_COLOR` the same lines print indented, with no star, rail or
   styles, so the words line up the same.
@@ -234,6 +236,9 @@ IL and fails the build on one that does (cli#321, cli#337).
 - **`Terminal.Choose(question, answers, default)`** asks for one of a few letters, only after `CanAsk`: a plan's third
   answer (`PlanView.Ask(question, also)`).
 - **`Terminal.Prompt(prompt)`** shows any other prompt, only after `CanType`: a typed value has no default to take.
+- **`Terminal.Secret(prompt)`** reads a secret typed after the prompt with nothing shown, only after `CanType`:
+  `--token-stdin` with standard input the terminal (`TokenInput`, cli#352). A secret is never read from the terminal
+  behind a pipe.
 - **`Terminal.InputRedirected`** is standard input as data (`--token-stdin`, a hook's payload), never whether to ask.
 
 ## Words

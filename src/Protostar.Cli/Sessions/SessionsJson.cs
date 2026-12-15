@@ -59,6 +59,9 @@ internal static class SessionsJson
     /// <summary><c>sessions push</c> ran but some transcripts failed or were left part way; the records say which.</summary>
     public const string Incomplete = "incomplete";
 
+    /// <summary><c>setup</c> had something to write, no one to ask and no <c>--yes</c>, so it wrote nothing after the sign-in (cli#352).</summary>
+    public const string NeedsYes = "needs_yes";
+
     /// <summary>Stopped by Ctrl+C; what was not sent goes next time.</summary>
     public const string Interrupted = "interrupted";
 

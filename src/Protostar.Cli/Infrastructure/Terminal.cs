@@ -88,6 +88,15 @@ internal static partial class Terminal
     /// <summary>Shows <paramref name="prompt"/> and returns the answer. Only after <see cref="CanType"/>: a typed value has no default to take.</summary>
     public static T Prompt<T>(IPrompt<T> prompt) => AnsiConsole.Prompt(prompt);
 
+    /// <summary>Shows <paramref name="prompt"/> and reads a secret typed after it, showing nothing of it, as a password prompt does. Only after <see cref="CanType"/>.</summary>
+    /// <param name="prompt">The prompt, as Spectre markup.</param>
+    /// <remarks>
+    /// For <c>--token-stdin</c> when standard input is the terminal itself: what was typed or pasted used to be echoed, then
+    /// refused, so an access token showed on screen (council wave 6). Read through Spectre on standard input, never on the
+    /// terminal opened behind a pipe (<see cref="CanType"/>). Empty input asks again.
+    /// </remarks>
+    public static string Secret(string prompt) => AnsiConsole.Prompt(new TextPrompt<string>(prompt).Secret(null));
+
     /// <summary>Asks a plan's styled yes or no, or without a person to ask, takes its default and says so on one line, as <see cref="Confirm(string, bool)"/> does.</summary>
     /// <param name="prompt">The question as Spectre draws it (<c>PlanView.Question</c>); its <see cref="ConfirmationPrompt.DefaultValue"/> is the safe default.</param>
     /// <param name="question">The words of the question, as Spectre markup, for the line printed instead.</param>
