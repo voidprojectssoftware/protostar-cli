@@ -37,6 +37,9 @@ Terminal.QuietKeypad();
 // the command line before anything else reads it.
 args = Terminal.Configure(args);
 
+// A bare group that lists (`protostar agents`) runs its list; one with nothing to list shows its help, both with exit 0 (cli#348).
+args = BareGroups.Expand(args);
+
 // Business-logic services are registered in the DI container and constructor-injected into commands.
 // This keeps commands thin and lets unit tests substitute fakes for the file- and network-touching
 // services instead of reaching for real disk or registries.
@@ -304,7 +307,7 @@ app.Configure(config =>
         agents.AddCommand<AgentsPushCommand>("push")
             .WithDescription("Back up local custom agents to the registry (all, or the named ones).");
         agents.AddCommand<AgentsListCommand>("list")
-            .WithDescription("List the agents in the registry and on this machine, and how each compares. --local reads only this machine. Exits 1 when the registry cannot be asked, after listing this machine's.");
+            .WithDescription("List the agents in the registry and on this machine, and how each compares. --local reads only this machine. Exits 1 when the registry cannot be asked, after listing this machine's. The same as `protostar agents`.");
         agents.AddCommand<AgentsListCommand>("remote")
             .WithDescription("The old name of `agents list`.")
             .IsHidden();
@@ -366,7 +369,7 @@ app.Configure(config =>
         configuration.AddCommand<ConfigPushCommand>("push")
             .WithDescription("Back up this machine's setup as its snapshot. Nothing is sent when it has not changed.");
         configuration.AddCommand<ConfigListCommand>("list")
-            .WithDescription("List every machine's snapshot and the named configurations.");
+            .WithDescription("List every machine's snapshot and the named configurations. The same as `protostar configs`.");
         configuration.AddCommand<ConfigShowCommand>("show")
             .WithDescription("Show a named configuration, or a machine's snapshot with --machine, secrets redacted.")
             .WithExample("configs", "show", "global")
@@ -406,7 +409,7 @@ app.Configure(config =>
         sessions.AddCommand<SessionsStatusCommand>("status")
             .WithDescription("Show what is and is not backed up on this machine. Works offline; exits 1 while anything is pending.");
         sessions.AddCommand<SessionsListCommand>("list")
-            .WithDescription("List sessions backed up from every machine.");
+            .WithDescription("List sessions backed up from every machine. The same as `protostar sessions`.");
         sessions.AddCommand<SessionsShowCommand>("show")
             .WithDescription("Read a backed-up session as a conversation: prompts and replies, with tool calls and subagents on one line each.");
         sessions.AddCommand<SessionsDeleteCommand>("delete")
@@ -429,7 +432,7 @@ app.Configure(config =>
         memory.AddCommand<MemoryStatusCommand>("status")
             .WithDescription("Show which memory files are not backed up. Works offline; exits 1 while anything is pending.");
         memory.AddCommand<MemoryListCommand>("list")
-            .WithDescription("List the memory files of every project, and which machines hold each at which version.");
+            .WithDescription("List the memory files of every project, and which machines hold each at which version. The same as `protostar memories`.");
         memory.AddCommand<MemoryShowCommand>("show")
             .WithDescription("Print a memory file from the registry, with secrets redacted. The project need not be checked out here.");
         memory.AddCommand<MemoryCreateCommand>("create")
@@ -485,7 +488,7 @@ app.Configure(config =>
             token.AddCommand<TokenCreateCommand>("create")
                 .WithDescription("Create an access token and show its value once, with the command that signs another machine in with it.");
             token.AddCommand<TokenListCommand>("list")
-                .WithDescription("List your access tokens, expired ones included. Never their values.");
+                .WithDescription("List your access tokens, expired ones included. Never their values. The same as `protostar auth token`.");
             token.AddCommand<TokenRevokeCommand>("revoke")
                 .WithDescription("Revoke an access token by name. Whatever still uses it is refused from then on.");
         });
