@@ -55,6 +55,7 @@ internal static class AgentPushPresenter
         table.Write();
 
         var created = result.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Created);
+        var updated = result.Entries.Count(e => e.Outcome is { Status: AgentPushStatus.Created, Version: > 1 });
         var unchanged = result.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Unchanged);
         var removed = result.Entries.Count(e => e.Outcome.Status == AgentPushStatus.Removed);
         var problems = result.Entries.Count(e => e.Outcome.Status is AgentPushStatus.Refused or AgentPushStatus.Failed or AgentPushStatus.Conflict or AgentPushStatus.Stale);
@@ -63,7 +64,7 @@ internal static class AgentPushPresenter
             AnsiConsole.MarkupLine($"Everything was already up to date in [{Theme.Muted}]{Markup.Escape(authority)}[/].");
         else
             AnsiConsole.MarkupLine(
-                $"Backed up to [{Theme.Muted}]{Markup.Escape(authority)}[/]: {created} new, {unchanged} unchanged" +
+                $"Backed up to [{Theme.Muted}]{Markup.Escape(authority)}[/]: {Theme.Counts((created - updated, "new", null), (updated, "updated", null), (unchanged, "unchanged", null)) ?? "nothing"}" +
                 (removed > 0 ? $", [{Theme.Warn}]{removed} not uploaded because {(removed == 1 ? "it was" : "they were")} deleted or renamed in the registry[/]" : "") +
                 (offBranch > 0 ? $", [{Theme.Warn}]{offBranch} not uploaded from this branch[/]" : "") +
                 (problems > 0 ? $", [{Theme.Fail}]{problems} not backed up[/]." : "."));
@@ -111,7 +112,9 @@ internal static class AgentPushPresenter
     // What a push did, as markup, without the message that explains it, which a table prints under itself.
     private static string Outcome(AgentPushOutcome outcome) => outcome.Status switch
     {
-        AgentPushStatus.Created => $"[{Theme.Ok}]new version v{outcome.Version}[/]",
+        // An edit pushed is an update; only a first version is new (council wave 5: "1 new" for an edit read as a second agent).
+        AgentPushStatus.Created when outcome.Version > 1 => $"[{Theme.Ok}]updated to v{outcome.Version}[/]",
+        AgentPushStatus.Created => $"[{Theme.Ok}]new (v{outcome.Version ?? 1})[/]",
         AgentPushStatus.Unchanged => $"[{Theme.Muted}]unchanged (v{outcome.Version})[/]",
         AgentPushStatus.Stale => $"[{Theme.Fail}]changed here and in the registry[/]",
         AgentPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[{Theme.Warn}]renamed to {Markup.Escape(renamedTo)} in the registry[/]",

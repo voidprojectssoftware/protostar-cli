@@ -28,8 +28,9 @@ internal interface ISyncStatusService
 /// <summary>What to check.</summary>
 /// <param name="Registry">The <c>--registry</c> option; <c>null</c> resolves it as every command does.</param>
 /// <param name="HarnessHome">Override the harness config root.</param>
-/// <param name="Offline">Do not ask the registry whether the sign-in is still good.</param>
-internal sealed record SyncStatusRequest(string? Registry, string? HarnessHome, bool Offline);
+/// <param name="Offline">Do not ask the registry anything: whether the sign-in is still good, or how this machine compares with it.</param>
+/// <param name="Start">The folder status runs in, whose project's skills, agents and memory are compared too; <c>null</c> compares nothing.</param>
+internal sealed record SyncStatusRequest(string? Registry, string? HarnessHome, bool Offline, string? Start = null);
 
 /// <summary>Whether this machine is signed in to the registry.</summary>
 internal enum SignInState
@@ -174,6 +175,10 @@ internal sealed record SyncStatus(
     /// <summary>The cluster this machine keeps to; <c>null</c> when it syncs everything.</summary>
     public ClusterStanding? Cluster { get; init; }
 
+    /// <summary>How skills, agents, memory and settings here stand against the registry; <c>null</c> when it was not asked.</summary>
+    /// <remarks>Asked only once the sign-in is known to work, and never with <c>--offline</c>. Never a problem: being behind is what a sync is for.</remarks>
+    public IReadOnlyList<KindStanding>? Standing { get; init; }
+
     /// <summary>Whether telemetry is on and where it goes; <c>null</c> when not asked (tests that build a status by hand).</summary>
     /// <remarks>Never a problem: telemetry is optional, and nothing about it changes the exit code.</remarks>
     public TelemetryReport? Telemetry { get; init; }
@@ -249,20 +254,23 @@ internal sealed class SyncStatusService : ISyncStatusService
     private readonly Func<IReadOnlyList<CaptureRecord>> _records;
     private readonly Func<Uri, CaptureKind, SyncedHere?> _here;
     private readonly TimeProvider _time;
+    private readonly IRegistryStanding? _standing;
 
     public SyncStatusService(
         ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
-        IClusterChoice clusters, ISkillLedger skills, IAgentLedger agents, IMemoryLedger memory, TimeProvider time)
+        IClusterChoice clusters, ISkillLedger skills, IAgentLedger agents, IMemoryLedger memory, TimeProvider time, IRegistryStanding standing)
         : this(tokens, environment, signIn, hooks, sessions, ledger, clusters, () => CaptureRecords.Read(CaptureRecords.DefaultPath()), time,
-            (registry, kind) => Here(skills, agents, memory, registry, kind))
+            (registry, kind) => Here(skills, agents, memory, registry, kind), standing)
     {
     }
 
     /// <summary>For tests: reads the capture records from <paramref name="records"/>, and the sync ledgers through <paramref name="here"/>.</summary>
     internal SyncStatusService(
         ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
-        IClusterChoice clusters, Func<IReadOnlyList<CaptureRecord>> records, TimeProvider time, Func<Uri, CaptureKind, SyncedHere?>? here = null)
+        IClusterChoice clusters, Func<IReadOnlyList<CaptureRecord>> records, TimeProvider time, Func<Uri, CaptureKind, SyncedHere?>? here = null,
+        IRegistryStanding? standing = null)
     {
+        _standing = standing;
         _here = here ?? ((_, _) => null);
         _tokens = tokens;
         _environment = environment;
@@ -313,6 +321,10 @@ internal sealed class SyncStatusService : ISyncStatusService
             .Select(kind => Summarize(kind, records.Where(r => r.Kind == kind).ToList()) with { Here = _here(registry, kind) })
             .ToList();
 
+        var standing = signIn == SignInState.SignedIn && request.Start is { } start && _standing is not null
+            ? await _standing.CompareAsync(request.Registry, request.HarnessHome, start, cancellationToken)
+            : null;
+
         var pending = _sessions.Status(registry.ToString(), null, request.HarnessHome).Transcripts.Where(t => t.BytesPending > 0).ToList();
 
         return new SyncStatus(
@@ -325,6 +337,7 @@ internal sealed class SyncStatusService : ISyncStatusService
             TokenProblem = check?.Problem,
             SignInProblem = unreadable,
             Cluster = cluster,
+            Standing = standing,
             Telemetry = TelemetryReport.Current(),
             HooksChosen = hooks.Any(h => h.Installed) || everyRecord.Any(r => r.FromCommand != true && r.Kind is CaptureKind.Sessions or CaptureKind.Memory or CaptureKind.Configuration),
         };

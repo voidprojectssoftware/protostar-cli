@@ -27,7 +27,7 @@ public sealed class SessionShowRenderTests
     }
 
     [Fact]
-    public void A_styled_line_is_written_as_Spectre_renders_its_markup_wrapping_included()
+    public void A_styled_line_is_written_as_every_other_line_of_markup_is_wrapping_included()
     {
         // Words, runs of spaces long and short, words wider than the line, markup characters, the conversation's own
         // box characters, and (handed to Spectre) characters this does not measure.
@@ -48,7 +48,7 @@ public sealed class SessionShowRenderTests
             }
 
             var spectre = new StringWriter();
-            Terminal(spectre, width).MarkupLine(string.Concat(spans.Select(s => s.Style is null ? Markup.Escape(s.Text) : $"[{s.Style}]{Markup.Escape(s.Text)}[/]")));
+            new WholeWordsConsole(Terminal(spectre, width)).MarkupLine(string.Concat(spans.Select(s => s.Style is null ? Markup.Escape(s.Text) : $"[{s.Style}]{Markup.Escape(s.Text)}[/]")));
             var ours = new StringWriter();
             var writer = new ConversationWriter(Terminal(ours, width), ours, plain: false);
             writer.Line(spans);
@@ -57,10 +57,26 @@ public sealed class SessionShowRenderTests
             // Spectre drops the newline, or adds a blank line, after a line ending in spaces it wrapped away; ours ends in one.
             var expected = spectre.ToString().TrimEnd('\n', '\r') + Environment.NewLine;
             if (ours.ToString() != expected)
-                differ.Add($"width {width}: {string.Join(" | ", spans.Select(s => $"{s.Style}:'{s.Text}'"))}");
+                differ.Add($"width {width}: {string.Join(" | ", spans.Select(s => $"{s.Style}:'{s.Text}'"))}\nexpected {expected.Replace("\u001b", "^")}\nactual   {ours.ToString().Replace("\u001b", "^")}");
         }
 
         Assert.Empty(differ);
+    }
+
+    [Fact]
+    public void A_path_wider_than_an_80_column_terminal_is_never_split()
+    {
+        var path = "/home/sofia/source/repos/acme-web/.claude/projects/-home-sofia-source-repos-acme-web/memory/checkout-rounding.md";
+        var output = new StringWriter();
+        var writer = new ConversationWriter(Terminal(output, 80), output, plain: false);
+
+        writer.Indented([new Span("    ")], [new Span("Read ", "grey"), new Span(path, "grey"), new Span(" and then the test file beside it", "grey")]);
+        writer.Line(new Span("Edited "), new Span(path, "bold"), new Span("."));
+        writer.Flush();
+
+        var text = System.Text.RegularExpressions.Regex.Replace(output.ToString(), "\u001b\\[[0-9;]*m", "");
+        Assert.Equal(2, text.Split('\n').Count(l => l.Contains(path, StringComparison.Ordinal)));
+        Assert.Contains(path + ".", text, StringComparison.Ordinal);
     }
 
     [Fact]

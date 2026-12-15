@@ -5,7 +5,10 @@ using Spectre.Console.Cli;
 namespace Protostar.Cli.Commands;
 
 /// <summary><c>protostar status</c>: whether this machine is signed in, hooked up, and backing up in the background.</summary>
-/// <remarks>Offline first; the only network call is a short check of the stored sign-in, skipped with <c>--offline</c>.</remarks>
+/// <remarks>
+/// Offline first: a short check of the stored sign-in, then one pass of list requests comparing skills, agents and memory
+/// with the registry (<see cref="IRegistryStanding"/>), both skipped with <c>--offline</c>.
+/// </remarks>
 internal sealed class SyncStatusCommand : AsyncCommand<SyncStatusCommand.Settings>
 {
     private readonly ISyncStatusService _status;
@@ -23,7 +26,7 @@ internal sealed class SyncStatusCommand : AsyncCommand<SyncStatusCommand.Setting
         public string? HarnessHome { get; init; }
 
         [CommandOption("--offline")]
-        [Description("Do not ask the registry whether the sign-in is still good; answer from this machine alone.")]
+        [Description("Do not ask the registry anything, such as whether the sign-in is still good or what it has that this machine does not; answer from this machine alone.")]
         public bool Offline { get; init; }
 
         [CommandOption("--json")]
@@ -37,8 +40,8 @@ internal sealed class SyncStatusCommand : AsyncCommand<SyncStatusCommand.Setting
         try
         {
             status = await Waiting.ForAsync(
-                settings.Offline ? "Checking this machine" : $"Checking this machine and your sign-in with {Waiting.Registry(settings.Registry)}",
-                () => _status.CheckAsync(new SyncStatusRequest(settings.Registry, settings.HarnessHome, settings.Offline), cancellation));
+                settings.Offline ? "Checking this machine" : $"Comparing this machine with {Waiting.Registry(settings.Registry)}",
+                () => _status.CheckAsync(new SyncStatusRequest(settings.Registry, settings.HarnessHome, settings.Offline, Directory.GetCurrentDirectory()), cancellation));
         }
         catch (FormatException ex)
         {

@@ -30,9 +30,15 @@ using Protostar.Cli.Update;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
+// Before anything touches the console: no stray `ESC[?1h ESC=` in a terminal's output (cli#348).
+Terminal.QuietKeypad();
+
 // --no-input, CI=true or PROTOSTAR_NO_INPUT=1: no command asks anything (cli#337). The option is global, so it is taken off
 // the command line before anything else reads it.
 args = Terminal.Configure(args);
+
+// A bare group that lists (`protostar agents`) runs its list; one with nothing to list shows its help, both with exit 0 (cli#348).
+args = BareGroups.Expand(args);
 
 // Business-logic services are registered in the DI container and constructor-injected into commands.
 // This keeps commands thin and lets unit tests substitute fakes for the file- and network-touching
@@ -139,6 +145,7 @@ services.AddSingleton<ICheckoutFinder, CheckoutFinder>();
 services.AddSingleton<ISessionPaths, SessionPathFinder>();
 services.AddSingleton<ISetupService, SetupService>();
 services.AddSingleton<ISyncService, SyncService>();
+services.AddSingleton<IRegistryStanding, RegistryStanding>();
 services.AddSingleton<ISyncStatusService, SyncStatusService>();
 services.AddSingleton<ISearchApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ISearchService, SearchService>();
@@ -238,7 +245,7 @@ app.Configure(config =>
     config.AddCommand<SyncCommand>(Named("sync"))
         .WithDescription("Bring this machine level with your others: push, then pull, skills, agents and memory (personal, and this folder's project's), with one summary. Exits 1 when anything failed or needs a decision.");
     config.AddCommand<SyncStatusCommand>(Named("status"))
-        .WithDescription("Show whether this machine is syncing: sign-in, hooks, and how background backups have gone. Exits 1 when something needs attention.");
+        .WithDescription("Show whether this machine is syncing: sign-in, hooks, how background backups have gone, and how its skills, agents, memory and settings compare with the registry, with the command that levels each. Exits 1 when something needs attention.");
     config.AddCommand<InstallCommand>(Named("install"))
         .WithDescription("Install protostar to a per-user directory and add it to PATH.");
     config.AddCommand<UpdateCommand>(Named("update"))
@@ -301,7 +308,7 @@ app.Configure(config =>
         agents.AddCommand<AgentsPushCommand>("push")
             .WithDescription("Back up local custom agents to the registry (all, or the named ones).");
         agents.AddCommand<AgentsListCommand>("list")
-            .WithDescription("List the agents in the registry and on this machine, and how each compares. --local reads only this machine. Exits 1 when the registry cannot be asked, after listing this machine's.");
+            .WithDescription("List the agents in the registry and on this machine, and how each compares. --local reads only this machine. Exits 1 when the registry cannot be asked, after listing this machine's. The same as `protostar agents`.");
         agents.AddCommand<AgentsListCommand>("remote")
             .WithDescription("The old name of `agents list`.")
             .IsHidden();
@@ -363,7 +370,7 @@ app.Configure(config =>
         configuration.AddCommand<ConfigPushCommand>("push")
             .WithDescription("Back up this machine's setup as its snapshot. Nothing is sent when it has not changed.");
         configuration.AddCommand<ConfigListCommand>("list")
-            .WithDescription("List every machine's snapshot and the named configurations.");
+            .WithDescription("List every machine's snapshot and the named configurations. The same as `protostar configs`.");
         configuration.AddCommand<ConfigShowCommand>("show")
             .WithDescription("Show a named configuration, or a machine's snapshot with --machine, secrets redacted.")
             .WithExample("configs", "show", "global")
@@ -403,7 +410,7 @@ app.Configure(config =>
         sessions.AddCommand<SessionsStatusCommand>("status")
             .WithDescription("Show what is and is not backed up on this machine. Works offline; exits 1 while anything is pending.");
         sessions.AddCommand<SessionsListCommand>("list")
-            .WithDescription("List sessions backed up from every machine.");
+            .WithDescription("List sessions backed up from every machine. The same as `protostar sessions`.");
         sessions.AddCommand<SessionsShowCommand>("show")
             .WithDescription("Read a backed-up session as a conversation: prompts and replies, with tool calls and subagents on one line each.");
         sessions.AddCommand<SessionsDeleteCommand>("delete")
@@ -426,7 +433,7 @@ app.Configure(config =>
         memory.AddCommand<MemoryStatusCommand>("status")
             .WithDescription("Show which memory files are not backed up. Works offline; exits 1 while anything is pending.");
         memory.AddCommand<MemoryListCommand>("list")
-            .WithDescription("List the memory files of every project, and which machines hold each at which version.");
+            .WithDescription("List the memory files of every project, and which machines hold each at which version. The same as `protostar memories`.");
         memory.AddCommand<MemoryShowCommand>("show")
             .WithDescription("Print a memory file from the registry, with secrets redacted. The project need not be checked out here.");
         memory.AddCommand<MemoryCreateCommand>("create")
@@ -482,7 +489,7 @@ app.Configure(config =>
             token.AddCommand<TokenCreateCommand>("create")
                 .WithDescription("Create an access token and show its value once, with the command that signs another machine in with it.");
             token.AddCommand<TokenListCommand>("list")
-                .WithDescription("List your access tokens, expired ones included. Never their values.");
+                .WithDescription("List your access tokens, expired ones included. Never their values. The same as `protostar auth token`.");
             token.AddCommand<TokenRevokeCommand>("revoke")
                 .WithDescription("Revoke an access token by name. Whatever still uses it is refused from then on.");
         });
@@ -493,6 +500,9 @@ app.Configure(config =>
 // cell (#255). Every line and table is laid out for this width instead.
 AnsiConsole.Profile.Width = CliTable.OutputWidth(
     Environment.GetEnvironmentVariable("COLUMNS"), Console.IsOutputRedirected, AnsiConsole.Profile.Width);
+
+// Lines wrap at spaces, but a word wider than the line (a path, a URL) is never split across two (cli#348).
+AnsiConsole.Console = new WholeWordsConsole(AnsiConsole.Console);
 
 // The telemetry providers were built while the command was set up; from here the root span is the current activity.
 if (telemetry is not null)

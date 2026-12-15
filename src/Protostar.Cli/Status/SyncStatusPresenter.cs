@@ -39,7 +39,7 @@ internal static class SyncStatusPresenter
         }
         grid.AddRow($"[{Theme.Muted}]Hooks[/]", Hooks(status, ValueWidth()));
         foreach (var backup in status.Backups)
-            grid.AddRow($"[{Theme.Muted}]{Name(backup.Kind)}[/]", Backup(backup));
+            grid.AddRow($"[{Theme.Muted}]{Name(backup.Kind)}[/]", Backup(backup, registryCompared: status.Standing is not null));
         if (status.FailedSessions.Count > 0)
             grid.AddRow($"[{Theme.Muted}]Retrying[/]", $"[{Theme.Warn}]{SessionsPresenter.Count(status.FailedSessions.Count, "session")} whose backup failed[/], " +
                 $"oldest {SessionsPresenter.Ago(status.FailedSessions[0].FailedAt)}; the next hook that reaches the registry retries them.");
@@ -52,6 +52,11 @@ internal static class SyncStatusPresenter
             grid.AddRow($"[{Theme.Muted}]Telemetry[/]", TelemetryPresenter.StatusLine(telemetry));
         AnsiConsole.Write(grid);
         AnsiConsole.WriteLine();
+        if (status.Standing is { } standing)
+        {
+            Standing(status, standing);
+            AnsiConsole.WriteLine();
+        }
 
         if (problems.Count == 0)
         {
@@ -85,6 +90,14 @@ internal static class SyncStatusPresenter
             json["cluster"] = Node(new { id = cluster.Id, name = cluster.Name, since = cluster.Since, problem = cluster.Problem });
         if (status.Telemetry is { } telemetry)
             json["telemetry"] = TelemetryPresenter.StatusJson(telemetry);
+        if (status.Standing is { } standing)
+        {
+            json["standing"] = Node(standing.Select(k => new
+            {
+                kind = k.Kind, inStep = k.InStep, ahead = k.Ahead, behind = k.Behind, decisions = k.Decisions, fix = k.Fix, problem = k.Problem,
+            }));
+        }
+
         return json;
     }
 
@@ -202,12 +215,52 @@ internal static class SyncStatusPresenter
         _ => "Memory",
     };
 
-    private static string Backup(BackupStatus backup)
+    // Here and the registry, one line per kind: how many items are in step, ahead here and behind here, and the one command
+    // that levels it (council wave 5). Lines are never wrapped, since each may end in a command to copy.
+    private static void Standing(SyncStatus status, IReadOnlyList<KindStanding> standing)
+    {
+        Theme.Line(Theme.Decorated ? "[bold]Here and the registry[/]" : "Here and the registry");
+        // Settings are this machine's own: compared only where Claude Code is, which status found when it looked for hooks.
+        var rows = standing.Where(k => k.Kind != StandingKind.Settings || status.Hooks.Count > 0)
+            .Select(k => (Label: Label(k.Kind), Counts: Counts(k), k.Fix)).ToList();
+        var labelWidth = rows.Max(r => r.Label.Length);
+        var countsWidth = rows.Max(r => Markup.Remove(r.Counts).Length);
+        foreach (var (label, counts, fix) in rows)
+        {
+            var padded = counts + new string(' ', countsWidth - Markup.Remove(counts).Length);
+            Theme.Line(($"  {label.PadRight(labelWidth)}  {padded}" + (fix is null ? "" : $"  [{Theme.Accent}]{Markup.Escape(fix)}[/]")).TrimEnd());
+        }
+
+        if (status.Cluster is { Problem: null })
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]These count everything in the registry, not only the cluster's.[/]");
+    }
+
+    private static string Label(StandingKind kind) => kind switch
+    {
+        StandingKind.Skills => "Skills",
+        StandingKind.Agents => "Agents",
+        StandingKind.Memory => "Memory",
+        _ => "Settings",
+    };
+
+    private static string Counts(KindStanding k)
+    {
+        if (k.Problem is { } problem)
+            return $"[{Theme.Warn}]not compared:[/] [{Theme.Muted}]{Markup.Escape(problem)}[/]";
+        if (k.Kind == StandingKind.Settings)
+            return k.Ahead > 0 ? "ahead here" : $"[{Theme.Ok}]in step[/]";
+        return Theme.Counts(
+                (k.InStep, "in step", Theme.Ok), (k.Ahead, "ahead here", null), (k.Behind, "behind here", null),
+                (k.Decisions, k.Decisions == 1 ? "needs a decision" : "need a decision", Theme.Warn))
+            ?? $"[{Theme.Muted}]none here or in the registry[/]";
+    }
+
+    private static string Backup(BackupStatus backup, bool registryCompared)
     {
         // A note is news, not a problem: it sits under the row whether or not later backups failed.
         var note = backup.LastNoteAt is { } noted ? $"\n[{Theme.Muted}]Note from {When(noted)}:[/] {Markup.Escape(backup.LastNote!)}" : "";
         if (!backup.Failing)
-            return Standing(backup) + note;
+            return Standing(backup, registryCompared) + note;
         var failures = SessionsPresenter.Count(backup.FailuresSinceSuccess, "failure");
         var since = backup.LastSuccessAt is { } last ? $"since the last backup {When(last)}" : "and no backup recorded";
         return $"[{Theme.Fail}]{failures}[/] {since}; newest {When(backup.LastFailureAt!.Value)}: " +
@@ -216,10 +269,11 @@ internal static class SyncStatusPresenter
 
     // Where this kind stands with the registry, both ways (cli#326): what is here and came down, from the sync ledger, and
     // what went up from here, from the capture records. Either alone reads as a contradiction right after the other.
-    private static string Standing(BackupStatus backup)
+    // Once the registry was compared, what is in step is said under "Here and the registry", and only backups are said here.
+    private static string Standing(BackupStatus backup, bool registryCompared)
     {
         var parts = new List<string>();
-        if (backup.Here is { Items: > 0 } here)
+        if (!registryCompared && backup.Here is { Items: > 0 } here)
         {
             parts.Add($"[{Theme.Ok}]{SessionsPresenter.Count(here.Items, Noun(backup.Kind))} in step with the registry[/]");
             if (here.LastPulledAt is { } pulled)
@@ -230,7 +284,7 @@ internal static class SyncStatusPresenter
             parts.Add(parts.Count == 0 ? $"[{Theme.Ok}]backed up from here {When(ok)}[/]" : $"backed up from here {When(ok)}");
         if (parts.Count > 0)
             return string.Join("; ", parts);
-        return backup.Here is null ? "nothing backed up from here yet" : "nothing here yet";
+        return backup.Here is null || registryCompared ? "nothing backed up from here yet" : "nothing here yet";
     }
 
     private static string Noun(CaptureKind kind) => kind switch

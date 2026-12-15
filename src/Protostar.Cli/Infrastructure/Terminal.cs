@@ -16,7 +16,7 @@ namespace Protostar.Cli.Infrastructure;
 /// like a person to every other check, and waited at a question until it was killed (council wave 4).
 /// </para>
 /// </remarks>
-internal static class Terminal
+internal static partial class Terminal
 {
     /// <summary>The option that tells any command never to ask. <c>Program</c> takes it off the command line before Spectre parses it.</summary>
     public const string NoInputOption = "--no-input";

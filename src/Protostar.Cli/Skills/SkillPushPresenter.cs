@@ -52,6 +52,7 @@ internal static class SkillPushPresenter
         table.Write();
 
         var created = result.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Created);
+        var updated = result.Entries.Count(e => e.Outcome is { Status: SkillPushStatus.Created, Version: > 1 });
         var unchanged = result.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Unchanged);
         var problems = result.Entries.Count(e => e.Outcome.Status is SkillPushStatus.Refused or SkillPushStatus.Failed or SkillPushStatus.Conflict or SkillPushStatus.Stale);
         var removed = result.Entries.Count(e => e.Outcome.Status == SkillPushStatus.Removed);
@@ -61,7 +62,7 @@ internal static class SkillPushPresenter
             AnsiConsole.MarkupLine($"Everything was already up to date in [{Theme.Muted}]{Markup.Escape(authority)}[/].");
         else
             AnsiConsole.MarkupLine(
-                $"Backed up to [{Theme.Muted}]{Markup.Escape(authority)}[/]: {created} new, {unchanged} unchanged" +
+                $"Backed up to [{Theme.Muted}]{Markup.Escape(authority)}[/]: {Theme.Counts((created - updated, "new", null), (updated, "updated", null), (unchanged, "unchanged", null)) ?? "nothing"}" +
                 (removed > 0 ? $", [{Theme.Warn}]{removed} not uploaded because {(removed == 1 ? "it was" : "they were")} deleted or renamed in the registry[/]" : "") +
                 (offBranch > 0 ? $", [{Theme.Warn}]{offBranch} not uploaded from this branch[/]" : "") +
                 (problems > 0 ? $", [{Theme.Fail}]{problems} not backed up[/]." : "."));
@@ -122,7 +123,9 @@ internal static class SkillPushPresenter
     // What a push did, as markup, without the message that explains it, which a table prints under itself.
     private static string Outcome(SkillPushOutcome outcome) => outcome.Status switch
     {
-        SkillPushStatus.Created => $"[{Theme.Ok}]new version v{outcome.Version}[/]",
+        // An edit pushed is an update; only a first version is new (council wave 5: "1 new" for an edit read as a second skill).
+        SkillPushStatus.Created when outcome.Version > 1 => $"[{Theme.Ok}]updated to v{outcome.Version}[/]",
+        SkillPushStatus.Created => $"[{Theme.Ok}]new (v{outcome.Version ?? 1})[/]",
         SkillPushStatus.Stale => $"[{Theme.Fail}]changed here and in the registry[/]",
         SkillPushStatus.Removed when outcome.RenamedTo is { } renamedTo => $"[{Theme.Warn}]renamed to {Markup.Escape(renamedTo)} in the registry[/]",
         SkillPushStatus.Removed => $"[{Theme.Warn}]deleted in the registry[/]",

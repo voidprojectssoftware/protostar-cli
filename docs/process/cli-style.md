@@ -65,7 +65,11 @@ Tests draw it with a fixed seed through `Mark.Draw`.
   what is left to the user. Name a few items, then count the rest and give the command that lists them.
 - **Every decision keeps its command,** one per line, with what it does after it.
 - **Commands and paths are never wrapped.** Print a line that has one with `Theme.Line`. Plain sentences may use
-  `AnsiConsole.MarkupLine`, which wraps at words.
+  `AnsiConsole.MarkupLine`, which wraps at spaces. A word wider than the line is never split, by any line of text:
+  `Program` installs `WholeWordsConsole`, so a path in a sentence moves to a line of its own, keeps its indent, and runs
+  past the edge whole rather than breaking mid-word (council wave 5). `sessions show` wraps the same way.
+- **A bare group does the obvious read-only thing** (`BareGroups`): `protostar agents` lists, as `protostar skills` does.
+  A group with nothing obvious to list (`auth`) prints its help. Both exit 0.
 - **End with one closing line** that says where things stand. A milestone ends with its block instead (see Voice).
 - Tables are for lists of items with the same fields. Build every one with `CliTable` (see Tables).
 

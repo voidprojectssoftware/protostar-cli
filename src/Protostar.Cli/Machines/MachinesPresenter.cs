@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
@@ -41,7 +42,11 @@ internal static class MachinesPresenter
         var computers = machines.Where(m => !m.Machine.ConnectedApp).ToList();
         var apps = machines.Where(m => m.Machine.ConnectedApp).ToList();
         if (computers.Count > 0)
+        {
             ComputerTable(computers, result.SnapshotsKnown, label).Write();
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]{LastSeen}[/]");
+        }
+
         if (apps.Count > 0)
         {
             if (computers.Count > 0)
@@ -50,6 +55,9 @@ internal static class MachinesPresenter
             var width = apps.Max(a => label(a.Machine.Id, a.Machine.Name).Length);
             foreach (var app in apps)
                 Theme.Line($"  {Markup.Escape(label(app.Machine.Id, app.Machine.Name).PadRight(width))}  [{Theme.Muted}]last seen {Markup.Escape(SessionsPresenter.Ago(app.Machine.LastSeenAt))}[/]");
+            AnsiConsole.MarkupLine($"[{Theme.Muted}]{ConnectedApps}[/]");
+            if (apps.Any(a => a.Machine.Name == AuthConstants.ClientId))
+                Theme.Line($"[{Theme.Muted}]{Markup.Escape(ThisCli)}[/]");
         }
 
         var counted = SessionsPresenter.Count(computers.Count, "machine") + (apps.Count == 0 ? "" : $" and {SessionsPresenter.Count(apps.Count, "connected app")}");
@@ -110,6 +118,19 @@ internal static class MachinesPresenter
         Theme.Line($"[{Theme.Muted}]History, sessions and search show the new name. {Markup.Escape(ShellWord.Inline($"protostar machines"))} lists them all.[/]");
         return 0;
     }
+
+    /// <summary>What "last seen" means, under the table, said once (council wave 5: "1 min ago? I haven't opened that laptop").</summary>
+    /// <remarks>The registry moves it when a machine registers (at setup or its first backup) and when it sends a session or its settings.</remarks>
+    internal const string LastSeen = "Last seen: when the machine last sent the registry a backup or its sign-in.";
+
+    /// <summary>What a connected app is, under their list.</summary>
+    internal const string ConnectedApps = "A connected app is a program signed in to the registry's MCP tools.\nWhat it writes is filed under its name.";
+
+    /// <summary>
+    /// What the connected app named after this CLI's OAuth client is: the <c>/mcp</c> sign-in <c>auth login</c> makes, which the
+    /// registry files apart from the machine it came from (registry#220).
+    /// </summary>
+    internal const string ThisCli = $"{AuthConstants.ClientId} is not another computer.\nIt is the sign-in `protostar mcp` uses, made by `protostar auth login`.";
 
     private static string None => $"[{Theme.Muted}]none[/]";
 

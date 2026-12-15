@@ -255,9 +255,19 @@ worked but needs telling (such as a skill filed in a different project after
 `projects unlink`), sessions whose backup failed and wait
 for a retry, and the session bytes not backed up yet. On a machine that keeps to a [cluster](#sync-one-cluster), it says which one.
 
-It works offline. Everything comes from this machine except one quick check that
-the stored sign-in is still good (and that the cluster, if any, still exists), which gives up after 3 seconds and is skipped
-with `--offline`. With no stored sign-in the registry is not contacted at all.
+Then **Here and the registry** compares this machine with the registry for skills, agents, memory and settings: for
+each, how many items are in step, ahead here (changed or made here, not in the registry yet), behind here (newer in
+the registry, or not here yet) and need a decision (changed on both sides, or removed in the registry while kept
+here), and the one command that levels it: `push` when only ahead, `pull` when only behind, `protostar sync` when
+both, and the kind's `list` when something needs a decision, since it shows the ways out. Skills and agents are
+compared as `skills list` and `agents list` compare them (personal, and this folder's project's), memory for the
+projects with a memory folder here, and settings from this machine alone, against its last backup. Sessions are not
+compared: status already says what is pending.
+
+Everything else comes from this machine. The registry is asked one quick question first, whether the stored sign-in
+is still good (and that the cluster, if any, still exists), which gives up after 3 seconds; only when it is good does
+status make the comparison: one pass of list requests, no downloads. `--offline` skips both. With no stored sign-in
+the registry is not contacted at all.
 
 Exits `0` when the machine is syncing and `1` when something needs attention: not
 signed in, the sign-in refused, the registry not answering, no harness, hooks
@@ -283,6 +293,12 @@ Setup      backed up from here 2 min ago (2026-11-20 10:41)
 Pending    130 B in 1 transcript (goes with the next hook, or run `protostar sessions push`)
 Telemetry  on, to http://localhost:4318 (from telemetry.endpoint in ~/.protostar/config.json)
 
+Here and the registry
+  Skills    1 ahead here                            protostar skills push
+  Agents    1 behind here                           protostar agents pull
+  Memory    1 in step, 1 ahead here, 1 behind here  protostar sync
+  Settings  ahead here                              protostar configs push
+
 Needs attention:
   - Session backups are failing: the registry could not be reached. They resume on their own once it can.
 ```
@@ -291,7 +307,7 @@ Needs attention:
 |---|---|
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
 | `--harness-home <DIR>` | Override the harness config root. |
-| `--offline` | Do not ask the registry whether the sign-in is still good. |
+| `--offline` | Do not ask the registry anything: whether the sign-in is still good, or how this machine compares with it. |
 | `--json` | Print one JSON object instead of the report. |
 
 Each of the Skills, Agents and Memory rows says where that kind stands both ways, because one direction alone reads as
@@ -300,7 +316,8 @@ here) but sounds like nothing synced. What is here and what came down comes from
 (`~/.protostar/skill-ledger.json`, `agent-ledger.json` and `memory/`), which record when a pull wrote each item; what
 went up comes from the capture records. A row with neither says "nothing here yet". Sessions and the setup only go up,
 so their rows say when they were last backed up from here, or "nothing backed up from here yet". A settings path is a
-line of its own, shortened from its start on a narrow terminal rather than broken mid-word.
+line of its own, shortened from its start on a narrow terminal rather than broken mid-word. Once the registry was
+compared, the rows leave out what is in step (the comparison below says it) and keep what went up from here.
 
 With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 `registrySource` (`flag`, `environment`, `configFile`, `default`), `signIn`
@@ -310,7 +327,9 @@ per `kind`: `skills`, `sessions`, `memory`, `agents`, `configuration` (the **Set
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`, and for `skills`, `agents`
 and `memory` also `synced` (how many are here in step with the registry), `cameDown` (how many of those a pull wrote here,
 unchanged since) and `lastPulledAt` (when the newest of them came down, left out when none did)),
-`failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
+`standing` (only when the registry was compared: one per `kind`, `skills`, `agents`, `memory`, `settings`, with
+`inStep`, `ahead`, `behind`, `decisions`, `fix` (the command, left out when level) and `problem` (why that kind could
+not be compared)), `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,
 `transcripts`), `telemetry` (`on`, `source`, `endpoint`, and `reason` when off; see [`protostar telemetry`](#protostar-telemetry); never a problem) and `problems`, the stable reasons for a non-zero exit:
 `notSignedIn`, `sessionRejected`, `registryUnreachable`, `noHarness`,
 `hooksMissing`, `skillsFailing`, `sessionsFailing`, `memoryFailing`, `agentsFailing`,
@@ -629,7 +648,8 @@ lists is pushed; otherwise only the named ones. You must be
 Each skill is uploaded on its own, so one refused skill does not stop the rest. For
 each skill you see one of:
 
-- **new version vN**: the registry stored a new version.
+- **new (v1)**: the registry did not have this skill, and stored it as its first version.
+- **updated to vN**: the registry had this skill, and stored your edit as version N.
 - **unchanged (vN)**: the registry already had exactly this content.
 - **refused**: the registry would not store it (for example, it is over the size
   limit or its SKILL.md is missing), with the reason.
@@ -1210,6 +1230,8 @@ agents that changed (see [`capture`](#protostar-capture)).
 
 ### `protostar agents list [NAME...]`
 
+Bare `protostar agents` runs this, with any options given, and exits like it.
+
 Lists the agents in the registry and on this machine, and how each compares: its scope
 (personal, or the project it belongs to), the registry's latest version, what this
 machine has (`not installed`, `up to date`, `update available`, `local changes`,
@@ -1495,6 +1517,8 @@ $ protostar configs push
 | `--harness-home <DIR>` | Read Claude Code's setup from this folder instead of `~/.claude`. `.claude.json` is then read from inside it. |
 
 ### `protostar configs list`
+
+Bare `protostar configs` runs this, with any options given, and exits like it.
 
 List every machine's snapshot: the machine, its operating system, the version and how many entries it has. This machine
 is marked. Then the named configurations, with their version and entries; a registry without them lists snapshots only.
@@ -1795,6 +1819,12 @@ $ protostar machines
   registered as a machine so what it writes is attributed. It is not a computer, so it is listed under **Connected
   apps** below the table, with when it was last seen, and counted apart in the closing line and in `auth status`.
   History and other lists still name it where it wrote something.
+- **Last seen** is when the machine last sent the registry something: a backup (a session, its settings, or its
+  registration at setup) or its sign-in. Opening a laptop does not move it; backing up from it does. A note under the
+  table says so.
+- **protostar-cli** under Connected apps is not another computer: it is the sign-in `protostar mcp` uses, which
+  `protostar auth login` (and so `setup`) makes. The registry files it apart from the machine it came from for now
+  (registry#220). A note under the list says so.
 
 | Option | Description |
 |---|---|
@@ -2021,6 +2051,8 @@ Verified 5 transcripts against the registry: 5 confirmed, 0 missing, 0 short.
 
 ### `protostar sessions list`
 
+Bare `protostar sessions` runs this, with any options given, and exits like it.
+
 List the sessions the registry holds from every machine, newest activity first,
 plus this machine's sessions that are not fully backed up yet. Each row shows the day
 it was last active, its title, project, machine, harness, number of prompts, size,
@@ -2178,6 +2210,8 @@ The exit code is `0` when nothing is pending, no conflict is left and no moved f
 kept, and `1` otherwise.
 
 ### `protostar memories list`
+
+Bare `protostar memories` runs this, with any options given, and exits like it.
 
 List the memory files of every project, and which machines hold each one at which
 version. No project needs to be checked out here, and nothing is changed. It
@@ -2944,7 +2978,8 @@ written to `~/.protostar/capture.log` and shown as a note by `protostar status`.
 
 ## `protostar auth`
 
-Sign in to the registry, sign out, and manage access tokens.
+Sign in to the registry, sign out, and manage access tokens. Bare `protostar auth` has nothing obvious to list, so it
+prints this group's help and exits `0`; bare `protostar auth token` lists your access tokens.
 
 ### `protostar auth login`
 

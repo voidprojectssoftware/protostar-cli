@@ -12,8 +12,8 @@ internal readonly record struct Span(string Text, string? Style = null);
 /// <para>
 /// A transcript is millions of lines, and sending each through Spectre's markup parser and renderer cost about 20
 /// microseconds a line, most of a 100 MB session's time. This writes the same characters Spectre would: each style's
-/// escape codes are asked of Spectre once, and a line that does not fit the terminal is word wrapped the way Spectre's
-/// paragraph wraps it. A line with any character outside <see cref="IsSimple"/> (wide or combining characters, tabs,
+/// escape codes are asked of Spectre once, and a line that does not fit the terminal is word wrapped the way
+/// <see cref="WholeWords"/> wraps it, never cutting a path. A line with any character outside <see cref="IsSimple"/> (wide or combining characters, tabs,
 /// control characters), whose width this does not measure, is still handed to Spectre. Output is gathered and written
 /// to the console in large pieces rather than one write per line.
 /// </para>
@@ -67,7 +67,7 @@ internal sealed class ConversationWriter
             var markup = new StringBuilder();
             foreach (var span in spans)
                 markup.Append(span.Style is null ? Markup.Escape(span.Text) : $"[{span.Style}]{Markup.Escape(span.Text)}[/]");
-            _buffer.Append(_console.ToAnsi(new Markup(markup.ToString()))).Append(Environment.NewLine);
+            _buffer.Append(_console.ToAnsi(new WholeWords(new Markup(markup.ToString())))).Append(Environment.NewLine);
         }
 
         if (_buffer.Length >= FlushAt)
@@ -106,7 +106,7 @@ internal sealed class ConversationWriter
             var markup = new StringBuilder();
             foreach (var span in body)
                 markup.Append(span.Style is null ? Markup.Escape(span.Text) : $"[{span.Style}]{Markup.Escape(span.Text)}[/]");
-            foreach (var line in Narrow(room).ToAnsi(new Markup(markup.ToString())).TrimEnd('\n', '\r').Split('\n'))
+            foreach (var line in Narrow(room).ToAnsi(new WholeWords(new Markup(markup.ToString()))).TrimEnd('\n', '\r').Split('\n'))
             {
                 Write(leadLine);
                 _buffer.Append(line.TrimEnd('\r')).Append(Environment.NewLine);
@@ -194,77 +194,66 @@ internal sealed class ConversationWriter
         return length;
     }
 
-    // Lays out a line too wide for <paramref name="width"/> the way Spectre's Paragraph.SplitLines does it (Spectre.Console
-    // 0.55): the text is cut into words and runs of white space, one style run at a time; a piece that does not fit ends
-    // the line, white space that would start a wrapped line is dropped, and a piece wider than the whole line is cut into
-    // widths that start on a line of their own. Lines left empty are not returned.
+    // Lays out a line too wide for <paramref name="width"/> as WholeWords lays out a line of markup: the text is cut into
+    // words and runs of white space, a word taking in every style it spans; a piece that does not fit ends the line, and
+    // white space that would start a wrapped line is dropped. A word wider than the whole line is never cut, unlike
+    // Spectre: it starts a line of its own, after the line's indentation if it has nothing else, and runs past the edge
+    // (cli#348). Lines left empty are not returned.
     private static List<List<Span>> Split(ReadOnlySpan<Span> spans, int width)
     {
         var lines = new List<List<Span>> { new() };
-        foreach (var run in Runs(spans))
+        var used = 0;
+        var words = false;
+        foreach (var (parts, space, length) in Tokens(spans))
         {
-            var start = 0;
-            while (start < run.Text.Length)
+            if (words && used + length > width)
             {
-                var end = start;
-                var space = run.Text[start] == ' ';
-                while (end < run.Text.Length && (run.Text[end] == ' ') == space)
-                    end++;
-                var piece = run.Text[start..end];
-                start = end;
-
-                if (piece.Length > width)
-                {
-                    if (Width(lines[^1]) > 0)
-                        lines.Add([]);
-                    for (var at = 0; at < piece.Length; at += width)
-                        Place(lines, new Span(piece.Substring(at, Math.Min(width, piece.Length - at)), run.Style), space, width);
-                }
-                else
-                {
-                    Place(lines, new Span(piece, run.Style), space, width);
-                }
+                lines.Add([]);
+                used = 0;
+                words = false;
+                if (space)
+                    continue;
             }
+
+            words |= !space;
+            lines[^1].AddRange(parts);
+            used += length;
         }
 
         return [.. lines.Where(l => l.Count > 0)];
     }
 
-    // Spectre's markup joins neighbouring text of one style before it is cut into words, so a word can span two spans.
-    private static List<Span> Runs(ReadOnlySpan<Span> spans)
+    // Runs of spaces and words, each with its pieces in their styles and its length.
+    private static List<(List<Span> Parts, bool Space, int Length)> Tokens(ReadOnlySpan<Span> spans)
     {
-        var runs = new List<Span>();
+        var tokens = new List<(List<Span> Parts, bool Space, int Length)>();
         foreach (var span in spans)
         {
-            if (span.Text.Length == 0)
-                continue;
-            if (runs.Count > 0 && runs[^1].Style == span.Style)
-                runs[^1] = new Span(runs[^1].Text + span.Text, span.Style);
-            else
-                runs.Add(span);
+            var text = span.Text;
+            var start = 0;
+            while (start < text.Length)
+            {
+                var space = text[start] == ' ';
+                var end = start;
+                while (end < text.Length && (text[end] == ' ') == space)
+                    end++;
+                var piece = new Span(text[start..end], span.Style);
+                if (tokens.Count > 0 && tokens[^1].Space == space)
+                {
+                    var last = tokens[^1];
+                    last.Parts.Add(piece);
+                    tokens[^1] = (last.Parts, space, last.Length + piece.Text.Length);
+                }
+                else
+                {
+                    tokens.Add(([piece], space, piece.Text.Length));
+                }
+
+                start = end;
+            }
         }
 
-        return runs;
-    }
-
-    private static void Place(List<List<Span>> lines, Span piece, bool space, int width)
-    {
-        if (Width(lines[^1]) + piece.Text.Length > width)
-        {
-            lines.Add([]);
-            if (space)
-                return;
-        }
-
-        lines[^1].Add(piece);
-    }
-
-    private static int Width(List<Span> line)
-    {
-        var width = 0;
-        foreach (var piece in line)
-            width += piece.Text.Length;
-        return width;
+        return tokens;
     }
 
     // Writes one line's pieces a style run at a time, as Spectre merges neighbouring segments of one style.

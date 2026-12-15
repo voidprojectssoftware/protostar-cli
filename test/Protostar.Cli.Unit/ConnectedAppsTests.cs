@@ -45,6 +45,30 @@ public sealed class ConnectedAppsTests
     }
 
     [Fact]
+    public void Machines_says_what_last_seen_and_a_connected_app_are_and_that_protostar_cli_is_this_cli()
+    {
+        var cli = new RemoteMachine(Guid.NewGuid(), "protostar-cli", "mcp-client", Now.AddDays(-2), Now.AddMinutes(-1));
+        var result = OneOfEach() with { Machines = [.. OneOfEach().Machines, new MachineHoldings(cli, false, 0, null, null, 0, 0)] };
+
+        var lines = Render(() => MachinesPresenter.Render(result, json: false, Catalog)).Split('\n');
+
+        var apps = Array.IndexOf(lines, "Connected apps");
+        Assert.Contains(lines[..apps], l => l == MachinesPresenter.LastSeen);
+        Assert.Contains(MachinesPresenter.ConnectedApps, string.Join('\n', lines[apps..]));
+        Assert.Contains(MachinesPresenter.ThisCli, string.Join('\n', lines[apps..]));
+        Assert.Contains("`protostar auth login`", MachinesPresenter.ThisCli);
+    }
+
+    [Fact]
+    public void Another_client_alone_is_not_called_this_cli()
+    {
+        var output = Render(() => MachinesPresenter.Render(OneOfEach(), json: false, Catalog));
+
+        Assert.Contains(MachinesPresenter.ConnectedApps, output);
+        Assert.DoesNotContain("protostar-cli", output);
+    }
+
+    [Fact]
     public void Without_a_client_there_is_no_connected_apps_section()
     {
         var result = OneOfEach() with { Machines = [OneOfEach().Machines[1]] };

@@ -11,7 +11,11 @@ namespace Protostar.Cli.Memory;
 /// <param name="Project">A project id or text in its name, <c>.</c> for the project of <paramref name="Directory"/>, or <c>null</c> for every project.</param>
 /// <param name="LocalOnly">List only this machine's files, without contacting the registry.</param>
 /// <param name="Directory">The folder the command runs in: what <c>.</c> stands for, and whose checkout accounts for its memory folder when no transcript does.</param>
-internal sealed record MemoryListRequest(string? Registry, string? HarnessHome, string? Project, bool LocalOnly, string Directory);
+/// <param name="HereOnly">
+/// Ask the registry only for the files of projects with a memory folder on this machine, as <c>protostar status</c> does: the
+/// others cannot be behind here, and listing each costs a request.
+/// </param>
+internal sealed record MemoryListRequest(string? Registry, string? HarnessHome, string? Project, bool LocalOnly, string Directory, bool HereOnly = false);
 
 /// <summary>How a memory file on this machine stands against what this machine last synced.</summary>
 /// <remarks>Never says how it compares with another machine's version.</remarks>
@@ -130,7 +134,7 @@ internal sealed partial class MemorySyncService
 
         var (failure, reason, answer) = request.LocalOnly
             ? (SessionSyncFailure.None, null, null)
-            : await AskAsync(registry, folders, here, request.Project, cancellationToken);
+            : await AskAsync(registry, folders, here, request.Project, request.HereOnly, cancellationToken);
         if (answer?.Refused is { } refused)
             return new MemoryListResult(SessionSyncFailure.None, null, registry, [], skipped) { Refused = refused, Candidates = answer.Candidates };
 
@@ -190,7 +194,7 @@ internal sealed partial class MemorySyncService
     }
 
     private async Task<(SessionSyncFailure Failure, string? Detail, RegistryAnswer? Answer)> AskAsync(
-        Uri registry, IReadOnlyList<MemoryFolder> folders, ProjectFacts? here, string? filter, CancellationToken cancellationToken)
+        Uri registry, IReadOnlyList<MemoryFolder> folders, ProjectFacts? here, string? filter, bool hereOnly, CancellationToken cancellationToken)
     {
         var connected = await ConnectReadOnlyAsync(registry, cancellationToken);
         if (connected.Session is not { } session)
@@ -250,7 +254,7 @@ internal sealed partial class MemorySyncService
 
         var files = new List<RemoteMemoryProjectFiles>();
         var whole = filter is not null && listed.Value!.Any(p => string.Equals(p.ProjectName, filter, StringComparison.OrdinalIgnoreCase));
-        foreach (var project in listed.Value!.Where(p =>
+        foreach (var project in listed.Value!.Where(p => !hereOnly || byFolder.Values.Any(f => f.ProjectId == p.ProjectId)).Where(p =>
             here is not null ? p.ProjectId == hereProject!.ProjectId : picked is { } id ? p.ProjectId == id : Matches(p.ProjectId, p.ProjectName, p.ProjectOrigin, filter, whole)))
         {
             var answered = await _api.ListMemoryFilesAsync(registry, session.AccessToken, project.ProjectId, cancellationToken);
