@@ -26,12 +26,23 @@ before anything runs, and the error names the closest option it does have
 
 ```console
 $ protostar                 # print the banner and a hint to --help
-$ protostar --help          # list commands
+$ protostar --help          # list commands, one line each
+$ protostar --help --all    # and the environment variables and exit codes
 $ protostar --version, -v   # print the version (e.g. 0.1.0)
 ```
 
-`--help` ends with the environment variables protostar reads and its exit codes (`0`, `1`, `2`, `3`, `100`; the full
-list is in [JSON output](json-output.md#exit-codes)).
+`--help` lists the commands, one line each, and ends with the line that names `protostar --help --all`. That adds the
+environment variables protostar reads and its exit codes (`0`, `1`, `2`, `3`, `100`; the full list is in
+[JSON output](json-output.md#exit-codes)). Each option in a command's help is one line; what it means at more length is
+in sections under the options, such as `GOING AHEAD` in `setup --help`.
+
+### Standard output and standard error {#streams}
+
+Standard output carries what a command was asked for: tables, lists, a file's text, the steps of a run. Error and
+warning lines go to standard error, so `protostar skills list > skills.txt` keeps the table and the terminal still shows
+`Not signed in`. Until council wave 6 (cli#354) only a refused command line went to standard error, and a token or
+registry error came out on standard output with the data. `--json` is unchanged: its output, errors included, is on
+standard output and standard error is empty.
 
 ### Never ask: `--no-input` {#no-input}
 
@@ -2314,7 +2325,7 @@ refused, and nothing is read from it (see
 | Option | Description |
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | The project: its id, text in its name, or `.` for the project this folder belongs to (the default). A name that matches several projects with memory lists them and exits `1`. |
-| `--id <ID>` | The file's id, as `memories list` and `memories show` print it, instead of `PATH` and `--project`. The id never changes, so it finds the file after its project was renamed, or after a stand-in for its folder was replaced by the real project, even when that merged it into the real project's file at the same path. Needs a registry that lists `memory-file-ids`. |
+| `--id <ID>` | The file's id, or its first 8 characters as `memories list --ids` and `search` print them, instead of `PATH` and `--project`. `PATH` may be those 8 characters too: `memories show 1e573111`. The id never changes, so it finds the file after its project was renamed, or after a stand-in for its folder was replaced by the real project, even when that merged it into the real project's file at the same path. Needs a registry that lists `memory-file-ids`. |
 | `--version <N>` | Show version N instead of the current one. |
 | `--json` | Print one JSON object instead of the text. See [JSON output](json-output.md#memory-show). |
 
@@ -2340,7 +2351,7 @@ $ protostar memories edit notes/deploy.md
   Updated this machine's copy /home/me/.claude/projects/-home-me-src-alpha/memory/notes/deploy.md
 ```
 
-- The file's id ends the line, from a registry that lists `memory-file-ids`: `memories show --id`, `edit --id`, `move` and `delete --id` take it, and it does not change when the file moves.
+- The file's id ends the line, from a registry that lists `memory-file-ids`: `memories show --id`, `edit --id`, `move` and `delete --id` take it, and it does not change when the file moves. `memories show`, `edit --id` and `delete --id` also take its first 8 characters, as `memories list --ids` and `search` print it.
 - Close the editor without a change and nothing is sent. A new note left empty is not
   created.
 - If the file changed in the registry while you edited it, nothing is stored. Your edit
@@ -2725,7 +2736,7 @@ $ protostar search '"parentUuid ordering"'
 memory   replay.md
          github.com/example/demo-app · vm-dev-01 · 2026-11-20 01:08
          Replay Transcripts replay in parentUuid ordering, not file order
-         protostar memories show --id 1e573111-9282-45ce-8dc8-9ffbd6bc501f
+         protostar memories show 1e573111
 
 session  Fix transcript replay order
          github.com/example/demo-app · vm-dev-01 · 2026-11-19 04:03 · 7d3c9a52
@@ -2736,7 +2747,7 @@ session  Fix transcript replay order
 ```
 
 A session opens with `protostar sessions show` and its short id, a memory file with
-`memories show --id`, and an agent with `agents show --id`. Hits come best match
+`memories show` and the first 8 characters of its id, and an agent with `agents show --id`. Hits come best match
 first, then most recent; a session and its subagents each count once.
 
 The query uses web search syntax: every word is required, `"quoted words"` must

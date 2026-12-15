@@ -12,7 +12,7 @@ namespace Protostar.Cli.Commands;
 internal class MemorySettings : SessionsSettings
 {
     [CommandOption("--harness-home <DIR>")]
-    [Description("Override the harness config root (testing or a non-default location).")]
+    [Description("Claude Code's config folder, instead of ~/.claude.")]
     public string? HarnessHome { get; init; }
 }
 
@@ -31,7 +31,7 @@ internal sealed class MemoryPushCommand : AsyncCommand<MemoryPushCommand.Setting
     public sealed class Settings : MemorySettings
     {
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per memory folder and what the push did with it, instead of the table. See docs/reference/json-output.md.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
     }
 
@@ -77,7 +77,7 @@ internal sealed class MemoryPullCommand : AsyncCommand<MemoryPullCommand.Setting
     public sealed class Settings : MemorySettings
     {
         [CommandOption("--scan <DIR>")]
-        [Description("Also look for checkouts in this folder and its direct subfolders (repeatable). Without it, only folders your harness has opened are found.")]
+        [Description("Also look for checkouts in this folder and below.")]
         public string[] Scan { get; init; } = [];
     }
 
@@ -104,19 +104,19 @@ internal sealed class MemoryListCommand : AsyncCommand<MemoryListCommand.Setting
     public sealed class Settings : MemorySettings
     {
         [CommandOption("-p|--project <ID|NAME|.>")]
-        [Description("Only this project: its name or id, text in its name or origin (which may match several), or `.` for this folder's project.")]
+        [Description("Only this project, or . for this folder's.")]
         public string? Project { get; init; }
 
         [CommandOption("--local")]
-        [Description("Only the files on this machine, without contacting the registry.")]
+        [Description("Only this machine's files; the registry is not asked.")]
         public bool Local { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per file, instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
 
         [CommandOption("--ids")]
-        [Description("Add each file's registry id, which `protostar memories show --id` takes. `--json` always has them.")]
+        [Description("Show each file's id, as `memories show --id` takes.")]
         public bool Ids { get; init; }
     }
 
@@ -143,11 +143,11 @@ internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Setting
     public sealed class Settings : SessionsSettings, IMemoryFileNamed
     {
         [CommandArgument(0, "[PATH]")]
-        [Description("The file's path in the project's memory folder, as `protostar memories list` shows it. Not given with --id.")]
+        [Description("The file's path, or its id's first 8 characters.")]
         public string Path { get; init; } = "";
 
         [CommandOption("-p|--project <ID|NAME|.>")]
-        [Description("The project: its name or id, text in its name or origin, or `.` for this folder's project (the default). It need not be checked out here.")]
+        [Description("The project, or . for this folder's (the default).")]
         public string? Project { get; init; }
 
         [CommandOption("--id <ID>")]
@@ -159,7 +159,7 @@ internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Setting
         public int? Version { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the text, for agents and scripts.")]
+        [Description("Print one JSON object instead of text.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
@@ -168,8 +168,9 @@ internal sealed class MemoryShowCommand : AsyncCommand<MemoryShowCommand.Setting
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
+        var id = MemoryFileNamed.IdOrPath(settings);
         var request = new MemoryReadRequest(
-            settings.Registry, settings.Project ?? ".", settings.Path, settings.Version, Environment.CurrentDirectory, MemoryFileNamed.ParsedId(settings));
+            settings.Registry, settings.Project ?? ".", id is null ? settings.Path : null, settings.Version, Environment.CurrentDirectory, id);
         return MemoryBrowsePresenter.RenderShow(await Waiting.ForAsync($"Reading the memory file from {Waiting.Registry(settings.Registry)}", () => _reader.ReadAsync(request, cancellation)), request, _catalog, settings.Json);
     }
 }
@@ -189,12 +190,11 @@ internal interface IMemoryFileNamed
 /// <summary>The rules for <see cref="IMemoryFileNamed"/>: a path, or an id with neither a path nor a project.</summary>
 internal static class MemoryFileNamed
 {
-    public const string IdDescription =
-        "The file's id, as `protostar memories list` and `memories show` print it, instead of its path and project. It finds the file wherever it is filed now.";
+    public const string IdDescription = "The file's id, or its first 8 characters.";
 
     public static ValidationResult Validate(IMemoryFileNamed named) =>
         named.Id is { } id
-            ? !Guid.TryParse(id, out _) ? ValidationResult.Error($"--id needs a memory file's full id, such as {Guid.Empty}; `protostar memories list` prints them.")
+            ? !MemoryFileId.TryParse(id, out _) ? ValidationResult.Error("--id needs a memory file's id, or its first 8 characters; `protostar memories list --ids` prints them.")
             : !string.IsNullOrWhiteSpace(named.Path) || named.Project is not null ? ValidationResult.Error("--id names the file on its own: give it without a path or --project.")
             : ValidationResult.Success()
         : string.IsNullOrWhiteSpace(named.Path) ? ValidationResult.Error("Give a memory file's path, or its --id. Run `protostar memories list` to see them.")
@@ -202,37 +202,44 @@ internal static class MemoryFileNamed
         : ValidationResult.Success();
 
     /// <summary>The id given, already validated; <c>null</c> when the file is named by its path.</summary>
-    public static Guid? ParsedId(IMemoryFileNamed named) => named.Id is { } id ? Guid.Parse(id) : null;
+    public static MemoryFileId? ParsedId(IMemoryFileNamed named) => MemoryFileId.TryParse(named.Id, out var id) ? id : null;
+
+    /// <summary>
+    /// The id <paramref name="named"/> gives with <c>--id</c>, or as its path when that is an id or the start of one, with no
+    /// project: <c>memories show 3b0ea196</c>, as <c>sessions show</c> takes a key (council wave 6). A memory file's path has a dot.
+    /// </summary>
+    public static MemoryFileId? IdOrPath(IMemoryFileNamed named) =>
+        ParsedId(named) ?? (named.Project is null && !named.Path.Contains('.') && MemoryFileId.TryParse(named.Path, out var id) ? id : null);
 }
 
 /// <summary>Options shared by <c>protostar memories create</c> and <c>memories edit</c>.</summary>
 internal abstract class MemoryChangeSettings : MemorySettings
 {
     [CommandOption("-p|--project <ID|NAME|.>")]
-    [Description("The project: its name or id, text in its name or origin, or `.` for this folder's project (the default). It need not be checked out here.")]
+    [Description("The project, or . for this folder's (the default).")]
     public string? Project { get; init; }
 
     [CommandOption("--from <FILE>")]
-    [Description($"Take the new content from this file, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
+    [Description("Take the content from FILE, or --from=- for standard input.")]
     public string? From { get; init; }
 
     /// <summary>The file's path; for an edit by <see cref="FileId"/>, empty until the registry says.</summary>
     public abstract string FilePath { get; }
 
     /// <summary>The file's id, for an edit that names it so.</summary>
-    public abstract Guid? FileId { get; }
+    public abstract MemoryFileId? FileId { get; }
 }
 
 /// <summary>Options of <c>protostar memories create</c>.</summary>
 internal sealed class MemoryCreateSettings : MemoryChangeSettings
 {
     [CommandArgument(0, "<PATH>")]
-    [Description("The file's path in the project's memory folder, such as notes/deploy.md.")]
+    [Description("Its path in the memory folder, such as notes/deploy.md.")]
     public string Path { get; init; } = "";
 
     public override string FilePath => Path;
 
-    public override Guid? FileId => null;
+    public override MemoryFileId? FileId => null;
 
     public override ValidationResult Validate() =>
         string.IsNullOrWhiteSpace(Path) ? ValidationResult.Error("Give a memory file's path, such as notes.md.")
@@ -244,7 +251,7 @@ internal sealed class MemoryCreateSettings : MemoryChangeSettings
 internal sealed class MemoryEditSettings : MemoryChangeSettings, IMemoryFileNamed
 {
     [CommandArgument(0, "[PATH]")]
-    [Description("The file's path in the project's memory folder, as `protostar memories list` shows it. Not given with --id.")]
+    [Description("The file's path, as `protostar memories list` shows it.")]
     public string Path { get; init; } = "";
 
     [CommandOption("--id <ID>")]
@@ -253,7 +260,7 @@ internal sealed class MemoryEditSettings : MemoryChangeSettings, IMemoryFileName
 
     public override string FilePath => Path;
 
-    public override Guid? FileId => MemoryFileNamed.ParsedId(this);
+    public override MemoryFileId? FileId => MemoryFileNamed.ParsedId(this);
 
     public override ValidationResult Validate() => MemoryFileNamed.Validate(this);
 }
@@ -335,11 +342,11 @@ internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Set
     public sealed class Settings : MemorySettings, IMemoryFileNamed
     {
         [CommandArgument(0, "[PATH]")]
-        [Description("The file's path in the project's memory folder, as `protostar memories list` shows it. Not given with --id.")]
+        [Description("The file's path, as `protostar memories list` shows it.")]
         public string Path { get; init; } = "";
 
         [CommandOption("-p|--project <ID|NAME|.>")]
-        [Description("The project: its name or id, text in its name or origin, or `.` for this folder's project (the default). It need not be checked out here.")]
+        [Description("The project, or . for this folder's (the default).")]
         public string? Project { get; init; }
 
         [CommandOption("--id <ID>")]
@@ -347,15 +354,15 @@ internal sealed class MemoryDeleteCommand : AsyncCommand<MemoryDeleteCommand.Set
         public string? Id { get; init; }
 
         [CommandOption("--all-versions")]
-        [Description("Erase every version for good, as for a secret written into the note. Without it the versions are kept and can still be read.")]
+        [Description("Erase every version for good, as for a secret.")]
         public bool AllVersions { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Delete without asking. Needed when input is not a terminal.")]
+        [Description("Delete without asking.")]
         public bool Yes { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print how the delete ended as JSON, for agents and scripts. Needs --yes, as nothing is asked.")]
+        [Description("Print JSON instead of text. Needs --yes.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
@@ -410,15 +417,15 @@ internal sealed class MemoryMoveCommand : AsyncCommand<MemoryMoveCommand.Setting
         public string Id { get; init; } = "";
 
         [CommandOption("--to <NAME|ID>")]
-        [Description("The project to move it to: its name or id, as `protostar projects list` shows them.")]
+        [Description("The project to move it to, by name or id.")]
         public string? To { get; init; }
 
         [CommandOption("--path <PATH>")]
-        [Description("A new path for it in that project's memory folder, for example protostar-ports.md. It keeps its path without it.")]
+        [Description("A new path for it there. It keeps its own without.")]
         public string? Path { get; init; }
 
         [CommandOption("--merge")]
-        [Description("When the project already has a file at the path, merge this one into it, keeping every version of both, instead of stopping.")]
+        [Description("Merge into a file already at the path.")]
         public bool Merge { get; init; }
 
         public override ValidationResult Validate()

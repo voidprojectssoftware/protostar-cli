@@ -32,15 +32,15 @@ internal sealed class SkillsShowCommand : AsyncCommand<SkillsShowCommand.Setting
         public int? Version { get; init; }
 
         [CommandOption("--local")]
-        [Description("Show this machine's copy instead of the registry's, without contacting the registry.")]
+        [Description("Show this machine's copy, not the registry's.")]
         public bool Local { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location). Used with --local.")]
+        [Description("Claude Code's config folder, for --local.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the text, for agents and scripts.")]
+        [Description("Print one JSON object instead of text.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
@@ -85,19 +85,19 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
-        [Description($"Take the SKILL.md from FILE, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
+        [Description("Take SKILL.md from FILE, or --from=- for standard input.")]
         public string? From { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("Create it as a skill of this folder's project, in the checkout's .claude/skills. Without it the skill is personal.")]
+        [Description("Make it a skill of this folder's project.")]
         public string? Project { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
     }
 
@@ -121,7 +121,7 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         {
             draft = Draft.Create(SkillEditService.Manifest, check.Template);
             if (_editor.Edit(draft) is { } problem)
-                return SkillEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template));
+                return SkillEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template), SkillEditPresenter.CreateHelp);
             manifest = File.ReadAllBytes(draft);
         }
 
@@ -151,11 +151,11 @@ internal sealed class SkillsEditCommand : AsyncCommand<SkillsEditCommand.Setting
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
-        [Description($"Take the new SKILL.md from FILE, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
+        [Description("Take SKILL.md from FILE, or --from=- for standard input.")]
         public string? From { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location), for this machine's copy to follow.")]
+        [Description("Claude Code's config folder, for this machine's copy.")]
         public string? HarnessHome { get; init; }
 
         public override ValidationResult Validate() => ValidateNamed(Name);

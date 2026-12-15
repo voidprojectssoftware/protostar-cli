@@ -83,7 +83,10 @@ internal static class SkillEditPresenter
     }
 
     /// <summary>Prints why the editor step failed, keeping the draft, and returns the exit code.</summary>
-    public static int RenderEditorProblem(string problem, string? draft) => Agents.AgentEditPresenter.RenderEditorProblem(problem, draft);
+    public static int RenderEditorProblem(string problem, string? draft, string? format = null) => Agents.AgentEditPresenter.RenderEditorProblem(problem, draft, format);
+
+    /// <summary>The help that shows a SKILL.md's format, for <see cref="RenderEditorProblem"/>.</summary>
+    public const string CreateHelp = "protostar skills create --help";
 
     /// <summary>Prints how an edit ended and returns the exit code: 0 when the edit is in the registry or nothing changed.</summary>
     public static int RenderEdit(SkillEditResult result)

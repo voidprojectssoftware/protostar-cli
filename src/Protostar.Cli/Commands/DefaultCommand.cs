@@ -38,7 +38,7 @@ internal sealed class DefaultCommand : Command<DefaultCommand.Settings>
         "",
         .. signedIn
             ? new[] { $"[{Theme.Accent}]`protostar sync`[/] catches this machine up.", $"[{Theme.Accent}]`protostar --help`[/] lists everything else." }
-            : [$"Start here: [{Theme.Accent}]`protostar setup`[/]", "It signs you in and sets this machine up."],
+            : [$"Start here: [{Theme.Accent}]`protostar setup --registry URL`[/]", "It signs you in there and sets this machine up."],
     ];
 
     // Whether this machine has a sign-in for the registry in use. When that cannot be told, it is treated as signed in, so

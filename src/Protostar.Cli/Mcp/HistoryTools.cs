@@ -104,7 +104,7 @@ internal sealed class HistoryTools
     [Description("List the developer's backed-up sessions from every machine, newest activity first: id (the registry's id for the session, for get_session), key (the harness's own key for it, which get_session also takes), title, firstPrompt, " +
         "project, machineName, gitBranch, startedAt, lastActivityAt, message counts and subagentCount.")]
     public async Task<CallToolResult> ListSessionsAsync(
-        [Description("Only sessions in this project: its name or id, or text in its name.")] string? project = null,
+        [Description("Only this project's sessions, by name or id.")] string? project = null,
         [Description("Only sessions from this machine id (a UUID, as machineId shows it).")] string? machine = null,
         [Description("Only sessions active on or after this date or time, ISO 8601 (for example 2026-11-01).")] string? since = null,
         [Description("How many sessions, 1 to 100. Defaults to 25.")] int limit = 25,

@@ -36,7 +36,7 @@ public sealed class MarkTests
         var welcome = Markup.Remove(string.Join('\n', Commands.DefaultCommand.Lines(signedIn: false)));
         var signedIn = Markup.Remove(string.Join('\n', Commands.DefaultCommand.Lines(signedIn: true)));
 
-        Assert.Contains("Start here: `protostar setup`", welcome);
+        Assert.Contains("Start here: `protostar setup --registry URL`", welcome);
         Assert.DoesNotContain("protostar setup", signedIn);
         Assert.Contains("`protostar sync`", signedIn);
         Assert.All(Commands.DefaultCommand.Lines(signedIn: false), l => Assert.True(Markup.Remove(l).Length <= Mark.TextWidth, l));

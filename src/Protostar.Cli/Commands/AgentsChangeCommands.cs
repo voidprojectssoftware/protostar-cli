@@ -12,19 +12,19 @@ namespace Protostar.Cli.Commands;
 internal class AgentChangeSettings : CommandSettings
 {
     [CommandOption("--project <DIR>")]
-    [Description("Only the agent of this folder's project. Without it, the current directory's project agent or the personal agent of that name, whichever exists.")]
+    [Description("The folder whose project agent is meant.")]
     public string? Project { get; init; }
 
     [CommandOption("--personal-only")]
-    [Description("Only the personal agent of that name, even when this folder's project has one.")]
+    [Description("Only the personal agent, even if the project has one.")]
     public bool PersonalOnly { get; init; }
 
     [CommandOption("--registry <URL>")]
-    [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+    [Description("The registry's URL, instead of the one setup saved.")]
     public string? Registry { get; init; }
 
     [CommandOption("--id <ID>")]
-    [Description("The agent's id, as `protostar agents list --json` prints it, instead of its name. It names the agent wherever it is filed, and stays the same through a rename.")]
+    [Description("The agent's id, instead of its name.")]
     public string? Id { get; init; }
 
     public AgentTargetRequest Target(string name) =>
@@ -59,20 +59,20 @@ internal sealed class AgentsDeleteCommand : AsyncCommand<AgentsDeleteCommand.Set
         public string Name { get; init; } = "";
 
         [CommandOption("-y|--yes")]
-        [Description("Delete without asking. Needed when input is not a terminal.")]
+        [Description("Delete without asking.")]
         public bool Yes { get; init; }
 
         [CommandOption("--local")]
-        [Description("Also remove this machine's files, without asking. A file with changes never pushed is kept.")]
+        [Description("Also remove this machine's files, without asking.")]
         public bool Local { get; init; }
 
         [CommandOption("--keep-local")]
-        [Description("Keep this machine's files, without asking. Without --local or this, a terminal is asked and a script keeps them.")]
+        [Description("Keep this machine's files, without asking.")]
         public bool KeepLocal { get; init; }
 
 
         [CommandOption("--json")]
-        [Description("Print the delete as JSON, for agents and scripts. Needs --yes, as nothing is asked; with --local the copies removed are listed.")]
+        [Description("Print JSON instead of text. Needs --yes.")]
         public bool Json { get; init; }
 
         /// <summary>What to do with this machine's files: remove (true), keep (false), or ask (<c>null</c>).</summary>
@@ -127,11 +127,11 @@ internal sealed class AgentsRenameCommand : AsyncCommand<AgentsRenameCommand.Set
     public sealed class Settings : AgentChangeSettings
     {
         [CommandArgument(0, "[OLD]")]
-        [Description("The registry agent's exact current name; with --id, the name it takes.")]
+        [Description("The agent's current name; with --id, its new name.")]
         public string OldName { get; init; } = "";
 
         [CommandArgument(1, "[NEW]")]
-        [Description("The name it takes. This machine's file is renamed to match when it was named after the agent, nothing is at the new path and git does not track it. Otherwise only its `name:` line changes. Not given with --id.")]
+        [Description("The agent's new name. Not given with --id.")]
         public string NewName { get; init; } = "";
 
         /// <summary>The name it takes: the second argument, or with <c>--id</c> the only one.</summary>
@@ -174,7 +174,7 @@ internal sealed class AgentsDismissCommand : AsyncCommand<AgentsDismissCommand.S
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "<NAME>")]
-        [Description("The local copy's agent name, as `protostar agents list` lists it under \"gone from the registry\".")]
+        [Description("The agent's name, as `protostar agents list` shows it.")]
         public string[] Names { get; init; } = [];
 
         [CommandOption("-H|--harness <ID>")]
@@ -182,11 +182,11 @@ internal sealed class AgentsDismissCommand : AsyncCommand<AgentsDismissCommand.S
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("The folder whose project agents count too. Defaults to the current directory.")]
+        [Description("The folder whose project agents count too.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only")]
@@ -194,7 +194,7 @@ internal sealed class AgentsDismissCommand : AsyncCommand<AgentsDismissCommand.S
         public bool PersonalOnly { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
     }
 

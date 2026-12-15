@@ -31,15 +31,15 @@ internal sealed class AgentsShowCommand : AsyncCommand<AgentsShowCommand.Setting
         public int? Version { get; init; }
 
         [CommandOption("--local")]
-        [Description("Show this machine's file instead of the registry's copy, without contacting the registry.")]
+        [Description("Show this machine's file, not the registry's.")]
         public bool Local { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location). Used with --local.")]
+        [Description("Claude Code's config folder, for --local.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the text, for agents and scripts.")]
+        [Description("Print one JSON object instead of text.")]
         public bool Json { get; init; }
 
         public override ValidationResult Validate() =>
@@ -83,19 +83,19 @@ internal sealed class AgentsCreateCommand : AsyncCommand<AgentsCreateCommand.Set
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
-        [Description($"Take the file from FILE, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
+        [Description("Take the file from FILE, or --from=- for standard input.")]
         public string? From { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("Create it as an agent of this folder's project, in the checkout's .claude/agents. Without it the agent is personal.")]
+        [Description("Make it an agent of this folder's project.")]
         public string? Project { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
     }
 
@@ -119,7 +119,7 @@ internal sealed class AgentsCreateCommand : AsyncCommand<AgentsCreateCommand.Set
         {
             draft = Draft.Create($"{settings.Name}.md", check.Template);
             if (_editor.Edit(draft) is { } problem)
-                return AgentEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template));
+                return AgentEditPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft, check.Template), AgentEditPresenter.CreateHelp);
             content = File.ReadAllBytes(draft);
         }
 
@@ -149,11 +149,11 @@ internal sealed class AgentsEditCommand : AsyncCommand<AgentsEditCommand.Setting
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FILE>")]
-        [Description($"Take the new file from FILE, or from standard input with `{Draft.FromStandardInput}`, instead of opening an editor.")]
+        [Description("Take the file from FILE, or --from=- for standard input.")]
         public string? From { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location), for this machine's copy to follow.")]
+        [Description("Claude Code's config folder, for this machine's copy.")]
         public string? HarnessHome { get; init; }
 
         public override ValidationResult Validate() => ValidateNamed(Name);

@@ -829,7 +829,7 @@ codes add fields of their own, listed below.
 A refused command line exits `2`. With `--json` anywhere on the command line, wherever
 it was meant to go, it is the error object `invalid_usage`, on standard output, as for
 any failure. Without `--json` the text for people goes to standard error and standard
-output is empty. Until cli#326 standard output was empty with `--json` too, and until
+output is empty, and so does every other error or warning line (cli#354). Until cli#326 standard output was empty with `--json` too, and until
 cli#337 standard error held the error object as well.
 
 ## A list that failed {#a-list-that-failed}

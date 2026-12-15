@@ -149,9 +149,35 @@ public sealed class WhoseItIsTests
         Assert.All(lines, l => Assert.True(l.TrimEnd().Length <= 80, l));
         Assert.Contains("Machine", lines[1]);
         Assert.Contains("old-laptop", output);
-        Assert.Contains("Fix check…", output);
+        Assert.Contains("Fix check", output);
         Assert.Contains("27df036a", output);
         Assert.Contains("3b0db033 +1", output);
+
+        // Council wave 6: "+1" is explained under the table, and a Backup column that says "backed up" on every row is left out.
+        Assert.Contains(SessionsPresenter.SubagentsNote, output);
+        Assert.DoesNotContain("Backup", output);
+    }
+
+    [Fact]
+    public void Sessions_list_shows_the_backup_column_when_a_session_is_not_backed_up()
+    {
+        RemoteTranscript Session(string key) => new()
+        {
+            Harness = "claude-code", Key = key, Kind = "session", Title = "Fix checkout", Project = "acme-web", MachineId = Guid.NewGuid(),
+            MachineName = "old-laptop", LastActivityAt = new DateTimeOffset(2026, 10, 14, 9, 7, 0, TimeSpan.Zero), UserMessages = 4, Length = 1024,
+        };
+        var result = new SessionListResult(SessionSyncFailure.None, null, Registry,
+        [
+            new ListedSession(Session("27df036a-3b9c-5958-8167-5e909c388a39"), null),
+            new ListedSession(Session("3b0db033-7012-5310-85de-89199b7a64d6"), new PendingBackup(2048, InRegistry: false, FromFile: false, "/x.jsonl", DateTimeOffset.UtcNow)),
+        ]);
+
+        var output = Render(160, () => SessionsPresenter.RenderList(result, Catalog, new TranscriptListQuery(null, null, null, null, 20), json: false));
+
+        Assert.Contains("Backup", output);
+        Assert.Contains("backed up", output);
+        Assert.Contains("not backed up", output);
+        Assert.DoesNotContain(SessionsPresenter.SubagentsNote, output);
     }
 
     [Fact]
@@ -173,7 +199,8 @@ public sealed class WhoseItIsTests
         Assert.Contains("Written", output);
         Assert.Contains(written.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), output);
         Assert.DoesNotContain(id.ToString(), output);
-        Assert.Contains(id.ToString(), withIds);
+        Assert.Contains(id.ToString()[..8], withIds);
+        Assert.DoesNotContain(id.ToString(), withIds);
     }
 
     [Fact]

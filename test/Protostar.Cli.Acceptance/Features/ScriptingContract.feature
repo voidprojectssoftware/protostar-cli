@@ -51,6 +51,24 @@ Feature: The scripting contract
     And standard output is the JSON error "invalid_token"
     And standard error is empty
 
+  # Council wave 6: in plain mode too, errors go to standard error and standard output carries only data.
+  Scenario: a refused access token in plain mode is on standard error, with standard output empty
+    Given PROTOSTAR_TOKEN is "protostar_pat_revoked1"
+    And a registry that refuses every access token
+    When I run protostar with "search notes --registry {registry}"
+    Then the exit code is 1
+    And standard output is empty
+    And standard error contains "PROTOSTAR_TOKEN"
+
+  Scenario: a malformed access token in plain mode is on standard error, and the local list on standard output
+    Given a global skill named "solo" in the harness
+    And PROTOSTAR_TOKEN is "bogus123"
+    When I run protostar with "skills list --registry https://localhost:9 --harness-home {harnessHome}"
+    Then the exit code is 1
+    And standard output contains "solo"
+    And standard output does not contain "PROTOSTAR_TOKEN"
+    And standard error contains "PROTOSTAR_TOKEN does not hold a protostar access token"
+
   Scenario: a push refused for a read-only access token says how to get one that can write
     Given a global skill named "solo" in the harness
     And PROTOSTAR_TOKEN is "protostar_pat_readonly1"
@@ -58,6 +76,7 @@ Feature: The scripting contract
     When I run protostar with "skills push --registry {registry} --harness-home {harnessHome}"
     Then the exit code is 1
     And the output, with line breaks joined, contains "Create one with write access where you are signed in through the browser: `protostar auth token create --name NAME`."
+    And the output, with line breaks joined, contains "In a container, set PROTOSTAR_TOKEN to a token with write access."
 
   Scenario: update --help carries the pin lines whole, for a terminal without a browser
     When I run protostar with "update --help"
@@ -72,8 +91,15 @@ Feature: The scripting contract
     And standard output is empty
     And the output contains "Unknown option --hookx"
 
-  Scenario: root help lists the environment variables protostar reads
+  # Council wave 6: the root help is short, and its last line names the whole one, so Dev still finds these.
+  Scenario: root help names the help that has the environment variables and exit codes
     When I run protostar with "--help"
+    Then the exit code is 0
+    And the output does not contain "ENVIRONMENT:"
+    And the output contains "protostar --help --all adds environment variables and exit codes."
+
+  Scenario: root help lists the environment variables protostar reads
+    When I run protostar with "--help --all"
     Then the exit code is 0
     And the output contains "ENVIRONMENT:"
     And the output contains "PROTOSTAR_TOKEN"
@@ -85,7 +111,7 @@ Feature: The scripting contract
 
   # cli#337: a script's author looks for the exit codes in the root help first.
   Scenario: root help ends with the exit codes
-    When I run protostar with "--help"
+    When I run protostar with "--help --all"
     Then the exit code is 0
     And the output contains "EXIT CODES:"
     And the output matches "(?m)^\s+2\s+The command line was refused\."
@@ -104,9 +130,12 @@ Feature: The scripting contract
     And the output contains "Cannot check for a newer version here."
     And the output contains "development build"
     And the output does not contain "Not updated"
-    And the output contains "To pin a version in a container image or on a CI runner (sh, then PowerShell):"
-    And the output contains "sh -s -- --version VERSION"
-    And the output contains "https://docs.voidprojects.ai/cli/get-started/installation"
+
+  # Council wave 6: a check says whether there is an update and the one command to run, not every install line.
+  Scenario: update --check prints at most one command to run
+    When I run protostar with "update --check"
+    Then the output does not contain "To pin"
+    And the output does not contain "sh -s -- --version VERSION"
 
   Scenario: update --check --json names the same channel as changelog does
     When I run protostar with "update --check --json"

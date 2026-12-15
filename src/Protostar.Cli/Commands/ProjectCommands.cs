@@ -8,7 +8,7 @@ namespace Protostar.Cli.Commands;
 internal class ProjectSettings : CommandSettings
 {
     [CommandOption("--registry <URL>")]
-    [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+    [Description("The registry's URL, instead of the one setup saved.")]
     public string? Registry { get; init; }
 
     [CommandOption("-C|--dir <DIR>")]
@@ -46,7 +46,7 @@ internal sealed class ProjectLinkCommand : AsyncCommand<ProjectLinkCommand.Setti
     public sealed class Settings : ProjectSettings
     {
         [CommandArgument(0, "<PROJECT>")]
-        [Description("The project's name or id, as `protostar projects list` shows them. Its whole origin works too.")]
+        [Description("The project's name, id or origin.")]
         public string Project { get; init; } = "";
     }
 
@@ -75,7 +75,7 @@ internal sealed class ProjectListCommand : AsyncCommand<ProjectListCommand.Setti
     public sealed class Settings : CommandSettings
     {
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         [CommandOption("--json")]
@@ -97,15 +97,15 @@ internal sealed class ProjectRenameCommand : AsyncCommand<ProjectRenameCommand.S
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "<PROJECT>")]
-        [Description("The project's name or id, as `protostar projects list` shows them. Its whole origin works too.")]
+        [Description("The project's name, id or origin.")]
         public string Project { get; init; } = "";
 
         [CommandArgument(1, "<NEW-NAME>")]
-        [Description("Its new name: 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit. Stored in lowercase; no other project of yours may have it.")]
+        [Description("Its new name: letters, digits, '.', '_' or '-'.")]
         public string Name { get; init; } = "";
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         [CommandOption("--json")]

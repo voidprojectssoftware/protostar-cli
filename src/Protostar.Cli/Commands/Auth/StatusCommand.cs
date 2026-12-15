@@ -26,7 +26,7 @@ internal sealed class StatusCommand : AsyncCommand<StatusCommand.Settings>
     public sealed class Settings : AuthSettings
     {
         [CommandOption("--json")]
-        [Description("Print one JSON object instead of the text: ok, registry, registrySource and signIn, as `protostar status --json` names them. See docs/reference/json-output.md.")]
+        [Description("Print one JSON object instead of text.")]
         public bool Json { get; init; }
     }
 

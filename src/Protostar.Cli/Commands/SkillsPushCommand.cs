@@ -27,7 +27,7 @@ internal sealed class SkillsPushCommand : AsyncCommand<SkillsPushCommand.Setting
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "[NAME]")]
-        [Description("Skill name(s) to back up. Omit to back up every skill found.")]
+        [Description("Skills to back up. Omit to back up every skill.")]
         public string[] Names { get; init; } = [];
 
         [CommandOption("-H|--harness <ID>")]
@@ -35,11 +35,11 @@ internal sealed class SkillsPushCommand : AsyncCommand<SkillsPushCommand.Setting
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("Where to start looking for project-scoped skills. Defaults to the current directory.")]
+        [Description("The folder whose project skills count too.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
@@ -47,19 +47,19 @@ internal sealed class SkillsPushCommand : AsyncCommand<SkillsPushCommand.Setting
         public bool GlobalOnly { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         [CommandOption("--force")]
-        [Description("Upload every selected skill even if it has not changed since its last backup, and replace the registry's version when it changed elsewhere since this copy was synced (keep mine).")]
+        [Description("Push even if unchanged, over the registry's version.")]
         public bool Force { get; init; }
 
         [CommandOption("--as <NEW-NAME>")]
-        [Description("Push the one named skill as a new registry skill with this name, and rename the copy here to match (keep both).")]
+        [Description("Push the named skill as a new skill (keep both).")]
         public string? As { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per skill and what the push did with it, instead of the table. See docs/reference/json-output.md.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
     }
 

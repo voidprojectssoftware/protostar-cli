@@ -20,11 +20,11 @@ internal sealed class ChangelogCommand : Command<ChangelogCommand.Settings>
     public sealed class Settings : CommandSettings
     {
         [CommandOption("--since <VERSION>")]
-        [Description("Print every release after VERSION up to this one, newest first, instead of this version's notes.")]
+        [Description("Print every release after VERSION, newest first.")]
         public string? Since { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print the notes as one JSON object (docs/reference/json-output.md).")]
+        [Description("Print JSON instead of text.")]
         public bool Json { get; init; }
 
         internal ReleaseVersion? SinceVersion => ReleaseVersion.Parse(Since?.TrimStart('v'));

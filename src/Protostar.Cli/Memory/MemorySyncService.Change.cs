@@ -16,7 +16,7 @@ namespace Protostar.Cli.Memory;
 /// <param name="Create">Create the file, which must not exist; otherwise edit it, which must.</param>
 /// <param name="Directory">The folder the command runs in: what <c>.</c> stands for, and a checkout whose memory follows.</param>
 /// <param name="Id">For an edit, the file's id (registry ADR 0009) instead of <paramref name="Project"/> and <paramref name="Path"/>, which are then filled in from the registry.</param>
-internal sealed record MemoryChangeRequest(string? Registry, string? HarnessHome, string Project, string Path, bool Create, string? Directory, Guid? Id = null);
+internal sealed record MemoryChangeRequest(string? Registry, string? HarnessHome, string Project, string Path, bool Create, string? Directory, MemoryFileId? Id = null);
 
 /// <summary>A create or edit under way: the <see cref="Draft"/> the user changes, and what finishing it needs.</summary>
 /// <param name="Path">The draft file (<see cref="Draft.Create"/>), named as the memory file is.</param>

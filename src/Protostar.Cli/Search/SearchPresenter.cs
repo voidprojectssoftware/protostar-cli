@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Memory;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
@@ -158,7 +159,7 @@ internal static partial class SearchPresenter
     internal static string Opens(SearchHit hit) => hit.Kind switch
     {
         "memory" => hit.Id is { } id
-            ? Command($"protostar memories show --id {id}")
+            ? Command($"protostar memories show {MemoryFileId.Short(id)}")
             : Command($"protostar memories show {hit.Path ?? "PATH"} --project {hit.ProjectName ?? hit.ProjectId?.ToString() ?? "PROJECT"}"),
         SearchService.AgentKind => hit.Id is { } id
             ? Command($"protostar agents show --id {id}")

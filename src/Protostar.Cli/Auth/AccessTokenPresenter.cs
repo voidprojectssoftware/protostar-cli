@@ -14,8 +14,12 @@ internal static class AccessTokenPresenter
     public const string ReadOnly = "The access token in use is read-only, so nothing is backed up from here.";
 
     /// <summary>What to do about a read-only token's refusal: the command that makes one that can write, and where it runs.</summary>
-    /// <remarks>An access token cannot manage access tokens (<c>access_token_in_use</c>), so it has to be made where the browser sign-in is.</remarks>
-    public const string WriteAccess = "Create one with write access where you are signed in through the browser: `protostar auth token create --name NAME`.";
+    /// <remarks>
+    /// An access token cannot manage access tokens (<c>access_token_in_use</c>), so it has to be made where the browser sign-in
+    /// is. A container has no browser sign-in; its token comes from the environment (council wave 6).
+    /// </remarks>
+    public const string WriteAccess = "Create one with write access where you are signed in through the browser: `protostar auth token create --name NAME`. " +
+        "In a container, set " + AuthConstants.TokenEnvVar + " to a token with write access.";
 
     /// <summary>Why a push is refused with a read-only token, and what to do.</summary>
     public const string ReadOnlyRefused = ReadOnly + " " + WriteAccess;
@@ -47,7 +51,7 @@ internal static class AccessTokenPresenter
             Console.Error.WriteLine($"  {login}");
         }
 
-        Console.Error.WriteLine($"In a container or CI, set these instead; nothing is stored, and `protostar --help` lists the other variables:");
+        Console.Error.WriteLine($"In a container or CI, set these instead; nothing is stored, and `protostar --help --all` lists the other variables:");
         Console.Error.WriteLine($"  {AuthConstants.TokenEnvVar}=<the value above>");
         Console.Error.WriteLine($"  {AuthConstants.RegistryEnvVar}={registry}");
         return 0;

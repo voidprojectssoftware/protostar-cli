@@ -34,29 +34,27 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
     public sealed class Settings : AuthSettings
     {
         [CommandOption("--provider <NAME>")]
-        [Description("Skip the registry's sign-in chooser and go straight to this provider (e.g. github).")]
+        [Description("Sign in with this provider, such as github.")]
         public string? Provider { get; init; }
 
         [CommandOption("--no-browser")]
-        [Description("Print the sign-in URL instead of opening a browser automatically.")]
+        [Description("Print the sign-in URL instead of opening a browser.")]
         public bool NoBrowser { get; init; }
 
         [CommandOption("--timeout <SECONDS>")]
-        [Description("How long to wait for the browser sign-in to complete (default 300).")]
+        [Description("Seconds to wait for the browser sign-in (300).")]
         public int TimeoutSeconds { get; init; } = 300;
 
         [CommandOption("--token <TOKEN>")]
-        [Description("Sign this machine in with an access token instead of a browser (`protostar auth token create` makes one). " +
-            "A value given here is kept in your shell history and shown to other users by ps; --token-stdin is not.")]
+        [Description("Sign in with an access token instead of a browser.")]
         public string? Token { get; init; }
 
         [CommandOption("--token-stdin")]
-        [Description("Like --token, with the access token read from standard input, such as a pipe or a file. On a terminal, it asks for it and hides what is typed.")]
+        [Description("Read the access token from standard input.")]
         public bool TokenStdin { get; init; }
 
         [CommandOption("--machine-name <NAME>")]
-        [Description("Name this machine in the registry once signed in, as history, sessions, search and every table show it. " +
-            "Defaults to the host name; with an access token in PROTOSTAR_TOKEN, the token's name. `protostar machines rename` changes it later.")]
+        [Description("This machine's name in the registry.")]
         public string? MachineName { get; init; }
 
         public override ValidationResult Validate() =>

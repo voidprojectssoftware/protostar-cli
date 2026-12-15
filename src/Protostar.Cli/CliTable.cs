@@ -158,6 +158,23 @@ internal sealed class CliTable
         }
     }
 
+    /// <summary>
+    /// One sentence naming the columns <see cref="Write"/> leaves out at the output's width and the width that shows them all,
+    /// ending with <paramref name="more"/>; <c>null</c> when every column fits.
+    /// </summary>
+    /// <remarks>For a table whose left-out columns a reader would miss (council wave 6: `machines` at 80 columns).</remarks>
+    public string? LeftOut(string more)
+    {
+        var available = AnsiConsole.Profile.Width;
+        var widths = Fit(available);
+        var left = Enumerable.Range(0, _columns.Count).Where(i => widths[i] is null).Select(i => _columns[i].Header).ToList();
+        if (left.Count == 0)
+            return null;
+        var needs = Total(Fit(int.MaxValue / 2).Select(w => w!.Value));
+        var names = left.Count == 1 ? left[0] : $"{string.Join(", ", left[..^1])} and {left[^1]}";
+        return $"{names} {(left.Count == 1 ? "is" : "are")} left out at {available} columns; {needs} columns show {(left.Count == 1 ? "it" : "them")}, {more}";
+    }
+
     /// <summary>Each column's width once the table fits <paramref name="available"/> columns of output, or <c>null</c> for a column left out.</summary>
     internal int?[] Fit(int available)
     {

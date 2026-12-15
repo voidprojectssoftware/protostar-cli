@@ -18,11 +18,11 @@ internal sealed class TokenCreateCommand : AsyncCommand<TokenCreateCommand.Setti
         private const double MaxDays = 365;
 
         [CommandOption("--name <NAME>")]
-        [Description("What to call the token. Everything that uses it reports as one machine with this name.")]
+        [Description("The token's name, which is also its machine's.")]
         public string? Name { get; init; }
 
         [CommandOption("--read-only")]
-        [Description("Make a token that can pull but never change anything: the registry refuses every write with it.")]
+        [Description("A token that can read but never write.")]
         public bool ReadOnly { get; init; }
 
         [CommandOption("--expires <TIME>")]
@@ -63,7 +63,7 @@ internal sealed class TokenListCommand : AsyncCommand<TokenListCommand.Settings>
     public sealed class Settings : AuthSettings
     {
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per token, instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
     }
 

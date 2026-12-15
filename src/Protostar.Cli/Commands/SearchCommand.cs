@@ -26,15 +26,15 @@ internal sealed class SearchCommand : AsyncCommand<SearchCommand.Settings>
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "<QUERY>")]
-        [Description("The words to find. All are required; \"quoted words\" are a phrase, `or` gives an alternative, -word excludes. Quote the whole query for the shell.")]
+        [Description("The words to find. See QUERIES below.")]
         public string Query { get; init; } = "";
 
         [CommandOption("-k|--kind <KIND>")]
-        [Description("Only `session` (sessions and their subagents) or `memory`, or `agent` to search your custom agents instead. Sessions and memory by default.")]
+        [Description("session, memory or agent. Sessions and memory by default.")]
         public string? Kind { get; init; }
 
         [CommandOption("-p|--project <ID|NAME|.>")]
-        [Description("Only this project: its name or id, text in its name or origin (which may match several), or `.` for this folder's project.")]
+        [Description("Only this project, or . for this folder's.")]
         public string? Project { get; init; }
 
         [CommandOption("-n|--limit <N>")]
@@ -42,11 +42,11 @@ internal sealed class SearchCommand : AsyncCommand<SearchCommand.Settings>
         public int Limit { get; init; } = 20;
 
         [CommandOption("--json")]
-        [Description("Print one JSON array of hits instead of a list, for agents and scripts.")]
+        [Description("Print one JSON array instead of a list.")]
         public bool Json { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         public override ValidationResult Validate() =>

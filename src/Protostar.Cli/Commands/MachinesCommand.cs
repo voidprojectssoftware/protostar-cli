@@ -21,11 +21,11 @@ internal sealed class MachinesListCommand : AsyncCommand<MachinesListCommand.Set
     public sealed class Settings : CommandSettings
     {
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON array of machines, each with its id and kind (computer, or mcp-client for a connected app), instead of a table.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
     }
 
@@ -50,15 +50,15 @@ internal sealed class MachinesRenameCommand : AsyncCommand<MachinesRenameCommand
     public sealed class Settings : CommandSettings
     {
         [CommandArgument(0, "<NEW>")]
-        [Description("The machine's new name, as history, sessions, search and every table show it.")]
+        [Description("The machine's new name.")]
         public string Name { get; init; } = "";
 
         [CommandOption("--machine <ID>")]
-        [Description("Rename another machine: its id, the start of it, or its name, as `protostar machines --json` gives them. Without it, this machine.")]
+        [Description("Another machine to rename, by name or id.")]
         public string? Machine { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         public override ValidationResult Validate() => MachineName.Check(Name, "NEW") is { } problem ? ValidationResult.Error(problem) : ValidationResult.Success();

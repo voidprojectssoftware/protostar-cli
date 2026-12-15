@@ -53,9 +53,64 @@ public sealed class GroupedHelpTests
     }
 
     [Fact]
-    public void Root_help_ends_with_the_environment_variables()
+    public void Root_help_lists_each_command_by_its_summary_and_the_command_help_keeps_the_description()
     {
         var text = Help([]);
+
+        Assert.Matches(@"(?m)^\s+setup\s+Set up in a word", text);
+        Assert.DoesNotContain("Set up this machine at length", text);
+        Assert.Contains("Set up this machine at length", Help(["setup", "--help"]));
+    }
+
+    [Fact]
+    public void The_short_root_help_names_the_whole_one_on_its_last_line_instead_of_the_variables_and_exit_codes()
+    {
+        var text = Help([]);
+
+        Assert.DoesNotContain("ENVIRONMENT:", text);
+        Assert.DoesNotContain("EXIT CODES:", text);
+        Assert.Equal("protostar --help --all adds environment variables and exit codes.", text.TrimEnd().Split('\n')[^1].Trim());
+    }
+
+    [Theory]
+    [InlineData("--help", "--all")]
+    [InlineData("--all", "--help")]
+    [InlineData("-h", "--all")]
+    public void Help_with_all_asks_for_the_whole_root_help_and_spectre_never_sees_the_option(string first, string second)
+    {
+        var (all, args) = GroupedHelp.TakeAll([first, second]);
+
+        Assert.True(all);
+        Assert.DoesNotContain("--all", args);
+    }
+
+    [Theory]
+    [InlineData("sync", "--all")]
+    [InlineData("--all")]
+    [InlineData("sync", "--all", "--help")]
+    public void All_without_root_help_is_left_for_the_command(params string[] given)
+    {
+        var (all, args) = GroupedHelp.TakeAll(given);
+
+        Assert.False(all);
+        Assert.Equal(given, args);
+    }
+
+    [Fact]
+    public void A_subcommand_ends_with_its_sections_by_its_whole_path()
+    {
+        var text = Help(["skills", "push", "--help"]);
+
+        Assert.Contains("CONFLICTS:", text);
+        Assert.Contains("Keep mine.", text);
+        Assert.Contains("    --force", text);
+        Assert.DoesNotContain("CONFLICTS:", Help(["setup", "--help"]));
+    }
+
+    [Fact]
+    public void Root_help_ends_with_the_environment_variables()
+    {
+        var text = Help([], all: true);
 
         var environment = text.IndexOf("ENVIRONMENT:", StringComparison.Ordinal);
         Assert.True(environment > text.IndexOf("OTHER:", StringComparison.Ordinal));
@@ -66,7 +121,7 @@ public sealed class GroupedHelpTests
     [Fact]
     public void Root_help_ends_with_the_exit_codes_after_the_environment()
     {
-        var text = Help([]);
+        var text = Help([], all: true);
 
         var codes = text.IndexOf("EXIT CODES:", StringComparison.Ordinal);
         Assert.True(codes > text.IndexOf("ENVIRONMENT:", StringComparison.Ordinal));
@@ -74,7 +129,7 @@ public sealed class GroupedHelpTests
         Assert.DoesNotContain("EXIT CODES:", Help(["skills", "--help"]));
     }
 
-    private static string Help(string[] args)
+    private static string Help(string[] args, bool all = false)
     {
         var output = new StringWriter();
         var console = AnsiConsole.Create(new AnsiConsoleSettings
@@ -88,13 +143,16 @@ public sealed class GroupedHelpTests
         {
             config.SetApplicationName("protostar");
             config.Settings.Console = console;
-            config.SetHelpProvider(new GroupedHelp(config.Settings, [new("Start", ["setup"]), new("Resources", ["skills"])], [new("PROTOSTAR_TOKEN", "An access token.")])
+            config.SetHelpProvider(new GroupedHelp(
+                config.Settings, [new("Start", [new("setup", "Set up in a word.")]), new("Resources", [new("skills", "Skills.")])], [new("PROTOSTAR_TOKEN", "An access token.")])
             {
                 Tagline = "Backs up things.",
                 StartHere = "protostar setup",
                 ExitCodes = [new("0", "Success."), new("100", "A newer version.")],
+                Sections = new Dictionary<string, IReadOnlyList<HelpSection>> { ["skills push"] = [new("Conflicts", "Keep mine.", ["--force"])] },
+                All = all,
             });
-            config.AddCommand<Nothing>("setup").WithDescription("Set up.");
+            config.AddCommand<Nothing>("setup").WithDescription("Set up this machine at length.");
             config.AddCommand<Nothing>("stray").WithDescription("In no group.");
             config.AddCommand<Nothing>("capture").IsHidden();
             config.AddBranch("skills", skills => skills.AddCommand<Nothing>("push").WithDescription("Back up.")).WithAlias("skill");

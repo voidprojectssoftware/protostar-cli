@@ -36,7 +36,7 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         public string[] Names { get; init; } = [];
 
         [CommandOption("--version <N>")]
-        [Description("Compare the one named skill with its version N instead of its current version: what `skills pull NAME --version N` would do.")]
+        [Description("Compare the named skill with its version N.")]
         public int? Version { get; init; }
 
         [CommandOption("-H|--harness <ID>")]
@@ -44,11 +44,11 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         public string? Harness { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--project <DIR>")]
-        [Description("The folder whose project skills to list. Defaults to the current directory.")]
+        [Description("The folder whose project skills to list.")]
         public string? Project { get; init; }
 
         [CommandOption("--personal-only|--global-only")]
@@ -56,19 +56,19 @@ internal sealed class SkillsListCommand : AsyncCommand<SkillsListCommand.Setting
         public bool PersonalOnly { get; init; }
 
         [CommandOption("--local")]
-        [Description("Only the skills on this machine, without contacting the registry.")]
+        [Description("Only this machine's skills; the registry is not asked.")]
         public bool Local { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON array, a record per skill, instead of a table, for agents and scripts.")]
+        [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
 
         [CommandOption("--ids")]
-        [Description("Show each skill's registry id under its name. `--json` always has them.")]
+        [Description("Show each skill's registry id.")]
         public bool Ids { get; init; }
 
         [CommandOption("--registry <URL>")]
-        [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+        [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
         public override ValidationResult Validate() =>

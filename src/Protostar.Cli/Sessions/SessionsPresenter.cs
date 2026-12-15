@@ -291,7 +291,9 @@ internal static class SessionsPresenter
             // Left out first when there is no room: the harness, the prompt count and the size. Then the title and the project
             // give way, down to ten characters each, so an 80-column terminal keeps the machine (council wave 4); the machine
             // goes only after that. The day, the title, the project, whether it is backed up and the id, which `sessions show`
-            // takes, always stay. The day is enough beside a title: `sessions show` and --json have the time.
+            // takes, always stay. The day is enough beside a title: `sessions show` and --json have the time. Whether each is
+            // backed up is shown only when one is not: a column saying "backed up" on every row says nothing (council wave 6).
+            var backups = result.Sessions.Any(r => r.Pending is not null);
             var table = new CliTable()
                 .Column("Last active")
                 .Column("Title", CellFit.Text, min: 10, max: 48, shortenAfter: 3)
@@ -299,15 +301,17 @@ internal static class SessionsPresenter
                 .Column("Machine", drop: 4)
                 .Column("Harness", drop: 1)
                 .Column("Prompts", drop: 2, right: true)
-                .Column("Size", drop: 3, right: true)
-                .Column("Backup")
-                .Column("Key");
+                .Column("Size", drop: 3, right: true);
+            if (backups)
+                table.Column("Backup");
+            table.Column("Key");
             var machine = Machines.MachineLabels.For(result.Sessions.Select(r => (r.Session.MachineId, r.Session.MachineName)));
             foreach (var row in result.Sessions)
             {
                 var s = row.Session;
                 var fromFile = row.Pending is { FromFile: true };
-                table.AddRow(
+                var cells = new List<CliCell>
+                {
                     Markup.Escape(row.When?.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "-"),
                     // Only the registry knows a title; for a session it has none of, the file says where it is.
                     fromFile ? CliCell.Path($"[{Theme.Muted}]{Markup.Escape(CliTable.FromHome(row.Pending!.Path))}[/]")
@@ -317,13 +321,19 @@ internal static class SessionsPresenter
                     Markup.Escape(s.Harness),
                     fromFile ? "-" : s.UserMessages.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Bytes(s.Length),
-                    row.Pending switch
+                };
+                if (backups)
+                {
+                    cells.Add(row.Pending switch
                     {
                         null => $"[{Theme.Ok}]backed up[/]",
                         { InRegistry: true } p => $"[{Theme.Warn}]{Bytes(p.Bytes)} pending[/]",
                         _ => $"[{Theme.Warn}]not backed up[/]",
-                    },
-                    Markup.Escape(Short(s.Key)) + (s.SubagentCount > 0 ? $" [{Theme.Muted}]+{s.SubagentCount}[/]" : ""));
+                    });
+                }
+
+                cells.Add(Markup.Escape(Short(s.Key)) + (s.SubagentCount > 0 ? $" [{Theme.Muted}]+{s.SubagentCount}[/]{table.Note(SubagentsNote)}" : ""));
+                table.AddRow([.. cells]);
             }
             table.Write();
         }
@@ -435,6 +445,9 @@ internal static class SessionsPresenter
         < 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024):0.#} MB",
         _ => $"{bytes / (1024.0 * 1024 * 1024):0.##} GB",
     };
+
+    /// <summary>What "+2" beside a session's key means, under the list.</summary>
+    internal const string SubagentsNote = "+N: how many subagents ran in the session.";
 
     // Session ids are long UUIDs; the first 8 characters identify one in practice, plus the agent for subagents.
     internal static string Short(string key)

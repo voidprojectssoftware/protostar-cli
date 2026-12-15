@@ -12,7 +12,7 @@ namespace Protostar.Cli.Memory;
 /// <param name="AllVersions">Erase every version for good, rather than keep them.</param>
 /// <param name="Directory">The folder the command runs in: what <c>.</c> stands for, and a checkout whose copy is named in the question.</param>
 /// <param name="Id">The file's id (registry ADR 0009) instead of <paramref name="Project"/> and <paramref name="Path"/>, which are then filled in from the registry.</param>
-internal sealed record MemoryDeleteRequest(string? Registry, string? HarnessHome, string Project, string Path, bool AllVersions, string? Directory, Guid? Id = null);
+internal sealed record MemoryDeleteRequest(string? Registry, string? HarnessHome, string Project, string Path, bool AllVersions, string? Directory, MemoryFileId? Id = null);
 
 /// <summary>A memory file found for a delete: what the question names before anything changes.</summary>
 /// <param name="Versions">How many versions the registry keeps of it.</param>

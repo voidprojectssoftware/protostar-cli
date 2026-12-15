@@ -7,6 +7,6 @@ namespace Protostar.Cli.Commands.Auth;
 internal abstract class AuthSettings : CommandSettings
 {
     [CommandOption("--registry <URL>")]
-    [Description("Registry base URL. Defaults to $PROTOSTAR_REGISTRY_URL, then the registry saved by setup or auth login, then the built-in dev default.")]
+    [Description("The registry's URL, instead of the one setup saved.")]
     public string? Registry { get; init; }
 }

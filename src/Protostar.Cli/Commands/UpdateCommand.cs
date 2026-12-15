@@ -22,23 +22,23 @@ internal sealed class UpdateCommand : AsyncCommand<UpdateCommand.Settings>
     public sealed class Settings : CommandSettings
     {
         [CommandOption("--check")]
-        [Description("Only say whether there is a newer version (with --version, whether that one can be installed). Changes nothing. Exits 0 when this is the newest, 100 when there is a newer one, 3 when this build cannot check (a development build), 1 when the check failed.")]
+        [Description("Only say whether there is a newer version.")]
         public bool Check { get; init; }
 
         [CommandOption("--json")]
-        [Description("Print one JSON object: outcome (updated, alreadyNewest, alreadyInstalled, available, refused, failed, stopped), channel, from, to, path, problem, installer. See docs/reference/json-output.md.")]
+        [Description("Print one JSON object instead of text.")]
         public bool Json { get; init; }
 
         [CommandOption("--channel <NAME>")]
-        [Description("Take the release from `stable` or `edge`, even an older one. Defaults to the track this version came from, and then never goes back.")]
+        [Description("stable or edge. Defaults to this version's.")]
         public string? Channel { get; init; }
 
         [CommandOption("--version <VERSION>")]
-        [Description("Install exactly this release, such as 0.12.0, older or newer, after checking it as an update is checked. Asks first; --yes does not. A container image pins its version with the install script instead: see PIN A VERSION below.")]
+        [Description("Install exactly this release. See PIN A VERSION.")]
         public string? Version { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Install the --version release without asking. Needed when input is not a terminal, and with --json. A plain update never asks.")]
+        [Description("Install the --version release without asking.")]
         public bool Yes { get; init; }
 
         internal ReleaseChannel? Track => Channel switch { "stable" => ReleaseChannel.Stable, "edge" => ReleaseChannel.Edge, _ => null };

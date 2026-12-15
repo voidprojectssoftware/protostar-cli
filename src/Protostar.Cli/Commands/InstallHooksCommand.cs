@@ -26,7 +26,7 @@ internal sealed class InstallHooksCommand : Command<InstallHooksCommand.Settings
     public sealed class Settings : CommandSettings
     {
         [CommandOption("-H|--harness <ID>")]
-        [Description("Target a specific harness by id (repeatable). Implies non-interactive.")]
+        [Description("Only this harness, by id. Repeat for more.")]
         public string[]? Harness { get; init; }
 
         [CommandOption("--all")]
@@ -34,15 +34,15 @@ internal sealed class InstallHooksCommand : Command<InstallHooksCommand.Settings
         public bool All { get; init; }
 
         [CommandOption("-y|--yes")]
-        [Description("Non-interactive: skip the prompt and use all detected harnesses.")]
+        [Description("Use every harness found, without asking.")]
         public bool Yes { get; init; }
 
         [CommandOption("--harness-home <DIR>")]
-        [Description("Override the harness config root (testing or a non-default location).")]
+        [Description("Claude Code's config folder, instead of ~/.claude.")]
         public string? HarnessHome { get; init; }
 
         [CommandOption("--exe-path <PATH>")]
-        [Description("Path to the protostar binary the hooks should invoke. Defaults to this binary.")]
+        [Description("The protostar the hooks run. Defaults to this one.")]
         public string? ExePath { get; init; }
 
         [CommandOption("--dry-run")]
@@ -50,7 +50,7 @@ internal sealed class InstallHooksCommand : Command<InstallHooksCommand.Settings
         public bool DryRun { get; init; }
 
         [CommandOption("--remove")]
-        [Description("Remove protostar's capture hooks instead of installing them.")]
+        [Description("Remove the capture hooks instead.")]
         public bool Remove { get; init; }
     }
 

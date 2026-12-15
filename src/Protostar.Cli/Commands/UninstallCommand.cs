@@ -22,7 +22,7 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
     public sealed class Settings : CommandSettings
     {
         [CommandOption("-d|--dir <DIR>")]
-        [Description("Install directory to remove from. Defaults to the per-user location.")]
+        [Description("The install folder. Defaults to the per-user one.")]
         public string? Dir { get; init; }
 
         [CommandOption("--no-modify-path")]

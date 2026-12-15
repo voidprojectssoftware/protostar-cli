@@ -248,7 +248,7 @@ public sealed class SearchTests
 
         Assert.Equal("protostar sessions show 27df036a", SearchPresenter.Opens(new SearchHit { Kind = "session", Id = id, Key = "27df036a-1111-2222-3333-444455556666", Snippet = "" }));
         Assert.Equal("protostar sessions show 27df036a.agent-a1", SearchPresenter.Opens(new SearchHit { Kind = "session", Id = id, Key = "27df036a.agent-a1", ParentKey = "27df036a", Snippet = "" }));
-        Assert.Equal($"protostar memories show --id {id}", SearchPresenter.Opens(new SearchHit { Kind = "memory", Id = id, Path = "notes.md", Snippet = "" }));
+        Assert.Equal($"protostar memories show {id.ToString()[..8]}", SearchPresenter.Opens(new SearchHit { Kind = "memory", Id = id, Path = "notes.md", Snippet = "" }));
         Assert.Equal("protostar memories show notes.md --project acme-web", SearchPresenter.Opens(new SearchHit { Kind = "memory", Path = "notes.md", ProjectName = "acme-web", Snippet = "" }));
         Assert.Equal($"protostar agents show --id {id}", SearchPresenter.Opens(new SearchHit { Kind = "agent", Id = id, Name = "reviewer", Snippet = "" }));
     }

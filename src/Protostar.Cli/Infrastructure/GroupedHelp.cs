@@ -6,9 +6,13 @@ using Spectre.Console.Rendering;
 namespace Protostar.Cli.Infrastructure;
 
 /// <summary>A heading in the root help and the top-level commands listed under it, in order.</summary>
-internal sealed record HelpGroup(string Heading, IReadOnlyList<string> Commands);
+internal sealed record HelpGroup(string Heading, IReadOnlyList<HelpEntry> Commands);
 
-/// <summary>A section at the end of one top-level command's help: a heading, a sentence, and lines to copy, never wrapped.</summary>
+/// <summary>A top-level command in the root help, and what it does in a few words, on one line.</summary>
+/// <remarks>The command's own help keeps its full description; the root list is for finding the command (council wave 6).</remarks>
+internal sealed record HelpEntry(string Name, string Summary);
+
+/// <summary>A section at the end of one command's help: a heading, a sentence, and lines to copy, never wrapped.</summary>
 internal sealed record HelpSection(string Heading, string Text, IReadOnlyList<string> Lines);
 
 /// <summary>An environment variable the root help lists, and what it does.</summary>
@@ -22,8 +26,9 @@ internal sealed record HelpExitCode(string Code, string Meaning);
 /// Spectre.Console.Cli has no command groups, so only the commands section of the root help is drawn here; every other
 /// section, and the help of every subcommand, is Spectre's own. A visible command no group names is listed under
 /// "Other" rather than left out, so a new command is never missing from help. Hidden commands and aliases stay out.
-/// The root help ends with the environment variables protostar reads, since nothing else on the command line names them,
-/// then the exit codes, so a script's author finds them where they look first (council wave 4).
+/// Each command is one line, its <see cref="HelpEntry.Summary"/>, so the list reads at a glance (council wave 6). The
+/// environment variables protostar reads and the exit codes follow only with <c>--help --all</c> (<see cref="All"/>); the
+/// short help names that in its last line, so a script's author still finds them from <c>--help</c> (council wave 4).
 /// The root help opens with <see cref="Tagline"/> and the command to start with, above the usage.
 /// </remarks>
 internal sealed class GroupedHelp : HelpProvider
@@ -48,15 +53,31 @@ internal sealed class GroupedHelp : HelpProvider
     /// <summary>The command a new user starts with, named under <see cref="Tagline"/> as "Start here"; none when empty.</summary>
     public string StartHere { get; init; } = "";
 
-    /// <summary>A section to end a top-level command's help with, by the command's name.</summary>
+    /// <summary>The sections to end a command's help with, by its path without <c>protostar</c> (<c>setup</c>, <c>skills create</c>).</summary>
     /// <remarks>
-    /// For lines a person copies from help, such as <c>update</c>'s install lines (cli#326): Spectre wraps option
-    /// descriptions at the terminal's width, which breaks a URL in two, and these are drawn whole however wide.
+    /// Where an option's longer explanation goes, since each option's description is one line (council wave 6), and lines a
+    /// person copies from help, such as <c>update</c>'s install lines (cli#326): Spectre wraps option descriptions at the
+    /// terminal's width, which breaks a URL in two, and these are drawn whole however wide.
     /// </remarks>
-    public IReadOnlyDictionary<string, HelpSection> Sections { get; init; } = new Dictionary<string, HelpSection>();
+    public IReadOnlyDictionary<string, IReadOnlyList<HelpSection>> Sections { get; init; } = new Dictionary<string, IReadOnlyList<HelpSection>>();
 
-    /// <summary>The exit codes the root help ends with; none when empty.</summary>
+    /// <summary>The exit codes the root help ends with under <see cref="All"/>; none when empty.</summary>
     public IReadOnlyList<HelpExitCode> ExitCodes { get; init; } = [];
+
+    /// <summary>The option that, after <c>--help</c>, adds the environment variables and exit codes to the root help.</summary>
+    public const string AllOption = "--all";
+
+    /// <summary>Whether the root help ends with the environment variables and exit codes, rather than a line naming how to see them.</summary>
+    public bool All { get; init; }
+
+    /// <summary>
+    /// Whether <paramref name="args"/> asks for the whole root help (<c>--help --all</c>, in either order), and the
+    /// arguments without <see cref="AllOption"/> for Spectre, which has no such option.
+    /// </summary>
+    public static (bool All, string[] Args) TakeAll(string[] args) =>
+        args.Length > 0 && args.All(a => a.StartsWith('-')) && args.Contains(AllOption) && args.Any(a => a is "--help" or "-h" or "-?")
+            ? (true, args.Where(a => a != AllOption).ToArray())
+            : (false, args);
 
     public override IEnumerable<IRenderable> GetHeader(ICommandModel model, ICommandInfo? command)
     {
@@ -79,15 +100,16 @@ internal sealed class GroupedHelp : HelpProvider
         var visible = model.Commands.Where(c => !c.IsHidden).ToList();
         var grouped = _groups
             .Select(g => (g.Heading, Commands: g.Commands
-                .Select(name => visible.Find(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))
-                .OfType<ICommandInfo>()
+                .Select(entry => (Command: visible.Find(c => string.Equals(c.Name, entry.Name, StringComparison.OrdinalIgnoreCase)), entry.Summary))
+                .Where(e => e.Command is not null)
+                .Select(e => (Command: e.Command!, e.Summary))
                 .ToList()))
             .ToList();
-        var other = visible.Where(c => !grouped.Any(g => g.Commands.Contains(c))).ToList();
+        var other = visible.Where(c => !grouped.Any(g => g.Commands.Any(e => e.Command == c))).Select(c => (Command: c, Summary: FirstSentence(c))).ToList();
         if (other.Count > 0)
             grouped.Add(("Other", other));
 
-        // One width for every group's names, so the descriptions line up down the whole list.
+        // One width for every group's names, so the summaries line up down the whole list.
         var width = visible.Count == 0 ? 0 : visible.Max(c => Name(c).Length);
         var result = new List<IRenderable>();
         foreach (var (heading, commands) in grouped.Where(g => g.Commands.Count > 0))
@@ -98,8 +120,8 @@ internal sealed class GroupedHelp : HelpProvider
             var grid = new Grid();
             grid.AddColumn(new GridColumn { Padding = new Padding(4, 0, 4, 0), NoWrap = true, Width = width });
             grid.AddColumn(new GridColumn { Padding = new Padding(0) });
-            foreach (var child in commands)
-                grid.AddRow(NameText(child), new Text(Description(child)));
+            foreach (var (child, summary) in commands)
+                grid.AddRow(NameText(child), new Text(Trimmed(summary)));
             result.Add(grid);
         }
 
@@ -108,13 +130,16 @@ internal sealed class GroupedHelp : HelpProvider
 
     public override IEnumerable<IRenderable> GetFooter(ICommandModel model, ICommandInfo? command)
     {
-        if (command is { Parent: null } && !IsRoot(command) && Sections.TryGetValue(command.Name, out var section))
+        if (command is not null && !IsRoot(command) && Sections.TryGetValue(PathOf(command), out var sections))
         {
             return
             [
-                Text.NewLine, new Text($"{section.Heading.ToUpperInvariant()}:", _style?.Header), Text.NewLine,
-                new Padder(new Text(section.Text), new Padding(4, 0, 0, 0)),
-                .. section.Lines.Select(line => new Whole("    " + line, _style?.ChildCommand)),
+                .. sections.SelectMany(section => (IEnumerable<IRenderable>)
+                [
+                    Text.NewLine, new Text($"{section.Heading.ToUpperInvariant()}:", _style?.Header), Text.NewLine,
+                    .. section.Text.Length > 0 ? [new Padder(new Text(section.Text), new Padding(4, 0, 0, 0))] : Array.Empty<IRenderable>(),
+                    .. section.Lines.Select(line => new Whole("    " + line, _style?.ChildCommand)),
+                ]),
                 .. base.GetFooter(model, command),
             ];
         }
@@ -122,12 +147,41 @@ internal sealed class GroupedHelp : HelpProvider
         if (!IsRoot(command))
             return base.GetFooter(model, command);
 
+        if (!All)
+        {
+            // One line, the last, so it is the line a reader looking for variables or exit codes lands on.
+            return
+            [
+                Text.NewLine,
+                new Paragraph().Append($"protostar --help {AllOption}", _style?.ChildCommand).Append(" adds environment variables and exit codes."),
+                Text.NewLine,
+                .. base.GetFooter(model, command),
+            ];
+        }
+
         return
         [
             .. List("Environment", [.. _environment.Select(v => (v.Name, v.Description))]),
             .. List("Exit codes", [.. ExitCodes.Select(c => (c.Code, c.Meaning))]),
             .. base.GetFooter(model, command),
         ];
+    }
+
+    // A command's path without the application's name, as Sections is keyed: `skills create`.
+    private static string PathOf(ICommandInfo command)
+    {
+        var names = new List<string>();
+        for (var at = command; at is not null; at = at.Parent)
+            names.Insert(0, at.Name);
+        return string.Join(' ', names);
+    }
+
+    // A command no group names is listed by the first sentence of its description.
+    private static string FirstSentence(ICommandInfo command)
+    {
+        var description = command.Description?.Trim() ?? "";
+        var end = description.IndexOf(". ", StringComparison.Ordinal);
+        return end < 0 ? description : description[..(end + 1)];
     }
 
     // A heading, then names and what each is, one per row, the names in the command colour; nothing when there are none.
@@ -170,9 +224,9 @@ internal sealed class GroupedHelp : HelpProvider
     private static IEnumerable<string> RequiredArguments(ICommandInfo command) =>
         command.Parameters.OfType<ICommandArgument>().Where(a => a.IsRequired && !a.IsHidden).OrderBy(a => a.Position).Select(a => a.Value);
 
-    private string Description(ICommandInfo command)
+    private string Trimmed(string summary)
     {
-        var description = command.Description?.TrimEnd() ?? " ";
-        return _trimTrailingPeriod ? description.TrimEnd('.') : description;
+        var text = summary.TrimEnd() is { Length: > 0 } trimmed ? trimmed : " ";
+        return _trimTrailingPeriod ? text.TrimEnd('.') : text;
     }
 }
