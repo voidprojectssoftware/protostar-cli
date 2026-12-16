@@ -80,7 +80,8 @@ public sealed class RegistryWakeUpTests
     {
         // A hook's deadline: the hook skips, and is never kept waiting longer than it chose.
         var inner = new Scripted(Slow(TimeSpan.FromSeconds(30)), Ok());
-        using var http = Client(inner, out var state);
+        // The first wait is far past the deadline, so a loaded runner cannot fire it first.
+        using var http = Client(inner, out var state, firstWait: TimeSpan.FromSeconds(20));
         using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => http.GetAsync(Registry, deadline.Token));
@@ -101,10 +102,10 @@ public sealed class RegistryWakeUpTests
         Assert.Equal(1, inner.Calls);
     }
 
-    private static HttpClient Client(Scripted inner, out WakeUpState state, TimeSpan? timeout = null)
+    private static HttpClient Client(Scripted inner, out WakeUpState state, TimeSpan? timeout = null, TimeSpan? firstWait = null)
     {
         state = new WakeUpState();
-        return new HttpClient(new RegistryWakeUp(inner, state, TimeSpan.FromMilliseconds(200), TimeSpan.Zero)) { Timeout = timeout ?? TimeSpan.FromSeconds(10) };
+        return new HttpClient(new RegistryWakeUp(inner, state, firstWait ?? TimeSpan.FromMilliseconds(200), TimeSpan.Zero)) { Timeout = timeout ?? TimeSpan.FromSeconds(30) };
     }
 
     private static Func<CancellationToken, Task<HttpResponseMessage>> Ok() => Status(HttpStatusCode.OK);
