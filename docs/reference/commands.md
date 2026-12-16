@@ -1557,6 +1557,7 @@ $ protostar configs push
 | Option | |
 |---|---|
 | `--harness-home <DIR>` | Read Claude Code's setup from this folder instead of `~/.claude`. `.claude.json` is then read from inside it. |
+| `--json` | Print the backup as one [JSON object](json-output.md#config-changes). |
 
 ### `protostar configs list`
 
@@ -1599,6 +1600,8 @@ $ cat team.json | protostar configs create team --from=-
   Apply it to a machine with `protostar configs pull team`.
 ```
 
+`--json` prints what was stored as one [JSON object](json-output.md#config-changes).
+
 ### `protostar configs edit <NAME>` {#config-edit}
 
 Download the configuration's current version into a file, open it in your editor (`$VISUAL`, then `$EDITOR`), and
@@ -1617,10 +1620,13 @@ Your edit is kept at /tmp/protostar-edit-…/global.json
 Run `protostar configs edit global` again, and copy your changes across from the kept file.
 ```
 
+`--json` prints what was stored as one [JSON object](json-output.md#config-changes). It needs `--from`: no editor is
+opened, so `--json` without `--from` is refused (`invalid_usage`).
+
 ### `protostar configs rename <OLD> <NEW>`
 
 Rename a named configuration. Its versions stay. The old name is remembered, so a later edit or delete of the old name is
-refused with the new one.
+refused with the new one. `--json` prints `name` and `previousName`.
 
 ### `protostar configs diff <A> [<B>]`
 
@@ -1776,6 +1782,7 @@ conflict is left unwritten or an MCP server, marketplace or plugin could not be 
 | `-y`, `--yes` | Write without asking, the entries tied to the other machine included. Needed without a terminal. |
 | `--force` | In a conflict, write the other machine's side. |
 | `--verbose` | Show each entry by its key with its value in full, instead of in words. |
+| `--json` | Print what was written as one [JSON object](json-output.md#config-changes), with no preview and no question. Needs `--yes`. |
 
 ### `protostar configs secrets` {#config-secrets}
 

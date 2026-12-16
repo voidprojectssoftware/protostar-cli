@@ -148,3 +148,28 @@ Feature: --json on the commands that change something
       | command   |
       | link demo |
       | unlink    |
+
+  # Configurations.
+
+  Scenario Outline: configs <command> --json without what it needs is refused before anything runs
+    When I run protostar with "configs <command> --json"
+    Then the exit code is 2
+    And standard output is the JSON error "invalid_usage"
+    And standard error is empty
+
+    Examples:
+      | command     |
+      | pull global |
+      | edit global |
+
+  Scenario Outline: configs <command> --json when not signed in is the error object
+    When I run protostar with "configs <command> --registry https://unused.invalid --json"
+    Then the exit code is 1
+    And standard output is the JSON error "not_signed_in"
+    And standard error is empty
+
+    Examples:
+      | command                            |
+      | rename global team                 |
+      | create team --from-machine laptop  |
+      | pull global --yes                  |
