@@ -23,13 +23,13 @@ internal sealed record ProjectLookupResult(NameLookupOutcome Outcome, RemoteProj
 
 /// <summary>Whether a command resolves a typed <c>--project</c> with the registry's lookup.</summary>
 /// <remarks>
-/// A registry that lists <c>project-lookup</c> (registry#133) decides what text means (registry ADR 0010): an id exactly, else a whole
-/// short name, else text in a name or origin, refusing text several projects share. One without it keeps the CLI's own copy of the
-/// rule, as before. <c>.</c> is never looked up: it is this machine's folder, which only the CLI can resolve.
+/// The registry decides what text means (<c>project-lookup</c>, registry#133, registry ADR 0010): an id exactly, else a whole short
+/// name, else text in a name or origin, refusing text several projects share. <c>.</c> is never looked up: it is this machine's
+/// folder, which only the CLI can resolve.
 /// </remarks>
 internal static class ProjectLookup
 {
-    /// <summary>Whether <paramref name="project"/> is to be looked up on the registry <paramref name="check"/> describes.</summary>
-    public static bool Applies(RegistryCheck check, string? project) =>
-        !string.IsNullOrWhiteSpace(project) && project.Trim() != "." && check.Supports(RegistryCapability.ProjectLookup) == CapabilitySupport.Listed;
+    /// <summary>Whether <paramref name="project"/> is to be looked up on the registry.</summary>
+    public static bool Applies(string? project) =>
+        !string.IsNullOrWhiteSpace(project) && project.Trim() != ".";
 }

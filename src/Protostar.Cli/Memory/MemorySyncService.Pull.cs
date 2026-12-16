@@ -194,10 +194,7 @@ internal sealed partial class MemorySyncService
         }
 
         // Telling the registry what each checkout took is a write, so a read-only token pulls without it (cli#158).
-        var check = await _capabilities.RequireAsync(registry, cancellationToken);
-        var recordPulls = !session.ReadOnlyToken && check.Supports(RegistryCapability.MemoryPulledCopies) == CapabilitySupport.Listed;
-        // How each copy stands against the registry's version is the registry's to say when it lists memory-base-relations (registry#133).
-        var askRelations = check.Supports(RegistryCapability.MemoryBaseRelations) == CapabilitySupport.Listed;
+        var recordPulls = !session.ReadOnlyToken;
         var folders = new List<MemoryPullFolder>();
         var notHere = new List<MemoryPullAbsent>();
         foreach (var project in remote.OrderBy(p => p.ProjectName, StringComparer.Ordinal))
@@ -224,7 +221,8 @@ internal sealed partial class MemorySyncService
 
                 var movedAway = await LetGoOfMovedAsync(
                     registry, session.AccessToken, project.ProjectId, [.. content.Value!.Files.Select(f => f.Id).OfType<Guid>()], folder, cancellationToken);
-                var relations = askRelations ? await RelationsAsync(registry, session.AccessToken, project.ProjectId, folder, cancellationToken) : null;
+                // How each copy stands against the registry's version is the registry's to say (memory-base-relations, registry#133).
+                var relations = await RelationsAsync(registry, session.AccessToken, project.ProjectId, folder, cancellationToken);
                 var (written, taken) = WriteFolder(registry, session.MachineId, project.ProjectName, target, folder, content.Value!, movedAway, relations);
                 folders.Add(written);
                 if (!recordPulls)

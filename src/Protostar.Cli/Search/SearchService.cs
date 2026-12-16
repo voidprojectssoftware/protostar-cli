@@ -128,7 +128,7 @@ internal sealed class SearchService : ISearchService
             project = id.ToString();
         }
 
-        else if (ProjectLookup.Applies(check, project))
+        else if (ProjectLookup.Applies(project))
         {
             // Resolved by the registry when it lists project-lookup (registry#133) and sent as the id: a whole short name wins,
             // and text several projects share stops with them, where the search itself would search every one.

@@ -162,16 +162,13 @@ public sealed class SessionReaderTests
         Assert.Equal(first, (await Sut().OpenAsync(Registry, null, SessionId, CancellationToken.None)).Session!.Detail.Transcript.Id);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_prefix_shorter_than_the_registrys_advertised_minimum_is_matched_by_paging_and_the_cli_minimum_holds_otherwise(bool listed)
+    [Fact]
+    public async Task A_prefix_shorter_than_the_registrys_advertised_minimum_is_matched_by_paging()
     {
-        string[] capabilities = [RegistryCapability.Sessions, RegistryCapability.RedactedRead, RegistryCapability.TranscriptPrefixLookup];
         _meta.Meta = new RegistryMeta
         {
             ApiMajors = [1],
-            Capabilities = listed ? [.. capabilities, RegistryCapability.MetaLimits] : capabilities,
+            Capabilities = [RegistryCapability.Sessions, RegistryCapability.RedactedRead, RegistryCapability.TranscriptPrefixLookup, RegistryCapability.MetaLimits],
             Limits = new RegistryMetaLimits { TranscriptKeyPrefixMinLength = 6 },
         };
         _api.Add(Session(SessionId), Conversation);
@@ -179,7 +176,7 @@ public sealed class SessionReaderTests
         var opened = await Open(SessionId[..5]);
 
         Assert.Equal(SessionOpenOutcome.Found, opened.Outcome);
-        Assert.Equal(listed ? [] : [SessionId[..5]], _api.Prefixes);
+        Assert.Empty(_api.Prefixes);
     }
 
     [Fact]

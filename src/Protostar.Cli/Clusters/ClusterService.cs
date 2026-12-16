@@ -76,10 +76,7 @@ internal sealed class ClusterService : IClusterService
 
     /// <inheritdoc />
     public Task<ClusterRun<ClusterCoverage>> CoverageAsync(string? registry, string name, CancellationToken cancellationToken) =>
-        RunAsync(registry, name, async (url, token) =>
-            (await _capabilities.RequireAsync(url, cancellationToken)).Supports(RegistryCapability.ClusterCoverage) == CapabilitySupport.Listed
-                ? await _api.GetClusterCoverageAsync(url, token, name, cancellationToken)
-                : new ClusterReply<ClusterCoverage>(null, null, true), cancellationToken);
+        RunAsync(registry, name, (url, token) => _api.GetClusterCoverageAsync(url, token, name, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
     public Task<ClusterRun<RemoteCluster>> CreateAsync(string? registry, string name, CancellationToken cancellationToken) =>

@@ -77,20 +77,10 @@ public sealed class SecretMatcherTests
     }
 
     [Fact]
-    public async Task A_registry_without_the_capability_gets_the_built_in_patterns_and_is_not_asked()
-    {
-        var api = new Api();
-        var source = new RegistrySecretPatterns(new Capabilities(RegistryCapability.ConfigSnapshots), api);
-
-        Assert.Same(SecretMatcher.BuiltIn, await source.ForAsync(Registry, "token", CancellationToken.None));
-        Assert.Equal(0, api.Calls);
-    }
-
-    [Fact]
-    public async Task A_registry_with_the_capability_is_asked_once_per_process()
+    public async Task The_registry_is_asked_once_per_process()
     {
         var api = new Api { Answer = ApiResult<ServedSecretPatterns>.Success(new ServedSecretPatterns { Version = "v7", Patterns = [Pattern("acme-key", "acme_[0-9]{6,}")] }) };
-        var source = new RegistrySecretPatterns(new Capabilities(RegistryCapability.ConfigSnapshots, RegistryCapability.SecretPatterns), api);
+        var source = new RegistrySecretPatterns(api);
 
         var first = await source.ForAsync(Registry, "token", CancellationToken.None);
         var second = await source.ForAsync(Registry, "token", CancellationToken.None);
@@ -104,7 +94,7 @@ public sealed class SecretMatcherTests
     public async Task A_failed_read_falls_back_to_the_built_in_patterns_and_is_asked_again_next_time()
     {
         var api = new Api { Answer = ApiResult<ServedSecretPatterns>.Fail("down") };
-        var source = new RegistrySecretPatterns(new Capabilities(RegistryCapability.SecretPatterns), api);
+        var source = new RegistrySecretPatterns(api);
 
         Assert.Same(SecretMatcher.BuiltIn, await source.ForAsync(Registry, "token", CancellationToken.None));
         Assert.Same(SecretMatcher.BuiltIn, await source.ForAsync(Registry, "token", CancellationToken.None));
@@ -126,15 +116,6 @@ public sealed class SecretMatcherTests
         Assert.DoesNotContain("acme_1234567", document.Json);
         Assert.DoesNotContain(ConfigurationDocumentTests.GitHubToken, document.Json);
         Assert.Equal(["acme-key", "github-token"], document.HeldBack.OrderBy(h => h.Key).Select(h => h.Reason));
-    }
-
-    private sealed class Capabilities(params string[] listed) : IRegistryCapabilities
-    {
-        public Task<RegistryCheck> RequireAsync(Uri registry, CancellationToken cancellationToken, params string[] capabilities) =>
-            Task.FromResult(new RegistryCheck(RegistryCheckFailure.None, null, null, new RegistryMeta { ApiMajors = [1], Capabilities = listed }));
-
-        public Task<RegistryCheck> RequireListedAsync(Uri registry, CancellationToken cancellationToken, params string[] capabilities) =>
-            RequireAsync(registry, cancellationToken, capabilities);
     }
 
     private sealed class Api : ISecretPatternApi

@@ -324,7 +324,7 @@ public sealed class MemoryBrowseTests : IDisposable
     }
 
     [Fact]
-    public async Task List_with_a_whole_short_name_lists_only_that_project_and_text_in_an_origin_finds_others()
+    public async Task List_with_a_whole_short_name_lists_only_that_project_text_in_an_origin_finds_another_and_text_both_share_is_refused()
     {
         _registry.ShortNames = true;
         _registry.File(Alpha, "dns.md", versions: 1);
@@ -332,7 +332,7 @@ public sealed class MemoryBrowseTests : IDisposable
 
         Assert.Equal([Alpha], (await List(project: "Web")).Projects.Select(p => p.ProjectId));
         Assert.Equal([Beta], (await List(project: "example/websi")).Projects.Select(p => p.ProjectId));
-        Assert.Equal(2, (await List(project: "we")).Projects.Count);
+        Assert.Equal(NameLookupOutcome.Ambiguous, (await List(project: "we")).Refused);
     }
 
     [Fact]
@@ -383,19 +383,6 @@ public sealed class MemoryBrowseTests : IDisposable
         Assert.Equal(2, unknown.Candidates.Count);
         Assert.Equal([("WEB", true), ("we", true), ("nothing-like-it", true)], _registry.LookUps);
         Assert.DoesNotContain("GET /v1/memory", _registry.Asked);
-    }
-
-    [Fact]
-    public async Task Show_matches_projects_itself_where_the_registry_does_not_list_project_lookup()
-    {
-        _registry.ShortNames = true;
-        _registry.File(Alpha, "dns.md", versions: 1);
-
-        var result = await Show("dns.md", "WEB");
-
-        Assert.Equal(MemoryReadOutcome.Found, result.Outcome);
-        Assert.Empty(_registry.LookUps);
-        Assert.Contains("GET /v1/memory", _registry.Asked);
     }
 
     [Fact]

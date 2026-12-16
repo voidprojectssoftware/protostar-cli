@@ -924,40 +924,39 @@ public sealed class SessionSyncServiceTests : IDisposable
     public async Task The_project_filter_applies_to_pending_sessions_by_name_or_id()
     {
         await ArrangeHistoryAsync();
+        LooksProjectsUp();
 
         Assert.Equal(5, (await List(project: "PROTOSTAR")).Sessions.Count);
         Assert.Equal(5, (await List(project: _registry.Resolves.ProjectId.ToString())).Sessions.Count);
         Assert.Empty((await List(project: "other")).Sessions);
     }
 
-    private void LooksProjectsUp(bool listed)
+    private void LooksProjectsUp()
     {
-        _registry.Capabilities = listed ? [RegistryCapability.Sessions, RegistryCapability.ProjectLookup] : [RegistryCapability.Sessions];
+        _registry.Capabilities = [RegistryCapability.Sessions, RegistryCapability.ProjectLookup];
         // "protostar" is a whole short name here, and text in the other project's name too.
         _registry.Projects.AddRange([(_registry.Resolves.ProjectId!.Value, "protostar", "github.com/me/protostar"), (Guid.NewGuid(), "protostar-docs", "github.com/me/protostar-docs")]);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_project_filter_is_looked_up_once_and_both_lists_filtered_by_its_id_where_the_registry_lists_project_lookup(bool listed)
+    [Fact]
+    public async Task A_project_filter_is_looked_up_once_and_both_lists_filtered_by_its_id()
     {
         await ArrangeHistoryAsync();
-        LooksProjectsUp(listed);
+        LooksProjectsUp();
         _registry.ListQueries.Clear();
 
         var result = await List(project: "protostar");
 
         Assert.Equal(5, result.Sessions.Count);
-        Assert.Equal(listed ? ["protostar"] : [], _registry.LookedUp);
-        Assert.Equal(listed ? _registry.Resolves.ProjectId.ToString() : "protostar", Assert.Single(_registry.ListQueries).Project);
+        Assert.Equal(["protostar"], _registry.LookedUp);
+        Assert.Equal(_registry.Resolves.ProjectId.ToString(), Assert.Single(_registry.ListQueries).Project);
     }
 
     [Fact]
     public async Task Text_several_projects_share_stops_with_them_where_the_registry_lists_project_lookup()
     {
         await ArrangeHistoryAsync();
-        LooksProjectsUp(listed: true);
+        LooksProjectsUp();
         _registry.ListQueries.Clear();
 
         var result = await List(project: "proto");

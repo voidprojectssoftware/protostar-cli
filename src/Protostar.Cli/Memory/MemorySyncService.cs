@@ -304,13 +304,6 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                     plan = Everything(plan);
             }
 
-            // A registry that cannot take a stand-in would refuse a push without facts: skip it as before, with the reason it had.
-            if (folder.Facts is null && !await TakesStandInsAsync(registry, cancellationToken))
-            {
-                skipped.Add(new SkippedMemoryFolder(folder.Memory.Name, folder.Unplaced!));
-                continue;
-            }
-
             outcomes.Add(await UploadAsync(registry, session, folder, plan, checkout, placing, limits, cancellationToken) with { Conflicts = plan.Conflicts });
         }
 
@@ -589,9 +582,6 @@ internal sealed partial class MemorySyncService : IMemorySyncService
 
     private async Task<bool> TakesWrittenAtAsync(Uri registry, CancellationToken cancellationToken) =>
         (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryWrittenAt) == CapabilitySupport.Listed;
-
-    private async Task<bool> TakesStandInsAsync(Uri registry, CancellationToken cancellationToken) =>
-        (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryStandIn) == CapabilitySupport.Listed;
 
     // ── uploading ─────────────────────────────────────────────────────────────────
 

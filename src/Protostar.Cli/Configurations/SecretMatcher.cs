@@ -108,30 +108,21 @@ internal interface ISecretPatternSource
 /// <summary>Production <see cref="ISecretPatternSource"/>.</summary>
 /// <remarks>
 /// Kept as <c>/v1/meta</c> is (<see cref="RegistryCapabilities"/>): read once per registry per process, and a failed read is not
-/// kept, so the next push asks again. A registry that lists the capability but cannot answer gets <see cref="SecretMatcher.BuiltIn"/>,
+/// kept, so the next push asks again. A registry that cannot answer gets <see cref="SecretMatcher.BuiltIn"/>,
 /// which holds back what the CLI always did; the registry checks again on arrival and refuses what that misses.
 /// </remarks>
 internal sealed class RegistrySecretPatterns : ISecretPatternSource
 {
-    private readonly IRegistryCapabilities _capabilities;
     private readonly ISecretPatternApi _api;
     private readonly ConcurrentDictionary<Uri, SecretMatcher> _served = new();
 
-    public RegistrySecretPatterns(IRegistryCapabilities capabilities, ISecretPatternApi api)
-    {
-        _capabilities = capabilities;
-        _api = api;
-    }
+    public RegistrySecretPatterns(ISecretPatternApi api) => _api = api;
 
     /// <inheritdoc />
     public async Task<SecretMatcher> ForAsync(Uri registry, string accessToken, CancellationToken cancellationToken)
     {
         if (_served.TryGetValue(registry, out var known))
             return known;
-
-        var check = await _capabilities.RequireAsync(registry, cancellationToken);
-        if (check.Supports(RegistryCapability.SecretPatterns) != CapabilitySupport.Listed)
-            return SecretMatcher.BuiltIn;
 
         var served = await _api.GetSecretPatternsAsync(registry, accessToken, cancellationToken);
         if (!served.Ok || served.Value is null)
