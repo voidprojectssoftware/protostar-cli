@@ -11,8 +11,7 @@ internal interface ISessionDeleteService
     /// <param name="id">The session's id, its whole key, or a unique start of its key, as <c>sessions show</c> takes it.</param>
     /// <param name="harnessHome">Override the harness config root where this machine's transcripts are looked for.</param>
     /// <remarks>
-    /// Refuses a subagent (it goes with its session), a read-only access token, and a registry that does not list
-    /// <c>session-delete</c>, before anything is deleted.
+    /// Refuses a subagent (it goes with its session) and a read-only access token before anything is deleted.
     /// </remarks>
     Task<SessionDeleteTarget> FindAsync(string? registry, string? harnessId, string? harnessHome, string id, CancellationToken cancellationToken);
 

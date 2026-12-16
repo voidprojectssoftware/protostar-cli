@@ -367,7 +367,6 @@ internal static class SetupPresenter
         SetupSkip.NotSignedIn => "needs sign-in",
         SetupSkip.RegistryUnreachable => "the registry could not be reached",
         SetupSkip.NoHarness => "no supported harness here",
-        SetupSkip.RegistryTooOld => "the registry is too old for it",
         SetupSkip.Declined => "you chose not to",
         SetupSkip.NoTerminal => Terminal.NoInput is null ? "no terminal to ask on, and no --yes" : $"{Terminal.WhyNotAsked}, and no --yes",
         SetupSkip.NoClaudeCommand => "the `claude` command was not found",
@@ -519,7 +518,7 @@ internal static class SetupPresenter
 
         var push = step.ConfigPush;
         var others = step.OtherSetups;
-        string Problem<T>(ConfigRun<T> run) => $"[{(step.Skip == SetupSkip.RegistryTooOld ? Theme.Warn : Theme.Fail)}]" +
+        string Problem<T>(ConfigRun<T> run) => $"[{Theme.Fail}]" +
             Markup.Escape(run.Refusal?.Title ?? SessionsPresenter.FailureMessage(run.Failure, run.Detail, run.Registry, catalog) ?? "") + "[/]";
         if (push is { Ok: false })
             return [push.Refusal?.Secrets is { Count: > 0 } ? $"[{Theme.Fail}]Not backed up: the registry found values it never stores.[/] `protostar configs push` lists them." : Problem(push)];
@@ -881,7 +880,7 @@ internal static class SetupPresenter
     private static string AgentLine(AgentPullEntry e) =>
         Markup.Escape(e.Project is { } project ? $"{e.Name} ({project})" : e.Name) + ": " + AgentPullPresenter.Describe(e);
 
-    // The agents' copy of Skills. A registry too old for agents is skipped, not failed, so it reads as a warning.
+    // The agents' copy of Skills.
     private static List<string> Agents(SetupStepResult step, IHarnessCatalog catalog, bool summaryFollows)
     {
         if (NotRun(step) is { } reason)
@@ -902,7 +901,7 @@ internal static class SetupPresenter
                 (push?.Entries.Count(PushOnly) ?? 0, "not uploaded from this branch", Theme.Warn),
                 (Pushed(AgentPushStatus.Refused, AgentPushStatus.Conflict, AgentPushStatus.Failed), "not backed up", Theme.Fail));
         var pulled = pullFailure is not null
-            ? $"Pull: [{(step.Skip == SetupSkip.RegistryTooOld ? Theme.Warn : Theme.Fail)}]{Markup.Escape(pullFailure)}[/]"
+            ? $"Pull: [{Theme.Fail}]{Markup.Escape(pullFailure)}[/]"
             : Counts("Pulled",
                 (Pulled(AgentPullStatus.Installed), "installed", null),
                 (Pulled(AgentPullStatus.Updated), "updated", null),

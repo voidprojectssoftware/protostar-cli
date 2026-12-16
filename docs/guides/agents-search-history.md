@@ -9,10 +9,9 @@ Your coding agent can search everything you have backed up, from every project
 and machine, and read how past work was done: "find the session where we added
 the EF Core migration and do it the same way", or "what did we learn about DNS
 records in the homelab repo". `protostar mcp` gives the agent the registry's MCP
-tools, signed in as this machine. Against a current registry those read and
-change everything the registry keeps (skills, agents, memory, sessions, clusters,
-projects and configurations); against an older one they only read your sessions,
-memory and agents.
+tools, signed in as this machine. Those read and change everything the
+registry keeps (skills, agents, memory, sessions, clusters, projects and
+configurations).
 
 ## Before you start
 
@@ -42,10 +41,8 @@ speaks MCP over standard input and output.
 
 ## What it serves
 
-When it starts, `protostar mcp` asks the registry what it can do.
-
-**A registry that lists `mcp-endpoint`** serves MCP itself, at `/mcp`. Then
-`protostar mcp` passes every request through to it, so your agent sees exactly
+The registry serves MCP itself, at `/mcp`. When it starts, `protostar mcp`
+connects to it and passes every request through to it, so your agent sees exactly
 the tools the registry lists (`claude mcp list` shows them once connected), with
 the registry's descriptions, and gets new ones as the registry gains them. Each
 tool says whether it reads, changes or deletes. A delete removes one item, and
@@ -70,8 +67,12 @@ with the registry first if it is not yet. When the machine cannot register,
 writes are filed under the sign-in (**protostar-cli** among the connected apps
 in `protostar machines`).
 
-**A registry that is not answering when the agent starts, or one older than
-0.14.0,** gets the local tools below, which only read.
+**A registry that is not answering when the agent starts** (one whose database
+paused may take 15 to 30 seconds to wake), or that `protostar mcp` cannot connect
+to, gets the local tools below, which only read. Once a waking registry answers,
+the agent is told its tool list changed, and the next list is the registry's.
+Against a registry older than 0.14.0 the local tools run too, but each refuses
+with `registry_outdated`.
 
 ## Without the CLI
 
@@ -93,7 +94,7 @@ Neither resolves `project: "."`: name the project instead.
 
 ## The local tools
 
-These are the tools `protostar mcp` serves against a registry without `mcp-endpoint`.
+These are the tools `protostar mcp` serves when it cannot forward to the registry.
 The registry's own `search`, `list_sessions`, `get_session`, `get_session_skills`,
 `get_session_agents`, `get_memory` and `get_agent` take the same arguments and
 return the same fields.

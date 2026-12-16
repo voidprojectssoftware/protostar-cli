@@ -464,7 +464,7 @@ app.Configure(config =>
         .WithExample("search", "DNS", "--kind", "memory", "--project", ".");
 
     config.AddCommand<McpCommand>(Named("mcp"))
-        .WithDescription("Give coding agents the registry's MCP tools on stdio, signed in as this machine: reads, writes and deletes, with project \".\" meaning this folder's project. Against a registry too old for MCP, your backed-up sessions and memory as read-only tools. `protostar setup` registers it with Claude Code; by hand: `claude mcp add --scope user protostar -- protostar mcp`.");
+        .WithDescription("Give coding agents the registry's MCP tools on stdio, signed in as this machine: reads, writes and deletes, with project \".\" meaning this folder's project. While the registry is waking up or cannot be reached, or when this machine's sign-in cannot open its MCP endpoint, your backed-up sessions and memory as read-only tools instead. `protostar setup` registers it with Claude Code; by hand: `claude mcp add --scope user protostar -- protostar mcp`.");
 
     config.AddBranch(Named("memories"), memory =>
     {

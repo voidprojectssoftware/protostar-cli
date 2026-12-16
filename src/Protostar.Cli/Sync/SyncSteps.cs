@@ -186,8 +186,7 @@ internal sealed class SyncSteps : ISyncSteps
     }
 
     // The agents' copy of SkillsAsync: personal agents, and the agents of the project the folder is in, by the same rules
-    // (ADR 0003; cli#143). A registry without agents or agent downloads is skipped, not failed: running again would not
-    // change it, only updating the registry would.
+    // (ADR 0003; cli#143).
     /// <inheritdoc />
     public async Task<SetupStepResult> AgentsAsync(SyncScope scope, CancellationToken cancellationToken)
     {
@@ -297,7 +296,7 @@ internal sealed class SyncSteps : ISyncSteps
             : BackupStep(await _configurations.BackUpAsync(scope.Registry, scope.HarnessHome, cancellationToken));
 
     /// <summary>The Configuration step for a backup of this machine's setup, for <c>sync</c> and <c>setup</c> alike.</summary>
-    /// <remarks>A registry too old for snapshots, or no Claude Code here, is a skip: running again would not change it.</remarks>
+    /// <remarks>No Claude Code here is a skip: running again would not change it.</remarks>
     internal static SetupStepResult BackupStep(ConfigRun<ConfigPush> push)
     {
         var (outcome, skip) = push switch
@@ -305,7 +304,6 @@ internal sealed class SyncSteps : ISyncSteps
             { Value: { Created: true } } => (SetupOutcome.Done, SetupSkip.None),
             { Ok: true } => (SetupOutcome.AlreadyDone, SetupSkip.None),
             { Refusal.Type: ConfigurationService.NoHarness } => (SetupOutcome.Skipped, SetupSkip.NoHarness),
-            { Failure: SessionSyncFailure.Incompatible } => (SetupOutcome.Skipped, SetupSkip.RegistryTooOld),
             _ => (SetupOutcome.Failed, SetupSkip.None),
         };
         return new SetupStepResult(SetupStep.Configuration, outcome, skip) { ConfigPush = push };

@@ -209,10 +209,6 @@ internal enum SetupSkip
     /// <summary>No supported harness was found on this machine.</summary>
     NoHarness,
 
-
-    /// <summary>The registry lacks the feature the step needs; updating the registry, not this machine, settles it.</summary>
-    RegistryTooOld,
-
     /// <summary>The user answered no to backing up sessions now.</summary>
     Declined,
 

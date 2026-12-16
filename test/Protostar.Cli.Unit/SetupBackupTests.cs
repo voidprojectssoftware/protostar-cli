@@ -107,11 +107,12 @@ public sealed class SetupBackupTests : IDisposable
     }
 
     [Fact]
-    public void A_registry_too_old_for_snapshots_or_no_Claude_Code_is_a_skip_and_a_refusal_fails()
+    public void No_Claude_Code_is_a_skip_and_a_refusal_or_an_incompatible_registry_fails()
     {
         var url = new Uri(Registry);
 
-        Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryTooOld), Classify(new(null, false, SessionSyncFailure.Incompatible, null, url, null)));
+        // Every supported registry has snapshots (cli#372): a registry on another API major is a failure, as in the other steps.
+        Assert.Equal((SetupOutcome.Failed, SetupSkip.None), Classify(new(null, false, SessionSyncFailure.Incompatible, null, url, null)));
         Assert.Equal((SetupOutcome.Skipped, SetupSkip.NoHarness), Classify(new(null, false, SessionSyncFailure.None, null, null, new ConfigRefusal(ConfigurationService.NoHarness, "no"))));
         Assert.Equal((SetupOutcome.Failed, SetupSkip.None), Classify(new(null, false, SessionSyncFailure.None, null, url, new ConfigRefusal("secret-found", "no"))));
         Assert.Equal((SetupOutcome.Done, SetupSkip.None), Classify(new(Push(created: true), true, SessionSyncFailure.None, null, url, null)));
@@ -146,12 +147,13 @@ public sealed class SetupBackupTests : IDisposable
     }
 
     [Fact]
-    public void A_registry_too_old_for_snapshots_is_left_out_by_name_and_the_sync_still_succeeds()
+    public void A_registry_on_another_API_major_fails_the_backup_and_says_why()
     {
-        var result = Backup(new(null, false, SessionSyncFailure.Incompatible, null, new Uri(Registry), null));
+        const string why = "This protostar speaks registry API v1, but the registry supports v2. Run `protostar update` to get a newer protostar.";
+        var result = Backup(new(null, false, SessionSyncFailure.Incompatible, why, new Uri(Registry), null));
 
-        Assert.True(result.Succeeded);
-        Assert.Contains("Setup backup: the registry is too old to back up this machine's setup. Update the registry to back it up.", Summary(result));
+        Assert.False(result.Succeeded);
+        Assert.DoesNotContain("too old", Summary(result));
     }
 
     [Fact]

@@ -11,9 +11,10 @@ namespace Protostar.Cli.Commands;
 /// <summary><c>protostar mcp</c>: an MCP server on stdio that gives coding agents the registry's tools, signed in as this machine.</summary>
 /// <remarks>
 /// <para>
-/// Registry ADR 0007: against a registry that lists <c>mcp-endpoint</c> it forwards to <c>/mcp</c> (<see cref="RegistryProxy"/>), with
-/// <c>project: "."</c> resolved to this folder's project. Against an older registry, or when it cannot connect, it runs the local
-/// read-only server (<see cref="HistoryServer"/>) as before, and says why on standard error.
+/// Registry ADR 0007: it forwards to the registry's <c>/mcp</c> (<see cref="RegistryProxy"/>), with <c>project: "."</c> resolved to
+/// this folder's project. When it cannot connect (the registry is not answering, this machine has no MCP sign-in, or the registry
+/// is older than this CLI uses), it runs the local read-only server (<see cref="HistoryServer"/>) and says why on standard error;
+/// while the registry is still waking up, <see cref="WakingBridge"/> serves the local tools until it answers.
 /// </para>
 /// <para>
 /// Either way it uses the registry the CLI resolves (<c>--registry</c>, then <c>$PROTOSTAR_REGISTRY_URL</c>, then the saved registry)

@@ -824,16 +824,15 @@ such a never-synced copy, which they were about to upload anyway:
 ```
 
 A copy with other content that only reuses the name is a new skill and is backed up
-as usual. Against a registry without `skill-tombstone-hashes` such a copy is pushed
-as a new skill, as before.
+as usual.
 
 Each push tells the registry which version this copy was last pushed or pulled as.
 When that is no longer the registry's latest version, the registry refuses the push
 instead of stacking it on top, and the skill shows as **changed here and in the
 registry**. A copy protostar has no record of is pushed as "based on no version", so
-it can create a skill but never silently replace one. A registry from before this
-check ignores it, and a CLI from before it sends nothing to check, so both keep the
-old behaviour (the later push wins) until upgraded.
+it can create a skill but never silently replace one. A CLI from before this check
+sends nothing to check, so it keeps the old behaviour (the later push wins) until
+upgraded.
 
 #### Changed here and in the registry
 
@@ -1603,7 +1602,7 @@ registry behind AWS Lambda) is refused before it is sent, with its size and the 
 Bare `protostar configs` runs this, with any options given, and exits like it.
 
 List every machine's snapshot: the machine, its operating system, the version and how many entries it has. This machine
-is marked. Then the named configurations, with their version and entries; a registry without them lists snapshots only.
+is marked. Then the named configurations, with their version and entries.
 `--json` prints [one record per snapshot and per configuration](json-output.md#config-list-and-config-show), each
 snapshot with its own `id` (registry ADR 0009), which `configs show`, `pull` and `delete` take with `--id` instead of
 `--machine`.
@@ -2874,9 +2873,10 @@ When it starts, it connects to the registry:
   Meanwhile `tools/list` answers with the local read-only tools, and a tool call waits for the registry. Once it
   answers, calls are forwarded, and the server tells the agent its tool list changed, so the next `tools/list` is the
   registry's. A registry that refuses the connection is not waited for.
-- **A registry it cannot reach or connect to, or one older than 0.14.0:** it serves its own read-only tools, `search`,
-  `list_sessions`, `get_session`, `get_session_skills`, `get_session_agents`, `get_memory` and `get_agent`. Everything
-  they return is redacted by the registry, and one result is at most 80,000 characters, with long sessions paged.
+- **A registry it cannot reach or connect to:** it serves its own read-only tools, `search`, `list_sessions`,
+  `get_session`, `get_session_skills`, `get_session_agents`, `get_memory` and `get_agent`. Everything they return is
+  redacted by the registry, and one result is at most 80,000 characters, with long sessions paged. Against a registry
+  older than 0.14.0 these tools run too, but each refuses with `registry_outdated`.
 
 Either way it keeps standard output for the protocol alone, and a running agent keeps the tools it started with until
 it restarts. See [Let your agents search your history](../guides/agents-search-history.md).

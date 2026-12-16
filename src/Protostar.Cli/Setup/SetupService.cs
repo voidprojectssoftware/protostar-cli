@@ -317,7 +317,6 @@ internal sealed class SetupService : ISetupService
         {
             { Ok: true } => null,
             { Refusal.Type: ConfigurationService.NoHarness } => new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, SetupSkip.NoHarness),
-            { Failure: SessionSyncFailure.Incompatible } => new SetupStepResult(SetupStep.Configuration, SetupOutcome.Skipped, SetupSkip.RegistryTooOld),
             _ => new SetupStepResult(SetupStep.Configuration, SetupOutcome.Failed),
         };
 

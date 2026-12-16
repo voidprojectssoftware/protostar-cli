@@ -181,15 +181,12 @@ internal static class SyncPresenter
         {
             if (step.Step == SetupStep.Configuration)
             {
-                lines.Add(step.Skip == SetupSkip.RegistryTooOld
-                    ? "Setup backup: the registry is too old to back up this machine's setup. Update the registry to back it up."
-                    : "Setup backup: Claude Code was not found on this machine, so there is no setup to back up.");
+                lines.Add("Setup backup: Claude Code was not found on this machine, so there is no setup to back up.");
                 continue;
             }
 
             lines.Add($"{(step.Step == SetupStep.ClusterConfiguration ? "Configuration" : step.Step)}: " + step.Skip switch
             {
-                SetupSkip.RegistryTooOld => "the registry does not support them yet.",
                 SetupSkip.Declined => $"you chose not to apply {Markup.Escape(step.ClusterConfiguration?.Configuration ?? "the configuration")}, so it was not written.",
                 SetupSkip.NoClaudeCommand when SetupPresenter.WaitingForClaude(step) is var (count, of) =>
                     $"{(count == 1 ? "1 entry" : $"{count} entries")} of {of} {(count == 1 ? "needs" : "need")} Claude Code's `claude` command. Install Claude Code, then run [{Theme.Accent}]`protostar sync`[/] again.",
