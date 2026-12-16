@@ -35,6 +35,9 @@ internal sealed record SearchResult(
 
     /// <summary>For <see cref="Refused"/>, the projects the registry offered.</summary>
     public IReadOnlyList<ProjectCandidate> Candidates { get; init; } = [];
+
+    /// <summary>Whether a memory hit's date is when it was written on the machine that sent it (<c>memory-written-at</c>, registry#227).</summary>
+    public bool MemoryWrittenAt { get; init; }
 }
 
 /// <summary>Production <see cref="ISearchService"/>.</summary>
@@ -139,7 +142,10 @@ internal sealed class SearchService : ISearchService
 
         var hits = await _api.SearchAsync(registry, stored.AccessToken, new SearchQuery(request.Text, request.Kind, project, request.Limit), cancellationToken);
         if (hits.Ok)
-            return new SearchResult(SessionSyncFailure.None, null, registry, hits.Value!, folderProject);
+            return new SearchResult(SessionSyncFailure.None, null, registry, hits.Value!, folderProject)
+            {
+                MemoryWrittenAt = check.Supports(RegistryCapability.MemoryWrittenAt) == CapabilitySupport.Listed,
+            };
         return hits.Error == ISearchApi.RegistryTooOldForSearch
             ? new SearchResult(SessionSyncFailure.Incompatible, hits.Error, registry, [])
             : new SearchResult(SessionSyncFailure.RegistryUnreachable, hits.Error, registry, []);

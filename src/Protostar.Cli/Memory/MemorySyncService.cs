@@ -587,6 +587,9 @@ internal sealed partial class MemorySyncService : IMemorySyncService
     private async Task<RegistryLimits> LimitsAsync(Uri registry, CancellationToken cancellationToken) =>
         RegistryLimits.Of((await _capabilities.RequireAsync(registry, cancellationToken)).Meta);
 
+    private async Task<bool> TakesWrittenAtAsync(Uri registry, CancellationToken cancellationToken) =>
+        (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryWrittenAt) == CapabilitySupport.Listed;
+
     private async Task<bool> TakesStandInsAsync(Uri registry, CancellationToken cancellationToken) =>
         (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryStandIn) == CapabilitySupport.Listed;
 
@@ -611,6 +614,9 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         var upToDate = plan.UpToDate.Count;
         var erased = new List<string>();
         string? projectName = null;
+        // When each file was written here, its modification time (registry#227); a registry without the capability gets the
+        // request it always did.
+        var sendWrittenAt = await TakesWrittenAtAsync(registry, cancellationToken);
 
         foreach (var batch in Batches(plan, limits))
         {
@@ -639,9 +645,10 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                     continue;
                 // The size is the file's, for the next plan's stat; the hash is of what was sent.
                 stats[pending.Path] = (read.Length, modified, Convert.ToHexStringLower(SHA256.HashData(content)));
+                var writtenAt = sendWrittenAt && modified != DateTimeOffset.MinValue ? modified : (DateTimeOffset?)null;
                 files.Add(!placing && entries.TryGetValue(pending.Path, out var synced)
-                    ? new MemoryUpload(pending.Path, content, synced.Version, synced.Id)
-                    : new MemoryUpload(pending.Path, content));
+                    ? new MemoryUpload(pending.Path, content, synced.Version, synced.Id, writtenAt)
+                    : new MemoryUpload(pending.Path, content, WrittenAt: writtenAt));
             }
 
             ApiResult<MemoryPushResponse> result;
