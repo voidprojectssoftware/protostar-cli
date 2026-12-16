@@ -61,11 +61,16 @@ internal sealed class MachinesRenameCommand : AsyncCommand<MachinesRenameCommand
         [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
 
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
+
         public override ValidationResult Validate() => MachineName.Check(Name, "NEW") is { } problem ? ValidationResult.Error(problem) : ValidationResult.Success();
     }
 
-    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        MachinesPresenter.RenderRename(
-            await Waiting.ForAsync($"Renaming on {Waiting.Registry(settings.Registry)}", () => _machines.RenameAsync(settings.Registry, settings.Name.Trim(), settings.Machine, cancellation)),
-            _catalog);
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        var renamed = await Waiting.ForAsync($"Renaming on {Waiting.Registry(settings.Registry)}", () => _machines.RenameAsync(settings.Registry, settings.Name.Trim(), settings.Machine, cancellation));
+        return settings.Json ? MachinesPresenter.RenderRenameJson(renamed, _catalog) : MachinesPresenter.RenderRename(renamed, _catalog);
+    }
 }

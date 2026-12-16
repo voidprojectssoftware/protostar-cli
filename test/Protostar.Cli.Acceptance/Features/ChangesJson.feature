@@ -90,3 +90,61 @@ Feature: --json on the commands that change something
       | command          |
       | create --name ci |
       | revoke ci        |
+
+  # Projects, machines and clusters.
+
+  Scenario: machines rename --json renames another machine and names what it was
+    Given I am signed in to a registry whose capabilities are "sessions"
+    And the registry answers "GET /v1/machines " with:
+      """
+      [{"id":"6f1c2a8e-0000-4000-8000-000000000003","name":"old-laptop","operatingSystem":"linux","registeredAt":"2026-10-01T10:00:00Z","lastSeenAt":"2026-10-28T10:00:00Z"}]
+      """
+    And the registry answers "PUT /v1/machines/" with "{}"
+    When I run protostar with "machines rename spare-laptop --machine old-laptop --registry {registry} --json"
+    Then the exit code is 0
+    And standard output is the JSON object {"outcome":"renamed","id":"6f1c2a8e-0000-4000-8000-000000000003","name":"spare-laptop","previousName":"old-laptop","thisMachine":false}
+    And standard error is empty
+
+  Scenario: machines rename --json with a machine no one has is not_found, with every machine as a candidate
+    Given I am signed in to a registry whose capabilities are "sessions"
+    And the registry answers "GET /v1/machines " with:
+      """
+      [{"id":"6f1c2a8e-0000-4000-8000-000000000003","name":"old-laptop","operatingSystem":"linux","registeredAt":"2026-10-01T10:00:00Z","lastSeenAt":"2026-10-28T10:00:00Z"}]
+      """
+    When I run protostar with "machines rename spare-laptop --machine nope --registry {registry} --json"
+    Then the exit code is 1
+    And standard output is the JSON error "not_found"
+    And standard output is a JSON object whose "error.candidates.0.name" is "old-laptop"
+    And standard error is empty
+    And the registry was not asked for "PUT /v1/machines/"
+
+  Scenario: clusters create --json prints the cluster
+    Given I am signed in to a registry whose capabilities are "clusters"
+    And the registry answers "POST /v1/clusters " with:
+      """
+      {"id":"06870cfb-71aa-4bd4-84d5-490313f5b198","name":"team","createdAt":"2026-12-14T19:21:59+00:00","skills":[],"agents":[],"projects":[],"configurations":[]}
+      """
+    When I run protostar with "clusters create team --registry {registry} --json"
+    Then the exit code is 0
+    And standard output is a JSON object whose "name" is "team"
+    And standard output is a JSON object whose "id" is "06870cfb-71aa-4bd4-84d5-490313f5b198"
+    And standard error is empty
+
+  Scenario: clusters rename --json of a cluster you do not have is not_found
+    Given I am signed in to a registry whose capabilities are "clusters"
+    And the registry answers "POST /v1/clusters/old/rename" with status 404 and '{"type":"https://protostar.dev/problems/unknown-cluster","title":"You have no cluster named old."}'
+    When I run protostar with "clusters rename old new --registry {registry} --json"
+    Then the exit code is 1
+    And standard output is the JSON error "not_found"
+    And standard error is empty
+
+  Scenario Outline: projects <command> --json when not signed in is the error object
+    When I run protostar with "projects <command> --registry https://unused.invalid --json"
+    Then the exit code is 1
+    And standard output is the JSON error "not_signed_in"
+    And standard error is empty
+
+    Examples:
+      | command   |
+      | link demo |
+      | unlink    |

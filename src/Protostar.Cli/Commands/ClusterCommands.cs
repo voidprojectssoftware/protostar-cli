@@ -74,10 +74,14 @@ internal sealed class ClusterCreateCommand : AsyncCommand<ClusterCreateCommand.S
         [CommandArgument(0, "<NAME>")]
         [Description("Its name: letters, digits, '.', '_' and '-'.")]
         public string Name { get; init; } = "";
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        ClusterPresenter.RenderCreated(await Waiting.ForAsync($"Creating the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.CreateAsync(settings.Registry, settings.Name, cancellation)), _catalog);
+        ClusterPresenter.RenderCreated(await Waiting.ForAsync($"Creating the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.CreateAsync(settings.Registry, settings.Name, cancellation)), _catalog, settings.Json);
 }
 
 /// <summary><c>protostar clusters rename OLD NEW</c>: the members stay.</summary>
@@ -97,10 +101,14 @@ internal sealed class ClusterRenameCommand : AsyncCommand<ClusterRenameCommand.S
         [CommandArgument(1, "<NEW>")]
         [Description("The name it takes.")]
         public string NewName { get; init; } = "";
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        ClusterPresenter.RenderRenamed(settings.OldName, await Waiting.ForAsync($"Renaming the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.RenameAsync(settings.Registry, settings.OldName, settings.NewName, cancellation)), _catalog);
+        ClusterPresenter.RenderRenamed(settings.OldName, await Waiting.ForAsync($"Renaming the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.RenameAsync(settings.Registry, settings.OldName, settings.NewName, cancellation)), _catalog, settings.Json);
 }
 
 /// <summary><c>protostar clusters delete NAME</c>: deletes the group, never what is in it.</summary>
@@ -141,6 +149,10 @@ internal sealed class ClusterMembersSettings : NamedClusterSettings
     [Description("Skills, agents or projects, by name or kind:NAME.")]
     public string[] Items { get; init; } = [];
 
+    [CommandOption("--json")]
+    [Description("Print one JSON object instead of text.")]
+    public bool Json { get; init; }
+
     public override ValidationResult Validate() =>
         Items.Any(i => string.IsNullOrWhiteSpace(ClusterItemSyntax.Parse(i).Name)) ? ValidationResult.Error("An item needs a name, as in skill:NAME.") : ValidationResult.Success();
 
@@ -157,7 +169,7 @@ internal sealed class ClusterAddCommand : AsyncCommand<ClusterMembersSettings>
 
     protected override async Task<int> ExecuteAsync(CommandContext context, ClusterMembersSettings settings, CancellationToken cancellation) =>
         ClusterPresenter.RenderAdded(
-            await Waiting.ForAsync($"Adding to the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.AddAsync(settings.Registry, settings.Name, settings.Items, Directory.GetCurrentDirectory(), cancellation)), settings.Typed("add"), _catalog);
+            await Waiting.ForAsync($"Adding to the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.AddAsync(settings.Registry, settings.Name, settings.Items, Directory.GetCurrentDirectory(), cancellation)), settings.Typed("add"), _catalog, settings.Json);
 }
 
 /// <summary><c>protostar clusters remove NAME ITEM...</c>: takes items out of the cluster and deletes none of them.</summary>
@@ -170,5 +182,5 @@ internal sealed class ClusterRemoveCommand : AsyncCommand<ClusterMembersSettings
 
     protected override async Task<int> ExecuteAsync(CommandContext context, ClusterMembersSettings settings, CancellationToken cancellation) =>
         ClusterPresenter.RenderRemoved(
-            await Waiting.ForAsync($"Removing from the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.RemoveAsync(settings.Registry, settings.Name, settings.Items, Directory.GetCurrentDirectory(), cancellation)), settings.Typed("remove"), _catalog);
+            await Waiting.ForAsync($"Removing from the cluster on {Waiting.Registry(settings.Registry)}", () => _clusters.RemoveAsync(settings.Registry, settings.Name, settings.Items, Directory.GetCurrentDirectory(), cancellation)), settings.Typed("remove"), _catalog, settings.Json);
 }
