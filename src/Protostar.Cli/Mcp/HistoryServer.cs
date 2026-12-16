@@ -14,7 +14,8 @@ namespace Protostar.Cli.Mcp;
 /// </remarks>
 internal static class HistoryServer
 {
-    private const string Instructions =
+    /// <summary>The local server's instructions.</summary>
+    internal const string Instructions =
         "Read-only access to the developer's backed-up coding sessions and agent memory, from every project and machine. " +
         "Use search to find a past session or memory by what it says, get_session to read how the work was done, get_session_skills to see " +
         "the skills it used, get_session_agents to see the custom agents it delegated to and get_agent to read one (by its currentName), " +
@@ -34,7 +35,10 @@ internal static class HistoryServer
 
     /// <summary>Serves <paramref name="options"/> on standard input and output, with standard output kept for the protocol.</summary>
     /// <remarks>Shared with <see cref="RegistryProxy"/>, so both servers keep standard output the same way.</remarks>
-    internal static async Task<int> ServeAsync(McpServerOptions options, CancellationToken cancellationToken)
+    /// <param name="options">The server's options.</param>
+    /// <param name="cancellationToken">Stops the server.</param>
+    /// <param name="alongside">Runs beside the server once it is made, with it, for notifications; its failure never stops the server.</param>
+    internal static async Task<int> ServeAsync(McpServerOptions options, CancellationToken cancellationToken, Func<McpServer, Task>? alongside = null)
     {
         var protocol = Console.OpenStandardOutput();
         Console.SetOut(Console.Error);
@@ -45,7 +49,20 @@ internal static class HistoryServer
 
         await using var transport = new StreamServerTransport(Console.OpenStandardInput(), protocol, "protostar");
         await using var server = McpServer.Create(transport, options);
-        await server.RunAsync(cancellationToken);
+        var running = server.RunAsync(cancellationToken);
+        if (alongside is not null)
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await alongside(server);
+                }
+                catch (Exception)
+                {
+                    // A notification that could not go is not worth ending the agent's server for.
+                }
+            }, CancellationToken.None);
+        await running;
         return 0;
     }
 

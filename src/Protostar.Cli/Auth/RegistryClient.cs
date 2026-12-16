@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Auth;
 
@@ -14,7 +15,8 @@ namespace Protostar.Cli.Auth;
 internal sealed class RegistryClient(Uri registry) : IDisposable
 {
     // Part of sign-in, which, like the OIDC calls around it, is not traced: only RegistryApi's client propagates (ADR 0006).
-    private readonly HttpClient _http = new(UntracedHttp.Handler()) { BaseAddress = registry, Timeout = TimeSpan.FromSeconds(30) };
+    // A registry waking up (registry ADR 0015) is asked again once, so the timeout leaves room for both.
+    private readonly HttpClient _http = new(new RegistryWakeUp(UntracedHttp.Handler())) { BaseAddress = registry, Timeout = TimeSpan.FromSeconds(60) };
 
     public Uri Registry { get; } = registry;
 
@@ -76,4 +78,13 @@ internal sealed record RegistryMetaLimits
     [JsonPropertyName("memoryRequestBytes")] public long? MemoryRequestBytes { get; init; }
     [JsonPropertyName("memoryPathLength")] public int? MemoryPathLength { get; init; }
     [JsonPropertyName("transcriptKeyPrefixMinLength")] public int? TranscriptKeyPrefixMinLength { get; init; }
+
+    /// <summary>The largest transcript chunk the registry takes, as sent (compressed), since registry#254.</summary>
+    [JsonPropertyName("transcriptChunkBytes")] public long? TranscriptChunkBytes { get; init; }
+
+    /// <summary>The largest skill push body (multipart) the registry takes, since registry#254.</summary>
+    [JsonPropertyName("skillRequestBytes")] public long? SkillRequestBytes { get; init; }
+
+    /// <summary>The largest configuration, snapshot or diff request body the registry takes, since registry#254.</summary>
+    [JsonPropertyName("configurationRequestBytes")] public long? ConfigurationRequestBytes { get; init; }
 }

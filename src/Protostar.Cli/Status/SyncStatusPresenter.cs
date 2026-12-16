@@ -159,7 +159,7 @@ internal static class SyncStatusPresenter
                 SignInState.SignedIn => $"[{Theme.Ok}]using the {Markup.Escape(AccessTokenPresenter.Describe(status.Token!))}[/]{who}",
                 SignInState.NotChecked => $"using the access token in {AuthConstants.TokenEnvVar} [{Theme.Muted}](not checked with the registry: --offline)[/]",
                 SignInState.Rejected => $"[{Theme.Fail}]the access token in {AuthConstants.TokenEnvVar} does not work[/]",
-                _ => $"[{Theme.Warn}]using the access token in {AuthConstants.TokenEnvVar}, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
+                _ => $"[{Theme.Warn}]using the access token in {AuthConstants.TokenEnvVar}, but the registry did not answer within {SyncStatusService.GaveUpAfter.TotalSeconds:0} s[/]",
             };
         }
 
@@ -170,7 +170,7 @@ internal static class SyncStatusPresenter
                 SignInState.SignedIn => $"[{Theme.Ok}]signed in[/]{who} with the {Markup.Escape(AccessTokenPresenter.Describe(status.Token!))}",
                 SignInState.NotChecked => $"signed in{who} with an access token [{Theme.Muted}](not checked with the registry: --offline)[/]",
                 SignInState.Rejected => $"[{Theme.Fail}]the access token this machine signed in with does not work[/]",
-                _ => $"[{Theme.Warn}]signed in{who} with an access token, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
+                _ => $"[{Theme.Warn}]signed in{who} with an access token, but the registry did not answer within {SyncStatusService.GaveUpAfter.TotalSeconds:0} s[/]",
             };
         }
 
@@ -179,7 +179,7 @@ internal static class SyncStatusPresenter
             SignInState.SignedIn => $"[{Theme.Ok}]signed in[/]{who}",
             SignInState.NotChecked => $"signed in{who} [{Theme.Muted}](not checked with the registry: --offline)[/]",
             SignInState.Rejected => $"[{Theme.Fail}]the registry refused the stored sign-in[/]{who} [{Theme.Muted}](expired or revoked)[/]",
-            SignInState.Unreachable => $"[{Theme.Warn}]signed in{who}, but the registry did not answer within {SyncStatusService.ProbeTimeout.TotalSeconds:0} s[/]",
+            SignInState.Unreachable => $"[{Theme.Warn}]signed in{who}, but the registry did not answer within {SyncStatusService.GaveUpAfter.TotalSeconds:0} s[/]",
             _ => $"[{Theme.Fail}]not signed in[/]",
         };
     }

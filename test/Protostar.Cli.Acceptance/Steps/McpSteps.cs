@@ -23,6 +23,9 @@ public sealed class McpSteps : IDisposable
     private JsonNode? _reply;
     private JsonNode? _initialized;
 
+    // How long the server took to answer initialize, from the moment it was started.
+    private TimeSpan _initializedAfter;
+
     // What the stub registry's /mcp and project resolution answer, and the folder's project id it gives.
     private static readonly Guid FolderProjectId = Guid.Parse("05839cde-47ab-4dc6-b7a4-8f1060c9d1a0");
 
@@ -55,6 +58,7 @@ public sealed class McpSteps : IDisposable
             else
                 start.Environment[name] = value;
         }
+        var started = Stopwatch.StartNew();
         _server = Process.Start(start)!;
         _server.ErrorDataReceived += (_, e) =>
         {
@@ -70,6 +74,7 @@ public sealed class McpSteps : IDisposable
             ["capabilities"] = new JsonObject(),
             ["clientInfo"] = new JsonObject { ["name"] = "acceptance", ["version"] = "0" },
         });
+        _initializedAfter = started.Elapsed;
         await SendAsync(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" });
         _tools = (await RequestAsync("tools/list", new JsonObject()))["result"]!["tools"];
     }
@@ -182,6 +187,23 @@ public sealed class McpSteps : IDisposable
         else
             reply["result"] = result;
         return new StubAnswer(200, "application/json", reply.ToJsonString());
+    }
+
+    // cli#385: a harness gives a server a bounded time to start (Claude Code: 30 s, MCP_TIMEOUT), however long the registry sleeps.
+    [Then("the server answered initialize within {int} seconds")]
+    public void ThenTheServerAnsweredInitializeWithin(int seconds) =>
+        Assert.True(_initializedAfter < TimeSpan.FromSeconds(seconds), $"initialize was answered after {_initializedAfter.TotalSeconds:0.0} s.");
+
+    [Then("the server offers exactly the tools {string} for now")]
+    public void ThenTheServerOffersForNow(string names) =>
+        Assert.Equal(names.Split(','), _tools!.AsArray().Select(t => t!["name"]!.GetValue<string>()));
+
+    [Then("the server said its tool list changed, and lists the registry's tools {string}")]
+    public async Task ThenTheToolListChanged(string names)
+    {
+        Assert.Contains(_stdout, line => line.Contains("notifications/tools/list_changed", StringComparison.Ordinal));
+        var tools = (await RequestAsync("tools/list", new JsonObject()))["result"]!["tools"]!;
+        Assert.Equal(names.Split(','), tools.AsArray().Select(t => t!["name"]!.GetValue<string>()));
     }
 
     [Then("the server offers exactly the registry's tools {string}")]

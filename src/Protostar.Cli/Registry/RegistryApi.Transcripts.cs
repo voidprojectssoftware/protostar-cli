@@ -370,7 +370,7 @@ internal sealed partial class RegistryApi : ITranscriptApi
     internal const int ZstdWindowLog = 24;
 
     // Compressed as the registry stores it, so it keeps the bytes as sent rather than compressing them again.
-    private static byte[] Zstd(ReadOnlySpan<byte> raw)
+    internal static byte[] Zstd(ReadOnlySpan<byte> raw)
     {
         using var compressor = new ZstdSharp.Compressor(ZstdLevel);
         compressor.SetParameter(ZstdSharp.Unsafe.ZSTD_cParameter.ZSTD_c_windowLog, ZstdWindowLog);

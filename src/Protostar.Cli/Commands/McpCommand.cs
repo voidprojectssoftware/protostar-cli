@@ -50,13 +50,20 @@ internal sealed class McpCommand : AsyncCommand<McpCommand.Settings>
         // The server runs as long as the agent's session, so an update may replace the binary under it.
         LoadedProgram.LoadAll();
 
-        var plan = await _forwarding.ConnectAsync(settings.Registry, cancellation);
+        // A registry waking up can take longer than a harness waits for a server to start (Claude Code: 30 s), so the server
+        // starts after StartupWait at most, and a connection still running then goes on behind it (cli#385).
+        var connecting = _forwarding.ConnectAsync(settings.Registry, cancellation);
+        var tools = new HistoryTools(_search, _history, _reader, _catalog, settings.Registry);
+        if (await Task.WhenAny(connecting, Task.Delay(WakingBridge.StartupWait, cancellation)) != connecting)
+            return await WakingBridge.RunAsync(connecting, [.. HistoryServer.Tools(tools)], _forwarding, Environment.CurrentDirectory, cancellation);
+
+        var plan = await connecting;
         if (plan is { Client: { } remote, Registry: { } registry })
             return await RegistryProxy.RunAsync(remote, registry, _forwarding, Environment.CurrentDirectory, cancellation);
 
         // Standard error, never standard output: that is the protocol's. The agent reads it in the server's instructions.
         if (plan.Reason is { } reason)
             await Console.Error.WriteLineAsync($"protostar mcp: {reason}");
-        return await HistoryServer.RunAsync(new HistoryTools(_search, _history, _reader, _catalog, settings.Registry), cancellation, plan.Reason);
+        return await HistoryServer.RunAsync(tools, cancellation, plan.Reason);
     }
 }

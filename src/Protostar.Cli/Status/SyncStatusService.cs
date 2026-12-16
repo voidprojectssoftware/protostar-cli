@@ -18,7 +18,8 @@ namespace Protostar.Cli.Status;
 /// Offline first: everything comes from this machine (the credential store, the harness settings, the capture records,
 /// the session ledger and its failure marks). The registry is asked only whether the stored sign-in is still good and,
 /// on a machine that keeps to a cluster, whether that still exists, each bounded by <see cref="SyncStatusService.ProbeTimeout"/>, and not at all with
-/// <see cref="SyncStatusRequest.Offline"/>.
+/// <see cref="SyncStatusRequest.Offline"/>. A sign-in probe that gets no answer is asked once more, for
+/// <see cref="SyncStatusService.WakeTimeout"/>, since a registry whose database paused is slow to answer its first request.
 /// </remarks>
 internal interface ISyncStatusService
 {
@@ -249,6 +250,16 @@ internal sealed class SyncStatusService : ISyncStatusService
     /// <remarks>Long enough for a refresh and a userinfo call to a healthy registry, short enough that status stays quick offline.</remarks>
     internal static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
 
+    /// <summary>How long the sign-in probe waits again for a registry that did not answer within <see cref="ProbeTimeout"/>.</summary>
+    /// <remarks>
+    /// A registry whose database paused takes 15 s to answer its first request, 30 s or more after a long pause (registry ADR 0015),
+    /// so a first probe that gets no answer is taken for one waking up, and asked once more, for <see cref="RegistryWakeUp.Patience"/>.
+    /// </remarks>
+    internal static readonly TimeSpan WakeTimeout = RegistryWakeUp.Patience;
+
+    /// <summary>How long, all told, status waits for a registry that never answers.</summary>
+    internal static TimeSpan GaveUpAfter => ProbeTimeout + WakeTimeout;
+
     private readonly ITokenStore _tokens;
     private readonly IEnvironmentToken _environment;
     private readonly ISignInService _signIn;
@@ -382,7 +393,17 @@ internal sealed class SyncStatusService : ISyncStatusService
         if (offline)
             return (SignInState.NotChecked, stored?.Login, null);
 
-        using var timeout = new CancellationTokenSource(ProbeTimeout, _time);
+        // A registry that does not answer the quick probe may be waking up: it is asked once more, with longer to answer.
+        var first = await ProbeSignInAsync(registry, stored, ProbeTimeout, cancellationToken);
+        return first.State == SignInState.Unreachable
+            ? await ProbeSignInAsync(registry, stored, WakeTimeout, cancellationToken)
+            : first;
+    }
+
+    private async Task<(SignInState State, string? Login, SessionCheck? Check)> ProbeSignInAsync(
+        Uri registry, StoredToken? stored, TimeSpan wait, CancellationToken cancellationToken)
+    {
+        using var timeout = new CancellationTokenSource(wait, _time);
         using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {

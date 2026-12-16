@@ -697,7 +697,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
 
     // ── uploading ─────────────────────────────────────────────────────────────────
 
-    private sealed record Session(string AccessToken, Guid MachineId);
+    // ChunkLimit: the largest chunk the registry takes, as sent (compressed), from its served limits.
+    private sealed record Session(string AccessToken, Guid MachineId, long ChunkLimit);
 
     // Reports the bytes sent so far through onSent after each accepted chunk. Cancellation stops it between or during
     // chunks and keeps what was sent: the ledger only ever holds a position the registry confirmed. With sessionEnded, the
@@ -771,6 +772,16 @@ internal sealed partial class SessionSyncService : ISessionSyncService
 
             if (chunk.Length == 0)
                 return Finish(sent > 0 || plan.Rewritten ? TranscriptSyncStatus.Uploaded : TranscriptSyncStatus.UpToDate, null);
+
+            // Cut to what the registry takes in one request, measured as sent. One line that is too large on its own stays
+            // unsent, and the transcript fails here, every run, rather than being split or sent again and again.
+            if (FitChunk(chunk, session.ChunkLimit, raw => RegistryApi.Zstd(raw).Length) is not { } fitted)
+            {
+                return Failed(transcript, plan, sent,
+                    $"A line at byte {offset} is too large for this registry, which takes at most {SessionsPresenter.Bytes(session.ChunkLimit)} in one request, compressed.");
+            }
+
+            chunk = fitted;
 
             // The last chunk is the one after which no whole line is left, so a push that takes several chunks signals once.
             var last = sessionEnded && !HasCompleteLineAfter(transcript.Path, offset + chunk.Length);
@@ -906,7 +917,7 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             _machine.MarkRegistered(registry);
         }
 
-        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, machine.Id));
+        return (SessionSyncFailure.None, null, new Session(stored.AccessToken, machine.Id, RegistryLimits.Of(check.Meta).TranscriptChunkBytes));
     }
 
     // Registers the transcript, registering the machine again first when the registry has forgotten it too, so the
@@ -934,6 +945,41 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     }
 
     // ── file reading ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The longest run of whole lines from the start of <paramref name="chunk"/> whose size as sent, by <paramref name="measure"/>, is
+    /// at most <paramref name="limit"/>; <c>null</c> when even its first line is larger.
+    /// </summary>
+    /// <remarks>
+    /// A registry serves the largest chunk it takes, as sent (<c>transcriptChunkBytes</c>, registry#254): about 4 MB behind AWS
+    /// Lambda (registry ADR 0015). A chunk that could not exceed it even uncompressible is not measured. Otherwise each try cuts at
+    /// a newline before the size the last measure suggests, so every try is shorter than the one before and the loop ends.
+    /// </remarks>
+    internal static byte[]? FitChunk(byte[] chunk, long limit, Func<byte[], long> measure)
+    {
+        // Zstd's own bound on its output (ZSTD_compressBound), with room for the frame around it.
+        if (chunk.Length + (chunk.Length >> 8) + (128 * 1024) <= limit)
+            return chunk;
+
+        var candidate = chunk;
+        while (true)
+        {
+            var size = measure(candidate);
+            if (size <= limit)
+                return candidate;
+
+            // The newline that ends the line before the last one: none, and one line is all that is left.
+            var length = candidate.Length;
+            if (length < 2 || Array.LastIndexOf(candidate, (byte)'\n', length - 2) < 0)
+                return null;
+
+            var target = (int)Math.Min(length - 2, length * (double)limit / size * 0.9);
+            var cut = target >= 0 ? Array.LastIndexOf(candidate, (byte)'\n', target) : -1;
+            if (cut < 0)
+                cut = Array.IndexOf(candidate, (byte)'\n');
+            candidate = candidate[..(cut + 1)];
+        }
+    }
 
     // Reads from offset up to ChunkBytes, cut after the last newline. Returns empty when no whole line follows.
     // A line longer than ChunkBytes is read whole, up to MaxLineBytes.
