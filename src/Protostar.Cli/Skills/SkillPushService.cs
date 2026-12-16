@@ -310,11 +310,10 @@ internal sealed class SkillPushService : ISkillPushService
         var unknownBranch = HoldOffBranch(selected, pending, entries);
 
         // A copy no sync record vouches for may still be a byte-identical copy of a skill since deleted or renamed (cli#128).
-        // Checked, by the command and the hook alike, only for such a copy, which was about to be uploaded anyway, and only
-        // when the registry sends the hashes: an unchanged or ledgered skill still costs the hook nothing, and an older
-        // registry is pushed to exactly as before.
+        // Checked, by the command and the hook alike, only for such a copy, which was about to be uploaded anyway: an
+        // unchanged or ledgered skill still costs the hook nothing.
         var unsynced = request.As is null && pending.Any(p => Synced(registry, selected[p.Index]) is null);
-        var match = unsynced && await SendsRemovedHashesAsync(registry, cancellationToken);
+        var match = unsynced;
         var mustList = verify && (unconfirmed.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null)) || match;
         if (pending.Count == 0 && !mustList)
             return new SkillPushRunResult(SkillPushRunFailure.None, null, registry, entries.OfType<SkillPushEntry>().ToList());
@@ -353,7 +352,7 @@ internal sealed class SkillPushService : ISkillPushService
             if (list.Skills is not { } skills)
             {
                 // Say why when the registry is down or speaks another API; otherwise pass on what the list said.
-                if (await CheckRegistryAsync(registry, [], request.Force, cancellationToken) is { } failure)
+                if (await CheckRegistryAsync(registry, [], cancellationToken) is { } failure)
                     return failure;
                 return SkillPushRunResult.Fail(SkillPushRunFailure.ListFailed, list.Error, registry);
             }
@@ -471,15 +470,10 @@ internal sealed class SkillPushService : ISkillPushService
 
         // A copy the list settled as this folder's project's (disowned, above) joined the uploads after the first check.
         unknownBranch ??= HoldOffBranch(selected, pending, entries);
-        string? warning = null;
         if (pending.Count > 0)
         {
-            if (await CheckRegistryAsync(registry, [.. pending.Select(p => selected[p.Index])], request.Force, cancellationToken) is { } check)
-            {
-                if (check.Failure != SkillPushRunFailure.None)
-                    return check;
-                warning = check.Warning;
-            }
+            if (await CheckRegistryAsync(registry, [.. pending.Select(p => selected[p.Index])], cancellationToken) is { } check)
+                return check;
 
             await _registration.EnsureAsync(registry, session.AccessToken, cancellationToken);
 
@@ -498,8 +492,7 @@ internal sealed class SkillPushService : ISkillPushService
             }
         }
 
-        warning = string.Join(" ", new[] { warning, unknownBranch }.OfType<string>()) is { Length: > 0 } both ? both : null;
-        return new SkillPushRunResult(SkillPushRunFailure.None, null, registry, entries.OfType<SkillPushEntry>().ToList(), warning);
+        return new SkillPushRunResult(SkillPushRunFailure.None, null, registry, entries.OfType<SkillPushEntry>().ToList(), unknownBranch);
     }
 
     // Takes every pending project skill whose checkout is off its default branch out of the uploads, as a row that says why
@@ -537,15 +530,10 @@ internal sealed class SkillPushService : ISkillPushService
         _ => SkillPushRunFailure.NoCluster,
     };
 
-    /// <summary>What a push says when the registry lists capabilities without <c>stale-skill-push</c>.</summary>
-    internal const string NoStaleProtection =
-        "This registry is too old for detecting overwritten skills: a push could replace a newer version pushed from another machine without noticing.";
-
     // Null when the registry is reachable, speaks this CLI's API, and has what pushing `pushing` needs; a failure that stops
-    // the run otherwise, or a result carrying only a warning when --force pushes to a registry without stale protection.
-    // A registry that lists no capabilities predates the list and is pushed to as before: it ignores what it does not know.
+    // the run otherwise.
     private async Task<SkillPushRunResult?> CheckRegistryAsync(
-        Uri registry, IReadOnlyList<DiscoveredSkill> pushing, bool force, CancellationToken cancellationToken)
+        Uri registry, IReadOnlyList<DiscoveredSkill> pushing, CancellationToken cancellationToken)
     {
         // A registry without project skills would file a project skill as global, so it is refused rather than asked.
         var check = pushing.Any(s => s.Scope == SkillScope.Project)
@@ -557,19 +545,8 @@ internal sealed class SkillPushService : ISkillPushService
             return SkillPushRunResult.Fail(failure, check.Detail, registry);
         }
 
-        if (pushing.Count == 0 || check.Supports(RegistryCapability.StaleSkillPush) != CapabilitySupport.Missing)
-            return null;
-
-        // Without stale protection the registry stores whatever comes, so a push could silently replace another machine's
-        // newer version. Only --force, which means "keep mine" anyway, goes ahead; the hook never forces, so it waits.
-        return force
-            ? new SkillPushRunResult(SkillPushRunFailure.None, null, registry, [], NoStaleProtection + " Pushed anyway (--force).")
-            : SkillPushRunResult.Fail(SkillPushRunFailure.Incompatible, NoStaleProtection + " Update the registry, or push with --force to overwrite anyway.", registry);
+        return null;
     }
-
-    // Whether the registry's list carries each removed skill's version hashes, so an unsynced copy can be recognised.
-    private async Task<bool> SendsRemovedHashesAsync(Uri registry, CancellationToken cancellationToken) =>
-        (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.SkillTombstoneHashes) == CapabilitySupport.Listed;
 
     // Recognises each pending copy that no sync record vouches for but whose content is a version of a skill deleted or
     // renamed in its scope (RegistrySkillList.CopiesOf). It is recorded as having synced that version, which is what it
@@ -974,7 +951,7 @@ internal sealed class SkillPushService : ISkillPushService
 
         var list = await _registry.ListSkillsAsync(registry, accessToken, cancellationToken);
         if (list.Skills is not { } skills)
-            return new RegistryNames(projectId, [], [], await CheckRegistryAsync(registry, [], force: false, cancellationToken) ?? SkillPushRunResult.Fail(SkillPushRunFailure.ListFailed, list.Error, registry));
+            return new RegistryNames(projectId, [], [], await CheckRegistryAsync(registry, [], cancellationToken) ?? SkillPushRunResult.Fail(SkillPushRunFailure.ListFailed, list.Error, registry));
 
         return new RegistryNames(
             projectId,

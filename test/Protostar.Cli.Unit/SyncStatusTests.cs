@@ -155,7 +155,7 @@ public sealed class SyncStatusTests : IDisposable
         var memory = MemoryPushResult.Fail(SessionSyncFailure.Incompatible, tooOld, new Uri(Registry));
         var sessions = SessionSyncResult.Fail(SessionSyncFailure.Incompatible, "This registry is too old for session backups. Update the registry.", new Uri(Registry));
         var skills = new CaptureResult(CaptureAction.SkillBackedUp, "alpha",
-            SkillPushRunResult.Fail(SkillPushRunFailure.Incompatible, SkillPushService.NoStaleProtection, new Uri(Registry)), null);
+            SkillPushRunResult.Fail(SkillPushRunFailure.Incompatible, "This registry is too old for skill backups. Update the registry.", new Uri(Registry)), null);
         var kept = new List<CaptureRecord>();
 
         CapturePresenter.RenderBackgroundMemoryPush(memory, TextWriter.Null, _ => { }, kept.Add);
@@ -165,7 +165,7 @@ public sealed class SyncStatusTests : IDisposable
         Assert.All(kept, r => Assert.Equal(CaptureFailure.Incompatible, r.Reason));
         Assert.Contains(tooOld, kept[0].Error);
         Assert.Contains("too old for session backups", kept[1].Error);
-        Assert.Contains("too old for detecting overwritten skills", kept[2].Error);
+        Assert.Contains("too old for skill backups", kept[2].Error);
     }
 
     // ── summarising ─────────────────────────────────────────────────────────────
