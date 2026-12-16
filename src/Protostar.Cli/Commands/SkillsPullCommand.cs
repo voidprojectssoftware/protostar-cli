@@ -56,13 +56,17 @@ internal sealed class SkillsPullCommand : AsyncCommand<SkillsPullCommand.Setting
         [CommandOption("--version <N>")]
         [Description("Install version N of the named skill.")]
         public int? Version { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON array instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var request = new SkillPullRequest(settings.Names, settings.Harness, settings.HarnessHome, settings.Registry, settings.Force, ProjectStart(settings), settings.Version);
         var result = await Waiting.ForAsync($"Pulling skills from {Waiting.Registry(settings.Registry)}", () => _pull.PullAsync(request, cancellation));
-        return SkillPullPresenter.RenderPull(result, _catalog);
+        return settings.Json ? SkillChangeJson.Pulled(result, _catalog) : SkillPullPresenter.RenderPull(result, _catalog);
     }
 
     private static string? ProjectStart(Settings settings) =>

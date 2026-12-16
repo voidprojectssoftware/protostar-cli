@@ -925,6 +925,7 @@ up but not added to it; the command to add it is printed.
 | `--from <FILE>` | Take the `SKILL.md` from FILE, or from standard input with `--from=-` (one word: a separate `-` is not read as its value). No editor opens. |
 | `--project <DIR>` | Create a skill of this folder's project, in the checkout's `.claude/skills`. Without it the skill is personal. |
 | `--harness-home`, `--registry` | As for `skills push`. |
+| `--json` | Print the skill as pushed as one [JSON object](json-output.md#skill-and-agent-changes). Needs `--from`. |
 
 ### `protostar skills edit [NAME]`
 
@@ -946,6 +947,7 @@ registry's stored bytes, never the redacted text.
 | `--from <FILE>` | Take the new `SKILL.md` from FILE, or from standard input with `--from=-` (one word: a separate `-` is not read as its value). |
 | `--project <DIR>`, `--personal-only`, `--registry`, `--harness-home` | As for `skills rename`. |
 | `--id <ID>` | The skill's id instead of NAME, as for `skills show`. A project's skill is edited by id only from a checkout of its project, since the push files it by that folder. |
+| `--json` | Print the edit as one [JSON object](json-output.md#skill-and-agent-changes). Needs `--from`. |
 
 ### `protostar skills pull [NAME...]`
 
@@ -1013,6 +1015,7 @@ make it the latest instead.
 | `--registry <URL>` | Registry to pull from. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--force` | Overwrite skills that have local changes, including ones changed here and in the registry. Never overrides a conflict. |
 | `--version <N>` | Install version N of the one named skill instead of its latest. |
+| `--json` | Print one [JSON array](json-output.md#skill-and-agent-changes), a record per skill. |
 
 ### `protostar skills history <NAME>`
 
@@ -1137,6 +1140,7 @@ registry by that id.
 | `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--id <ID>` | The skill's id instead of `<OLD>`, as for `skills show`. A project's skill is renamed by id only from a checkout of its project, since its `SKILL.md` is pushed again under the new name. |
+| `--json` | Print the rename as one [JSON object](json-output.md#skill-and-agent-changes). |
 
 ### `protostar skills delete [NAME]`
 
@@ -1189,6 +1193,7 @@ The same goes for `agents delete`, `rename` and `edit`.
 | `--local` | Also remove this machine's copies, without asking. A copy with changes never pushed is kept. |
 | `--keep-local` | Keep this machine's copies, without asking. |
 | `--id <ID>` | The skill's id instead of NAME, as for `skills show`. Found wherever it is filed. |
+| `--harness-home <DIR>` | Only the personal skill's copies under this harness config root are shown and, with `--local`, removed. Without it, every copy this machine recorded syncing, wherever it is. A project skill's copies are in its checkouts, so this does not change them. |
 
 ### `protostar skills dismiss <NAME>`
 
@@ -1214,6 +1219,7 @@ still backs a dismissed copy up as a separate skill.
 | `--project <DIR>` | The folder whose project skills count too. Defaults to the current directory. |
 | `--personal-only`, `--global-only` | Only personal skills. |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
+| `--json` | Print one [JSON array](json-output.md#skill-and-agent-changes), a record per copy dismissed. |
 
 ## `protostar agents`
 
@@ -1309,7 +1315,8 @@ Write a new agent as `NAME.md` in the personal agents folder (or, with
 `--project <DIR>`, that checkout's `.claude/agents`) and back it up in one step. It
 works as [`skills create`](#protostar-skills-create-name) does: an editor or
 `--from`, never over an existing file, never a name in use or removed, and the
-`name:` and `description:` lines must be there.
+`name:` and `description:` lines must be there. `--json` prints the agent as pushed, as
+[`skills create`](json-output.md#skill-and-agent-changes) does, and needs `--from`.
 
 ### `protostar agents edit [NAME]`
 
@@ -1319,7 +1326,7 @@ nothing sent when nothing changed, a changed `name:` line refused (use
 `agents rename`), a refused push keeps your file and prints its path, and this
 machine's copy follows afterwards. `--id <ID>` names the agent instead of NAME; a
 project's agent is edited by id only from a checkout of its project. `--from FILE` (or `--from=-` for standard input) takes the file without an
-editor.
+editor. `--json` prints the edit as [`skills edit`](json-output.md#skill-and-agent-changes) does, and needs `--from`.
 
 ### `protostar agents pull [NAME...]`
 
@@ -1334,6 +1341,7 @@ path that would leave that folder is refused. Run it again and nothing changes.
 |---|---|
 | `--force` | Overwrite copies with local changes, including ones changed here and in the registry (keep theirs). Never overwrites a conflict. |
 | `--version <N>` | Install version N of the one named agent instead of its current version. Local changes are still kept unless `--force`. |
+| `--json` | Print one [JSON array](json-output.md#skill-and-agent-changes), a record per agent. |
 | `--project <DIR>` | The folder whose project agents to install. Defaults to the current directory. |
 | `--personal-only` | Only personal agents. |
 | `-H, --harness`, `--harness-home`, `--registry` | As for `skills pull`. |
@@ -1420,6 +1428,7 @@ agent keeps its id.
 | `--personal-only` | Only the personal agent of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--id <ID>` | The agent's id, as `agents list` prints it, instead of `<OLD>`. Found wherever it is filed. Needs `agent-ids`. |
+| `--json` | Print the rename as one [JSON object](json-output.md#skill-and-agent-changes). |
 
 ### `protostar agents delete [NAME]`
 
@@ -1467,6 +1476,7 @@ ambiguous, the registry refused, or confirmation was needed and not possible.
 | `--local` | Also remove this machine's files, without asking. A file with changes never pushed is kept. |
 | `--keep-local` | Keep this machine's files, without asking. |
 | `--id <ID>` | The agent's id instead of NAME, as for `agents rename`. |
+| `--harness-home <DIR>` | Only the personal agent's files under this harness config root, as for `skills delete`. |
 
 ### `protostar agents dismiss <NAME>`
 
@@ -1492,6 +1502,7 @@ still backs a dismissed copy up as a separate agent.
 | `--project <DIR>` | The folder whose project agents count too. Defaults to the current directory. |
 | `--personal-only` | Only personal agents. |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
+| `--json` | Print one [JSON array](json-output.md#skill-and-agent-changes), a record per copy dismissed. |
 
 ## `protostar configs`
 

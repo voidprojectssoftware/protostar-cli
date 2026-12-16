@@ -3,6 +3,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Sessions;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -97,13 +98,20 @@ internal sealed class AgentsCreateCommand : AsyncCommand<AgentsCreateCommand.Set
         [CommandOption("--registry <URL>")]
         [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text. Needs --from.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() =>
+            Json && From is null ? ValidationResult.Error(ChangeUsage.JsonNeedsFrom) : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var request = new AgentCreateRequest(settings.Name, settings.Registry, settings.HarnessHome, settings.Project);
         var check = await Waiting.ForAsync($"Checking the name on {Waiting.Registry(settings.Registry)}", () => _edits.CheckCreateAsync(request, cancellation));
-        if (AgentEditPresenter.RenderCreateCheck(check, _catalog) is { } stopped)
+        if ((settings.Json ? AgentChangeJson.CreateCheck(check, _catalog) : AgentEditPresenter.RenderCreateCheck(check, _catalog)) is { } stopped)
             return stopped;
 
         string? draft = null;
@@ -112,7 +120,7 @@ internal sealed class AgentsCreateCommand : AsyncCommand<AgentsCreateCommand.Set
         {
             var (read, problem) = Draft.ReadFrom(from);
             if (read is null)
-                return AgentEditPresenter.RenderEditorProblem(problem!, null);
+                return settings.Json ? SessionsJson.Error(SessionsJson.InvalidArgument, problem!) : AgentEditPresenter.RenderEditorProblem(problem!, null);
             content = read;
         }
         else
@@ -124,7 +132,9 @@ internal sealed class AgentsCreateCommand : AsyncCommand<AgentsCreateCommand.Set
         }
 
         var result = await Waiting.ForAsync($"Backing up the agent to {Waiting.Registry(settings.Registry)}", () => _edits.CreateAsync(check, content, cancellation));
-        return AgentEditPresenter.RenderCreate(result, _catalog, draft, CaptureRecords.Append);
+        return settings.Json
+            ? AgentChangeJson.Created(result, _catalog, CaptureRecords.Append)
+            : AgentEditPresenter.RenderCreate(result, _catalog, draft, CaptureRecords.Append);
     }
 }
 
@@ -156,13 +166,18 @@ internal sealed class AgentsEditCommand : AsyncCommand<AgentsEditCommand.Setting
         [Description("Claude Code's config folder, for this machine's copy.")]
         public string? HarnessHome { get; init; }
 
-        public override ValidationResult Validate() => ValidateNamed(Name);
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text. Needs --from.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() =>
+            Json && From is null ? ValidationResult.Error(ChangeUsage.JsonNeedsFrom) : ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var start = await Waiting.ForAsync($"Downloading the agent from {Waiting.Registry(settings.Registry)}", () => _edits.StartEditAsync(settings.Target(settings.Name), cancellation));
-        if (AgentEditPresenter.RenderEditStart(start, _catalog) is { } stopped)
+        if ((settings.Json ? AgentChangeJson.EditStart(start, _catalog) : AgentEditPresenter.RenderEditStart(start, _catalog)) is { } stopped)
             return stopped;
 
         var draft = start.Draft!;
@@ -172,7 +187,7 @@ internal sealed class AgentsEditCommand : AsyncCommand<AgentsEditCommand.Setting
             if (read is null)
             {
                 Draft.Discard(draft.Path);
-                return AgentEditPresenter.RenderEditorProblem(problem!, null);
+                return settings.Json ? SessionsJson.Error(SessionsJson.InvalidArgument, problem!) : AgentEditPresenter.RenderEditorProblem(problem!, null);
             }
             File.WriteAllBytes(draft.Path, read);
         }
@@ -183,6 +198,6 @@ internal sealed class AgentsEditCommand : AsyncCommand<AgentsEditCommand.Setting
 
         var projectStart = settings.PersonalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();
         var result = await Waiting.ForAsync($"Backing up the edit to {Waiting.Registry(settings.Registry)}", () => _edits.FinishEditAsync(draft, settings.HarnessHome, projectStart, cancellation));
-        return AgentEditPresenter.RenderEdit(result);
+        return settings.Json ? AgentChangeJson.Edited(result) : AgentEditPresenter.RenderEdit(result);
     }
 }

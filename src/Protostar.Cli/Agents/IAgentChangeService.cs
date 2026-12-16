@@ -77,7 +77,17 @@ internal sealed record AgentTargetRequest(string Name, string? Registry, string?
 /// <param name="Agent">The registry agent.</param>
 /// <param name="Copies">This machine's copies of it, from the ledger; empty when none.</param>
 /// <param name="ProjectFacts">The folder's facts when <paramref name="Agent"/> is a project agent, for a push edit makes; <c>null</c> for a personal agent.</param>
-internal sealed record AgentTarget(Uri Registry, string AccessToken, RegistryAgent Agent, IReadOnlyList<LocalAgentCopy> Copies, ProjectFacts? ProjectFacts = null);
+internal sealed record AgentTarget(Uri Registry, string AccessToken, RegistryAgent Agent, IReadOnlyList<LocalAgentCopy> Copies, ProjectFacts? ProjectFacts = null)
+{
+    /// <summary>This target with only the copies under <paramref name="harnessHome"/>, for a personal agent; itself when there is no folder or the agent is a project's.</summary>
+    /// <remarks>
+    /// <c>delete --harness-home</c>: the ledger records every copy on this machine, under any config folder, so the folder
+    /// given narrows the personal copies shown, and removed with <c>--local</c>, to its own. A project's copies are in its
+    /// checkouts, not in a config folder, so they stay.
+    /// </remarks>
+    public AgentTarget Within(string? harnessHome) =>
+        harnessHome is null || Agent.ProjectId is not null ? this : this with { Copies = [.. Copies.Where(c => Infrastructure.LocalPaths.IsUnder(harnessHome, c.Path))] };
+}
 
 /// <summary>One of this machine's copies of a registry agent.</summary>
 /// <param name="Path">The agent file.</param>

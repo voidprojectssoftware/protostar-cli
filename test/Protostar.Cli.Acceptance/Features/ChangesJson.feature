@@ -191,3 +191,31 @@ Feature: --json on the commands that change something
     Then the exit code is 1
     And standard output is the JSON error "not_signed_in"
     And standard error is empty
+
+  # Skills and agents.
+
+  Scenario Outline: <command> --json without --from is refused before anything runs
+    When I run protostar with "<command> money-math --json"
+    Then the exit code is 2
+    And standard output is the JSON error "invalid_usage"
+    And standard error is empty
+
+    Examples:
+      | command       |
+      | skills create |
+      | skills edit   |
+      | agents create |
+      | agents edit   |
+
+  Scenario Outline: <command> --json when not signed in is the error object
+    When I run protostar with "<command> --personal-only --registry https://unused.invalid --json"
+    Then the exit code is 1
+    And standard output is the JSON error "not_signed_in"
+    And standard error is empty
+
+    Examples:
+      | command                                        |
+      | skills rename money-math cash-math             |
+      | agents rename linter checker                   |
+      | skills delete money-math --yes --harness-home h |
+      | agents delete linter --yes --harness-home h    |

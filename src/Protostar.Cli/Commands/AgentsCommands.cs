@@ -232,12 +232,17 @@ internal sealed class AgentsPullCommand : AsyncCommand<AgentsPullCommand.Setting
         [CommandOption("--version <N>")]
         [Description("Install version N of the named agent.")]
         public int? Version { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON array instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var projectStart = settings.PersonalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();
         var request = new AgentPullRequest(settings.Names, settings.Harness, settings.HarnessHome, settings.Registry, settings.Force, projectStart, settings.Version);
-        return AgentPullPresenter.RenderPull(await Waiting.ForAsync($"Pulling agents from {Waiting.Registry(settings.Registry)}", () => _pull.PullAsync(request, cancellation)), _catalog);
+        var result = await Waiting.ForAsync($"Pulling agents from {Waiting.Registry(settings.Registry)}", () => _pull.PullAsync(request, cancellation));
+        return settings.Json ? AgentChangeJson.Pulled(result, _catalog) : AgentPullPresenter.RenderPull(result, _catalog);
     }
 }
