@@ -203,6 +203,30 @@ public sealed class ConfigBackupHookTests : IDisposable
 
     private static IHarnessCatalog Catalog() => new HarnessCatalog([]);
 
+    [Fact]
+    public void The_ledger_names_the_newest_apply_into_the_folder_from_the_registry_and_never_this_machines_push()
+    {
+        // cli#329: status's Setup row reads this, with no registry asked.
+        var ledger = new ConfigLedger();
+        var registry = new Uri(Registry);
+        var at = DateTimeOffset.Parse("2026-12-14T10:00:00Z");
+        ConfigLedgerSource Applied(string name, DateTimeOffset when) => new(name, 1, when, new Dictionary<string, ConfigLedgerEntry>());
+
+        Assert.Null(ledger.LastApplied(registry, Claude));
+
+        ledger.Record(registry, Claude, $"machine:{Guid.NewGuid():D}", Applied("old-laptop", at));
+        ledger.Record(registry, Claude, $"configuration:{Guid.NewGuid():D}", Applied("desk", at.AddMinutes(-5)));
+        ledger.Record(new Uri("https://other.test"), Claude, $"machine:{Guid.NewGuid():D}", Applied("elsewhere", at.AddMinutes(10)));
+        ledger.Record(registry, Path.Combine(_root, "other-claude"), $"machine:{Guid.NewGuid():D}", Applied("other-folder", at.AddMinutes(10)));
+        ledger.RecordPushed(registry, Claude, "fingerprint", 3);
+
+        Assert.Equal(new ConfigApplied("old-laptop", "machine", at), ledger.LastApplied(registry, Claude));
+
+        ledger.Record(registry, Claude, $"configuration:{Guid.NewGuid():D}", Applied("studio", at.AddMinutes(1)));
+
+        Assert.Equal(new ConfigApplied("studio", "configuration", at.AddMinutes(1)), ledger.LastApplied(registry, Claude));
+    }
+
     private ConfigurationService Service(IConfigLedger ledger) =>
         new(null!, null!, null!, null!, null!, new HarnessCatalog([Harness()]),
             null!, null!, ledger);

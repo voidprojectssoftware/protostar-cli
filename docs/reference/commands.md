@@ -348,7 +348,11 @@ a contradiction: right after a `setup` that pulled everything, "no backup record
 here) but sounds like nothing synced. What is here and what came down comes from the sync ledgers
 (`~/.protostar/skill-ledger.json`, `agent-ledger.json` and `memory/`), which record when a pull wrote each item; what
 went up comes from the capture records. A row with neither says "nothing here yet". Sessions and the setup only go up,
-so their rows say when they were last backed up from here, or "nothing backed up from here yet". A settings path is a
+so their rows say when they were last backed up from here, or "nothing backed up from here yet". The Setup row also
+says when another machine's settings, or a named configuration, were last applied here (by `configs pull`, setup's
+offer or a cluster's configuration in `sync`), such as "old-laptop's settings applied here 2 min ago". That comes from
+the config ledger (`~/.protostar/config-ledger.json`), for the registry and Claude Code folder status looks at, so no
+request is added. A settings path is a
 line of its own, shortened from its start on a narrow terminal rather than broken mid-word. Once the registry was
 compared, the rows leave out what is in step (the comparison below says it) and keep what went up from here.
 
@@ -359,7 +363,9 @@ With `--json`, standard output holds one object: `ok` (boolean), `registry`,
 per `kind`: `skills`, `sessions`, `memory`, `agents`, `configuration` (the **Setup** row), with `failing`, `lastSuccessAt` (the last backup from here),
 `lastFailureAt`, `failuresSinceSuccess`, `lastReason`, `lastError`, `lastNoteAt`, `lastNote`, and for `skills`, `agents`
 and `memory` also `synced` (how many are here in step with the registry), `cameDown` (how many of those a pull wrote here,
-unchanged since) and `lastPulledAt` (when the newest of them came down, left out when none did)),
+unchanged since) and `lastPulledAt` (when the newest of them came down, left out when none did), and for `configuration`
+also `appliedFrom` (the name of the machine or configuration last applied here), `appliedFromKind` (`machine` or
+`configuration`) and `appliedAt` (when), all left out when nothing was applied here),
 `standing` (only when the registry was compared: one per `kind`, `skills`, `agents`, `memory`, `settings`, with
 `inStep`, `ahead`, `behind`, `decisions`, `fix` (the command, left out when level) and `problem` (why that kind could
 not be compared)), `failedSessions` (`id`, `harness`, `path`, `failedAt`), `pending` (`bytes`,

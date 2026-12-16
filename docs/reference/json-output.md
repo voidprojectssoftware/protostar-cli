@@ -37,7 +37,7 @@ codes. The output without `--json` is unchanged.
 | `protostar memories push` | One JSON array of [memory folder records](#memories-push). |
 | `protostar setup` | One JSON object, the [setup](#setup). |
 | `protostar sync` | One JSON object, the [sync](#sync). |
-| `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status). |
+| `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status) and [below](#status). |
 | `protostar auth status` | One JSON object, the [sign-in](#auth-status). |
 | `protostar update` | One JSON object, the [update](#update). |
 | `protostar changelog` | One JSON object, the [release notes](#changelog). |
@@ -467,6 +467,20 @@ when it was skipped (`notSignedIn`, `registryUnreachable`, `noHarness`, `registr
 
 The exit code is the one without `--json`: `1` when a step failed or there is no harness (`ok` is `false`, and the
 steps say which), otherwise `0`.
+
+## `status` {#status}
+
+One object, described in full under [`protostar status`](commands.md#protostar-status). In `backups`, the entry whose
+`kind` is `configuration` (the Setup row) says what came down onto this machine's setup as well as what went up:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `lastSuccessAt` | string | When this machine's setup was last backed up from here. Left out when it never was. |
+| `appliedFrom` | string | The machine, or named configuration, whose settings were last applied here by `configs pull`, setup's offer or `sync`. Left out when none were. |
+| `appliedFromKind` | string | `machine` or `configuration`. Left out with `appliedFrom`. |
+| `appliedAt` | string | When they were applied (ISO 8601). Left out with `appliedFrom`. |
+
+These come from this machine's config ledger alone, so `status --offline --json` has them too.
 
 ## `auth status` {#auth-status}
 

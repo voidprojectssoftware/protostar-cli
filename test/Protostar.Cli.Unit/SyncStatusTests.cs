@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Memory;
@@ -360,6 +361,51 @@ public sealed class SyncStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task The_setup_row_says_when_another_machines_settings_were_applied_here_beside_its_backups()
+    {
+        // cli#329: a `configs pull` (or setup's offer) wrote another machine's settings here, and the Setup row said only
+        // "nothing backed up from here yet".
+        var applied = DateTimeOffset.UtcNow.AddMinutes(-2);
+        string? harnessHome = "unset";
+        var status = await Service(applied: (_, home) =>
+        {
+            harnessHome = home;
+            return new ConfigApplied("old-laptop", "machine", applied);
+        }).CheckAsync(new SyncStatusRequest(Registry, "/harness", true), CancellationToken.None);
+        var backedUp = await Service(applied: (_, _) => new ConfigApplied("desk", "configuration", applied), records: [Ok(CaptureKind.Configuration, DateTimeOffset.UtcNow)])
+            .CheckAsync(new SyncStatusRequest(Registry, null, true), CancellationToken.None);
+
+        Assert.Equal("/harness", harnessHome);
+        // Only setup is applied from another machine.
+        Assert.All(status.Backups.Where(b => b.Kind != CaptureKind.Configuration), b => Assert.Null(b.Applied));
+        Assert.Contains("Setup      old-laptop's settings applied here 2 min ago", Rendered(status, 1000));
+        Assert.Contains("; nothing backed up from here yet", Rendered(status, 1000));
+        Assert.Contains("Setup      the configuration desk applied here 2 min ago", Rendered(backedUp, 1000));
+        Assert.Contains("; backed up from here just now", Rendered(backedUp, 1000));
+
+        var setup = SyncStatusPresenter.ToJson(status)["backups"]!.AsArray().Single(b => b!["kind"]!.GetValue<string>() == "configuration")!;
+        Assert.Equal("old-laptop", setup["appliedFrom"]!.GetValue<string>());
+        Assert.Equal("machine", setup["appliedFromKind"]!.GetValue<string>());
+        Assert.Equal(applied, setup["appliedAt"]!.GetValue<DateTimeOffset>());
+        Assert.Equal("configuration", SyncStatusPresenter.ToJson(backedUp)["backups"]!.AsArray()
+            .Single(b => b!["kind"]!.GetValue<string>() == "configuration")!["appliedFromKind"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Without_an_apply_here_the_setup_row_says_what_it_did_and_the_json_has_no_applied_fields()
+    {
+        var never = await Service().CheckAsync(new SyncStatusRequest(Registry, null, true), CancellationToken.None);
+        var backedUp = await Service(records: [Ok(CaptureKind.Configuration, DateTimeOffset.UtcNow)]).CheckAsync(new SyncStatusRequest(Registry, null, true), CancellationToken.None);
+
+        Assert.Contains("Setup      nothing backed up from here yet", Rendered(never, 1000));
+        Assert.Contains("Setup      backed up from here just now", Rendered(backedUp, 1000));
+        Assert.DoesNotContain("applied here", Rendered(backedUp, 1000));
+        var setup = SyncStatusPresenter.ToJson(never)["backups"]!.AsArray().Single(b => b!["kind"]!.GetValue<string>() == "configuration")!.AsObject();
+        Assert.False(setup.ContainsKey("appliedFrom"));
+        Assert.False(setup.ContainsKey("appliedAt"));
+    }
+
+    [Fact]
     public void Synced_here_counts_what_came_down_and_keeps_the_newest_pull()
     {
         var earlier = DateTimeOffset.Parse("2026-12-14T10:00:00Z");
@@ -508,9 +554,9 @@ public sealed class SyncStatusTests : IDisposable
         bool signedIn = true, FakeSignIn? signIn = null, HookChange hooks = HookChange.Removed, FakeLedger? ledger = null,
         IReadOnlyList<CaptureRecord>? records = null, long pendingBytes = 0, IEnvironmentToken? token = null, ClusterStanding? cluster = null,
         FakeTokens? tokens = null, TimeProvider? time = null, Func<Uri, CaptureKind, SyncedHere?>? here = null, string settingsPath = "/harness/settings.json",
-        IRegistryStanding? standing = null) =>
+        IRegistryStanding? standing = null, Func<Uri, string?, ConfigApplied?>? applied = null) =>
         new(tokens ?? new FakeTokens(signedIn), token ?? EnvironmentTokens.None, signIn ?? new FakeSignIn(), new FakeHooks(hooks, settingsPath), new FakeSessions(pendingBytes), ledger ?? new FakeLedger([]),
-            new FakeClusterChoice { Standing = cluster }, () => records ?? [], time ?? TimeProvider.System, here, standing);
+            new FakeClusterChoice { Standing = cluster }, () => records ?? [], time ?? TimeProvider.System, here, standing, applied);
 
     // cli#348: status is the one place that says how each kind here stands against the registry, and what levels it.
     private sealed class FakeStanding : IRegistryStanding
