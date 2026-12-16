@@ -61,6 +61,7 @@ Protostar is built incrementally. Here is what the CLI does right now:
 | Back up session transcripts and list them from every machine | `protostar sessions push`, `status`, `list` | [Command reference](./reference/commands.md#protostar-sessions) |
 | See which project a folder belongs to, and fix it | `protostar projects` | [Projects](./guides/projects.md) |
 | Follow the stable or edge release track | install `--channel` | [Choose a channel](./guides/choose-a-channel.md) |
+| Have an agent publish one standard setup for every machine | `protostar configs`, `protostar clusters` | [Standardise your machines with an agent](./guides/standardise-machines-with-an-agent.md) |
 
 :::info Where the loop is today
 **Capture** is live: once hooks are installed, protostar sees each skill use and
