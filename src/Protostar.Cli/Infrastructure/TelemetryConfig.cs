@@ -9,7 +9,8 @@ namespace Protostar.Cli.Infrastructure;
 /// <param name="Endpoint">The value of <c>telemetry.endpoint</c> as written, valid or not; <c>null</c> when there is none.</param>
 /// <param name="Headers">The names and values of <c>telemetry.headers</c>; empty when there are none.</param>
 /// <param name="Unreadable">Why the file could not be used, to follow its path ("is not valid JSON (line 3)"); <c>null</c> when it was read or is missing.</param>
-internal sealed record ConfiguredTelemetry(string? Endpoint, IReadOnlyDictionary<string, string> Headers, string? Unreadable = null)
+/// <param name="Off">Whether <c>telemetry.off</c> is <c>true</c> (<c>protostar telemetry off</c>), which sends nothing whatever is configured.</param>
+internal sealed record ConfiguredTelemetry(string? Endpoint, IReadOnlyDictionary<string, string> Headers, string? Unreadable = null, bool Off = false)
 {
     /// <summary>Nothing configured.</summary>
     public static ConfiguredTelemetry None { get; } = new(null, new Dictionary<string, string>());
@@ -39,6 +40,7 @@ internal static class TelemetryConfig
     private const string Section = "telemetry";
     private const string EndpointField = "endpoint";
     private const string HeadersField = "headers";
+    private const string OffField = "off";
 
     /// <summary>The telemetry section of the config file, or <see cref="ConfiguredTelemetry.None"/> when there is no folder for it.</summary>
     public static ConfiguredTelemetry Read()
@@ -99,7 +101,8 @@ internal static class TelemetryConfig
             }
         }
 
-        return new ConfiguredTelemetry(endpoint, headers);
+        var off = telemetry[OffField] is JsonValue offValue && offValue.TryGetValue<bool>(out var saidOff) && saidOff;
+        return new ConfiguredTelemetry(endpoint, headers, Off: off);
     }
 
     /// <summary>Saves <paramref name="endpoint"/> and <paramref name="headers"/> as the telemetry section, replacing what was there.</summary>
@@ -131,6 +134,20 @@ internal static class TelemetryConfig
             var removed = telemetry.Remove(EndpointField);
             removed |= telemetry.Remove(HeadersField);
             return removed;
+        });
+
+    /// <summary>Saves <c>telemetry.off</c> (<paramref name="off"/> true) or removes it; returns false when it was already so.</summary>
+    /// <remarks>The endpoint and its headers are kept either way, so <c>protostar telemetry on</c> sends where it did before.</remarks>
+    /// <exception cref="TelemetryConfigException">The file exists but is not a JSON object, or cannot be written.</exception>
+    public static bool SaveOff(bool off) =>
+        Change(telemetry =>
+        {
+            if (!off)
+                return telemetry.Remove(OffField);
+            if (telemetry[OffField] is JsonValue value && value.TryGetValue<bool>(out var already) && already)
+                return false;
+            telemetry[OffField] = true;
+            return true;
         });
 
     // Where the JSON breaks, never the parser's message, which can quote the file (and a header value in it).

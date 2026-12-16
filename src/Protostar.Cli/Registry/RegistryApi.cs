@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Infrastructure;
 
 namespace Protostar.Cli.Registry;
 
@@ -40,7 +41,10 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "application/json")
                 return null;
 
-            return await response.Content.ReadFromJsonAsync<RegistryMeta>(AuthJson.Default, cancellationToken);
+            var meta = await response.Content.ReadFromJsonAsync<RegistryMeta>(AuthJson.Default, cancellationToken);
+            // Whether it relays telemetry, for the processes after this one, which never ask (cli#267).
+            RelayCapabilityCache.Note(registry, meta);
+            return meta;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {

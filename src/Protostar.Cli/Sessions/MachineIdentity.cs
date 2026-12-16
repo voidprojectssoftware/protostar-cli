@@ -136,6 +136,23 @@ internal sealed class MachineIdentity : IMachineIdentity
         Save(file);
     }
 
+    /// <summary>This machine's id from <c>machine.json</c> when it is registered with <paramref name="registry"/>, or <c>null</c>.</summary>
+    /// <remarks>For telemetry starting up (cli#267): reads the file only, creates nothing, and never throws.</remarks>
+    internal static Guid? RegisteredId(Uri registry)
+    {
+        try
+        {
+            return File.Exists(FilePath) && JsonSerializer.Deserialize<MachineFile>(File.ReadAllText(FilePath)) is { Id: var id } file && id != Guid.Empty &&
+                   file.RegisteredWith.Contains(RegistryEndpoint.CredentialKey(registry))
+                ? id
+                : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private MachineFile Load()
     {
         if (Existing() is { } existing)

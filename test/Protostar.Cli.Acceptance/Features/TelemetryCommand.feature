@@ -166,6 +166,114 @@ Feature: protostar telemetry shows, saves and tests where telemetry goes
       And standard output is the JSON error "telemetry_off"
       And standard error is empty
 
+  Rule: signed in to a registry that relays telemetry, with no endpoint of its own, the CLI sends through the registry (cli#267)
+
+    Scenario: protostar telemetry asks the registry, says it goes through the relay, and never shows the token
+      Given I am signed in with the token "RELAY-TOKEN-CANARY" to a registry whose capabilities are "skills,otlp-relay"
+      When I run protostar with "telemetry --json"
+      Then the exit code is 0
+      And standard output is a JSON object whose "on" is "true"
+      And standard output is a JSON object whose "source" is "relay"
+      And standard output is a JSON object whose "endpoint" is "{registry}/v1/telemetry"
+      And standard output is a JSON object whose "headers" is '["Authorization"]'
+      And neither standard output nor standard error holds "RELAY-TOKEN-CANARY"
+      And this machine knows the registry relays telemetry
+
+    Scenario: A command sends its trace to the relay with the sign-in's token and the registered machine
+      Given I am signed in with the token "RELAY-TOKEN-CANARY" to a registry whose capabilities are "skills,otlp-relay"
+      And this machine is registered with the registry
+      And this machine already knows the registry relays telemetry
+      And the relay answers 202
+      When I run protostar with "memory list --local --harness-home {harnessHome}"
+      Then the exit code is 0
+      And the relay got the span "protostar memories list"
+      And every request to the relay carried the bearer token "RELAY-TOKEN-CANARY"
+      And every request to the relay named this machine
+      And the registry was not asked for "GET /v1/meta"
+      And neither standard output nor standard error holds "RELAY-TOKEN-CANARY"
+
+    Scenario: A hook sends through the relay it already knows of, without asking the registry anything else
+      Given a hook's 300 ms flush deadline can be met on this machine
+      And I am signed in with the token "RELAY-TOKEN-CANARY" to a registry whose capabilities are "skills,otlp-relay"
+      And this machine already knows the registry relays telemetry
+      And the relay answers 202
+      When I run protostar with "capture --hook UserPromptSubmit" and "{}" on standard input
+      Then the exit code is 0
+      And the relay got the span "protostar capture"
+      And every request to the relay carried the bearer token "RELAY-TOKEN-CANARY"
+      And no request to the relay named a machine
+      And the registry was not asked for "GET /v1/meta"
+
+    Scenario: A hook sends nothing through a registry not yet known to relay, and does not ask
+      Given I am signed in with the token "RELAY-TOKEN-CANARY" to a registry whose capabilities are "skills,otlp-relay"
+      And the relay answers 202
+      When I run protostar with "capture --hook UserPromptSubmit" and "{}" on standard input
+      Then the exit code is 0
+      And the registry was not asked for "GET /v1/meta"
+      And the relay was sent nothing
+
+    Scenario: A refusal from the relay is dropped once, never retried, and the command does as it would without telemetry
+      Given I am signed in with the token "RELAY-TOKEN-CANARY" to a registry whose capabilities are "skills,otlp-relay"
+      And this machine already knows the registry relays telemetry
+      And the relay answers 429
+      And the exporter is told to retry in memory
+      When I time protostar with "memory list --local --harness-home {harnessHome}"
+      Then the exit code is 0
+      And the relay was sent each signal at most once
+      And it finished within 9 seconds, or 12 on Windows
+      And neither standard output nor standard error holds "RELAY-TOKEN-CANARY"
+
+    Scenario: An endpoint of your own wins over the relay
+      Given I am signed in with the token "RELAY-TOKEN-CANARY" to a registry whose capabilities are "skills,otlp-relay"
+      And this machine already knows the registry relays telemetry
+      And an OTLP receiver
+      When I run protostar with "memory list --local --harness-home {harnessHome}"
+      Then the exit code is 0
+      And the receiver got the span "protostar memories list"
+      And the relay was sent nothing
+
+    Scenario: protostar telemetry off wins over the relay, and on brings it back
+      Given I am signed in with the token "RELAY-TOKEN-CANARY" to a registry whose capabilities are "skills,otlp-relay"
+      And this machine already knows the registry relays telemetry
+      And the relay answers 202
+      When I run protostar with "telemetry off --json"
+      Then the exit code is 0
+      And standard output is a JSON object whose "on" is "false"
+      And standard output is a JSON object whose "off" is "true"
+      And its config file holds '"off": true'
+      When the relay's requests so far are set aside
+      And I run protostar with "memory list --local --harness-home {harnessHome}"
+      Then the exit code is 0
+      And the relay was sent nothing
+      When I run protostar with "telemetry"
+      Then the output contains "off (turned off with `protostar telemetry off`)"
+      When I run protostar with "telemetry on --json"
+      Then standard output is a JSON object whose "source" is "relay"
+      And its config file does not hold "off"
+
+    Scenario: A registry without the relay is sent nothing, and nothing new is kept on disk
+      Given I am signed in with the token "RELAY-TOKEN-CANARY" to a registry whose capabilities are "skills"
+      When I run protostar with "telemetry --json"
+      Then the exit code is 0
+      And standard output is a JSON object whose "on" is "false"
+      And standard output is a JSON object whose "source" is "none"
+      And this machine keeps no relay file
+      When I run protostar with "memory list --local --harness-home {harnessHome}"
+      Then the exit code is 0
+      And the relay was sent nothing
+
+    Scenario: A registry older than 0.14.0 is never relayed through, and a hook against it stays quiet
+      Given I am signed in with the token "RELAY-TOKEN-CANARY" to a registry that reports version "0.13.2" and lists the relay
+      And the relay answers 202
+      When I run protostar with "telemetry --json"
+      Then the exit code is 0
+      And standard output is a JSON object whose "source" is "none"
+      And this machine keeps no relay file
+      When I run protostar with "capture --hook UserPromptSubmit" and "{}" on standard input
+      Then the exit code is 0
+      And standard error is empty
+      And the relay was sent nothing
+
   Rule: a refused command line never repeats a header value
 
     Scenario Outline: A usage error with a header on the command line

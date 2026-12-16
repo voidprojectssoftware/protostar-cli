@@ -23,6 +23,18 @@ public sealed class TelemetryConfigTests : IDisposable
         Assert.Null(read.Unreadable);
     }
 
+    [Theory]
+    [InlineData("""{ "telemetry": { "off": true } }""", true)]
+    [InlineData("""{ "telemetry": { "off": false, "endpoint": "http://c:4318" } }""", false)]
+    [InlineData("""{ "telemetry": { "off": "yes" } }""", false)]
+    [InlineData("""{ "registry": "https://r" }""", false)]
+    public void Telemetry_off_is_read_only_when_it_is_true(string json, bool off)
+    {
+        File.WriteAllText(_path, json);
+
+        Assert.Equal(off, TelemetryConfig.Read(_path, quick: true).Off);
+    }
+
     [Fact]
     public void A_malformed_file_says_where_and_never_quotes_it()
     {

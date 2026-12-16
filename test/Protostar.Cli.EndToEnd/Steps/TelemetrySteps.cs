@@ -43,8 +43,18 @@ public sealed class TelemetrySteps
     [Given("telemetry is on")]
     public void GivenTelemetryIsOn() => _machine.TelemetryOn = true;
 
-    [Given("telemetry is off")]
-    public void GivenTelemetryIsOff() => _machine.TelemetryOn = false;
+    // No OTEL_EXPORTER_OTLP_ENDPOINT and nothing saved: signed in, the CLI then sends through the registry's relay (cli#267).
+    [Given("no telemetry endpoint is configured")]
+    public void GivenNoEndpoint() => _machine.TelemetryOn = false;
+
+    // `protostar telemetry off`, before the sign-in, so this machine sends nothing, the registry's relay notwithstanding.
+    [Given("telemetry is turned off with protostar telemetry off")]
+    public async Task GivenTelemetryIsTurnedOff()
+    {
+        _machine.TelemetryOn = false;
+        var off = await _machine.RunAsync(["telemetry", "off"]);
+        Assert.True(off.ExitCode == 0, $"telemetry off failed: {off}");
+    }
 
     [Given("I am signed in with the dev sign-in")]
     public Task GivenIAmSignedIn() => _machine.SignInAsync();
@@ -124,6 +134,11 @@ public sealed class TelemetrySteps
         Expect(!string.IsNullOrEmpty(Root[present]), $"the root to have {present}");
         Expect(Root[key] == value, $"the root to have {key}={value}");
     }
+
+    // The relay stamps every resource it forwards with the caller's user (registry#175); a direct export carries none.
+    [Then("the root arrived through the registry's relay, stamped with the signed-in user")]
+    public void ThenTheRootCameThroughTheRelay() =>
+        Expect(!string.IsNullOrEmpty(Root.Resource.GetValueOrDefault("protostar.owner.id")), "the root's resource to carry protostar.owner.id, stamped by the relay");
 
     [Then("the root has a Client span {string} with {string} {string} for {string}")]
     public async Task ThenTheRootHasAClientSpan(string name, string key, string value, string path)

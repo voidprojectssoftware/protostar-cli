@@ -243,8 +243,8 @@ app.Configure(config =>
         new("CLAUDE_CONFIG_DIR", "Claude Code's config folder, when not ~/.claude. --harness-home overrides it."),
         new("PROTOSTAR_HARNESS_ROOT", "Any harness's config folder, before CLAUDE_CONFIG_DIR."),
         new("PROTOSTAR_CLAUDE", "The claude command to run, when not the first on PATH."),
-        new(CliTelemetry.EndpointVariable, "Where to send telemetry (OTLP), before the endpoint `protostar telemetry endpoint` saved. Nothing is sent without one."),
-        new(CliTelemetry.DisabledVariable, "Set to true to send no telemetry, whatever endpoint is configured."),
+        new(CliTelemetry.EndpointVariable, "Where to send telemetry (OTLP), before the endpoint `protostar telemetry endpoint` saved and the registry's relay. Nothing is sent without one of them."),
+        new(CliTelemetry.DisabledVariable, "Set to true to send no telemetry, whatever endpoint or relay is configured."),
         new("NO_COLOR", "Set to any value for output without colour."),
         new(Terminal.NoInputVariable, $"Set to 1 to never ask, like {Terminal.NoInputOption} on any command, CI=true or {AuthConstants.TokenEnvVar}. Each question takes its safe default and says which."),
     ])
@@ -291,12 +291,16 @@ app.Configure(config =>
         .WithExample("changelog", "--since", "0.9.0");
     config.AddBranch(Named("telemetry"), telemetry =>
     {
-        telemetry.SetDescription("Show whether protostar sends telemetry, where to and why; save or clear the endpoint for every command and hook; send a test span.");
+        telemetry.SetDescription("Show whether protostar sends telemetry, where to and why; save or clear the endpoint for every command and hook; turn it off or on; send a test span. Signed in to a registry that relays telemetry, with no endpoint of your own, it goes through the registry.");
         telemetry.SetDefaultCommand<TelemetryShowCommand>();
         telemetry.AddCommand<TelemetryEndpointCommand>("endpoint")
             .WithDescription("Save the OTLP endpoint (and any --header) that every command and hook sends telemetry to, in config.json. OTEL_EXPORTER_OTLP_ENDPOINT still wins where it is set. --clear removes it.")
             .WithExample("telemetry", "endpoint", "http://localhost:4318")
             .WithExample("telemetry", "endpoint", "--clear");
+        telemetry.AddCommand<TelemetryOffCommand>("off")
+            .WithDescription("Send no telemetry from this machine, whatever endpoint or registry relay is configured, until `protostar telemetry on`. Saved in config.json.");
+        telemetry.AddCommand<TelemetryOnCommand>("on")
+            .WithDescription("Undo `protostar telemetry off`: send telemetry again wherever it is configured to go.");
         telemetry.AddCommand<TelemetryTestCommand>("test")
             .WithDescription("Send one test span where telemetry goes and say whether the collector accepted it, within 5 seconds. Exits 1 when it did not, or when telemetry is off.");
     });

@@ -62,10 +62,41 @@ internal static class TelemetryPresenter
         }
 
         // What the shell this ran in does differently: the variable wins over the setting, and disabled wins over both.
-        foreach (var note in report.Notes.Where(n => n.Code is "disabled" or "settingOverridden" or "invalidVariable" or "configUnreadable"))
+        foreach (var note in report.Notes.Where(n => n.Code is "disabled" or "off" or "settingOverridden" or "invalidVariable" or "configUnreadable"))
             Theme.Line($"  - {Markup.Escape(note.Message)}");
-        if (change.Cleared && report.On)
+        if (change.Cleared && report.On && report.Source == TelemetrySource.Relay)
+            Theme.Line($"  - Telemetry still goes through the relay of the registry you are signed in to ({Markup.Escape(report.Registry!)}). `protostar telemetry off` stops it.");
+        else if (change.Cleared && report.On)
             Theme.Line($"  - Telemetry is still on in this shell: {CliTelemetry.EndpointVariable} sends it to {Markup.Escape(report.Endpoint!)}.");
+        return 0;
+    }
+
+    /// <summary>Renders <c>telemetry off</c> or <c>telemetry on</c> and returns 0.</summary>
+    public static int RenderSwitch(TelemetrySwitch change, bool json)
+    {
+        var report = change.Report;
+        if (json)
+        {
+            var record = ToJson(report);
+            record["changed"] = change.Changed;
+            SessionsJson.WriteObject(record);
+            return 0;
+        }
+
+        var file = $"[{Theme.Muted}]({Markup.Escape(report.ConfigFile)})[/]";
+        if (change.Off)
+        {
+            Theme.Line(change.Changed
+                ? $"{Theme.Done}Telemetry is off: no command or hook on this machine sends any, whatever endpoint or relay is configured. {file}"
+                : $"{Theme.Done}Already done: telemetry is off. {file}");
+            Theme.Line($"  `protostar telemetry on` turns it back on.");
+            return 0;
+        }
+
+        Theme.Line(change.Changed ? $"{Theme.Done}Telemetry is no longer turned off. {file}" : $"{Theme.Done}Already done: telemetry is not turned off. {file}");
+        Theme.Line(report.On
+            ? $"  It goes to [{Theme.Accent}]{Markup.Escape(report.Endpoint!)}[/] [{Theme.Muted}](from {Markup.Escape(From(report))})[/]."
+            : $"  It is still off: {Markup.Escape(Reason(report))}.");
         return 0;
     }
 
@@ -109,16 +140,19 @@ internal static class TelemetryPresenter
         }
 
         var where = $"[{Theme.Accent}]{Markup.Escape(report.Endpoint!)}[/] [{Theme.Muted}]({report.Protocol}, from {Markup.Escape(From(report))})[/]";
+        var collector = report.Source == TelemetrySource.Relay ? "the registry's relay" : "the collector";
         if (result.Accepted)
         {
-            Theme.Line($"{Theme.Done}[{Theme.Ok}]Accepted:[/] the collector at {where} took a test span in {Milliseconds(result.Elapsed)}.");
+            Theme.Line($"{Theme.Done}[{Theme.Ok}]Accepted:[/] {collector} at {where} took a test span in {Milliseconds(result.Elapsed)}.");
             return 0;
         }
 
         Theme.Line(outcome == "timedOut"
-            ? $"{Theme.Failed}[{Theme.Fail}]Not accepted:[/] the collector at {where} did not answer within {Seconds(test.Deadline)}."
-            : $"{Theme.Failed}[{Theme.Fail}]Not accepted:[/] the collector at {where} refused the test span or could not be reached, after {Milliseconds(result.Elapsed)}.");
-        Theme.Line($"  Check the address and port (4318 for http/protobuf, 4317 for grpc), {CliTelemetry.ProtocolVariable}, and any headers the collector needs.");
+            ? $"{Theme.Failed}[{Theme.Fail}]Not accepted:[/] {collector} at {where} did not answer within {Seconds(test.Deadline)}."
+            : $"{Theme.Failed}[{Theme.Fail}]Not accepted:[/] {collector} at {where} refused the test span or could not be reached, after {Milliseconds(result.Elapsed)}.");
+        Theme.Line(report.Source == TelemetrySource.Relay
+            ? "  The relay refuses a sign-in it does not accept, and drops what it cannot take (too large, too many at once, its queue full). Check `protostar status`, or try again in a minute."
+            : $"  Check the address and port (4318 for http/protobuf, 4317 for grpc), {CliTelemetry.ProtocolVariable}, and any headers the collector needs.");
         return 1;
     }
 
@@ -133,6 +167,8 @@ internal static class TelemetryPresenter
         var json = new JsonObject { ["on"] = report.On, ["source"] = Camel(report.Source) };
         if (report.Endpoint is { } endpoint)
             json["endpoint"] = endpoint;
+        if (report.Registry is { } registry)
+            json["registry"] = registry;
         if (!report.On)
             json["reason"] = Reason(report);
         return json;
@@ -154,6 +190,10 @@ internal static class TelemetryPresenter
             json["headersFrom"] = Camel(report.HeadersFrom);
         if (report.Disabled)
             json["disabled"] = true;
+        if (report.Off)
+            json["off"] = true;
+        if (report.Registry is { } registry)
+            json["registry"] = registry;
         if (report.Saved is { } saved)
             json["saved"] = saved;
         json["configFile"] = report.ConfigFile;
@@ -173,14 +213,14 @@ internal static class TelemetryPresenter
         grid.AddRow($"[{Theme.Muted}]Protocol[/]", report.Protocol);
         grid.AddRow($"[{Theme.Muted}]Headers[/]", report.HeaderNames.Count == 0
             ? "none"
-            : $"{Markup.Escape(string.Join(", ", report.HeaderNames))} [{Theme.Muted}](from {(report.HeadersFrom == TelemetrySource.Environment ? TelemetryReport.HeadersVariable : TelemetryReport.HeadersSetting)}; values are never shown)[/]");
+            : $"{Markup.Escape(string.Join(", ", report.HeaderNames))} [{Theme.Muted}](from {HeadersFrom(report.HeadersFrom)}; values are never shown)[/]");
         AnsiConsole.Write(grid);
     }
 
     private static void Notes(TelemetryReport report)
     {
         // The reason it is off is already on the first row; the rest are worth reading.
-        var notes = report.Notes.Where(n => n.Code != "disabled").ToList();
+        var notes = report.Notes.Where(n => n.Code is not ("disabled" or "off")).ToList();
         if (notes.Count == 0)
             return;
         AnsiConsole.WriteLine();
@@ -190,7 +230,9 @@ internal static class TelemetryPresenter
 
     private static void Closing(TelemetryReport report)
     {
-        if (report.On && report.Source == TelemetrySource.Setting)
+        if (report.On && report.Source == TelemetrySource.Relay)
+            Theme.Line($"{Theme.Done}Every protostar command and hook on this machine sends its trace through the registry you are signed in to, which forwards it to its collector. An endpoint of your own wins over it; `protostar telemetry off` stops it.");
+        else if (report.On && report.Source == TelemetrySource.Setting)
             Theme.Line($"{Theme.Done}Every protostar command and hook on this machine sends its trace there. `protostar telemetry test` checks that the collector accepts it.");
         else if (report.On)
             Theme.Line(report.Saved is null
@@ -198,6 +240,8 @@ internal static class TelemetryPresenter
                 : $"{Theme.Done}Commands run from this shell send their trace there. Hooks run with your harness's environment, so they use the saved setting unless it sets the variable too.");
         else if (report.Disabled)
             Theme.Line($"{Theme.NothingYet}Nothing is sent while {CliTelemetry.DisabledVariable} is true.");
+        else if (report.Off)
+            Theme.Line($"{Theme.NothingYet}Nothing is sent until `protostar telemetry on`.");
         else if (report.Notes.Any(n => n.Code is "invalidVariable" or "invalidSetting"))
             Theme.Line($"{Theme.Warning}[{Theme.Warn}]Nothing is sent[/] until the endpoint is fixed: `protostar telemetry endpoint URL` saves a new one.");
         else
@@ -207,18 +251,30 @@ internal static class TelemetryPresenter
     // Why it is off, in a few words.
     private static string Reason(TelemetryReport report) =>
         report.Disabled ? $"{CliTelemetry.DisabledVariable} is true"
+        : report.Off ? "turned off with `protostar telemetry off`"
         : report.Notes.Any(n => n.Code == "invalidVariable") ? $"{CliTelemetry.EndpointVariable} is not a usable URL"
         : report.Notes.Any(n => n.Code == "invalidSetting") ? $"{TelemetryReport.EndpointSetting} is not a usable URL"
         : "no endpoint is configured";
 
-    private static string From(TelemetryReport report) => report.Source == TelemetrySource.Environment
-        ? report.Saved is null ? CliTelemetry.EndpointVariable : $"{CliTelemetry.EndpointVariable}, which wins over the setting"
-        : $"{TelemetryReport.EndpointSetting} in {report.ConfigFile}";
+    private static string From(TelemetryReport report) => report.Source switch
+    {
+        TelemetrySource.Environment => report.Saved is null ? CliTelemetry.EndpointVariable : $"{CliTelemetry.EndpointVariable}, which wins over the setting",
+        TelemetrySource.Relay => $"the relay of {report.Registry}, the registry you are signed in to",
+        _ => $"{TelemetryReport.EndpointSetting} in {report.ConfigFile}",
+    };
+
+    private static string HeadersFrom(TelemetrySource source) => source switch
+    {
+        TelemetrySource.Environment => TelemetryReport.HeadersVariable,
+        TelemetrySource.Relay => "your sign-in",
+        _ => TelemetryReport.HeadersSetting,
+    };
 
     private static string Camel(TelemetrySource source) => source switch
     {
         TelemetrySource.Environment => "environment",
         TelemetrySource.Setting => "setting",
+        TelemetrySource.Relay => "relay",
         _ => "none",
     };
 

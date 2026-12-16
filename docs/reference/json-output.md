@@ -6,7 +6,7 @@ title: JSON output for agents and scripts
 # JSON output for agents and scripts
 
 The `protostar sessions` commands, `protostar skills list`, `show`, `push`, `create`, `edit`, `pull`, `rename`, `dismiss` and `delete`, `protostar agents list`, `show`, `push`, `create`, `edit`, `pull`, `rename`, `dismiss` and `delete`, `protostar memories list`, `show`, `push`, `create`, `edit`, `move`, `pull` and `delete`, `protostar clusters list`, `show`, `create`, `rename`, `add`, `remove` and `delete`, `protostar configs push`, `create`, `edit`, `rename`, `pull` and `delete`, `protostar machines` and `machines rename`, `protostar projects link` and `unlink`,
-`protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `auth login`, `auth logout`, `auth token create`, `list` and `revoke`, `protostar install`, `uninstall` and `install-hooks`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
+`protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `auth login`, `auth logout`, `auth token create`, `list` and `revoke`, `protostar install`, `uninstall` and `install-hooks`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint`, `off`, `on` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -53,7 +53,7 @@ codes. The output without `--json` is unchanged.
 | `protostar install-hooks` | One JSON object, the [hooks in each harness](#install-hooks). |
 | `protostar update` | One JSON object, the [update](#update). |
 | `protostar changelog` | One JSON object, the [release notes](#changelog). |
-| `protostar telemetry`, `telemetry endpoint` | One JSON object; see [`protostar telemetry`](commands.md#protostar-telemetry). |
+| `protostar telemetry`, `telemetry endpoint`, `telemetry off`, `telemetry on` | One JSON object; see [`protostar telemetry`](commands.md#protostar-telemetry). |
 | `protostar telemetry test` | One JSON object; see [`protostar telemetry test`](commands.md#protostar-telemetry-test). |
 | `protostar skills delete`, `agents delete`, `clusters delete`, `configs delete`, `memories delete` | One JSON object, what was [deleted](#deletes). |
 
@@ -1036,8 +1036,8 @@ codes add fields of their own, listed below.
 | `unknown_harness` | `--harness` names no harness that keeps sessions, or for `install-hooks` none with capture hooks. | `sessions`, `install-hooks` |
 | `invalid_endpoint` | The telemetry endpoint given is not an absolute `http` or `https` URL. Nothing was saved. | `telemetry endpoint` |
 | `invalid_header` | A `--header` is not `NAME=VALUE` with a valid name and a value without line breaks. Nothing was saved. | `telemetry endpoint` |
-| `config_unusable` | `config.json` could not be read as JSON or could not be written. Nothing was saved. | `telemetry endpoint` |
-| `telemetry_off` | No usable endpoint is configured, or `OTEL_SDK_DISABLED` is true, so no test span was sent. | `telemetry test` |
+| `config_unusable` | `config.json` could not be read as JSON or could not be written. Nothing was saved. | `telemetry endpoint`, `off`, `on` |
+| `telemetry_off` | No usable endpoint or registry relay is configured, `OTEL_SDK_DISABLED` is true, or `protostar telemetry off` was run, so no test span was sent. | `telemetry test` |
 | `not_signed_in` | No sign-in is stored for the registry. Run `protostar auth login`. | `sessions list`, `show`, `push`, `status --verify`; `memories list`, `show`; `clusters list`, `show`; `search` |
 | `session_expired` | The browser sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the credentials file could not be read; the message says why. | as above |
 | `invalid_token` | The access token in use cannot be used: the registry refused it (expired, revoked, unknown, which it does not tell apart), or `PROTOSTAR_TOKEN` holds something that is not a protostar access token at all (one starts with `protostar_pat_`), such as a truncated or mistyped value. For a token in `PROTOSTAR_TOKEN` or one stored by `auth login --token`. The message says how to get a new one. Until cli#326 a token the registry refused was `session_expired`. | every command that has `session_expired` |

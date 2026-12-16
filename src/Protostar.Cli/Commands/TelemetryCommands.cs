@@ -7,7 +7,7 @@ using Spectre.Console.Cli;
 namespace Protostar.Cli.Commands;
 
 /// <summary><c>protostar telemetry</c>: whether telemetry is on, where it goes, and why.</summary>
-internal sealed class TelemetryShowCommand : Command<TelemetryShowCommand.Settings>
+internal sealed class TelemetryShowCommand : AsyncCommand<TelemetryShowCommand.Settings>
 {
     private readonly ITelemetryService _telemetry;
 
@@ -20,8 +20,58 @@ internal sealed class TelemetryShowCommand : Command<TelemetryShowCommand.Settin
         public bool Json { get; init; }
     }
 
-    protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        TelemetryPresenter.RenderReport(_telemetry.Report(), settings.Json);
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
+        TelemetryPresenter.RenderReport(await _telemetry.ReportAsync(cancellation), settings.Json);
+}
+
+/// <summary><c>protostar telemetry off</c> and <c>on</c>: saves or removes <c>telemetry.off</c> in <c>config.json</c>.</summary>
+internal abstract class TelemetrySwitchCommand : Command<TelemetrySwitchCommand.Settings>
+{
+    private readonly ITelemetryService _telemetry;
+    private readonly bool _off;
+
+    protected TelemetrySwitchCommand(ITelemetryService telemetry, bool off)
+    {
+        _telemetry = telemetry;
+        _off = off;
+    }
+
+    public sealed class Settings : CommandSettings
+    {
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
+    }
+
+    protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        try
+        {
+            return TelemetryPresenter.RenderSwitch(_telemetry.Switch(_off), settings.Json);
+        }
+        catch (TelemetryConfigException ex)
+        {
+            return TelemetryPresenter.RenderRefused(TelemetryInput.ConfigUnusable, ex.Message, settings.Json);
+        }
+    }
+}
+
+/// <summary><c>protostar telemetry off</c>: sends nothing from this machine, whatever endpoint or relay is configured.</summary>
+internal sealed class TelemetryOffCommand : TelemetrySwitchCommand
+{
+    public TelemetryOffCommand(ITelemetryService telemetry)
+        : base(telemetry, off: true)
+    {
+    }
+}
+
+/// <summary><c>protostar telemetry on</c>: undoes <c>telemetry off</c>.</summary>
+internal sealed class TelemetryOnCommand : TelemetrySwitchCommand
+{
+    public TelemetryOnCommand(ITelemetryService telemetry)
+        : base(telemetry, off: false)
+    {
+    }
 }
 
 /// <summary><c>protostar telemetry endpoint</c>: saves or clears <c>telemetry.endpoint</c> and its headers in <c>config.json</c>.</summary>

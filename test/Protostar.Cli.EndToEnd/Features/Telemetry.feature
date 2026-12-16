@@ -59,8 +59,20 @@ Feature: One trace from a CLI command through the registry to the database, fail
     And no exported value from either program holds the access or refresh token
     And no value the CLI exported holds this machine's temp folder
 
-  Scenario: With no endpoint the CLI sends nothing, and the registry's span has no parent
-    Given telemetry is off
+  Scenario: Signed in with no endpoint of its own, a command's trace goes through the registry's relay
+    Given no telemetry endpoint is configured
+    And I am signed in with the dev sign-in
+    And a skill "e2e-relayed" on this machine
+    When I run "skills push {skill} --harness-home {harness}"
+    Then the command exits 0
+    And its trace holds the root "protostar skills push" with "process.exit.code" "0"
+    And the root arrived through the registry's relay, stamped with the signed-in user
+    And the root has a Client span "POST" with "server.address" "localhost" for "/v1/skills"
+    And the registry's Server span "POST /v1/skills/" is the child of that Client span, from the service "protostar-registry"
+    And no exported value from either program holds the access or refresh token
+
+  Scenario: Turned off, the CLI sends nothing, even through the relay, and the registry's span has no parent
+    Given telemetry is turned off with protostar telemetry off
     And I am signed in with the dev sign-in
     And a skill "e2e-untraced" on this machine
     When I run "skills push {skill} --harness-home {harness}"

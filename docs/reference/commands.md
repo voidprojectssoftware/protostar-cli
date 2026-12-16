@@ -557,8 +557,23 @@ The full changelog: https://github.com/voidprojectssoftware/protostar-cli/blob/m
 ## `protostar telemetry`
 
 Say whether protostar sends [telemetry](configuration.md#telemetry), where to, and why: the endpoint and where it came
-from (`OTEL_EXPORTER_OTLP_ENDPOINT`, or `telemetry.endpoint` saved in `config.json`), the protocol, the names of the
-headers sent with it, and any value that was ignored and why. It reads only this machine and exits `0`.
+from (`OTEL_EXPORTER_OTLP_ENDPOINT`, `telemetry.endpoint` saved in `config.json`, or the
+[relay](configuration.md#the-registrys-relay) of the registry you are signed in to), the protocol, the names of the
+headers sent with it, and any value that was ignored and why, or why it is off. Exits `0`. It reads this machine only,
+except when the relay is what would be used: then it reads the registry's `/v1/meta` (within 3 seconds) to learn
+whether it still relays, and keeps the answer for hooks.
+
+```console
+$ protostar telemetry
+Telemetry  on
+Endpoint   https://registry.example/v1/telemetry (from the relay of https://registry.example, the registry you are signed in to)
+Protocol   http/protobuf
+Headers    Authorization, Protostar-Machine (from your sign-in; values are never shown)
+
+Every protostar command and hook on this machine sends its trace through the registry you are signed in to, which forwards it to its collector. An endpoint of your own wins over it; `protostar telemetry off` stops it.
+```
+
+With an endpoint of your own:
 
 ```console
 $ protostar telemetry
@@ -571,12 +586,13 @@ Every protostar command and hook on this machine sends its trace there. `protost
 ```
 
 The variable wins over the setting, as `PROTOSTAR_REGISTRY_URL` wins over the default registry, and the report says so
-when both are there. `OTEL_SDK_DISABLED=true` wins over both and is named as the reason telemetry is off. A value that
+when both are there, and either wins over the registry's relay. `OTEL_SDK_DISABLED=true` and `protostar telemetry off`
+win over everything and are named as the reason telemetry is off. A value that
 is not a usable URL is explained without being repeated, since it may be something pasted in the wrong place.
 
 | Option | Description |
 |---|---|
-| `--json` | One JSON object: `on`, `source` (`environment`, `setting` or `none`), `endpoint`, `protocol`, `headers` (names only), `headersFrom`, `disabled` (only when true), `saved` (the endpoint in `config.json`, in use or not), `configFile`, and `notes`, each with a stable `code` (`disabled`, `invalidVariable`, `invalidSetting`, `settingOverridden`, `settingHeadersUnused`, `variableHeadersUnused`, `unsupportedProtocol`, `configUnreadable`) and a `message`. |
+| `--json` | One JSON object: `on`, `source` (`environment`, `setting`, `relay` or `none`), `endpoint`, `registry` (with `relay`, the registry it goes through), `protocol`, `headers` (names only), `headersFrom`, `disabled` and `off` (only when true), `saved` (the endpoint in `config.json`, in use or not), `configFile`, and `notes`, each with a stable `code` (`disabled`, `off`, `invalidVariable`, `invalidSetting`, `settingOverridden`, `settingHeadersUnused`, `variableHeadersUnused`, `unsupportedProtocol`, `relayProtocol`, `configUnreadable`) and a `message`. |
 
 An endpoint is always shown without a user name, password or query string, which can hold a key: those parts are
 written `…`. Header values are never shown anywhere, in `--json` either.
@@ -611,10 +627,28 @@ Removed the telemetry endpoint and its headers. (~/.protostar/config.json)
 - If `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_SDK_DISABLED` is set in the shell you saved from, the command says that the
   shell sends elsewhere, or nothing, while hooks use what was saved.
 
+### `protostar telemetry off | on`
+
+`off` saves `telemetry.off` in `config.json`, and no protostar command or hook on the machine sends telemetry, whatever
+endpoint, variable or registry relay is configured, until `on` removes it. The saved endpoint and its headers are kept.
+
+```console
+$ protostar telemetry off
+Telemetry is off: no command or hook on this machine sends any, whatever endpoint or relay is configured. (~/.protostar/config.json)
+  `protostar telemetry on` turns it back on.
+$ protostar telemetry on
+Telemetry is no longer turned off. (~/.protostar/config.json)
+  It goes to http://localhost:4318 (from telemetry.endpoint in ~/.protostar/config.json).
+```
+
+Saying it twice is already done and exits `0`. `--json` prints the same object as `protostar telemetry --json`, with
+`changed` added. A `config.json` that is not valid JSON is never written over (`config_unusable`, exit `1`).
+
 ### `protostar telemetry test`
 
 Send one span, `Telemetry.Test`, where telemetry goes (the same endpoint, protocol and headers as every command), and
-say whether the collector accepted it within 5 seconds.
+say whether the collector accepted it within 5 seconds. Through the registry's relay it is the relay that must accept
+it; it refuses a sign-in it does not take, and drops what it cannot (too large, too many, its queue full).
 
 ```console
 $ protostar telemetry test

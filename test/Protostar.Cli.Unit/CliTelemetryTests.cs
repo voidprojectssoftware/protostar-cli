@@ -51,10 +51,19 @@ public sealed class CliTelemetryTests
     }
 
     [Fact]
-    public void The_saved_endpoint_is_not_read_when_the_variable_is_set()
+    public void The_saved_endpoint_is_not_used_when_the_variable_is_set_but_telemetry_off_is()
+    {
+        // The file is read whatever the variable says, since `protostar telemetry off` wins over it (cli#267).
+        var saved = new ConfiguredTelemetry("http://b:4318", new Dictionary<string, string>());
+        Assert.Equal(new Uri("http://a:4318"), CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), () => saved)?.Endpoint);
+        Assert.Null(CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), () => saved with { Off = true }));
+    }
+
+    [Fact]
+    public void Nothing_is_read_when_the_sdk_is_disabled()
     {
         var read = false;
-        CliTelemetry.Choose(Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318")), () =>
+        CliTelemetry.Choose(Env(("OTEL_SDK_DISABLED", "true")), () =>
         {
             read = true;
             return ConfiguredTelemetry.None;

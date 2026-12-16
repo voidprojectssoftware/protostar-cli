@@ -1,6 +1,7 @@
 using Duende.IdentityModel.Client;
 using Duende.IdentityModel.OidcClient;
 using Duende.IdentityModel.OidcClient.Results;
+using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Auth;
@@ -97,6 +98,7 @@ internal sealed class SignInService : ISignInService
 
             if (meta is null)
                 return Fail(SignInFailure.NotARegistry, null);
+            RelayCapabilityCache.Note(registry, meta);
             if (ApiCompatibility.Check(meta) is { } incompatibility)
                 return Fail(SignInFailure.Incompatible, incompatibility);
             // Before the browser opens: a sign-in to a registry this protostar will not use is refused as every command is (cli#372).
