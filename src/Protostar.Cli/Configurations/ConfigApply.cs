@@ -88,10 +88,10 @@ internal static partial class ConfigApply
     /// <param name="ledger">The last pull of this source here; <c>null</c> when there was none.</param>
     /// <param name="home">This machine's home folder.</param>
     /// <param name="sourceName">The source's name, for reasons.</param>
-    /// <param name="secrets">The patterns <paramref name="here"/> was built with; <see cref="SecretMatcher.BuiltIn"/> when <c>null</c>.</param>
+    /// <param name="patterns">The secret patterns <paramref name="here"/> was built with; <see cref="SecretMatcher.BuiltIn"/> when <c>null</c>.</param>
     public static ApplyItems Plan(
         ConfigDiff diff, IReadOnlyDictionary<string, JsonObject> source, IReadOnlyDictionary<string, JsonObject> here,
-        IReadOnlyDictionary<string, HarnessConfigurationEntry> raw, ConfigLedgerSource? ledger, string home, string sourceName, SecretMatcher? secrets = null)
+        IReadOnlyDictionary<string, HarnessConfigurationEntry> raw, ConfigLedgerSource? ledger, string home, string sourceName, SecretMatcher? patterns = null)
     {
         var items = new List<ApplyItem>();
         var secrets = new List<string>();
@@ -194,7 +194,7 @@ internal static partial class ConfigApply
             // What this machine would hold afterwards is what it holds now: the difference is only a secret the source
             // lacks and this machine keeps. Nothing to write.
             if (here.TryGetValue(entry.Key, out var current)
-                && WrittenHashes("claude-code", home, [built.Write!], OperatingSystem.IsWindows(), secrets)[entry.Key] == EntryHash(current))
+                && WrittenHashes("claude-code", home, [built.Write!], OperatingSystem.IsWindows(), patterns)[entry.Key] == EntryHash(current))
                 continue;
 
             items.Add(Item(step, write: built.Write, missing: built.Missing));
