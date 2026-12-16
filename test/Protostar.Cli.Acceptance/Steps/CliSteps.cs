@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using CliWrap.Buffered;
 using Protostar.Cli.Acceptance.Support;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Registry;
 using Reqnroll;
 using Xunit;
 
@@ -205,7 +206,24 @@ public sealed partial class CliSteps : IDisposable
     [Given("I am signed in to a registry that lists no capabilities")]
     public void GivenARegistryWithoutCapabilities()
     {
-        _registry.Start(new JsonObject { ["service"] = "protostar-registry", ["apiMajors"] = new JsonArray(1) }.ToJsonString());
+        _registry.StartAsIs(new JsonObject { ["service"] = "protostar-registry", ["apiMajors"] = new JsonArray(1) }.ToJsonString());
+        GivenAStoredSession(_registry.Url, "current");
+    }
+
+    // A registry that reports the given version and lists every capability a 0.14.0 registry lists (cli#372).
+    [Given("I am signed in to a registry that reports version {string} and lists every 0.14.0 capability")]
+    public void GivenARegistryAtVersion(string version) => GivenARegistryAtVersionWithout(version, "");
+
+    // The same, without the capabilities named (comma-separated): a dev build from before one of them, say.
+    [Given("I am signed in to a registry that reports version {string} and lists every 0.14.0 capability but {string}")]
+    public void GivenARegistryAtVersionWithout(string version, string without)
+    {
+        var left = without.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        var listed = new JsonArray([.. MinimumRegistry.Capabilities.Where(c => !left.Contains(c)).Select(c => (JsonNode)JsonValue.Create(c))]);
+        _registry.StartAsIs(new JsonObject
+        {
+            ["service"] = "protostar-registry", ["version"] = version, ["apiMajors"] = new JsonArray(1), ["capabilities"] = listed,
+        }.ToJsonString());
         GivenAStoredSession(_registry.Url, "current");
     }
 

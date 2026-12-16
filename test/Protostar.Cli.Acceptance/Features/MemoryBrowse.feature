@@ -15,18 +15,6 @@ Feature: Browse memory across projects
     Then the exit code is 0
     And the output contains "No agent memory found on this machine."
 
-  Scenario Outline: A registry that cannot redact memory is refused before any memory is read
-    Given I am signed in to a registry whose capabilities are "memory,memory-content"
-    When I run protostar with "memories show dns.md --project alpha <format> --registry {registry}"
-    Then the exit code is 1
-    And the output contains "too old for serving memory with secrets redacted"
-    And the registry was asked only for its capabilities
-
-    Examples:
-      | format |
-      |        |
-      | --json |
-
   Scenario: memories show --json fails with the error object on both outputs
     When I run protostar with "memories show dns.md --json --registry https://not-signed-in.invalid"
     Then the exit code is 1

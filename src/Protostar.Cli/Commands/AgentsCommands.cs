@@ -4,6 +4,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Install;
+using Protostar.Cli.Registry;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -96,7 +97,17 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
         BackgroundPush.DetachFromTerminal();
         request = request with { Cluster = _clusters.ForHook(registry) };
         LoadedProgram.LoadAll();
-        return CapturePresenter.RenderBackgroundAgentPush(await _push.PushAsync(request, cancellation), TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
+        AgentPushRunResult pushed;
+        try
+        {
+            pushed = await _push.PushAsync(request, cancellation);
+        }
+        catch (RegistryOutdatedException)
+        {
+            return HookQuiet.RegistryOutdated();
+        }
+
+        return CapturePresenter.RenderBackgroundAgentPush(pushed, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
     }
 }
 

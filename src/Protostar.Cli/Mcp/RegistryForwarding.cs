@@ -27,7 +27,7 @@ internal interface IRegistryForwarding
 /// <summary>Where <c>protostar mcp</c> sends its tools: <see cref="Client"/> when forwarding, otherwise the local server, with why.</summary>
 /// <param name="Registry">The registry resolved, or <c>null</c> when the URL given was not one.</param>
 /// <param name="Client">The connected client for <c>/mcp</c>, or <c>null</c> to run the local server.</param>
-/// <param name="Reason">Why the local server runs, for standard error; <c>null</c> for an older registry, which is not a problem.</param>
+/// <param name="Reason">Why the local server runs, for standard error; <c>null</c> for a registry without <c>mcp-endpoint</c> that is new enough, which is not a problem.</param>
 internal sealed record ForwardingPlan(Uri? Registry, McpClient? Client, string? Reason);
 
 /// <summary>This folder's project, or why it has none.</summary>
@@ -176,6 +176,9 @@ internal sealed class RegistryForwarding : IRegistryForwarding
 
         if (described is null)
             return new ForwardingPlan(registry, null, "The registry did not answer, so the local tools run; restart your agent once it is back.");
+        // A registry this protostar will not use is not forwarded to (cli#372): the local tools run, and each refuses with the reason.
+        if (ApiCompatibility.Check(described) is null && MinimumRegistry.Refusal(described, registry) is { } outdated)
+            return new ForwardingPlan(registry, null, outdated);
         if (ApiCompatibility.Supports(described, RegistryCapability.McpEndpoint) != CapabilitySupport.Listed)
             return new ForwardingPlan(registry, null, null);
 

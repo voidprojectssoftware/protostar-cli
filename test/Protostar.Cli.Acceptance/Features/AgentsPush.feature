@@ -15,15 +15,6 @@ Feature: Backing up custom agents to the registry
     Then the exit code is 1
     And the output contains "nameless.md has no 'name' in"
 
-  Scenario: Pushing to a registry that does not support agents says so instead of failing on a 404
-    Given a fake claude-code harness
-    And an agent named "reviewer" in the harness
-    And I am signed in to a registry whose capabilities are "skills,projects"
-    When I run protostar with "agents push --harness-home {harnessHome} --personal-only --registry {registry}"
-    Then the exit code is 1
-    And the output contains "This registry is too old for agent backups"
-    And the registry was asked only for its capabilities
-
   Scenario: Pushing with no agents on the machine does nothing
     Given a fake claude-code harness
     When I run protostar with "agents push --harness-home {harnessHome} --personal-only --registry https://unused.invalid"

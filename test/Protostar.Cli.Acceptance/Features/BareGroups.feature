@@ -21,6 +21,7 @@ Feature: A bare command group does the obvious read-only thing
   Scenario: Bare configs lists every machine's settings and exits 0
     Given I am signed in to a registry whose capabilities are "config-snapshots"
     And the registry answers "GET /v1/snapshots " with '{"snapshots":[]}'
+    And the registry answers "GET /v1/configurations" with '{"configurations":[],"removed":[]}'
     When I run protostar with "configs --registry {registry}"
     Then the exit code is 0
     And the registry was asked for "GET /v1/snapshots "

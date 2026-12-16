@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json.Nodes;
+using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Acceptance.Support;
 
@@ -89,8 +91,27 @@ public sealed class StubRegistry : IDisposable
             _routes.Add((requestStart, answer));
     }
 
-    /// <summary>Starts answering <c>/v1/meta</c> with <paramref name="meta"/>.</summary>
+    /// <summary>Starts answering <c>/v1/meta</c> with <paramref name="meta"/>, as a registry this CLI uses describes itself.</summary>
+    /// <remarks>
+    /// The CLI refuses a registry older than <see cref="MinimumRegistry"/> (cli#372), so a capability list here is answered with every
+    /// capability a 0.14.0 registry lists added, and a missing <c>version</c> as <c>0.14.0</c>. A scenario about an older registry uses
+    /// <see cref="StartAsIs"/>.
+    /// </remarks>
     public void Start(string meta)
+    {
+        var current = JsonNode.Parse(meta)!.AsObject();
+        if (current["capabilities"] is JsonArray listed)
+        {
+            var names = listed.Select(c => c!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
+            foreach (var name in MinimumRegistry.Capabilities.Where(c => !names.Contains(c)))
+                listed.Add(name);
+        }
+        current["version"] ??= MinimumRegistry.Version.ToString();
+        StartAsIs(current.ToJsonString());
+    }
+
+    /// <summary>Starts answering <c>/v1/meta</c> with <paramref name="meta"/> exactly, for a registry this CLI may refuse.</summary>
+    public void StartAsIs(string meta)
     {
         _meta = meta;
         if (_started)

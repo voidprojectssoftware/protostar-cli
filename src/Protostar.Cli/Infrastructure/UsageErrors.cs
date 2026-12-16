@@ -1,3 +1,4 @@
+using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -5,7 +6,7 @@ using Spectre.Console.Rendering;
 
 namespace Protostar.Cli.Infrastructure;
 
-/// <summary>Prints a refused command line, or an exception no command handled, on standard error, and picks the exit code.</summary>
+/// <summary>Prints a refused command line, a registry too old to use, or an exception no command handled, on standard error, and picks the exit code.</summary>
 /// <remarks>
 /// <para>
 /// Every way a command line is refused ends here: Spectre's own parse and validation errors (an unknown command, a missing
@@ -60,6 +61,12 @@ internal static class UsageErrors
                 return Refuse(args, HoldsSecret(args) ? Redact(refused.Message, args) : refused.Message);
             case OperationCanceledException:
                 return 130;
+            case RegistryOutdatedException outdated:
+                // Not a usage error and not a bug: the registry is older than this protostar uses (cli#372). Exit 1, as any failure.
+                if (WantsJson(args))
+                    return SessionsJson.Error(SessionsJson.RegistryOutdated, outdated.Message, FailedExitCode);
+                StandardError().MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(outdated.Message)}");
+                return FailedExitCode;
         }
 
         // A bug, or something no command expected. Exit 1 like any other failure, and say what it was on standard error.

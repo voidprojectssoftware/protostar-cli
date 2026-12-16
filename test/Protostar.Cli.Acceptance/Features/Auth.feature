@@ -75,14 +75,6 @@ Feature: Authenticate to the registry
       | status        | Bearer hunter2         |
       | sessions list | hunter2                |
 
-  Scenario: a registry from before access tokens is named as too old
-    Given PROTOSTAR_TOKEN is "protostar_pat_hunter2"
-    And I am signed in to a registry whose capabilities are "skills,sessions"
-    When I run protostar with "sync --registry {registry}"
-    Then the exit code is 1
-    And the output, with line breaks joined, contains "This registry is too old for access tokens."
-    And the output does not contain "hunter2"
-
   Scenario: the token is not sent over plain HTTP to another machine
     Given PROTOSTAR_TOKEN is "protostar_pat_hunter2"
     When I run protostar with "auth status --registry http://registry.invalid"
@@ -133,14 +125,6 @@ Feature: Authenticate to the registry
     And the output, with line breaks joined, contains "nothing was saved"
     And the output does not contain "hunter2"
     And no stored session holds "hunter2"
-
-  Scenario: login with a token to a registry from before access tokens says it is too old
-    Given I am signed in to a registry whose capabilities are "skills,sessions"
-    When I run protostar with "auth login --registry {registry} --token-stdin" and "protostar_pat_hunter3" on standard input
-    Then the exit code is 1
-    And the output, with line breaks joined, contains "This registry is too old for access tokens."
-    And the output does not contain "hunter3"
-    And no stored session holds "hunter3"
 
   Scenario Outline: login refuses <arguments>
     When I run protostar with "auth login --registry https://unused.invalid <arguments>"

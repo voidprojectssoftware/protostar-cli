@@ -9,14 +9,6 @@ Feature: Installing custom agents from the registry
     And the output contains "list"
     And the output contains "pull"
 
-  Scenario: Pulling from a registry without agent downloads says so before writing anything
-    Given a fake claude-code harness
-    And I am signed in to a registry whose capabilities are "skills,projects,agents"
-    When I run protostar with "agents pull --harness-home {harnessHome} --personal-only --registry {registry}"
-    Then the exit code is 1
-    And the output contains "This registry is too old for reading agents"
-    And the registry was asked only for its capabilities
-
   Scenario: Listing the registry's agents needs a sign-in
     Given a fake claude-code harness
     When I run protostar with "agents list --harness-home {harnessHome} --personal-only --registry https://unused.invalid"

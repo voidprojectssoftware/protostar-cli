@@ -9,6 +9,11 @@ Feature: Nothing waits for an answer in automation, and a delete speaks JSON
 
   Background:
     Given I am signed in to a registry whose capabilities are "skills,skill-delete"
+    And the registry answers "GET /v1/skills/lookup?name=notes&" with:
+      """
+      {"id":"0b7e9a52-55d1-4c21-9d6b-2f0f5d1b9e11","name":"notes","description":"Notes","version":2,"contentHash":"AA","updatedAt":"2026-12-14T09:30:00Z","firstVersion":1}
+      """
+    And the registry answers "GET /v1/skills/lookup?" with status 404 and '{"type":"https://protostar.dev/problems/unknown-skill","title":"No skill by that name.","candidates":[]}'
     And the registry answers "GET /v1/skills" with:
       """
       {"skills":[{"id":"0b7e9a52-55d1-4c21-9d6b-2f0f5d1b9e11","name":"notes","description":"Notes","version":2,"contentHash":"AA","updatedAt":"2026-12-14T09:30:00Z","firstVersion":1}]}

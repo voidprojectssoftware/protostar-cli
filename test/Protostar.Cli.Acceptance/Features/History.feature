@@ -15,19 +15,6 @@ Feature: Listing and comparing the versions of a skill or an agent
     And the output contains "history"
     And the output contains "diff"
 
-  Scenario: A registry without version lists says so before looking anything up
-    Given I am signed in to a registry whose capabilities are "skills,projects,skill-redacted-read"
-    When I run protostar with "skills history notes --global-only --registry {registry}"
-    Then the exit code is 1
-    And the output contains "does not keep version lists yet"
-    And the registry was asked only for its capabilities
-
-  Scenario: An agent's history on a registry without version lists says so too
-    Given I am signed in to a registry whose capabilities are "agents,projects"
-    When I run protostar with "agents history reviewer --personal-only --registry {registry}"
-    Then the exit code is 1
-    And the output contains "does not keep version lists yet"
-
   Scenario: The older version of a diff must come first
     When I run protostar with "skills diff notes 3 2"
     Then the exit code is not 0
@@ -54,7 +41,7 @@ Feature: Listing and comparing the versions of a skill or an agent
     Given I am signed in to a registry whose capabilities are "agents,projects"
     When I run protostar with "agents history --id 6f1c2a8e-0b7d-4c1e-9f3a-2d4b5c6e7f80 --registry {registry}"
     Then the exit code is 1
-    And the output contains "does not keep version lists yet"
+    And the registry was asked for "GET /v1/agents"
 
   Scenario: diff --local compares this machine's copy with the current version, so it takes no versions
     When I run protostar with "skills diff notes 1 --local"

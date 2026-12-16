@@ -44,6 +44,9 @@ internal static class SessionsJson
     /// <summary>The registry speaks an API version this CLI does not.</summary>
     public const string RegistryIncompatible = "registry_incompatible";
 
+    /// <summary>The registry is older than <see cref="Registry.MinimumRegistry.Version"/>, which this CLI needs (cli#372); nothing was written.</summary>
+    public const string RegistryOutdated = "registry_outdated";
+
     /// <summary>An access token in <c>PROTOSTAR_TOKEN</c> is used, so another cannot take its place: <c>setup --token</c> with it set.</summary>
     public const string AccessTokenInUse = "access_token_in_use";
 

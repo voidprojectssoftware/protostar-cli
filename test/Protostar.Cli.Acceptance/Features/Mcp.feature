@@ -38,7 +38,6 @@ Feature: Agents reach my history through an MCP server
     When the client calls "search" with project "web"
     Then the registry got "search" with project "web"
     And every request to the MCP endpoint carried the MCP token, never the API token
-    And no request named a machine
     And the server is still running, and wrote nothing but JSON-RPC to standard output
 
   # protostar-cli#359, registry#206: a registry that lists mcp-machine takes the machine a request to /mcp names in

@@ -48,17 +48,17 @@ Feature: Each command is one trace, and costs nothing when telemetry is off
       | OTEL_EXPORTER_OTLP_ENDPOINT | collector:4318 |
 
   Scenario: With no endpoint, no OpenTelemetry assembly is needed
-    Given I am signed in to a registry whose capabilities are "memory,memory-content"
+    Given I am signed in to a registry that lists no capabilities
     When I run a copy of protostar without its OpenTelemetry assemblies with "memories show dns.md --project alpha --registry {registry}"
     Then the exit code is 1
-    And the output contains "too old for serving memory with secrets redacted"
+    And the output contains "needs registry 0.14.0 or newer"
 
   Scenario: The same copy with an endpoint sends nothing, so the assemblies really are gone
     Given an OTLP receiver
-    And I am signed in to a registry whose capabilities are "memory,memory-content"
+    And I am signed in to a registry that lists no capabilities
     When I run a copy of protostar without its OpenTelemetry assemblies with "memories show dns.md --project alpha --registry {registry}"
     Then the exit code is 1
-    And the output contains "too old for serving memory with secrets redacted"
+    And the output contains "needs registry 0.14.0 or newer"
     And the receiver got nothing
 
   Scenario: A collector that never answers changes nothing a person sees and holds a hook for one short deadline

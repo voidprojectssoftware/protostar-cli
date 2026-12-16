@@ -35,11 +35,14 @@ internal sealed class SetupService : ISetupService
     private readonly IMachineIdentity _machine;
     private readonly IAccountMachines _account;
     private readonly ISetupPlanner _planner;
+    private readonly IRegistryCapabilities? _capabilities;
 
     public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
         IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration,
-        IMachineIdentity machine, INewItemFinder? newItems = null, IAccountMachines? account = null, ISetupPlanner? planner = null)
+        IMachineIdentity machine, INewItemFinder? newItems = null, IAccountMachines? account = null, ISetupPlanner? planner = null,
+        IRegistryCapabilities? capabilities = null)
     {
+        _capabilities = capabilities;
         _planner = planner ?? NoSetupPlanner.Instance;
         _machine = machine;
         _account = account ?? NoAccountMachines.Instance;
@@ -83,6 +86,10 @@ internal sealed class SetupService : ISetupService
                 : SetupSkip.NotSignedIn;
         // After the sign-in, since a token's machine is known only once the registry has described the token. Before the
         // account's machines are read, so the sign-in line names this machine as this run registers it.
+        // Before anything is written here or there: a registry older than this protostar uses stops setup with the reason (cli#372).
+        // A sign-in that asked /v1/meta has already refused it; one that was already done has not.
+        if (whyNotSignedIn == SetupSkip.None && _capabilities is not null)
+            await _capabilities.RequireAsync(registry, cancellationToken);
         if (whyNotSignedIn == SetupSkip.None && request.MachineName is { } name && name != _machine.Get().Name)
             _machine.Rename(name);
         if (whyNotSignedIn == SetupSkip.None)
