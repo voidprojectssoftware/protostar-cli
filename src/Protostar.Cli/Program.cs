@@ -129,6 +129,8 @@ services.AddSingleton<IClusterService, ClusterService>();
 services.AddSingleton<IClusterStore, ClusterStore>();
 services.AddSingleton<IClusterChoice, ClusterChoice>();
 services.AddSingleton<IConfigurationApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<ISecretPatternApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<ISecretPatternSource, RegistrySecretPatterns>();
 services.AddSingleton<IConfigLedger, ConfigLedger>();
 services.AddSingleton<IConfigurationService, ConfigurationService>();
 services.AddSingleton<IMachineService, MachineService>();

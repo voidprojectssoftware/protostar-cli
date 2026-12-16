@@ -121,9 +121,10 @@ internal sealed partial class ConfigurationService
                     new ConfigRefusal(NameInUse, $"There is already a configuration called '{name}'. Change it with {ShellWord.Inline($"protostar configs edit {name}")}."), false);
             }
 
-            var pushed = await _api.PushConfigurationAsync(registry, token, name, 0, built?.ToPush(), machineId, cancellationToken);
+            var sending = document is null ? null : await WithRegistryPatternsAsync(registry, token, document, built!, cancellationToken);
+            var pushed = await _api.PushConfigurationAsync(registry, token, name, 0, sending?.ToPush(), machineId, cancellationToken);
             return pushed.Ok
-                ? new ConfigReply<ConfigSaved>(new ConfigSaved(name, pushed.Value!.Status == "created", pushed.Value.Version, pushed.Value.Entries, built?.HeldBack ?? [], fromMachine), null, true)
+                ? new ConfigReply<ConfigSaved>(new ConfigSaved(name, pushed.Value!.Status == "created", pushed.Value.Version, pushed.Value.Entries, sending?.HeldBack ?? [], fromMachine), null, true)
                 : new ConfigReply<ConfigSaved>(default, pushed.Refusal, false);
         }, cancellationToken, RegistryCapability.Configurations);
     }
@@ -167,9 +168,10 @@ internal sealed partial class ConfigurationService
 
         var run = await RunAsync(registryOption, write: true, async (registry, token) =>
         {
-            var pushed = await _api.PushConfigurationAsync(registry, token, draft.Name, draft.Version, document.ToPush(), null, cancellationToken);
+            var sending = await WithRegistryPatternsAsync(registry, token, edited, document, cancellationToken);
+            var pushed = await _api.PushConfigurationAsync(registry, token, draft.Name, draft.Version, sending.ToPush(), null, cancellationToken);
             return pushed.Ok
-                ? new ConfigReply<ConfigSaved>(new ConfigSaved(draft.Name, pushed.Value!.Status == "created", pushed.Value.Version, pushed.Value.Entries, document.HeldBack), null, true)
+                ? new ConfigReply<ConfigSaved>(new ConfigSaved(draft.Name, pushed.Value!.Status == "created", pushed.Value.Version, pushed.Value.Entries, sending.HeldBack), null, true)
                 : new ConfigReply<ConfigSaved>(default, pushed.Refusal, false);
         }, cancellationToken, RegistryCapability.Configurations);
 
@@ -229,9 +231,18 @@ internal sealed partial class ConfigurationService
         return new ConfigRefusal(ConfigRefusal.UnknownConfiguration, $"There is no configuration called '{name}'.");
     }
 
+    // A written document normalised again with the patterns of the registry it goes to (protostar-cli#224). It was checked
+    // with the built-in ones before anything was asked, so this cannot refuse it; were it to, the first is sent.
+    private async Task<ConfigurationDocument> WithRegistryPatternsAsync(
+        Uri registry, string token, byte[] bytes, ConfigurationDocument checkedFirst, CancellationToken cancellationToken)
+    {
+        var secrets = await _secrets.ForAsync(registry, token, cancellationToken);
+        return ReferenceEquals(secrets, SecretMatcher.BuiltIn) ? checkedFirst : Normalise(bytes, secrets).Document ?? checkedFirst;
+    }
+
     // A written document as it may be sent: this machine's home as ~, flagged values held back, and a value in a held-back
     // place refused.
-    private static (ConfigurationDocument? Document, string? Problem) Normalise(byte[] bytes)
+    private static (ConfigurationDocument? Document, string? Problem) Normalise(byte[] bytes, SecretMatcher? secrets = null)
     {
         JsonNode? sent;
         try
@@ -243,7 +254,7 @@ internal sealed partial class ConfigurationService
             return (null, $"The document is not valid JSON: {ex.Message}");
         }
 
-        return ConfigurationDocument.FromSent(sent, HomeFolder.Find() ?? "/", ignoreCase: OperatingSystem.IsWindows());
+        return ConfigurationDocument.FromSent(sent, HomeFolder.Find() ?? "/", ignoreCase: OperatingSystem.IsWindows(), secrets);
     }
 
     private static string SafeFileName(string name) =>

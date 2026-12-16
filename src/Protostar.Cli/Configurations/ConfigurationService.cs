@@ -197,12 +197,14 @@ internal sealed partial class ConfigurationService : IConfigurationService
     private readonly IProjectFactsResolver _projects;
     private readonly IProjectApi _projectApi;
     private readonly IConfigLedger _ledger;
+    private readonly ISecretPatternSource _secrets;
 
     public ConfigurationService(
         IAccessTokenProvider tokens, IRegistryCapabilities capabilities, IConfigurationApi api, ITranscriptApi machines, IMachineIdentity machine,
-        IHarnessCatalog catalog, IProjectFactsResolver projects, IProjectApi projectApi, IConfigLedger ledger)
+        IHarnessCatalog catalog, IProjectFactsResolver projects, IProjectApi projectApi, IConfigLedger ledger, ISecretPatternSource? secrets = null)
     {
         _ledger = ledger;
+        _secrets = secrets ?? BuiltInSecretPatterns.Instance;
         _projects = projects;
         _projectApi = projectApi;
         _tokens = tokens;
@@ -429,7 +431,8 @@ internal sealed partial class ConfigurationService : IConfigurationService
         if (places.Refusal is not null)
             return new ConfigReply<BuiltDocument>(default, places.Refusal, false);
         var local = LocalMcpServers.Place(read.LocalMcpServers, places.Value!);
-        var document = ConfigurationDocument.Build(Harness, read with { Entries = [.. read.Entries, .. local.Entries] }, ignoreCase: OperatingSystem.IsWindows());
+        var secrets = await _secrets.ForAsync(registry, token, cancellationToken);
+        var document = ConfigurationDocument.Build(Harness, read with { Entries = [.. read.Entries, .. local.Entries] }, ignoreCase: OperatingSystem.IsWindows(), secrets: secrets);
         return new ConfigReply<BuiltDocument>(new BuiltDocument(document, local), null, true);
     }
 
