@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.15.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.14.0...v0.15.0) (2026-12-16)
+
+
+### Features
+
+* **cli:** --json on auth login, logout, token create/revoke, install, uninstall, install-hooks ([#343](https://github.com/voidprojectssoftware/protostar-cli/issues/343)) ([#375](https://github.com/voidprojectssoftware/protostar-cli/issues/375)) ([9623839](https://github.com/voidprojectssoftware/protostar-cli/commit/9623839bdaadf4bbbbd1ebfc6d8668073fe508b3))
+* **cli:** --json on configs push, create, edit, rename, pull ([#343](https://github.com/voidprojectssoftware/protostar-cli/issues/343)) ([#381](https://github.com/voidprojectssoftware/protostar-cli/issues/381)) ([de7e803](https://github.com/voidprojectssoftware/protostar-cli/commit/de7e803bc6bc8c2ed9bff11cdf266f5d0a16e839))
+* **cli:** --json on memories create, edit, move, pull ([#343](https://github.com/voidprojectssoftware/protostar-cli/issues/343)) ([#378](https://github.com/voidprojectssoftware/protostar-cli/issues/378)) ([a191847](https://github.com/voidprojectssoftware/protostar-cli/commit/a191847e0c7f25e2284f40587760d2417054b8f6))
+* **cli:** --json on projects link/unlink, machines rename, clusters create/rename/add/remove ([#343](https://github.com/voidprojectssoftware/protostar-cli/issues/343)) ([#380](https://github.com/voidprojectssoftware/protostar-cli/issues/380)) ([dc2b367](https://github.com/voidprojectssoftware/protostar-cli/commit/dc2b367428a5b29d807d2e7a2bdba6503c5c6f33))
+* **cli:** --json on skills/agents create, edit, pull, rename, dismiss; delete --harness-home ([#343](https://github.com/voidprojectssoftware/protostar-cli/issues/343)) ([#379](https://github.com/voidprojectssoftware/protostar-cli/issues/379)) ([5b82f3b](https://github.com/voidprojectssoftware/protostar-cli/commit/5b82f3b356b70aa7dcc59605ba308c0fa2be822c))
+* **cli:** link, unlink, rename, delete and edit ask the registry where a copy stands, where it lists sync-state ([#225](https://github.com/voidprojectssoftware/protostar-cli/issues/225)) ([#370](https://github.com/voidprojectssoftware/protostar-cli/issues/370)) ([2b76149](https://github.com/voidprojectssoftware/protostar-cli/commit/2b76149c895958011b801023c9cf26a0a1bc1f58))
+* **mcp:** get_memory says when each file was written ([#373](https://github.com/voidprojectssoftware/protostar-cli/issues/373)) ([#374](https://github.com/voidprojectssoftware/protostar-cli/issues/374)) ([4b30b4f](https://github.com/voidprojectssoftware/protostar-cli/commit/4b30b4f97d399761bd013440d8b8a236be4bc952))
+* **memory:** pushes send when each file was written, and memories show and search show it ([#354](https://github.com/voidprojectssoftware/protostar-cli/issues/354)) ([#371](https://github.com/voidprojectssoftware/protostar-cli/issues/371)) ([7a4d726](https://github.com/voidprojectssoftware/protostar-cli/commit/7a4d7264acbfa323b53ae4aa77b0747b951691a4))
+* **status:** the Setup row says when another machine's settings were applied here ([#329](https://github.com/voidprojectssoftware/protostar-cli/issues/329)) ([#368](https://github.com/voidprojectssoftware/protostar-cli/issues/368)) ([f7c8290](https://github.com/voidprojectssoftware/protostar-cli/commit/f7c8290ba9a02f2882af29609354ee9240fa3137))
+* **sync:** remember an item declined at "Install these here?" and stop asking until it changes ([#316](https://github.com/voidprojectssoftware/protostar-cli/issues/316)) ([#369](https://github.com/voidprojectssoftware/protostar-cli/issues/369)) ([7f12d56](https://github.com/voidprojectssoftware/protostar-cli/commit/7f12d564cec526d2545108a2cd3ae234fd5a6b66))
+
+
+### Bug Fixes
+
+* **machines:** last seen means the last backup, not a sign-in ([#366](https://github.com/voidprojectssoftware/protostar-cli/issues/366)) ([4500cdd](https://github.com/voidprojectssoftware/protostar-cli/commit/4500cdd82f30838360d00ca4c2f2ab04bde84bbb)), closes [#365](https://github.com/voidprojectssoftware/protostar-cli/issues/365)
+
 ## [0.14.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.13.0...v0.14.0) (2026-12-16)
 
 
