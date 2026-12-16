@@ -43,9 +43,9 @@ internal static class TelemetryPipeline
     /// <param name="isHook">Whether this is a hook, the only kind of process that asks (<see cref="Probe"/>): a hook runs on every tool use, and a command or a background push can afford its whole deadline.</param>
     public static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot, bool isHook)
     {
-        var protocol = Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable));
+        var protocol = ProtocolFor(endpoint);
         // One pool of connections for the probe and both exporters (cli#302), so the probe warms what the flush uses.
-        return Start(endpoint, deadline, hasRoot, isHook, protocol, protocol == OtlpExportProtocol.HttpProtobuf ? new OtlpConnections(deadline) : null);
+        return Start(endpoint, deadline, hasRoot, isHook, protocol, protocol == OtlpExportProtocol.HttpProtobuf ? new OtlpConnections(deadline, finalAnswers: endpoint.Relay) : null);
     }
 
     /// <summary>As <see cref="Start(TelemetryEndpoint, TimeSpan, bool, bool)"/>, with the protocol and the shared connections given (a test's stand-in).</summary>
@@ -170,6 +170,10 @@ internal static class TelemetryPipeline
     internal static OtlpExportProtocol Protocol(string? value) =>
         string.Equals(value?.Trim(), "grpc", StringComparison.OrdinalIgnoreCase) ? OtlpExportProtocol.Grpc : OtlpExportProtocol.HttpProtobuf;
 
+    /// <summary>The protocol for <paramref name="endpoint"/>: always <c>http/protobuf</c> for the registry's relay, which takes no gRPC; otherwise <see cref="Protocol"/> of the variable.</summary>
+    internal static OtlpExportProtocol ProtocolFor(TelemetryEndpoint endpoint) =>
+        endpoint.Relay ? OtlpExportProtocol.HttpProtobuf : Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable));
+
     /// <summary>The URL one signal is sent to: the base with the signal's path for <c>http/protobuf</c>, as the specification asks of <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>.</summary>
     internal static Uri SignalEndpoint(Uri endpoint, OtlpExportProtocol protocol, string signalPath)
     {
@@ -199,7 +203,9 @@ internal static class TelemetryPipeline
         var sending = Task.Run(() =>
         {
             var options = new OtlpExporterOptions();
-            Configure(options, endpoint, Protocol(Environment.GetEnvironmentVariable(CliTelemetry.ProtocolVariable)), "v1/traces", deadline);
+            // The relay's refusals are final here too (OtlpConnections), whatever retry the environment asks of the exporter.
+            using var connections = endpoint.Relay ? new OtlpConnections(deadline, finalAnswers: true) : null;
+            Configure(options, endpoint, ProtocolFor(endpoint), "v1/traces", deadline, connections);
             using var exporter = new KeptResultExporter(options);
             using var source = new ActivitySource(TestSourceName, CliInfo.Version);
             using var provider = Sdk.CreateTracerProviderBuilder()

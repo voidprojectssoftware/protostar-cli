@@ -13,6 +13,9 @@ internal enum TelemetrySource
 
     /// <summary><c>telemetry.endpoint</c> (and <c>telemetry.headers</c>) in <c>config.json</c>.</summary>
     Setting,
+
+    /// <summary>The signed-in registry's OTLP relay, with the sign-in's token (cli#267).</summary>
+    Relay,
 }
 
 /// <summary>Something about the telemetry configuration a person should know, with a stable code for scripts.</summary>
@@ -29,7 +32,8 @@ internal sealed record TelemetryNote(string Code, string Message);
 /// </para>
 /// <para>
 /// Note codes: <c>disabled</c>, <c>invalidVariable</c>, <c>invalidSetting</c>, <c>settingOverridden</c>,
-/// <c>settingHeadersUnused</c>, <c>variableHeadersUnused</c>, <c>unsupportedProtocol</c>, <c>configUnreadable</c>.
+/// <c>settingHeadersUnused</c>, <c>variableHeadersUnused</c>, <c>unsupportedProtocol</c>, <c>configUnreadable</c>,
+/// <c>off</c> (<c>telemetry.off</c>), <c>relayProtocol</c> (the relay is sent <c>http/protobuf</c> whatever the variable says).
 /// </para>
 /// </remarks>
 /// <param name="On">Whether this process, and any other with the same environment and config file, sends telemetry.</param>
@@ -42,12 +46,17 @@ internal sealed record TelemetryNote(string Code, string Message);
 /// <param name="Saved">The endpoint saved in <c>config.json</c>, valid or not, as <see cref="Display"/> writes it; <c>null</c> when none.</param>
 /// <param name="ConfigFile">The config file, for people.</param>
 /// <param name="Notes">What was ignored and why, and anything else worth knowing, in the order to read them.</param>
+/// <param name="Off">Whether <c>telemetry.off</c> is <c>true</c> (<c>protostar telemetry off</c>), which turns it off whatever is configured.</param>
+/// <param name="Registry">With <see cref="TelemetrySource.Relay"/>, the registry whose relay it goes through, as <see cref="Display"/> writes it.</param>
 internal sealed record TelemetryReport(
     bool On, bool Disabled, TelemetrySource Source, string? Endpoint, string Protocol, IReadOnlyList<string> HeaderNames,
-    TelemetrySource HeadersFrom, string? Saved, string ConfigFile, IReadOnlyList<TelemetryNote> Notes)
+    TelemetrySource HeadersFrom, string? Saved, string ConfigFile, IReadOnlyList<TelemetryNote> Notes, bool Off = false, string? Registry = null)
 {
     /// <summary>The setting's name in <c>config.json</c>.</summary>
     public const string EndpointSetting = "telemetry.endpoint";
+
+    /// <summary>The setting <c>protostar telemetry off</c> saves in <c>config.json</c>.</summary>
+    public const string OffSetting = "telemetry.off";
 
     /// <summary>The headers' setting in <c>config.json</c>.</summary>
     public const string HeadersSetting = "telemetry.headers";
@@ -59,7 +68,8 @@ internal sealed record TelemetryReport(
     /// <param name="environment">Reads an environment variable.</param>
     /// <param name="configured">The telemetry section of the config file.</param>
     /// <param name="configFile">The config file's path, for people.</param>
-    public static TelemetryReport Explain(Func<string, string?> environment, ConfiguredTelemetry configured, string configFile)
+    /// <param name="relay">Finds the signed-in registry's relay, as <see cref="CliTelemetry.Choose"/> is given it; <c>null</c> for none.</param>
+    public static TelemetryReport Explain(Func<string, string?> environment, ConfiguredTelemetry configured, string configFile, Func<RelayTarget?>? relay = null)
     {
         var notes = new List<TelemetryNote>();
         var disabled = CliTelemetry.IsDisabled(environment);
@@ -73,6 +83,7 @@ internal sealed record TelemetryReport(
 
         var source = TelemetrySource.None;
         Uri? endpoint = null;
+        RelayTarget? relayTarget = null;
         if (variableSet)
         {
             endpoint = CliTelemetry.Valid(variable);
@@ -92,6 +103,12 @@ internal sealed record TelemetryReport(
             else
                 source = TelemetrySource.Setting;
         }
+        else if (relay?.Invoke() is { } target)
+        {
+            relayTarget = target;
+            endpoint = target.Endpoint;
+            source = TelemetrySource.Relay;
+        }
 
         var headerNames = (IReadOnlyList<string>)[];
         var headersFrom = TelemetrySource.None;
@@ -108,18 +125,39 @@ internal sealed record TelemetryReport(
             if (variableHeaders.Count > 0)
                 notes.Add(new("variableHeadersUnused", $"{HeadersVariable} is set but not sent: it goes only with {CliTelemetry.EndpointVariable}, and the setting's endpoint is in use."));
         }
+        else if (relayTarget is not null)
+        {
+            // Names only: the token is never in a report.
+            headerNames = relayTarget.HeaderNames;
+            if (variableHeaders.Count > 0)
+                notes.Add(new("variableHeadersUnused", $"{HeadersVariable} is set but not sent: it goes only with {CliTelemetry.EndpointVariable}, and the registry's relay is in use."));
+        }
 
         if (headerNames.Count > 0)
             headersFrom = source;
 
-        var protocol = ProtocolOf(environment(CliTelemetry.ProtocolVariable), notes);
+        string protocol;
+        if (source == TelemetrySource.Relay)
+        {
+            protocol = "http/protobuf";
+            if (string.Equals(environment(CliTelemetry.ProtocolVariable)?.Trim(), "grpc", StringComparison.OrdinalIgnoreCase))
+                notes.Add(new("relayProtocol", $"{CliTelemetry.ProtocolVariable} is grpc, but the registry's relay takes only OTLP over HTTP, so http/protobuf is used."));
+        }
+        else
+        {
+            protocol = ProtocolOf(environment(CliTelemetry.ProtocolVariable), notes);
+        }
 
+        var off = configured.Off;
+        if (off)
+            notes.Insert(0, new("off", $"{OffSetting} is true in {configFile} (`protostar telemetry off`), which turns telemetry off whatever is configured. `protostar telemetry on` turns it back on."));
         if (disabled)
             notes.Insert(0, new("disabled", $"{CliTelemetry.DisabledVariable} is true, which turns telemetry off whatever is configured."));
 
-        var on = !disabled && endpoint is not null;
+        var on = !disabled && !off && endpoint is not null;
         return new TelemetryReport(
-            on, disabled, source, endpoint is null ? null : Display(endpoint), protocol, headerNames, headersFrom, saved, configFile, notes);
+            on, disabled, source, endpoint is null ? null : Display(endpoint), protocol, headerNames, headersFrom, saved, configFile, notes,
+            off, relayTarget is null ? null : Display(relayTarget.Registry));
     }
 
     /// <summary>Explains this process's telemetry.</summary>
@@ -135,7 +173,7 @@ internal sealed record TelemetryReport(
             file = "config.json";
         }
 
-        return Explain(System.Environment.GetEnvironmentVariable, TelemetryConfig.Read(), CliTable.FromHome(file));
+        return Explain(System.Environment.GetEnvironmentVariable, TelemetryConfig.Read(), CliTable.FromHome(file), () => TelemetryRelay.Find([]));
     }
 
     /// <summary>An endpoint for people and scripts: scheme, host, port and path, never a user name, password or query.</summary>

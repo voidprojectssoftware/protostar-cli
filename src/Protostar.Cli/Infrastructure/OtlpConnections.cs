@@ -28,8 +28,12 @@ internal sealed class OtlpConnections : IDisposable
     private int _disposed;
 
     /// <param name="timeout">Every client's <see cref="HttpClient.Timeout"/>: the process's deadline, which the exporter would otherwise set on a client of its own from its timeout.</param>
-    public OtlpConnections(TimeSpan timeout)
-        : this(Pool, timeout)
+    /// <param name="finalAnswers">
+    /// Whether every refusal is final (<see cref="FinalAnswers"/>): for the registry's relay, whose 429 and 503 must drop
+    /// the batch rather than be retried, whatever <c>OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY</c> asks of the exporter (cli#267).
+    /// </param>
+    public OtlpConnections(TimeSpan timeout, bool finalAnswers = false)
+        : this(finalAnswers ? () => new FinalAnswers(Pool()) : Pool, timeout)
     {
     }
 
@@ -63,5 +67,33 @@ internal sealed class OtlpConnections : IDisposable
         var pool = UntracedHttp.Connections();
         pool.AllowAutoRedirect = false;
         return pool;
+    }
+
+    /// <summary>Makes every answer that is not a success a bare <c>400</c>, which the OTLP exporter drops at once and never retries.</summary>
+    /// <remarks>
+    /// The registry's relay answers <c>429</c> and <c>503</c> with <c>Retry-After</c> (registry#175), which the exporter's
+    /// optional retry would honour; a hook or command must drop the batch instead, quietly. Its own body and headers are
+    /// never read, so nothing the relay said reaches a log either.
+    /// </remarks>
+    internal sealed class FinalAnswers : DelegatingHandler
+    {
+        public FinalAnswers(HttpMessageHandler inner)
+            : base(inner)
+        {
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Final(await base.SendAsync(request, cancellationToken), request);
+
+        protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Final(base.Send(request, cancellationToken), request);
+
+        private static HttpResponseMessage Final(HttpResponseMessage response, HttpRequestMessage request)
+        {
+            if (response.IsSuccessStatusCode)
+                return response;
+            response.Dispose();
+            return new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest) { RequestMessage = request, Content = new ByteArrayContent([]) };
+        }
     }
 }

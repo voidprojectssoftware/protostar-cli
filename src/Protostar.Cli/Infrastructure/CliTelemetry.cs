@@ -16,15 +16,25 @@ namespace Protostar.Cli.Infrastructure;
 /// Headers go with the endpoint they were configured with: <c>OTEL_EXPORTER_OTLP_HEADERS</c> with the variable (the
 /// exporter reads it itself), these with the setting, and never one source's headers to the other's endpoint.
 /// </param>
-internal sealed record TelemetryEndpoint(Uri Endpoint, bool FromEnvironment, string? Headers = null);
+/// <param name="Relay">
+/// True when it is the registry's OTLP relay (cli#267): always <c>http/protobuf</c>, with the bearer token (and the machine)
+/// in <paramref name="Headers"/>, and every refusal the relay answers dropped at once, never retried.
+/// </param>
+/// <remarks><see cref="ToString"/> leaves the headers out: they can hold a collector's key or the relay's bearer token.</remarks>
+internal sealed record TelemetryEndpoint(Uri Endpoint, bool FromEnvironment, string? Headers = null, bool Relay = false)
+{
+    /// <inheritdoc />
+    public override string ToString() => $"TelemetryEndpoint {{ Endpoint = {Endpoint.GetLeftPart(UriPartial.Path)}, FromEnvironment = {FromEnvironment}, Relay = {Relay} }}";
+}
 
 /// <summary>Decides whether this process sends telemetry and, only when it does, starts it.</summary>
 /// <remarks>
 /// <para>
 /// ADR 0006, "When it is on". On when an OTLP endpoint is configured: <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>, then
-/// <c>telemetry.endpoint</c> in protostar's <c>config.json</c>. Valid means an absolute <c>http</c> or <c>https</c> URL;
-/// anything else turns nothing on and never fails a command. <c>OTEL_SDK_DISABLED=true</c> turns it off whatever is
-/// configured.
+/// <c>telemetry.endpoint</c> in protostar's <c>config.json</c>, then, with neither set, the signed-in registry's OTLP relay
+/// when it is known to list <c>otlp-relay</c> (<see cref="TelemetryRelay"/>, cli#267). Valid means an absolute <c>http</c>
+/// or <c>https</c> URL; anything else turns nothing on and never fails a command. <c>OTEL_SDK_DISABLED=true</c> and
+/// <c>telemetry.off</c> (<c>protostar telemetry off</c>) turn it off whatever is configured.
 /// </para>
 /// <para>
 /// Off costs nothing: this class touches no OpenTelemetry type. The one method that does, <see cref="StartOn"/>, is
@@ -60,29 +70,40 @@ internal static class CliTelemetry
     /// <remarks>Never throws: telemetry that cannot start leaves the command as it would be without it.</remarks>
     public static ITelemetrySession? Start(string[] args)
     {
-        var endpoint = Choose(Environment.GetEnvironmentVariable, Configured);
+        var endpoint = Choose(Environment.GetEnvironmentVariable, Configured, () => TelemetryRelay.Find(args));
         return endpoint is null ? null : StartOn(endpoint, args);
     }
 
     /// <summary>The endpoint telemetry goes to now, or <c>null</c> when it is off, for this process's environment and config file.</summary>
     /// <remarks>What <see cref="Start"/> decides; <c>protostar telemetry test</c> sends to it.</remarks>
-    public static TelemetryEndpoint? Current() => Choose(Environment.GetEnvironmentVariable, Configured);
+    public static TelemetryEndpoint? Current() => Choose(Environment.GetEnvironmentVariable, Configured, () => TelemetryRelay.Find([]));
 
     /// <summary>The endpoint telemetry goes to, or <c>null</c> when it is off.</summary>
     /// <param name="environment">Reads an environment variable.</param>
-    /// <param name="configured">Reads the telemetry section of <c>config.json</c>; called only when the variable is not set.</param>
-    /// <remarks>A set but invalid <c>OTEL_EXPORTER_OTLP_ENDPOINT</c> turns telemetry off rather than falling back to the file.</remarks>
-    internal static TelemetryEndpoint? Choose(Func<string, string?> environment, Func<ConfiguredTelemetry> configured)
+    /// <param name="configured">Reads the telemetry section of <c>config.json</c>.</param>
+    /// <param name="relay">Finds the registry's relay; called only when nothing else is configured and nothing turns telemetry off.</param>
+    /// <remarks>
+    /// In order: <c>OTEL_SDK_DISABLED=true</c> and <c>telemetry.off</c> turn it off; then <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>
+    /// (a set but invalid one turns telemetry off rather than falling back); then <c>telemetry.endpoint</c> (an invalid one
+    /// likewise); then the relay.
+    /// </remarks>
+    internal static TelemetryEndpoint? Choose(Func<string, string?> environment, Func<ConfiguredTelemetry> configured, Func<RelayTarget?>? relay = null)
     {
         if (IsDisabled(environment))
+            return null;
+
+        var saved = configured();
+        if (saved.Off)
             return null;
 
         var fromEnvironment = environment(EndpointVariable);
         if (!string.IsNullOrWhiteSpace(fromEnvironment))
             return Valid(fromEnvironment) is { } uri ? new TelemetryEndpoint(uri, FromEnvironment: true) : null;
 
-        var saved = configured();
-        return Valid(saved.Endpoint) is { } endpoint ? new TelemetryEndpoint(endpoint, FromEnvironment: false, saved.HeaderList) : null;
+        if (saved.Endpoint is not null)
+            return Valid(saved.Endpoint) is { } endpoint ? new TelemetryEndpoint(endpoint, FromEnvironment: false, saved.HeaderList) : null;
+
+        return relay?.Invoke() is { } target ? new TelemetryEndpoint(target.Endpoint, FromEnvironment: false, target.HeaderList, Relay: true) : null;
     }
 
     /// <summary>Whether <c>OTEL_SDK_DISABLED</c> is <c>true</c>, which turns telemetry off whatever is configured.</summary>
