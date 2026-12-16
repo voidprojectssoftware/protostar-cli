@@ -72,7 +72,9 @@ internal sealed class RegistryForwarding : IRegistryForwarding
     /// <summary>How long <c>protostar mcp</c> waits for <c>/v1/meta</c> before the local tools run.</summary>
     /// <remarks>
     /// A registry that is asleep (registry ADR 0015) gets its first <see cref="RegistryWakeUp.FirstWait"/>, then one more try for
-    /// <see cref="RegistryWakeUp.Patience"/>; one that refuses the connection is not waited for at all.
+    /// <see cref="RegistryWakeUp.Patience"/>; one that refuses the connection is not waited for at all. This is longer than a harness
+    /// waits for a server to start, so <c>protostar mcp</c> does not wait for it before serving: past
+    /// <see cref="WakingBridge.StartupWait"/> the <see cref="WakingBridge"/> serves while it goes on.
     /// </remarks>
     internal static readonly TimeSpan MetaTimeout = RegistryWakeUp.FirstWait + RegistryWakeUp.Patience;
 

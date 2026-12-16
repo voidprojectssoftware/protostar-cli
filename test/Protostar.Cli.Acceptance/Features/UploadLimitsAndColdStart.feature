@@ -62,3 +62,16 @@ Feature: Requests sized to the registry's upload limits, and a registry that is 
     When an MCP client starts protostar with "mcp --registry {registry}"
     Then the server offers exactly the registry's tools "search"
     And the registry was asked for "GET /v1/meta " 2 times
+
+  # A harness gives an MCP server 30 s to start by default (Claude Code's MCP_TIMEOUT, https://code.claude.com/docs/en/env-vars),
+  # and a registry resuming its database can take longer. protostar mcp starts within 10 s whatever the registry does.
+  Scenario: protostar mcp answers initialize at once while the registry wakes, and forwards once it has
+    Given I am signed in to a registry that serves the MCP tools "search,create_memory", with a token for its MCP endpoint
+    And the registry is waking up, and answers its first request after 25 seconds
+    When an MCP client starts protostar with "mcp --registry {registry}"
+    Then the server answered initialize within 15 seconds
+    And the server offers exactly the tools "search,list_sessions,get_session,get_session_skills,get_session_agents,get_memory,get_agent" for now
+    When the client calls "search" with project "web"
+    Then the registry got "search" with project "web"
+    And the server said its tool list changed, and lists the registry's tools "search,create_memory"
+    And the server is still running, and wrote nothing but JSON-RPC to standard output
