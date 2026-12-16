@@ -61,11 +61,12 @@ internal static class UsageErrors
                 return Refuse(args, HoldsSecret(args) ? Redact(refused.Message, args) : refused.Message);
             case OperationCanceledException:
                 return 130;
-            case RegistryOutdatedException outdated:
-                // Not a usage error and not a bug: the registry is older than this protostar uses (cli#372). Exit 1, as any failure.
+            case RegistryRefusedException refusedRegistry:
+                // Not a usage error and not a bug: the registry is older than this protostar uses (cli#372), or on another API
+                // major (cli#394). Exit 1, as any failure.
                 if (WantsJson(args))
-                    return SessionsJson.Error(SessionsJson.RegistryOutdated, outdated.Message, FailedExitCode);
-                StandardError().MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(outdated.Message)}");
+                    return SessionsJson.Error(refusedRegistry.Code, refusedRegistry.Message, FailedExitCode);
+                StandardError().MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(refusedRegistry.Message)}");
                 return FailedExitCode;
         }
 

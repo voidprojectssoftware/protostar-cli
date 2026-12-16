@@ -127,9 +127,9 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
             CapturePresenter.RenderBackgroundMemoryPush(memory, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
             return exit;
         }
-        catch (RegistryOutdatedException)
+        catch (RegistryRefusedException)
         {
-            return HookQuiet.RegistryOutdated();
+            return HookQuiet.RegistryRefused();
         }
     }
 }

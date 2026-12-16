@@ -106,15 +106,29 @@ public sealed class MinimumRegistryTests
     }
 
     [Fact]
-    public async Task The_gate_passes_a_current_registry_an_unreachable_one_and_one_on_another_api_major_through()
+    public async Task The_gate_passes_a_current_registry_and_an_unreachable_one_through()
     {
         var current = new CurrentRegistryCapabilities(new RegistryCapabilities(new MetaOnlyRegistry { Meta = Meta("0.14.0") }));
         var unreachable = new CurrentRegistryCapabilities(new RegistryCapabilities(new MetaOnlyRegistry { Meta = null }));
-        var otherMajor = new CurrentRegistryCapabilities(new RegistryCapabilities(new MetaOnlyRegistry { Meta = Meta("0.9.0") with { ApiMajors = [2] } }));
 
         Assert.True((await current.RequireAsync(Registry, CancellationToken.None)).Ok);
         Assert.Equal(RegistryCheckFailure.Unreachable, (await unreachable.RequireAsync(Registry, CancellationToken.None)).Failure);
-        Assert.Equal(RegistryCheckFailure.Incompatible, (await otherMajor.RequireAsync(Registry, CancellationToken.None)).Failure);
+    }
+
+    // cli#394: another API major is refused the same way, with its own message and code, whatever version the registry reports.
+    [Theory]
+    [InlineData("0.9.0", new[] { 2 }, "the registry supports v2. Run `protostar update`")]
+    [InlineData("0.20.0", new[] { 0 }, "the registry supports v0. Update the registry.")]
+    [InlineData("0.14.0", new int[0], "did not report a supported API version")]
+    public async Task The_gate_throws_for_a_registry_on_another_api_major(string version, int[] majors, string says)
+    {
+        var gate = new CurrentRegistryCapabilities(new RegistryCapabilities(new MetaOnlyRegistry { Meta = Meta(version) with { ApiMajors = majors } }));
+
+        var refused = await Assert.ThrowsAsync<RegistryIncompatibleException>(() => gate.RequireAsync(Registry, CancellationToken.None));
+
+        Assert.Contains(says, refused.Message, StringComparison.Ordinal);
+        Assert.Equal("registry_incompatible", refused.Code);
+        Assert.Equal(Registry, refused.Registry);
     }
 
     [Fact]

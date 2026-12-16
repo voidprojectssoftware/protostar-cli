@@ -16,13 +16,16 @@ internal sealed class SignInService : ISignInService
     private readonly IAccessTokenProvider _sessions;
     private readonly IDefaultRegistryStore _defaultRegistry;
     private readonly IAccessTokenCheck _check;
+    private readonly IRegistryCapabilities _capabilities;
 
-    public SignInService(ITokenStore tokens, IAccessTokenProvider sessions, IDefaultRegistryStore defaultRegistry, IAccessTokenCheck check)
+    public SignInService(
+        ITokenStore tokens, IAccessTokenProvider sessions, IDefaultRegistryStore defaultRegistry, IAccessTokenCheck check, IRegistryCapabilities capabilities)
     {
         _tokens = tokens;
         _sessions = sessions;
         _defaultRegistry = defaultRegistry;
         _check = check;
+        _capabilities = capabilities;
     }
 
     /// <inheritdoc />
@@ -51,6 +54,11 @@ internal sealed class SignInService : ISignInService
         if (lookup.Session is not { } stored)
             return new SessionCheck(registry, null, SessionVerification.NoSession, null);
         if (lookup.State == SessionState.RegistryUnreachable)
+            return new SessionCheck(registry, stored, SessionVerification.Unreachable, stored.Login);
+
+        // An access token was checked against /v1/meta above; a browser sign-in is too, so a registry on another API major, or
+        // older than this protostar uses, is refused here (it throws), before sync or setup reach a step that writes (cli#394).
+        if ((await _capabilities.RequireAsync(registry, cancellationToken)).Failure == RegistryCheckFailure.Unreachable)
             return new SessionCheck(registry, stored, SessionVerification.Unreachable, stored.Login);
 
         var (oidc, _) = await OidcClientFactory.CreateAsync(registry, browser: null, cancellationToken);

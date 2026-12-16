@@ -101,10 +101,10 @@ internal sealed class HistoryTools
                 answer["folderProject"] = folder;
             return Ok(answer);
         }
-        catch (RegistryOutdatedException ex)
+        catch (RegistryRefusedException ex)
         {
-            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
-            return Error(SessionsJson.RegistryOutdated, ex.Message);
+            // A registry this protostar will not use (cli#372, cli#394): the agent gets the refusal, not "an error occurred".
+            return Error(ex.Code, ex.Message);
         }
     }
 
@@ -143,10 +143,10 @@ internal sealed class HistoryTools
             return Failure(result.Failure, result.Detail, result.Registry)
                 ?? Ok(new JsonObject { ["sessions"] = new JsonArray([.. result.Sessions.Select(SessionsJson.ListRecord)]) });
         }
-        catch (RegistryOutdatedException ex)
+        catch (RegistryRefusedException ex)
         {
-            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
-            return Error(SessionsJson.RegistryOutdated, ex.Message);
+            // A registry this protostar will not use (cli#372, cli#394): the agent gets the refusal, not "an error occurred".
+            return Error(ex.Code, ex.Message);
         }
     }
 
@@ -192,10 +192,10 @@ internal sealed class HistoryTools
                 return Error(SessionsJson.RegistryUnreachable, ex.Message);
             }
         }
-        catch (RegistryOutdatedException ex)
+        catch (RegistryRefusedException ex)
         {
-            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
-            return Error(SessionsJson.RegistryOutdated, ex.Message);
+            // A registry this protostar will not use (cli#372, cli#394): the agent gets the refusal, not "an error occurred".
+            return Error(ex.Code, ex.Message);
         }
     }
 
@@ -223,10 +223,10 @@ internal sealed class HistoryTools
                 ["skills"] = new JsonArray([.. result.Skills.Select(s => JsonSerializer.SerializeToNode(s, TranscriptJson.Options))]),
             });
         }
-        catch (RegistryOutdatedException ex)
+        catch (RegistryRefusedException ex)
         {
-            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
-            return Error(SessionsJson.RegistryOutdated, ex.Message);
+            // A registry this protostar will not use (cli#372, cli#394): the agent gets the refusal, not "an error occurred".
+            return Error(ex.Code, ex.Message);
         }
     }
 
@@ -256,10 +256,10 @@ internal sealed class HistoryTools
                 ["agents"] = new JsonArray([.. result.Agents.Select(a => JsonSerializer.SerializeToNode(a, TranscriptJson.Options))]),
             });
         }
-        catch (RegistryOutdatedException ex)
+        catch (RegistryRefusedException ex)
         {
-            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
-            return Error(SessionsJson.RegistryOutdated, ex.Message);
+            // A registry this protostar will not use (cli#372, cli#394): the agent gets the refusal, not "an error occurred".
+            return Error(ex.Code, ex.Message);
         }
     }
 
@@ -304,10 +304,10 @@ internal sealed class HistoryTools
 
             return Ok(MemoryRecord(result.Content!, MaxResultChars));
         }
-        catch (RegistryOutdatedException ex)
+        catch (RegistryRefusedException ex)
         {
-            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
-            return Error(SessionsJson.RegistryOutdated, ex.Message);
+            // A registry this protostar will not use (cli#372, cli#394): the agent gets the refusal, not "an error occurred".
+            return Error(ex.Code, ex.Message);
         }
     }
 
@@ -350,10 +350,10 @@ internal sealed class HistoryTools
 
             return Ok(AgentRecord(result.Content!, result.ProjectName, MaxResultChars));
         }
-        catch (RegistryOutdatedException ex)
+        catch (RegistryRefusedException ex)
         {
-            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
-            return Error(SessionsJson.RegistryOutdated, ex.Message);
+            // A registry this protostar will not use (cli#372, cli#394): the agent gets the refusal, not "an error occurred".
+            return Error(ex.Code, ex.Message);
         }
     }
 

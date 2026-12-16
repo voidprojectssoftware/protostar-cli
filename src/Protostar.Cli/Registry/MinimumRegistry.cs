@@ -1,4 +1,5 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Registry;
 
@@ -90,24 +91,57 @@ internal static class MinimumRegistry
         $". Update the registry (on its server, `./registry.sh update`; see {UpdateGuide}), then run this again.";
 }
 
-/// <summary>Thrown when a command is about to use a registry older than <see cref="MinimumRegistry.Version"/>; nothing has been written.</summary>
+/// <summary>Thrown when a command is about to use a registry this protostar will not use; nothing has been written.</summary>
 /// <remarks>
 /// An exception rather than another failure value, so every command stops the same way wherever it first asks the registry, and
-/// <c>UsageErrors</c> prints it once: on standard error, or with <c>--json</c> as the error object with code
-/// <c>registry_outdated</c>, exit code 1. Hook modes catch it and do nothing, quietly.
+/// <c>UsageErrors</c> prints it once: on standard error, or with <c>--json</c> as the error object with <see cref="Code"/>, exit code 1.
+/// Hook modes catch it and do nothing, quietly. <see cref="RegistryOutdatedException"/> is a registry older than
+/// <see cref="MinimumRegistry.Version"/> (cli#372); <see cref="RegistryIncompatibleException"/> one on another API major (cli#394).
 /// </remarks>
-internal sealed class RegistryOutdatedException : Exception
+internal abstract class RegistryRefusedException : Exception
 {
-    public RegistryOutdatedException(string message, Uri registry) : base(message) => Registry = registry;
+    protected RegistryRefusedException(string message, Uri registry) : base(message) => Registry = registry;
 
     /// <summary>The registry refused.</summary>
     public Uri Registry { get; }
+
+    /// <summary>The <c>--json</c> error code: <c>registry_outdated</c> or <c>registry_incompatible</c>.</summary>
+    public abstract string Code { get; }
 }
 
-/// <summary>The production <see cref="IRegistryCapabilities"/>: <see cref="RegistryCapabilities"/>, refusing a registry older than <see cref="MinimumRegistry"/>.</summary>
+/// <summary>Thrown when a command is about to use a registry older than <see cref="MinimumRegistry.Version"/>; nothing has been written.</summary>
+/// <remarks>With <c>--json</c>, the error code is <c>registry_outdated</c>.</remarks>
+internal sealed class RegistryOutdatedException : RegistryRefusedException
+{
+    public RegistryOutdatedException(string message, Uri registry) : base(message, registry)
+    {
+    }
+
+    /// <inheritdoc />
+    public override string Code => SessionsJson.RegistryOutdated;
+}
+
+/// <summary>Thrown when a command is about to use a registry that does not speak this CLI's API major; nothing has been written.</summary>
 /// <remarks>
-/// It reads the <c>/v1/meta</c> the inner check already fetched and keeps (once per registry per process), so the version gate costs
-/// no request. Unit tests that build <see cref="RegistryCapabilities"/> directly test features without it.
+/// With <c>--json</c>, the error code is <c>registry_incompatible</c>, the code a registry on another API major always had; the
+/// message is <see cref="ApiCompatibility.Check"/>'s, which says whether to update protostar or the registry.
+/// </remarks>
+internal sealed class RegistryIncompatibleException : RegistryRefusedException
+{
+    public RegistryIncompatibleException(string message, Uri registry) : base(message, registry)
+    {
+    }
+
+    /// <inheritdoc />
+    public override string Code => SessionsJson.RegistryIncompatible;
+}
+
+/// <summary>The production <see cref="IRegistryCapabilities"/>: <see cref="RegistryCapabilities"/>, refusing a registry this CLI will not use.</summary>
+/// <remarks>
+/// It reads the <c>/v1/meta</c> the inner check already fetched and keeps (once per registry per process), so the gate costs no
+/// request. A registry on another API major throws <see cref="RegistryIncompatibleException"/> (cli#394), and one older than
+/// <see cref="MinimumRegistry"/> <see cref="RegistryOutdatedException"/> (cli#372), so <see cref="RegistryCheckFailure.Incompatible"/>
+/// never reaches a command in production. Unit tests that build <see cref="RegistryCapabilities"/> directly test features without it.
 /// </remarks>
 internal sealed class CurrentRegistryCapabilities : IRegistryCapabilities
 {
@@ -119,9 +153,13 @@ internal sealed class CurrentRegistryCapabilities : IRegistryCapabilities
     public async Task<RegistryCheck> RequireAsync(Uri registry, CancellationToken cancellationToken) =>
         Gate(registry, await _inner.RequireAsync(registry, cancellationToken));
 
-    // An unreachable registry, or one on another API major, keeps the answer it had: those have their own messages.
-    private static RegistryCheck Gate(Uri registry, RegistryCheck check) =>
-        check.Meta is { } meta && ApiCompatibility.Check(meta) is null && MinimumRegistry.Refusal(meta, registry) is { } refusal
-            ? throw new RegistryOutdatedException(refusal, registry)
-            : check;
+    // An unreachable registry keeps the answer it had: whether it can be used is not known yet.
+    private static RegistryCheck Gate(Uri registry, RegistryCheck check)
+    {
+        if (check.Meta is not { } meta)
+            return check;
+        if (ApiCompatibility.Check(meta) is { } incompatible)
+            throw new RegistryIncompatibleException(incompatible, registry);
+        return MinimumRegistry.Refusal(meta, registry) is { } refusal ? throw new RegistryOutdatedException(refusal, registry) : check;
+    }
 }

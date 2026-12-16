@@ -69,7 +69,7 @@ public sealed class EnvironmentTokenTests
     [Fact]
     public async Task It_wins_over_a_stored_session_and_is_never_saved()
     {
-        var provider = new AccessTokenProvider(new NoStore(), Token(new Stub(_ => (HttpStatusCode.OK, Current))), AccessTokenChecks.Unused);
+        var provider = new AccessTokenProvider(new NoStore(), Token(new Stub(_ => (HttpStatusCode.OK, Current))), AccessTokenChecks.Unused, MetaOnlyRegistry.Capabilities(null));
 
         Assert.Equal(Value, (await provider.GetSessionAsync(Registry, CancellationToken.None)).Session!.AccessToken);
     }
