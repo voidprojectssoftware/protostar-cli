@@ -5,7 +5,7 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar skills list`, `show`, `push` and `delete`, `protostar agents list`, `show`, `push` and `delete`, `protostar memories list`, `show`, `push` and `delete`, `protostar clusters list`, `show` and `delete`, `protostar configs delete`, `protostar machines`,
+The `protostar sessions` commands, `protostar skills list`, `show`, `push` and `delete`, `protostar agents list`, `show`, `push` and `delete`, `protostar memories list`, `show`, `push` and `delete`, `protostar clusters list`, `show`, `create`, `rename`, `add`, `remove` and `delete`, `protostar configs delete`, `protostar machines` and `machines rename`, `protostar projects link` and `unlink`,
 `protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `auth login`, `auth logout`, `auth token create`, `list` and `revoke`, `protostar install`, `uninstall` and `install-hooks`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
@@ -28,9 +28,12 @@ codes. The output without `--json` is unchanged.
 | `protostar memories show` | One JSON object, the [memory file](#memory-show). |
 | `protostar projects list` | One JSON array of [project records](#projects-list-and-projects-rename). |
 | `protostar projects rename` | One JSON object, the [rename](#projects-list-and-projects-rename). |
+| `protostar projects link`, `projects unlink` | One JSON object, the [change](#projects-link-and-projects-unlink). |
 | `protostar clusters list` | One JSON array of [cluster records](#cluster-list-and-cluster-show). |
 | `protostar clusters show` | One JSON object, the [cluster](#cluster-list-and-cluster-show). |
 | `protostar machines` | One JSON array of [machine records](#machines). |
+| `protostar machines rename` | One JSON object, the [rename](#machines-rename). |
+| `protostar clusters create`, `rename`, `add`, `remove` | One JSON object, the [cluster or what changed in it](#cluster-changes). |
 | `protostar search` | One JSON array of [search hits](#search). |
 | `protostar skills push` | One JSON array of [skill push records](#skills-push-and-agents-push). |
 | `protostar agents push` | One JSON array of [agent push records](#skills-push-and-agents-push). |
@@ -690,6 +693,31 @@ One record per machine that registered with the registry, most recently seen fir
 A part the registry does not offer, or did not answer, is left out, so a missing `sessions` or `memory` means unknown,
 not none; a registry without `config-snapshots` leaves `snapshot` out on every machine.
 
+## `machines rename` {#machines-rename}
+
+One object: `outcome` (`renamed`, or `unchanged` when the machine had the name already), `id`, `name` (the new one),
+`previousName` (left out for this machine before its first registration) and `thisMachine`. A `--machine` that matches
+no machine is `not_found`, and one that matches several is `ambiguous`; each adds `candidates` to the error, with `id`
+and `name` (every machine for no match, the ones it could mean for several). A read-only access token is
+`read_only_token`, and nothing is sent.
+
+## `clusters create`, `rename`, `add` and `remove` {#cluster-changes}
+
+`clusters create` prints the cluster as [`clusters show`](#cluster-list-and-cluster-show) does; `clusters rename` the
+same under its new name, with `previousName`. `clusters add` and `clusters remove` print:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `cluster` | object | The cluster afterwards, as `clusters show` prints it. |
+| `changed` | array | The items added or removed, each `kind` (`skill`, `agent`, `project`, `configuration`; left out when the item was named without one and the registry did not say) and `name`. |
+| `unchanged` | array | The items already in it, or not in it to remove, the same way. |
+| `created` | boolean | `true` when `add` made the cluster first, as you had none of that name. |
+
+An item the registry refused changes nothing, and is the error object with `item` (`kind`, `name`, as typed): a name
+that fits more than one item is `ambiguous`, with `candidates` (`kind`, `id`, `name`); a second configuration is
+`refused`, with `configuration` (`id`, `name`), the one the cluster carries; anything else is `refused`. A cluster you
+have none of (`rename`, `remove`) is `not_found`; a name taken or not allowed is `refused`.
+
 ## `configs list` and `configs show` {#config-list-and-config-show}
 
 `list` prints `{"snapshots": [...]}`, one record per machine's snapshot:
@@ -850,6 +878,17 @@ a name that breaks the rule, or a project the registry does not know is the erro
 has it). With a read-only access token nothing is sent: the error is
 `read_only_token`.
 
+## `projects link` and `projects unlink` {#projects-link-and-projects-unlink}
+
+One object: the registry's `outcome` (`linked`, `unlinked`, `separated` when a folder that shared its project got
+one of its own, or `nothingToUnlink`), `project` (where the folder belongs now, as `projects --json` prints it),
+`movedSkills` and `movedAgents` (names), `movedMemory` and `mergedMemory` (each `id` and `path`), then `folder`, the
+folder asked about. `leftBehind` is there when the folder holds project skills or agents that stay the earlier
+project's: `from` (that project's name), and `skills` and `agents`, each `name` and `fate` (`stillLinked`,
+`changedHere`, `folderHasOwn`, `goneFromProject`, `removed`, or `unknown` when the registry did not list them). A
+project the registry does not know, or a link it refused, is `registry_unreachable` with its message, as without
+`--json`; the sign-in errors are as for every command.
+
 ## Deletes {#deletes}
 
 `skills delete`, `agents delete`, `clusters delete`, `configs delete`, `sessions delete`
@@ -902,8 +941,8 @@ codes add fields of their own, listed below.
 | `credentials_unusable` | The credentials file could not be read, or written: a sign-in not saved, or not removed. The message names the file. | `auth login`, `auth logout` |
 | `install_failed` | The binary could not be copied or removed, or there is no folder to install to (no home folder and no `--dir`). | `install`, `uninstall` |
 | `refused` | The registry refused or failed the request; the message says why. | `auth token list`, `create`, `revoke`; `clusters list`, `show`; `projects rename`; the [deletes](#deletes) |
-| `ambiguous` | A skill or agent name means more than one; the message names them. Give `--id`. | `skills`, `agents` commands that take a name |
-| `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
+| `ambiguous` | A skill or agent name means more than one; the message names them. Give `--id`. For `machines rename --machine` and `clusters add`, the name fits more than one machine or item; the error adds `candidates`. | `skills`, `agents` commands that take a name; `machines rename`; `clusters add` |
+| `not_found` | For `machines rename --machine`, no machine matches (the error adds `candidates`). No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
 | `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id` (when the registry gives it), `key`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |
 | `invalid_argument` | A tool argument is out of range or malformed, such as `limit` 500. | MCP tools |
 | `ambiguous_project` | The project name matches more than one project with memory. The error adds `projects`: objects with `projectId`, `project` (its short name), `origin` and `files`. Give its whole name or id. | `memories show`; MCP `get_memory` |
