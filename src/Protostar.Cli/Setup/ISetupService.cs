@@ -323,11 +323,11 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     public SessionSyncResult? Backup { get; init; }
 
     /// <summary>For <see cref="SetupStep.Skills"/> and <see cref="SetupStep.Agents"/>: what another machine added since this machine last synced (cli#307).</summary>
-    /// <remarks>Installed by the pull unless <see cref="HeldNew"/>; empty on a machine's first sync, when everything is new.</remarks>
+    /// <remarks>Installed by the pull unless <see cref="NewItem.Declined"/>; empty on a machine's first sync, when everything is new.</remarks>
     public IReadOnlyList<NewItem> New { get; init; } = [];
 
-    /// <summary>Whether <see cref="New"/> was left in the registry, because the person answered no.</summary>
-    public bool HeldNew { get; init; }
+    /// <summary>The items of <see cref="New"/> left in the registry, because the person answered no, on this run or an earlier one.</summary>
+    public IEnumerable<NewItem> HeldNew => New.Where(i => i.Declined);
 
     /// <summary>The skills the pull kept or left alone that only the user can settle, in pull order; empty for other steps.</summary>
     /// <remarks>

@@ -163,7 +163,7 @@ internal static class SetupPresenter
         // A checkout found with nothing to bring is named too, so the plan shows every checkout setup found (cli#346).
         foreach (var checkout in plan.Checkouts.Where(c => plan.Writes.All(w => w.Project != c.ProjectName)))
             view.Group(IntoCheckout(checkout.ProjectName), new PlanItem("nothing new", Cli.PlanView.Path(checkout.Directory)));
-        view.Group("New since this machine last synced", plan.New.Select(i => new PlanItem(
+        view.Group("New since this machine last synced", plan.New.Where(i => !i.Declined).Select(i => new PlanItem(
             $"{(i.Kind == ClusterItemKind.Agent ? "agent" : "skill")} [{Theme.Accent}]{Markup.Escape(i.Project is { } p ? $"{i.Name} ({p})" : i.Name)}[/]",
             $"from {Markup.Escape(i.Machine ?? "another machine")}")));
         view.Group("Claude Code", plan.Hooks.Select(h => new PlanItem("capture hooks", Cli.PlanView.Path(h))));
@@ -330,7 +330,7 @@ internal static class SetupPresenter
         }
         if (result.Steps.Any(s => (s.SignIn?.Token ?? s.SessionCheck?.Token) is { ReadOnly: true }))
             left.Add("nothing was backed up from here (the access token is read-only)");
-        if (result.Steps.Where(s => s.HeldNew).Sum(s => s.New.Count) is var held and > 0)
+        if (result.Steps.Sum(s => s.HeldNew.Count()) is var held and > 0)
             left.Add($"{(held == 1 ? "1 new item" : $"{held} new items")} from other machines, as you chose");
         if (result.Steps.SelectMany(s => s.MemoryPull?.NotHere ?? []).Count() is var absent and > 0)
             left.Add($"the memory of {Count(absent, "project")} with no checkout here");
@@ -936,13 +936,19 @@ internal static class SetupPresenter
             : "";
 
     /// <summary>One line for each new item left in the registry because the person said no, with the command that installs it.</summary>
-    /// <remarks>Also in the summary of <c>sync</c>, which says what was left out.</remarks>
-    internal static IEnumerable<string> HeldLines(SetupStepResult step) => !step.HeldNew ? [] : step.New.Select(i =>
+    /// <remarks>
+    /// Also in the summary of <c>sync</c>, which says what was left out. An item declined on an earlier sync says so: it is
+    /// not asked about again until the registry has a later version, or until its pull installs it (cli#316).
+    /// </remarks>
+    internal static IEnumerable<string> HeldLines(SetupStepResult step) => step.HeldNew.Select(i =>
     {
         var kind = i.Kind == ClusterItemKind.Agent ? "agents" : "skills";
         var name = Markup.Escape(i.Project is { } project ? $"{i.Name} ({project})" : i.Name);
         var pull = Markup.Escape(ShellWord.Inline($"protostar {kind} pull {i.Name}"));
-        return $"{name}: [{Theme.Warn}]not installed, as you chose[/] (new, from {Markup.Escape(i.Machine ?? "another machine")}). {pull} installs it.";
+        var from = Markup.Escape(i.Machine ?? "another machine");
+        return i.DeclinedBefore
+            ? $"{name}: [{Theme.Warn}]not installed, as you chose before[/] (from {from}); not asked again until it changes. {pull} installs it."
+            : $"{name}: [{Theme.Warn}]not installed, as you chose[/] (new, from {from}); not asked again until it changes. {pull} installs it.";
     });
 
     private static List<string> Memory(SetupStepResult step, IHarnessCatalog catalog, bool summaryFollows)

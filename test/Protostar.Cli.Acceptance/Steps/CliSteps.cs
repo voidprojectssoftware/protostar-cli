@@ -579,7 +579,7 @@ public sealed partial class CliSteps : IDisposable
 
     [Then("the output matches {string}")]
     public void ThenTheOutputMatches(string pattern) =>
-        Assert.Matches(pattern, Output);
+        Assert.True(Regex.IsMatch(Output, pattern), $"Pattern not found: {pattern}\nOutput, in full:\n{Output}");
 
     [Then("the output does not match {string}")]
     public void ThenTheOutputDoesNotMatch(string pattern) =>

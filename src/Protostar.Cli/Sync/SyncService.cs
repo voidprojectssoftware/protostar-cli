@@ -69,9 +69,6 @@ internal sealed record SyncResult(Uri? Registry, SyncStop Stop, string? Detail, 
     /// <summary>What another machine added since this machine last synced; empty on its first sync.</summary>
     public IReadOnlyList<NewItem> New { get; init; } = [];
 
-    /// <summary>Whether <see cref="New"/> was left in the registry, because the person answered no.</summary>
-    public bool HeldNew { get; init; }
-
     /// <summary>Why nothing was synced, for <see cref="SyncStop.NoCluster"/>.</summary>
     public ClusterProblem? ClusterProblem { get; init; }
 
@@ -199,15 +196,27 @@ internal sealed class SyncService : ISyncService
             Cluster = _clusters.Finish(cluster, steps),
             ForgotCluster = cluster.Forgot,
             New = scope.New,
-            HeldNew = scope.HoldNew,
         };
     }
 
     /// <summary>Finds what another machine added since this machine last synced, and asks once whether to install it; <c>setup</c> uses it too.</summary>
+    /// <remarks>
+    /// Only what was not declined before is asked about. A no is remembered, so the next sync leaves the same versions out
+    /// without asking (cli#316); with no one to ask (<paramref name="confirm"/> <c>null</c>) the undecided ones are installed.
+    /// </remarks>
     internal static async Task<SyncScope> NewItemsAsync(
         INewItemFinder finder, SyncScope scope, Func<IReadOnlyList<NewItem>, bool>? confirm, CancellationToken cancellationToken)
     {
         var found = await finder.FindAsync(scope, cancellationToken);
-        return found.Count == 0 ? scope : scope with { New = found, HoldNew = confirm?.Invoke(found) == false };
+        if (found.Count == 0)
+            return scope;
+
+        var undecided = found.Where(i => !i.Declined).ToList();
+        if (undecided.Count > 0 && confirm?.Invoke(undecided) == false)
+        {
+            finder.Decline(scope, undecided);
+            found = [.. found.Select(i => i.Declined ? i : i with { Declined = true })];
+        }
+        return scope with { New = found };
     }
 }
