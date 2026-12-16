@@ -86,8 +86,8 @@ internal sealed class SetupService : ISetupService
                 : SetupSkip.NotSignedIn;
         // After the sign-in, since a token's machine is known only once the registry has described the token. Before the
         // account's machines are read, so the sign-in line names this machine as this run registers it.
-        // Before anything is written here or there: a registry older than this protostar uses stops setup with the reason (cli#372).
-        // A sign-in that asked /v1/meta has already refused it; one that was already done has not.
+        // Before anything is written here or there: a registry older than this protostar uses (cli#372), or on another API major
+        // (cli#394), stops setup with the reason. A sign-in or session check that asked /v1/meta has already refused it.
         if (whyNotSignedIn == SetupSkip.None && _capabilities is not null)
             await _capabilities.RequireAsync(registry, cancellationToken);
         if (whyNotSignedIn == SetupSkip.None && request.MachineName is { } name && name != _machine.Get().Name)

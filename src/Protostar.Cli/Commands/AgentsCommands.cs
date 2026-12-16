@@ -102,9 +102,9 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
         {
             pushed = await _push.PushAsync(request, cancellation);
         }
-        catch (RegistryOutdatedException)
+        catch (RegistryRefusedException)
         {
-            return HookQuiet.RegistryOutdated();
+            return HookQuiet.RegistryRefused();
         }
 
         return CapturePresenter.RenderBackgroundAgentPush(pushed, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);

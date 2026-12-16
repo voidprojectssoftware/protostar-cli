@@ -70,11 +70,14 @@ curl -k https://localhost:7443/v1/meta
 # {"service":"protostar-registry","version":"…","apiMajors":[1]}
 ```
 
-### Sign-in says the registry's API major is unsupported
+### "This protostar speaks registry API v1, but the registry supports …" {#registry-incompatible}
 
 The CLI and registry version independently and agree on an **API contract**. This
 message means the registry only speaks a major your CLI doesn't, and says which of
-the two to update. For the CLI that is
+the two to update. Every command that asks the registry checks this first, whatever
+the sign-in (browser or access token), and stops before it writes anything, here or in
+the registry. With `--json` the error code is `registry_incompatible` and the exit code
+is 1; hooks do nothing, quietly, until it is fixed. For the CLI that is
 [`protostar update`](../guides/manage-your-installation.md#update-protostar). The model is explained in [Registry concepts](/registry/concepts).
 
 ### "The registry refused the access token"

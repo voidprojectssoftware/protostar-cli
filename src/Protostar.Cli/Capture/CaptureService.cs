@@ -85,10 +85,10 @@ internal sealed class CaptureService : ICaptureService
         {
             return new CaptureResult(CaptureAction.Failed, skill, null, "Timed out backing up the skill.");
         }
-        catch (RegistryOutdatedException)
+        catch (RegistryRefusedException)
         {
-            // A registry this protostar will not use: the hook stays quiet and does nothing; any command says why (cli#372).
-            return Ignore(skill, "The registry is older than this protostar uses, so nothing was backed up.");
+            // A registry this protostar will not use: the hook stays quiet and does nothing; any command says why (cli#372, cli#394).
+            return Ignore(skill, "This protostar will not use the registry (too old, or another API major), so nothing was backed up.");
         }
         catch (Exception ex)
         {

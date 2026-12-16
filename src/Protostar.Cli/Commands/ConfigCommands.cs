@@ -106,9 +106,9 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
             return CapturePresenter.RenderBackgroundConfigPush(
                 await _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation), _catalog, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
         }
-        catch (RegistryOutdatedException)
+        catch (RegistryRefusedException)
         {
-            return HookQuiet.RegistryOutdated();
+            return HookQuiet.RegistryRefused();
         }
     }
 }
