@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Protostar.Cli.Acceptance.Support;
+using Protostar.Cli.Registry;
 using Reqnroll;
 using Xunit;
 
@@ -18,6 +19,23 @@ public sealed partial class CliSteps
     {
         var listed = new JsonArray([.. capabilities.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(c => (JsonNode)JsonValue.Create(c.Trim()))]);
         _registry.Start(new JsonObject { ["service"] = "protostar-registry", ["apiMajors"] = new JsonArray(1), ["capabilities"] = listed }.ToJsonString());
+        SignedInWith(token);
+    }
+
+    // A release older than 0.14.0 that lists every 0.14.0 capability and the relay besides: refused as outdated (cli#372).
+    [Given("I am signed in with the token {string} to a registry that reports version {string} and lists the relay")]
+    public void GivenSignedInToAnOutdatedRelay(string token, string version)
+    {
+        var listed = new JsonArray([.. MinimumRegistry.Capabilities.Append("otlp-relay").Select(c => (JsonNode)JsonValue.Create(c))]);
+        _registry.StartAsIs(new JsonObject
+        {
+            ["service"] = "protostar-registry", ["version"] = version, ["apiMajors"] = new JsonArray(1), ["capabilities"] = listed,
+        }.ToJsonString());
+        SignedInWith(token);
+    }
+
+    private void SignedInWith(string token)
+    {
         File.WriteAllText(ConfigFile, new JsonObject { ["registry"] = _registry.Url }.ToJsonString());
         File.WriteAllText(Path.Combine(ConfigFolder, "credentials.json"), new JsonObject
         {

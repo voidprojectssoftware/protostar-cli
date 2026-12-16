@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Infrastructure;
@@ -139,7 +140,8 @@ internal static class TelemetryRelay
 /// Written whenever this machine reads a registry's <c>/v1/meta</c> (<see cref="Note"/>), so a hook, which must not ask, knows
 /// whether its registry relays from the last command or hook that did. Written only when the answer changes, and only
 /// ever holds registries that relay: a registry that does not list <c>otlp-relay</c> never makes the file, so a machine
-/// signed in to an older registry has nothing on disk it did not have before.
+/// signed in to an older registry has nothing on disk it did not have before. A registry this protostar refuses as older than
+/// 0.14.0 (cli#372) counts as one that does not relay.
 /// </para>
 /// <para>
 /// The file holds registry URLs and nothing else, so it needs no owner-only mode. It is read leniently: a missing,
@@ -189,7 +191,10 @@ internal static class RelayCapabilityCache
             return;
         try
         {
-            Note(FilePath, RegistryEndpoint.CredentialKey(registry), ApiCompatibility.Supports(meta, TelemetryRelay.Capability) == CapabilitySupport.Listed);
+            // A registry this protostar refuses (cli#372) is never relayed through, whatever it lists: hooks would otherwise send to it.
+            var relays = ApiCompatibility.Supports(meta, TelemetryRelay.Capability) == CapabilitySupport.Listed &&
+                         ApiCompatibility.Check(meta) is null && MinimumRegistry.Refusal(meta, registry) is null;
+            Note(FilePath, RegistryEndpoint.CredentialKey(registry), relays);
         }
         catch (Exception)
         {

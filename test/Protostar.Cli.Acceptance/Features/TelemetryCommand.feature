@@ -262,6 +262,18 @@ Feature: protostar telemetry shows, saves and tests where telemetry goes
       Then the exit code is 0
       And the relay was sent nothing
 
+    Scenario: A registry older than 0.14.0 is never relayed through, and a hook against it stays quiet
+      Given I am signed in with the token "RELAY-TOKEN-CANARY" to a registry that reports version "0.13.2" and lists the relay
+      And the relay answers 202
+      When I run protostar with "telemetry --json"
+      Then the exit code is 0
+      And standard output is a JSON object whose "source" is "none"
+      And this machine keeps no relay file
+      When I run protostar with "capture --hook UserPromptSubmit" and "{}" on standard input
+      Then the exit code is 0
+      And standard error is empty
+      And the relay was sent nothing
+
   Rule: a refused command line never repeats a header value
 
     Scenario Outline: A usage error with a header on the command line
