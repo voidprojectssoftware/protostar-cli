@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.16.0...v0.16.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cli:** refuse a registry on another API major for every sign-in, before any write ([#394](https://github.com/voidprojectssoftware/protostar-cli/issues/394)) ([#395](https://github.com/voidprojectssoftware/protostar-cli/issues/395)) ([646f237](https://github.com/voidprojectssoftware/protostar-cli/commit/646f237a367b52965f0599460ff0e7995e97798f))
+
 ## [0.16.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.15.0...v0.16.0) (2026-12-16)
 
 
