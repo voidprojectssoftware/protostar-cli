@@ -1,4 +1,5 @@
 using Duende.IdentityModel.OidcClient.Results;
+using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Auth;
 
@@ -14,11 +15,14 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
 
     private readonly IAccessTokenCheck _check;
 
-    public AccessTokenProvider(ITokenStore tokens, IEnvironmentToken environment, IAccessTokenCheck check)
+    private readonly IRegistryCapabilities _capabilities;
+
+    public AccessTokenProvider(ITokenStore tokens, IEnvironmentToken environment, IAccessTokenCheck check, IRegistryCapabilities capabilities)
     {
         _tokens = tokens;
         _environment = environment;
         _check = check;
+        _capabilities = capabilities;
     }
 
     /// <inheritdoc />
@@ -50,7 +54,11 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
         if (stored.RefreshToken is not { Length: > 0 } refreshToken)
             return new SessionLookup(SessionState.Expired, stored);
 
-        // Discovery is the first request to the registry, so it is where an unreachable registry shows. A token
+        // The refresh is a POST, so a registry this protostar will not use is refused first (it throws; cli#372, cli#394).
+        if ((await _capabilities.RequireAsync(registry, cancellationToken)).Failure == RegistryCheckFailure.Unreachable)
+            return new SessionLookup(SessionState.RegistryUnreachable, stored);
+
+        // Discovery is the next request to the registry, so it is where an unreachable registry shows. A token
         // request that fails after it is not thrown either, unless it timed out: OidcClient returns it as an error result.
         var (oidc, _) = await OidcClientFactory.CreateAsync(registry, browser: null, cancellationToken);
         if (oidc is null)

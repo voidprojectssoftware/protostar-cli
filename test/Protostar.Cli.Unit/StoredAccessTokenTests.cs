@@ -85,7 +85,7 @@ public sealed class StoredAccessTokenTests
     public async Task A_stored_token_is_described_by_the_registry_and_its_machine_is_the_tokens_named_after_the_host()
     {
         var check = Check(new Stub(_ => (HttpStatusCode.OK, Current)));
-        var provider = new AccessTokenProvider(new Store(Stored()), EnvironmentTokens.None, check);
+        var provider = new AccessTokenProvider(new Store(Stored()), EnvironmentTokens.None, check, MetaOnlyRegistry.Capabilities(null));
 
         var lookup = await provider.GetSessionAsync(Registry, CancellationToken.None);
 
@@ -101,7 +101,7 @@ public sealed class StoredAccessTokenTests
     public async Task A_stored_token_the_registry_refuses_says_how_to_sign_in_again_and_is_kept()
     {
         var store = new Store(Stored());
-        var provider = new AccessTokenProvider(store, EnvironmentTokens.None, Check(new Stub(_ => (HttpStatusCode.Unauthorized, """{"title":"It was revoked."}"""))));
+        var provider = new AccessTokenProvider(store, EnvironmentTokens.None, Check(new Stub(_ => (HttpStatusCode.Unauthorized, """{"title":"It was revoked."}"""))), MetaOnlyRegistry.Capabilities(null));
 
         var lookup = await provider.GetSessionAsync(Registry, CancellationToken.None);
 
@@ -117,7 +117,7 @@ public sealed class StoredAccessTokenTests
     {
         var store = new Store(Stored());
         var check = Check(new Stub(_ => (HttpStatusCode.OK, Current)));
-        var signIn = new SignInService(store, new AccessTokenProvider(store, EnvironmentTokens.None, check), new Defaults(), check);
+        var signIn = new SignInService(store, new AccessTokenProvider(store, EnvironmentTokens.None, check, MetaOnlyRegistry.Capabilities(null)), new Defaults(), check, MetaOnlyRegistry.Capabilities(null));
 
         var session = await signIn.CheckAsync(Registry, CancellationToken.None);
 
@@ -132,7 +132,7 @@ public sealed class StoredAccessTokenTests
         const string Other = "protostar_pat_Other1";
         var stub = new Stub(_ => (HttpStatusCode.OK, Current));
         var check = Check(stub);
-        var provider = new AccessTokenProvider(new Store(Stored()), new EnvironmentToken(check, Other), check);
+        var provider = new AccessTokenProvider(new Store(Stored()), new EnvironmentToken(check, Other), check, MetaOnlyRegistry.Capabilities(null));
 
         var lookup = await provider.GetSessionAsync(Registry, CancellationToken.None);
 
@@ -146,7 +146,7 @@ public sealed class StoredAccessTokenTests
     {
         var check = Check(new Stub(_ => (HttpStatusCode.OK, Current)));
         var api = new RegistryApi(new Stub(_ => throw new InvalidOperationException("Nothing is sent to manage tokens.")));
-        var manager = new AccessTokenManager(EnvironmentTokens.None, new AccessTokenProvider(new Store(Stored()), EnvironmentTokens.None, check), new RegistryCapabilities(api), api);
+        var manager = new AccessTokenManager(EnvironmentTokens.None, new AccessTokenProvider(new Store(Stored()), EnvironmentTokens.None, check, MetaOnlyRegistry.Capabilities(null)), new RegistryCapabilities(api), api);
 
         var result = await manager.ListAsync(Registry.ToString(), CancellationToken.None);
 
@@ -171,7 +171,7 @@ public sealed class StoredAccessTokenTests
     private static SignInService SignIn(Stub? stub, Store store, Defaults defaults)
     {
         var check = Check(stub);
-        return new SignInService(store, new AccessTokenProvider(store, EnvironmentTokens.None, check), defaults, check);
+        return new SignInService(store, new AccessTokenProvider(store, EnvironmentTokens.None, check, MetaOnlyRegistry.Capabilities(null)), defaults, check, MetaOnlyRegistry.Capabilities(null));
     }
 
     private sealed class Stub(Func<HttpRequestMessage, (HttpStatusCode, string)> current) : HttpMessageHandler

@@ -1,4 +1,4 @@
-Feature: A registry older than 0.14.0 is refused, with how to update it
+Feature: A registry older than 0.14.0, or on another API major, is refused with how to fix it
   As a developer whose registry was not updated when protostar was
   I want every command to stop before it writes anything, naming both versions and how to update the registry
   So that I update the registry once instead of meeting a different "too old" message feature by feature
@@ -110,3 +110,63 @@ Feature: A registry older than 0.14.0 is refused, with how to update it
     Then the exit code is 1
     And standard output is the JSON error "registry_outdated"
     And the registry received no write
+
+  # cli#394: a registry on another API major (newer or older) is refused the same way, before anything is written, with its own
+  # message (which says whether to update protostar or the registry) and the code registry_incompatible. The stored session
+  # here is a browser sign-in, so sync and setup check it against /v1/meta too, not only an access token.
+  Scenario: A registry on another API major is refused with how to fix it, before anything else is asked
+    Given a fake claude-code harness
+    And I am signed in to a registry that speaks only API v2
+    When I run protostar with "sessions list --harness-home {harnessHome} --registry {registry}"
+    Then the exit code is 1
+    And the output, with line breaks joined, contains "speaks registry API v1, but the registry supports v2"
+    And the output, with line breaks joined, contains "protostar update"
+    And the registry was asked only for its capabilities
+
+  Scenario Outline: <command> against a registry on another API major refuses before it writes anything
+    Given a fake claude-code harness
+    And a global skill named "notes" in the harness
+    And an agent named "reviewer" in the harness
+    And a session transcript "7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d" in the harness
+    And a memory file "deploy.md" in the harness that no transcript accounts for
+    And I am signed in to a registry that speaks only API v2
+    When I run protostar with "<command> <arguments> --json --registry {registry}"
+    Then the exit code is 1
+    And standard output is the JSON error "registry_incompatible"
+    And the registry received no write
+
+    Examples:
+      | command           | arguments                                                       |
+      | sync              | --yes --harness-home {harnessHome}                              |
+      | setup             | --yes --harness-home {harnessHome}                              |
+      | skills push       | --harness-home {harnessHome}                                    |
+      | skills pull       | --harness-home {harnessHome}                                    |
+      | skills delete     | notes --personal-only --yes --harness-home {harnessHome}        |
+      | skills rename     | notes notes2 --personal-only                                    |
+      | agents push       | --harness-home {harnessHome}                                    |
+      | agents delete     | reviewer --personal-only --yes --harness-home {harnessHome}     |
+      | memories push     | --harness-home {harnessHome}                                    |
+      | memories delete   | deploy.md --yes --harness-home {harnessHome}                    |
+      | sessions push     | --harness-home {harnessHome}                                    |
+      | configs push      | --harness-home {harnessHome}                                    |
+      | clusters create   | team                                                            |
+      | machines rename   | laptop                                                          |
+      | auth token create | --name ci                                                       |
+
+  Scenario: sync with an access token against a registry on another API major refuses before it writes anything
+    Given a fake claude-code harness
+    And a global skill named "notes" in the harness
+    And I am signed in to a registry that speaks only API v2
+    And PROTOSTAR_TOKEN is "protostar_pat_incompatible"
+    When I run protostar with "sync --yes --json --harness-home {harnessHome} --registry {registry}"
+    Then the exit code is 1
+    And standard output is the JSON error "registry_incompatible"
+    And the registry received no write
+
+  Scenario: setup with an access token against a registry on another API major stops before it installs a hook
+    Given a fake claude-code harness
+    And I am signed in to a registry that speaks only API v2
+    When I run protostar with "setup --yes --token protostar_pat_abc --harness-home {harnessHome} --registry {registry}"
+    Then the exit code is 1
+    And the output, with line breaks joined, contains "speaks registry API v1, but the registry supports v2"
+    And the harness settings do not contain "capture"

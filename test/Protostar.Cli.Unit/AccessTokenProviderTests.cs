@@ -1,4 +1,6 @@
 using Protostar.Cli.Auth;
+using Protostar.Cli.Registry;
+using Protostar.Cli.Sessions;
 using Xunit;
 
 namespace Protostar.Cli.Unit;
@@ -26,7 +28,7 @@ public sealed class AccessTokenProviderTests
     {
         var store = new MemoryTokenStore(Token(expired: true));
 
-        var lookup = await new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused).GetSessionAsync(Down, CancellationToken.None);
+        var lookup = await new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused, MetaOnlyRegistry.Capabilities(null)).GetSessionAsync(Down, CancellationToken.None);
 
         Assert.Equal(SessionState.RegistryUnreachable, lookup.State);
         Assert.Equal("access", lookup.Session!.AccessToken);
@@ -36,7 +38,7 @@ public sealed class AccessTokenProviderTests
     [Fact]
     public async Task A_current_session_is_returned_without_asking_the_registry()
     {
-        var lookup = await new AccessTokenProvider(new MemoryTokenStore(Token(expired: false)), EnvironmentTokens.None, AccessTokenChecks.Unused).GetSessionAsync(Down, CancellationToken.None);
+        var lookup = await new AccessTokenProvider(new MemoryTokenStore(Token(expired: false)), EnvironmentTokens.None, AccessTokenChecks.Unused, MetaOnlyRegistry.Capabilities(null)).GetSessionAsync(Down, CancellationToken.None);
 
         Assert.Equal(SessionState.Current, lookup.State);
     }
@@ -46,7 +48,7 @@ public sealed class AccessTokenProviderTests
     {
         var store = new MemoryTokenStore(Token(expired: true) with { RefreshToken = null });
 
-        var lookup = await new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused).GetSessionAsync(Down, CancellationToken.None);
+        var lookup = await new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused, MetaOnlyRegistry.Capabilities(null)).GetSessionAsync(Down, CancellationToken.None);
 
         Assert.Equal(SessionState.Expired, lookup.State);
     }
@@ -55,10 +57,10 @@ public sealed class AccessTokenProviderTests
     public async Task A_credential_store_that_cannot_be_read_is_unreadable_with_its_reason_not_no_session()
     {
         var store = new UnreadableTokenStore();
-        var provider = new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused);
+        var provider = new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused, MetaOnlyRegistry.Capabilities(null));
 
         var lookup = await provider.GetSessionAsync(Down, CancellationToken.None);
-        var check = await new SignInService(store, provider, new NoDefaultRegistry(), AccessTokenChecks.Unused).CheckAsync(Down, CancellationToken.None);
+        var check = await new SignInService(store, provider, new NoDefaultRegistry(), AccessTokenChecks.Unused, MetaOnlyRegistry.Capabilities(null)).CheckAsync(Down, CancellationToken.None);
 
         Assert.Equal(SessionState.Unreadable, lookup.State);
         Assert.Contains(UnreadableTokenStore.Path, lookup.Problem);
@@ -72,12 +74,31 @@ public sealed class AccessTokenProviderTests
     public async Task Checking_a_stored_session_while_the_registry_is_down_says_unreachable(bool expired)
     {
         var store = new MemoryTokenStore(Token(expired));
-        var signIn = new SignInService(store, new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused), new NoDefaultRegistry(), AccessTokenChecks.Unused);
+        var signIn = new SignInService(store, new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused, MetaOnlyRegistry.Capabilities(null)), new NoDefaultRegistry(), AccessTokenChecks.Unused, MetaOnlyRegistry.Capabilities(null));
 
         var check = await signIn.CheckAsync(Down, CancellationToken.None);
 
         Assert.Equal(SessionVerification.Unreachable, check.Verification);
         Assert.Equal("octocat", check.Login);
+    }
+
+    // cli#394: a browser sign-in is checked against /v1/meta too, so sync and setup refuse a registry on another API major up front.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Checking_a_browser_sign_in_refuses_a_registry_on_another_api_major_before_asking_anything_else(bool expired)
+    {
+        var store = new MemoryTokenStore(Token(expired));
+        var registry = new MetaOnlyRegistry { Meta = MetaOnlyRegistry.Current with { ApiMajors = [2] } };
+        var capabilities = new CurrentRegistryCapabilities(new RegistryCapabilities(registry));
+        var signIn = new SignInService(store, new AccessTokenProvider(store, EnvironmentTokens.None, AccessTokenChecks.Unused, capabilities), new NoDefaultRegistry(),
+            AccessTokenChecks.Unused, capabilities);
+
+        var refused = await Assert.ThrowsAsync<RegistryIncompatibleException>(() => signIn.CheckAsync(Down, CancellationToken.None));
+
+        Assert.Equal(SessionsJson.RegistryIncompatible, refused.Code);
+        Assert.Contains("speaks registry API v1, but the registry supports v2", refused.Message);
+        Assert.Equal(0, store.Saves);
     }
 
     private sealed class MemoryTokenStore(StoredToken token) : ITokenStore

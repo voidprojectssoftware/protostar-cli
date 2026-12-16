@@ -232,6 +232,18 @@ public sealed partial class CliSteps : IDisposable
         GivenAStoredSession(_registry.Url, "current");
     }
 
+    // A registry on another API major (cli#394): a release new enough, listing every 0.14.0 capability, that speaks only that major.
+    [Given("I am signed in to a registry that speaks only API v{int}")]
+    public void GivenARegistryOnApiMajor(int major)
+    {
+        var listed = new JsonArray([.. MinimumRegistry.Capabilities.Select(c => (JsonNode)JsonValue.Create(c))]);
+        _registry.StartAsIs(new JsonObject
+        {
+            ["service"] = "protostar-registry", ["version"] = "0.20.0", ["apiMajors"] = new JsonArray(major), ["capabilities"] = listed,
+        }.ToJsonString());
+        GivenAStoredSession(_registry.Url, "current");
+    }
+
     // A registry whose /v1/meta lists the given capabilities and these limits, as one that lists meta-limits sends them.
     [Given("I am signed in to a registry whose capabilities are {string} and whose limits are {string}")]
     public void GivenARegistryWithCapabilitiesAndLimits(string capabilities, string limits)
