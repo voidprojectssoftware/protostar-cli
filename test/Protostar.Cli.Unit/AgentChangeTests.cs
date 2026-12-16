@@ -48,7 +48,7 @@ public sealed class AgentChangeTests : IDisposable
 
     private static HarnessCatalog Catalog => new([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())]);
 
-    private AgentChangeService Changes(Machine m) => new(new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), _projects, new FakeMachine());
+    private AgentChangeService Changes(Machine m) => new(new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), _projects, new FakeMachine(), NoSyncState.Instance);
 
     private Task<AgentPullRunResult> Pull(Machine m) =>
         new AgentPullService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), NoSyncState.Instance)
@@ -327,6 +327,51 @@ public sealed class AgentChangeTests : IDisposable
         Assert.Equal(AgentPullStatus.RemovedInRegistry, Assert.Single((await Pull(_b)).Entries).Status);
         Assert.Equal(FakeAgentApi.File("migrator", "edited on B"), File.ReadAllText(onB));
         Assert.Empty(await Listed());
+    }
+
+    // A project agent in Repo recorded as synced at v1 under a project a link has since moved it out of, found with a
+    // registry that lists sync-state answering every copy with answer.
+    private async Task<(AgentTarget Target, string Path, FakeSyncStateApi SyncState)> FindMovedAsync(Guid old, Func<SyncStateQuestion, SyncStateAnswer> answer)
+    {
+        Directory.CreateDirectory(Repo);
+        _api.Publish(RepoProject, "reviewer.md", "reviewer", "v1");
+        var path = Write(Path.Combine(Repo, ".claude", "agents", "reviewer.md"), FakeAgentApi.File("reviewer", "v1"));
+        _a.Ledger.Record(Registry, path, new AgentLedgerEntry(AgentPushService.Hash(File.ReadAllBytes(path)), 1, "reviewer", old));
+        _meta.Meta = new RegistryMeta { ApiMajors = [1], Capabilities = [.. MetaOnlyRegistry.Current.Capabilities!, RegistryCapability.SyncState] };
+        var syncState = new FakeSyncStateApi { Answer = answer };
+        var capabilities = new RegistryCapabilities(_meta);
+        var found = await new AgentChangeService(new Tokens(), _api, capabilities, _a.Ledger, new FakeFacts(), _projects, new FakeMachine(),
+                new SyncStateAnswers(syncState, capabilities))
+            .FindAsync(new AgentTargetRequest("reviewer", RegistryUrl, Repo, ProjectOnly: true), CancellationToken.None);
+        Assert.Equal(AgentPullRunFailure.None, found.Failure);
+        return (found.Target!, path, syncState);
+    }
+
+    [Fact]
+    public async Task With_sync_state_the_registry_says_where_a_link_moved_an_agent()
+    {
+        var old = Guid.NewGuid();
+        var (target, path, syncState) = await FindMovedAsync(old, q => new SyncStateAnswer(RegistrySyncState.MovedToProject, false,
+            new SyncStateCurrent("reviewer", RepoProject, 1, q.ContentHash, 1), new SyncStateProject(RepoProject, "app")));
+
+        Assert.Equal(path, Assert.Single(target.Copies).Path);
+        Assert.Equal(RepoProject, _a.Ledger.Get(Registry, path)!.ProjectId);
+        var asked = Assert.Single(Assert.Single(syncState.Requests));
+        Assert.Equal(SyncStateQuestion.Of(SyncItemKind.Agent, "reviewer", old, 1, AgentPushService.Hash(File.ReadAllBytes(path))), asked);
+        Assert.Empty(_api.Downloads);
+    }
+
+    [Fact]
+    public async Task With_sync_state_a_copy_the_registry_does_not_place_in_the_agent_s_project_is_not_its_copy()
+    {
+        // The CLI's own rule would follow this record (the list has no reviewer under the old project, and v1's content is the
+        // recorded content); the registry's answer decides instead.
+        var old = Guid.NewGuid();
+        var (target, path, syncState) = await FindMovedAsync(old, _ => new SyncStateAnswer(RegistrySyncState.NotInRegistry, null));
+
+        Assert.Empty(target.Copies);
+        Assert.Equal(old, _a.Ledger.Get(Registry, path)!.ProjectId);
+        Assert.Single(syncState.Requests);
     }
 
     [Fact]

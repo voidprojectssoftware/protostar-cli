@@ -27,8 +27,15 @@ public sealed class SkillChangeServiceTests : IDisposable
 
     private string SkillsDir => Path.Combine(_root, "skills");
 
-    private ISkillChangeService Build() =>
-        new SkillChangeService(new Tokens(), _api, new RegistryCapabilities(_api), _ledger, new FakeFacts(), _projects, new FakeMachine(), new FakeMachineRegistration());
+    // The registry's POST /v1/sync-state: asked only when _api's meta lists sync-state.
+    private readonly FakeSyncStateApi _syncState = new();
+
+    private ISkillChangeService Build()
+    {
+        var capabilities = new RegistryCapabilities(_api);
+        return new SkillChangeService(new Tokens(), _api, capabilities, _ledger, new FakeFacts(), _projects, new FakeMachine(), new FakeMachineRegistration(),
+            new SyncStateAnswers(_syncState, capabilities));
+    }
 
     private static string Manifest(string name, string body = "body") => $"---\nname: {name}\ndescription: d\n---\n{body}";
 
@@ -397,6 +404,48 @@ public sealed class SkillChangeServiceTests : IDisposable
 
         Assert.Equal(path, Assert.Single(target.Copies).Path);
         Assert.Equal(1, _api.ListCalls);
+        Assert.Empty(_syncState.Requests);
+    }
+
+    [Fact]
+    public async Task With_sync_state_the_registry_says_where_a_link_moved_the_skill_and_nothing_is_listed_or_downloaded()
+    {
+        Lists(RegistryCapability.NameLookup, RegistryCapability.SyncState);
+        var old = Guid.NewGuid();
+        var repo = Guid.NewGuid();
+        _projects.ProjectId = repo;
+        Publish("notes", 1, Manifest("notes"), repo, "repo");
+        var path = SyncedCopy("notes", "notes", 1, Manifest("notes"), old);
+        _syncState.Answer = q => new SyncStateAnswer(RegistrySyncState.MovedToProject, false,
+            new SyncStateCurrent("notes", repo, 1, q.ContentHash, 1), new SyncStateProject(repo, "repo"));
+
+        var target = await FindAsync("notes", projectStart: _root);
+
+        Assert.Equal(path, Assert.Single(target.Copies).Path);
+        Assert.Equal(repo, _ledger.Get(RegistryUri, path)!.ProjectId);
+        var asked = Assert.Single(Assert.Single(_syncState.Requests));
+        Assert.Equal(SyncStateQuestion.Of(SyncItemKind.Skill, "notes", old, 1, SkillFileReader.RegistryHash(SkillFileReader.Read(path))), asked);
+        Assert.Equal(0, _api.ListCalls);
+        Assert.Empty(_api.Downloaded);
+    }
+
+    [Fact]
+    public async Task With_sync_state_a_copy_the_registry_does_not_place_in_the_skill_s_project_is_not_its_copy()
+    {
+        Lists(RegistryCapability.NameLookup, RegistryCapability.SyncState);
+        var old = Guid.NewGuid();
+        var repo = Guid.NewGuid();
+        _projects.ProjectId = repo;
+        Publish("notes", 1, Manifest("notes"), repo, "repo");
+        var path = SyncedCopy("notes", "notes", 1, Manifest("notes"), old);
+        _syncState.Answer = _ => new SyncStateAnswer(RegistrySyncState.NotInRegistry, null);
+
+        var target = await FindAsync("notes", projectStart: _root);
+
+        Assert.Empty(target.Copies);
+        Assert.Equal(old, _ledger.Get(RegistryUri, path)!.ProjectId);
+        Assert.Single(_syncState.Requests);
+        Assert.Equal(0, _api.ListCalls);
     }
 
     [Fact]
