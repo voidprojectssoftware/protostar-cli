@@ -4,16 +4,29 @@ namespace Protostar.Cli.Infrastructure;
 
 /// <summary>The handler for every <see cref="HttpClient"/> but the registry's: it sends no trace context and is left out of traces.</summary>
 /// <remarks>
+/// <para>
 /// ADR 0006, "Steps inside a command": only <c>RegistryApi</c>'s client carries <c>traceparent</c>, so trace ids are
-/// never sent to a third party such as GitHub. The no-output propagator stops the header; the request option lets the
-/// tracer's filter (<see cref="IsTraced"/>) drop the client span, which is made inside the inner handler, after this
-/// one has marked the request. <c>TelemetryArchitectureTests</c> refuses an <see cref="HttpClient"/> made anywhere
-/// else without this handler (<see cref="Handler()"/>, or <see cref="Handler(HttpMessageHandler)"/> over shared
-/// connections).
+/// never sent to a third party such as GitHub, and the OTLP exporters' and probe's own requests never join a trace.
+/// </para>
+/// <para>
+/// With telemetry on, each request is sent inside the scope <see cref="LeaveOutOfTracesWith"/> was given (the SDK's
+/// suppress-instrumentation scope): the tracer then samples no client span, and the HttpClient instrumentation, which
+/// injects <c>traceparent</c> itself before any filter runs, injects nothing (cli#320). The no-output propagator
+/// stops the runtime's own header, and the request option lets the tracer's filter (<see cref="IsTraced"/>) drop any
+/// client span made in spite of that, inside the inner handler, after this one has marked the request. With telemetry
+/// off there is no scope and no OpenTelemetry type is touched.
+/// </para>
+/// <para>
+/// <c>TelemetryArchitectureTests</c> refuses an <see cref="HttpClient"/> made anywhere else without this handler
+/// (<see cref="Handler()"/>, or <see cref="Handler(HttpMessageHandler)"/> over shared connections).
+/// </para>
 /// </remarks>
 internal sealed class UntracedHttp : DelegatingHandler
 {
     private static readonly HttpRequestOptionsKey<bool> Untraced = new("protostar.untraced");
+
+    // Set once by TelemetryPipeline when telemetry is on, so this type names no OpenTelemetry type (ADR 0006, "Off costs nothing").
+    private static Func<IDisposable>? _leaveOut;
 
     private readonly bool _ownsInner;
 
@@ -45,9 +58,21 @@ internal sealed class UntracedHttp : DelegatingHandler
     public static bool IsTraced(HttpRequestMessage request) =>
         !(request.Options.TryGetValue(Untraced, out var untraced) && untraced);
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    /// <summary>Called by <see cref="TelemetryPipeline"/> when telemetry is on: every request is then sent inside the scope <paramref name="scope"/> begins.</summary>
+    /// <param name="scope">Begins a scope in which instrumentation makes no span and injects no trace context.</param>
+    internal static void LeaveOutOfTracesWith(Func<IDisposable> scope) => Volatile.Write(ref _leaveOut, scope);
+
+    protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         request.Options.Set(Untraced, true);
-        return base.SendAsync(request, cancellationToken);
+        using var scope = Volatile.Read(ref _leaveOut)?.Invoke();
+        return base.Send(request, cancellationToken);
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        request.Options.Set(Untraced, true);
+        using var scope = Volatile.Read(ref _leaveOut)?.Invoke();
+        return await base.SendAsync(request, cancellationToken);
     }
 }
