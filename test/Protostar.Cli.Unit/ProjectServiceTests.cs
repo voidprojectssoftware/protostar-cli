@@ -33,7 +33,13 @@ public sealed class ProjectServiceTests : IDisposable
 
     private ProjectService Sut() => new(
         _resolver, new FakeTokens(() => _session ?? SessionLookups.Of(_token)), new RegistryCapabilities(_meta), _api, new FakeMachine(), _ledger, _agentLedger,
-        new FakeSkillService(_local), _skills, new HarnessCatalog([new AgentHarness(_localAgents)]), _agentApi);
+        new FakeSkillService(_local), _skills, new HarnessCatalog([new AgentHarness(_localAgents)]), _agentApi, _answers);
+
+    // A registry without sync-state unless a test says otherwise: never asked, so the CLI's own rule settles what is left behind.
+    private readonly FakeSyncStateApi _syncState = new();
+    private ISyncStateAnswers _answers;
+
+    public ProjectServiceTests() => _answers = new SyncStateAnswers(_syncState, MetaOnlyRegistry.Capabilities(MetaOnlyRegistry.Current));
 
     private readonly List<DiscoveredAgent> _localAgents = [];
     private readonly FakeAgentApi _agentApi = new();
@@ -244,6 +250,67 @@ public sealed class ProjectServiceTests : IDisposable
             ],
             result.LeftSkills);
         Assert.Equal(1, _skills.ListCalls);
+        Assert.Empty(_syncState.Requests);
+    }
+
+    // ----- the registry settles what is left behind where it lists sync-state (cli#225) -----
+
+    [Fact]
+    public async Task A_registry_that_decides_sync_state_settles_left_behind_skills_and_agents_in_one_request_and_no_list()
+    {
+        var linked = Guid.NewGuid();
+        var own = Guid.NewGuid();
+        _api.ProjectBefore = linked;
+        _api.Unlinked = new ProjectLinkChange { Outcome = "unlinked", Project = new RemoteProject { ProjectId = own, Name = "notes" } };
+        Copy("deploy", linked, changedHere: true);
+        Copy("lint", linked);
+        Copy("mine", linked);
+        AgentCopy("gone", linked);
+        AgentCopy("helper", linked);
+        var fates = new Dictionary<string, LeftBehindFate>
+        {
+            ["deploy"] = LeftBehindFate.ChangedHere, ["lint"] = LeftBehindFate.StillLinked, ["mine"] = LeftBehindFate.FolderHasOwn,
+            ["gone"] = LeftBehindFate.Removed, ["helper"] = LeftBehindFate.GoneFromProject,
+        };
+        _syncState.Answer = q => new SyncStateAnswer(RegistrySyncState.UpToDate, false, LeftBehind: fates[q.Name]);
+        _answers = new SyncStateAnswers(_syncState, FakeSyncStateApi.Capabilities());
+
+        var result = await Sut().UnlinkAsync(Registry, _folder, CancellationToken.None);
+
+        Assert.Equal(
+            [
+                new SkillLeftBehind("deploy", LeftSkillFate.ChangedHere), new SkillLeftBehind("lint", LeftSkillFate.StillLinked),
+                new SkillLeftBehind("mine", LeftSkillFate.FolderHasOwn),
+            ],
+            result.LeftSkills);
+        Assert.Equal([new AgentLeftBehind("gone", LeftAgentFate.Removed), new AgentLeftBehind("helper", LeftAgentFate.GoneFromProject)], result.LeftAgents);
+        Assert.Equal("widget", result.LeftFrom);
+        Assert.Equal(0, _skills.ListCalls);
+        Assert.Equal(0, _agentApi.ListCalls);
+        var asked = Assert.Single(_syncState.Requests);
+        Assert.Equal(["deploy", "gone", "helper", "lint", "mine"], asked.Select(q => q.Name).Order(StringComparer.Ordinal));
+        Assert.All(asked, q => Assert.Equal((linked, own, 1), (q.ProjectId!.Value, q.FolderProjectId!.Value, q.BaseVersion)));
+        Assert.Equal(3, asked.Count(q => q.Kind == SyncItemKind.Skill));
+        Assert.Equal(2, asked.Count(q => q.Kind == SyncItemKind.Agent));
+    }
+
+    [Fact]
+    public async Task A_copy_the_registry_says_nothing_left_behind_about_is_settled_by_the_cli_rule()
+    {
+        var linked = Guid.NewGuid();
+        var own = Guid.NewGuid();
+        _api.ProjectBefore = linked;
+        _api.Unlinked = new ProjectLinkChange { Outcome = "unlinked", Project = new RemoteProject { ProjectId = own, Name = "notes" } };
+        Copy("lint", linked);
+        _skills.Skills.Add(new RegistrySkill("lint", null, 1, "", DateTimeOffset.UnixEpoch, linked, "widget"));
+        _syncState.Answer = _ => new SyncStateAnswer(RegistrySyncState.UpToDate, false);
+        _answers = new SyncStateAnswers(_syncState, FakeSyncStateApi.Capabilities());
+
+        var result = await Sut().UnlinkAsync(Registry, _folder, CancellationToken.None);
+
+        Assert.Equal([new SkillLeftBehind("lint", LeftSkillFate.StillLinked)], result.LeftSkills);
+        Assert.Single(_syncState.Requests);
+        Assert.Equal(1, _skills.ListCalls);
     }
 
     [Fact]
@@ -319,6 +386,7 @@ public sealed class ProjectServiceTests : IDisposable
             ],
             result.LeftAgents);
         Assert.Equal(1, _agentApi.ListCalls);
+        Assert.Empty(_syncState.Requests);
     }
 
     [Fact]

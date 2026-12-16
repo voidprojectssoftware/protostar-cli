@@ -114,12 +114,14 @@ internal sealed class ProjectService : IProjectService
     private readonly IRegistryApi _registry;
     private readonly IHarnessCatalog _catalog;
     private readonly IAgentApi _agents;
+    private readonly ISyncStateAnswers _answers;
 
     public ProjectService(
         IProjectFactsResolver facts, IAccessTokenProvider tokens, IRegistryCapabilities capabilities, IProjectApi api, IMachineIdentity machine, ISkillLedger ledger,
         IAgentLedger agentLedger, ISkillService skills, IRegistryApi registry,
-        IHarnessCatalog catalog, IAgentApi agents)
+        IHarnessCatalog catalog, IAgentApi agents, ISyncStateAnswers answers)
     {
+        _answers = answers;
         _catalog = catalog;
         _agents = agents;
         _agentLedger = agentLedger;
@@ -203,59 +205,150 @@ internal sealed class ProjectService : IProjectService
         if (changed.Value.MovedAgents.Count > 0 && before.Value?.ProjectId is { } agentsFrom && changed.Value.Project.ProjectId is { } agentsTo)
             MovedAgentLedger.Follow(_agentLedger, uri!, changed.Value.MovedAgents, agentsFrom, agentsTo);
 
-        var left = before.Value is { ProjectId: { } earlier } && earlier != changed.Value.Project.ProjectId
-            ? await LeftBehindAsync(uri!, token!, directory, earlier, changed.Value, cancellationToken)
-            : [];
-        var leftAgents = before.Value is { ProjectId: { } agentsEarlier } && agentsEarlier != changed.Value.Project.ProjectId
-            ? await AgentsLeftBehindAsync(uri!, token!, directory, agentsEarlier, changed.Value, cancellationToken)
-            : [];
+        if (before.Value is not { ProjectId: { } earlier } || earlier == changed.Value.Project.ProjectId)
+            return new ProjectLinkResult(facts, uri, changed.Value, ProjectFailure.None, null);
+
+        var skillCopies = SkillsLeftBehind(uri!, directory, earlier, changed.Value);
+        var agentCopies = AgentsLeftBehind(uri!, directory, earlier, changed.Value);
+        var book = skillCopies.Count + agentCopies.Count > 0
+            ? await _answers.AskAsync(uri!, token!, LeftBehindQuestions(skillCopies, agentCopies, changed.Value.Project.ProjectId), cancellationToken)
+            : null;
+        var left = await SkillFatesAsync(uri!, token!, skillCopies, changed.Value, book, cancellationToken);
+        var leftAgents = await AgentFatesAsync(uri!, token!, agentCopies, changed.Value, book, cancellationToken);
         return new ProjectLinkResult(facts, uri, changed.Value, ProjectFailure.None, null,
             left.Count > 0 ? left : null, left.Count + leftAgents.Count > 0 ? before.Value!.Name : null, leftAgents.Count > 0 ? leftAgents : null);
     }
 
+    private sealed record LeftSkillCopy(DiscoveredSkill Skill, SkillLedgerEntry Recorded);
+
+    private sealed record LeftAgentCopy(DiscoveredAgent Agent, AgentLedgerEntry Recorded);
+
     // The folder's project skills whose records still name the project it was in: pulled while linked there, they stay
     // behind (only skills pushed from the folder move, registry#43), and the rule push, pull and remote share settles what
     // becomes of each. Worked out here so the user hears it when the move happens, not first from a hook nobody sees
-    // (cli#129). Costs one list request, and only when there is such a copy.
-    private async Task<IReadOnlyList<SkillLeftBehind>> LeftBehindAsync(
-        Uri registry, string token, string directory, Guid earlier, ProjectLinkChange change, CancellationToken cancellationToken)
-    {
-        var copies = _skills.Discover(null, null, Path.GetFullPath(directory)).Skills
+    // (cli#129).
+    private List<LeftSkillCopy> SkillsLeftBehind(Uri registry, string directory, Guid earlier, ProjectLinkChange change) =>
+        _skills.Discover(null, null, Path.GetFullPath(directory)).Skills
             .Where(s => s.Scope == SkillScope.Project && !change.MovedSkills.Contains(s.Name, StringComparer.Ordinal))
             .Select(s => (Skill: s, Recorded: _ledger.Get(registry, s.Path)))
             .Where(c => c.Recorded?.ProjectId == earlier)
+            .Select(c => new LeftSkillCopy(c.Skill, c.Recorded!))
             .ToList();
-        if (copies.Count == 0)
-            return [];
 
-        var list = await _registry.ListSkillsAsync(registry, token, cancellationToken);
-        return copies
-            .Select(c => new SkillLeftBehind(c.Skill.Name, LinkedSkillCopy.FateOf(c.Recorded!, HashOrNull(c.Skill.Path), change.Project.ProjectId, list)))
-            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
-    // The folder's project agents whose records still name the project it was in, settled by the agents' copy of the rule
-    // (LinkedAgentCopy), as LeftBehindAsync does for skills. Costs one list request, and only when there is such a copy.
-    private async Task<IReadOnlyList<AgentLeftBehind>> AgentsLeftBehindAsync(
-        Uri registry, string token, string directory, Guid earlier, ProjectLinkChange change, CancellationToken cancellationToken)
+    // The folder's project agents whose records still name the project it was in, settled as SkillsLeftBehind's are.
+    private List<LeftAgentCopy> AgentsLeftBehind(Uri registry, string directory, Guid earlier, ProjectLinkChange change)
     {
         var start = Path.GetFullPath(directory);
-        var copies = _catalog.All
+        return _catalog.All
             .Where(h => h is IAgentCapability)
             .SelectMany(h => h.TryLocate(null, out var location) ? ((IAgentCapability)h).DiscoverAgents(location, start) : [])
             .Where(a => a.Scope == AgentScope.Project && a.Name is { } name && !change.MovedAgents.Contains(name, StringComparer.Ordinal))
             .Select(a => (Agent: a, Recorded: _agentLedger.Get(registry, a.Path)))
             .Where(c => c.Recorded is { ContentHash.Length: > 0 } recorded && recorded.ProjectId == earlier)
+            .Select(c => new LeftAgentCopy(c.Agent, c.Recorded!))
             .ToList();
-        if (copies.Count == 0)
-            return [];
+    }
 
-        var list = await _agents.ListAgentsAsync(registry, token, cancellationToken);
-        return copies
-            .Select(c => new AgentLeftBehind(c.Agent.Name!, LinkedAgentCopy.FateOf(c.Recorded!, AgentHashOrNull(c.Agent.Path), change.Project.ProjectId, list)))
-            .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+    // Every left-behind copy as the registry is asked about it (sync-state, registry#132): as its record says it synced, with
+    // the folder's project now, so the answer carries what becomes of it. Built only when the registry decides sync state.
+    // A copy that cannot be read, or a skill record from before names were kept, is not asked: the CLI's rule settles it.
+    private static IEnumerable<SyncStateQuestion> LeftBehindQuestions(List<LeftSkillCopy> skills, List<LeftAgentCopy> agents, Guid? folderProject)
+    {
+        foreach (var copy in skills)
+        {
+            if (SkillQuestion(copy, folderProject) is { } question)
+                yield return question;
+        }
+
+        foreach (var copy in agents)
+        {
+            if (AgentQuestion(copy, folderProject) is { } question)
+                yield return question;
+        }
+    }
+
+    private static SyncStateQuestion? SkillQuestion(LeftSkillCopy copy, Guid? folderProject) =>
+        copy.Recorded.Name is not null && RegistryHashOrNull(copy.Skill.Path) is { } hash
+            ? SkillSyncQuestions.Recorded(copy.Recorded, copy.Skill.Name, hash, inProject: true, folderProject)
+            : null;
+
+    private static SyncStateQuestion? AgentQuestion(LeftAgentCopy copy, Guid? folderProject) =>
+        AgentHashOrNull(copy.Agent.Path) is { } hash ? AgentSyncQuestions.Recorded(copy.Recorded, hash, inProject: true, folderProject) : null;
+
+    // What becomes of each skill copy left behind: the registry's answer where it gave one, else the CLI's copy of the rule
+    // (LinkedSkillCopy), for a registry without sync-state. That costs one list request, and only when a copy needs it.
+    private async Task<IReadOnlyList<SkillLeftBehind>> SkillFatesAsync(
+        Uri registry, string token, List<LeftSkillCopy> copies, ProjectLinkChange change, SyncStateBook? book, CancellationToken cancellationToken)
+    {
+        var folder = change.Project.ProjectId;
+        RegistrySkillList? list = null;
+        var left = new List<SkillLeftBehind>();
+        foreach (var copy in copies)
+        {
+            if (book?.Of(SkillQuestion(copy, folder))?.LeftBehind is { } fate)
+            {
+                left.Add(new SkillLeftBehind(copy.Skill.Name, Skill(fate)));
+                continue;
+            }
+
+            list ??= await _registry.ListSkillsAsync(registry, token, cancellationToken);
+            left.Add(new SkillLeftBehind(copy.Skill.Name, LinkedSkillCopy.FateOf(copy.Recorded, HashOrNull(copy.Skill.Path), folder, list)));
+        }
+
+        return [.. left.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    // As SkillFatesAsync, for agents (LinkedAgentCopy).
+    private async Task<IReadOnlyList<AgentLeftBehind>> AgentFatesAsync(
+        Uri registry, string token, List<LeftAgentCopy> copies, ProjectLinkChange change, SyncStateBook? book, CancellationToken cancellationToken)
+    {
+        var folder = change.Project.ProjectId;
+        RegistryAgentList? list = null;
+        var left = new List<AgentLeftBehind>();
+        foreach (var copy in copies)
+        {
+            if (book?.Of(AgentQuestion(copy, folder))?.LeftBehind is { } fate)
+            {
+                left.Add(new AgentLeftBehind(copy.Agent.Name!, Agent(fate)));
+                continue;
+            }
+
+            list ??= await _agents.ListAgentsAsync(registry, token, cancellationToken);
+            left.Add(new AgentLeftBehind(copy.Agent.Name!, LinkedAgentCopy.FateOf(copy.Recorded, AgentHashOrNull(copy.Agent.Path), folder, list)));
+        }
+
+        return [.. left.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    private static LeftSkillFate Skill(LeftBehindFate fate) => fate switch
+    {
+        LeftBehindFate.StillLinked => LeftSkillFate.StillLinked,
+        LeftBehindFate.ChangedHere => LeftSkillFate.ChangedHere,
+        LeftBehindFate.FolderHasOwn => LeftSkillFate.FolderHasOwn,
+        LeftBehindFate.GoneFromProject => LeftSkillFate.GoneFromProject,
+        _ => LeftSkillFate.Removed,
+    };
+
+    private static LeftAgentFate Agent(LeftBehindFate fate) => fate switch
+    {
+        LeftBehindFate.StillLinked => LeftAgentFate.StillLinked,
+        LeftBehindFate.ChangedHere => LeftAgentFate.ChangedHere,
+        LeftBehindFate.FolderHasOwn => LeftAgentFate.FolderHasOwn,
+        LeftBehindFate.GoneFromProject => LeftAgentFate.GoneFromProject,
+        _ => LeftAgentFate.Removed,
+    };
+
+    // The registry's hash of a skill copy, as sync-state compares it; null when it cannot be read.
+    private static string? RegistryHashOrNull(string path)
+    {
+        try
+        {
+            return SkillFileReader.RegistryHash(SkillFileReader.Read(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private static string? AgentHashOrNull(string path)
