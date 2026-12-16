@@ -2805,6 +2805,14 @@ When it starts, it asks the registry for its capabilities:
   folder). It signs in with the stored access token as it is, or with a browser sign-in's token for `/mcp`, which
   [`protostar auth login`](#protostar-auth-login) gets in the same browser visit. A sign-in from before that has none:
   the local tools run, and the server's instructions and standard error say to run `protostar auth login` again.
+  When the registry also lists `mcp-machine`, every request to `/mcp` from a browser sign-in names this machine in the
+  `Protostar-Machine` header, so what the agent writes is this machine's, as a backup from here is, and not the
+  sign-in's (**protostar-cli** under Connected apps). A machine not yet registered with the registry registers first;
+  if it cannot, the header is left off and writes are the sign-in's as before. An access token sends no header: what it
+  writes is already its own machine's. A registry without `mcp-machine` gets the same requests as before. If the
+  registry answers that it does not know the machine (`unknown-machine`, after it was removed there, say), the machine
+  registers again, once, and the request is sent again: with the header when that worked, and otherwise without it, as
+  is every later request until `protostar mcp` restarts.
 - **An older registry, or one it cannot reach or connect to:** it serves its own read-only tools, `search`,
   `list_sessions`, `get_session`, `get_session_skills`, `get_session_agents`, `get_memory` and `get_agent`. Everything
   they return is redacted by the registry, and one result is at most 80,000 characters, with long sessions paged.

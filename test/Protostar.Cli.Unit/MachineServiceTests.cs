@@ -248,6 +248,8 @@ public sealed class MachineServiceTests
         public MachineInfo Get() => new(id, "here", "linux");
         public bool IsRegisteredWith(Uri registry) => true;
         public void MarkRegistered(Uri registry) { }
+        public void ForgetRegistration(Uri registry) => throw new NotSupportedException();
+
         public void Rename(string name) => Renames.Add(name);
     }
 

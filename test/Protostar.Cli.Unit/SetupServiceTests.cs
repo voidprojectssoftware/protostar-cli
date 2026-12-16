@@ -2323,6 +2323,8 @@ public sealed class SetupServiceTests
         {
         }
 
+        public void ForgetRegistration(Uri registry) => throw new NotSupportedException();
+
         public void Rename(string name) => Renames.Add(name);
     }
 }

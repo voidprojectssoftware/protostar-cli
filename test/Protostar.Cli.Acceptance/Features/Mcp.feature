@@ -38,6 +38,19 @@ Feature: Agents reach my history through an MCP server
     When the client calls "search" with project "web"
     Then the registry got "search" with project "web"
     And every request to the MCP endpoint carried the MCP token, never the API token
+    And no request named a machine
+    And the server is still running, and wrote nothing but JSON-RPC to standard output
+
+  # protostar-cli#359, registry#206: a registry that lists mcp-machine takes the machine a request to /mcp names in
+  # Protostar-Machine, and writes as it. The machine registers first, since one the registry does not know is refused.
+  Scenario: Against a registry that lists mcp-machine, every request to its MCP endpoint names this machine
+    Given I am signed in to a registry that serves the MCP tools "search,create_memory" and lists mcp-machine, with a token for its MCP endpoint
+    When an MCP client starts protostar with "mcp --registry {registry}"
+    Then the server offers exactly the registry's tools "search,create_memory"
+    When the client calls "create_memory" with project "web"
+    Then the registry got "create_memory" with project "web"
+    And every request to the MCP endpoint named this machine, registered first
+    And every request to the MCP endpoint carried the MCP token, never the API token
     And the server is still running, and wrote nothing but JSON-RPC to standard output
 
   Scenario: A browser sign-in from before the MCP token runs the local tools and says why

@@ -2753,6 +2753,8 @@ public sealed class MemorySyncTests : IDisposable
 
         public bool IsRegisteredWith(Uri registry) => _registered;
 
+        public void ForgetRegistration(Uri registry) => throw new NotSupportedException();
+
         public void Rename(string name) => throw new NotSupportedException();
 
         public void MarkRegistered(Uri registry) => _registered = true;

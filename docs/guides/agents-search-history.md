@@ -66,6 +66,13 @@ server then serves the local tools below and tells the agent (and standard error
 to run `protostar auth login` again. Restart the agent afterwards: it keeps the
 tools it started with.
 
+What the agent writes through a browser sign-in is recorded as this machine's
+when the registry lists `mcp-machine`: each request names the machine in the
+`Protostar-Machine` header, registering it with the registry first if it is
+not yet. Against a registry without `mcp-machine`, or when the machine cannot
+register, writes are filed under the sign-in (**protostar-cli** among the
+connected apps in `protostar machines`) as before.
+
 **An older registry, or one that is not answering when the agent starts,** gets
 the local tools below, which only read.
 

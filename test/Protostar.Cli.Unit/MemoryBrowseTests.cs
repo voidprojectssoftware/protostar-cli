@@ -612,6 +612,8 @@ public sealed class MemoryBrowseTests : IDisposable
 
         public bool IsRegisteredWith(Uri registry) => false;
 
+        public void ForgetRegistration(Uri registry) => throw new NotSupportedException();
+
         public void Rename(string name) => throw new NotSupportedException();
 
         public void MarkRegistered(Uri registry) => throw new InvalidOperationException("Browsing must not register the machine.");
