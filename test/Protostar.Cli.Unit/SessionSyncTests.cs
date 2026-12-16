@@ -344,7 +344,7 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         await PushAtSessionEnd(path);
 
-        Assert.Equal([(SessionId, ChunkEncoding.Zstd, false), (SessionId, ChunkEncoding.Zstd, true)], _registry.AppendsAs);
+        Assert.Equal([(SessionId, false), (SessionId, true)], _registry.AppendsAs);
         Assert.Equal(File.ReadAllBytes(path), _registry.Content(SessionId));
     }
 
@@ -372,7 +372,7 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         await PushAtSessionEnd(SessionFile);
 
-        Assert.Equal([(SessionId, ChunkEncoding.Zstd, true)], _registry.AppendsAs);
+        Assert.Equal([(SessionId, true)], _registry.AppendsAs);
     }
 
     [Fact]
@@ -385,32 +385,7 @@ public sealed class SessionSyncServiceTests : IDisposable
         AppendRaw("{\"n\":2}\n");
         await Sync();
 
-        Assert.Equal([(SessionId, ChunkEncoding.Zstd, false), (SessionId, ChunkEncoding.Zstd, false)], _registry.AppendsAs);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_registry_that_does_not_list_them_is_sent_gzip_and_no_signal_as_before(bool listsCapabilities)
-    {
-        // A registry that lists capabilities without these, and one from before the list: neither is assumed to hear them.
-        _registry.Capabilities = listsCapabilities ? [RegistryCapability.Sessions] : null;
-        WriteSession("""{"n":1}""");
-
-        await PushAtSessionEnd(SessionFile);
-
-        Assert.Equal([(SessionId, ChunkEncoding.Gzip, false)], _registry.AppendsAs);
-    }
-
-    [Fact]
-    public async Task A_registry_that_takes_zstd_but_not_the_signal_gets_zstd_alone()
-    {
-        _registry.Capabilities = [RegistryCapability.Sessions, RegistryCapability.ZstdChunkUpload];
-        WriteSession("""{"n":1}""");
-
-        await PushAtSessionEnd(SessionFile);
-
-        Assert.Equal([(SessionId, ChunkEncoding.Zstd, false)], _registry.AppendsAs);
+        Assert.Equal([(SessionId, false), (SessionId, false)], _registry.AppendsAs);
     }
 
     // ── a session that ends with nothing new to send (registry#221) ───────────────
@@ -451,7 +426,7 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         await PushAtSessionEnd(SessionFile);
 
-        Assert.Equal([(SessionId, ChunkEncoding.Zstd, true)], _registry.AppendsAs);
+        Assert.Equal([(SessionId, true)], _registry.AppendsAs);
         Assert.Empty(_registry.Ended);
         Assert.Empty(_ledger.MarkedEnded);
     }
@@ -476,19 +451,6 @@ public sealed class SessionSyncServiceTests : IDisposable
         await PushAtSessionEnd(SessionFile, sessionEnded: false);
 
         Assert.Equal([SessionId], _registry.Ended);
-        Assert.Empty(_ledger.MarkedEnded);
-    }
-
-    [Fact]
-    public async Task A_registry_without_the_endpoint_is_not_called_and_the_mark_goes()
-    {
-        _registry.Capabilities = Ending;
-        WriteSession("""{"n":1}""");
-        await PushAtSessionEnd(SessionFile, sessionEnded: false);
-
-        await PushAtSessionEnd(SessionFile);
-
-        Assert.Empty(_registry.Ended);
         Assert.Empty(_ledger.MarkedEnded);
     }
 
@@ -1584,8 +1546,8 @@ public sealed class SessionSyncServiceTests : IDisposable
         /// <summary>Registration succeeds but the transcript is forgotten straight away, so appends keep answering unknown.</summary>
         public bool ForgetsTranscriptsAfterRegistering { get; set; }
 
-        /// <summary>How each append was sent: its transcript, its wire encoding, and whether it said the session ended.</summary>
-        public List<(string Key, ChunkEncoding Encoding, bool Ended)> AppendsAs { get; } = [];
+        /// <summary>How each append was sent: its transcript, and whether it said the session ended.</summary>
+        public List<(string Key, bool Ended)> AppendsAs { get; } = [];
 
         public List<(string Key, int Revision, long Offset)> AppendRequests { get; } = [];
 
@@ -1695,11 +1657,11 @@ public sealed class SessionSyncServiceTests : IDisposable
             return Task.FromResult(ApiResult<TranscriptPosition>.Success(new TranscriptPosition(revision, bytes.Count)));
         }
 
-        public Task<AppendResult> AppendAsync(Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, ChunkEncoding encoding, bool sessionEnded, CancellationToken cancellationToken)
+        public Task<AppendResult> AppendAsync(Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, bool sessionEnded, CancellationToken cancellationToken)
         {
             Calls++;
             AppendRequests.Add((key, revision, offset));
-            AppendsAs.Add((key, encoding, sessionEnded));
+            AppendsAs.Add((key, sessionEnded));
             if (AppendAnswer is { } answer)
                 return Task.FromResult(answer);
             // The real registry looks the transcript up before the machine (TranscriptService.AppendAsync).

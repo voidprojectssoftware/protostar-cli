@@ -283,6 +283,12 @@ public sealed partial class CliSteps : IDisposable
         return bodies[at];
     }
 
+    // cli#372: nothing was written, so no request but reads reached the registry.
+    [Then("the registry received no write")]
+    public void ThenTheRegistryReceivedNoWrite() =>
+        Assert.DoesNotContain(_registry.Requests, r => r.StartsWith("POST ", StringComparison.Ordinal) || r.StartsWith("PUT ", StringComparison.Ordinal) ||
+                                                       r.StartsWith("PATCH ", StringComparison.Ordinal) || r.StartsWith("DELETE ", StringComparison.Ordinal));
+
     [Then("the registry was not asked for {string}")]
     public void ThenTheRegistryWasNotAskedFor(string request) =>
         Assert.DoesNotContain(_registry.Requests, r => r.StartsWith(request, StringComparison.Ordinal));

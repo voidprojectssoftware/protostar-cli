@@ -11,8 +11,8 @@ internal interface ISessionReader
     /// <summary>Finds the transcript <paramref name="id"/> names: the id the registry gave it, a whole key, or the start of one session's key.</summary>
     /// <param name="harnessId">Only this harness; <c>null</c> for every harness that keeps sessions.</param>
     /// <remarks>
-    /// A whole GUID is first tried as the registry's id for a transcript (registry ADR 0009), on a registry that lists
-    /// <c>transcript-ids</c>; one that is no transcript's id is then a key, since a Claude Code key is a GUID too. A whole
+    /// A whole GUID is first tried as the registry's id for a transcript (registry ADR 0009); one that is no transcript's id
+    /// is then a key, since a Claude Code key is a GUID too. A whole
     /// key is found directly, subagent keys included. Anything else is matched, ignoring case, against the
     /// start of the session keys in the registry; one match is opened, several are refused with the candidates.
     /// A registry that does not list <c>redacted-read</c> is refused before anything is asked, a registry too old to
@@ -62,7 +62,7 @@ internal sealed record OpenedSession(Uri Registry, string AccessToken, Transcrip
 /// <summary>One entry of a shown session, and where it sits.</summary>
 /// <param name="TranscriptKey">The harness key of the transcript the entry came from: the session's, or a subagent's.</param>
 /// <param name="Depth">0 for the session itself, 1 inside a subagent.</param>
-/// <param name="TranscriptId">The registry's id for that transcript (registry ADR 0009); <c>null</c> from a registry older than <c>transcript-ids</c>.</param>
+/// <param name="TranscriptId">The registry's id for that transcript (registry ADR 0009).</param>
 internal sealed record ShownEntry(string TranscriptKey, int Depth, ConversationEntry Entry, Guid? TranscriptId = null);
 
 /// <summary>Where a subagent's transcript starts, nested in the session it ran in.</summary>
@@ -97,13 +97,11 @@ internal sealed class SessionReadException : Exception
 /// deleted when reading ends, however it ends.
 /// </para>
 /// <para>
-/// A prefix is looked up in one request (<c>GET /v1/transcripts?keyPrefix=…&amp;limit=11</c>) when the registry lists
-/// <c>transcript-prefix-lookup</c> and the prefix is one it accepts (at least <see cref="MinLookupPrefix"/> characters a
-/// key may hold). Otherwise, on an older registry or for a shorter prefix, which the registry would refuse, it is matched
-/// by paging through the registry's session list, 200 at a time, until a page comes back short or enough candidates
-/// are found to refuse: one request per 200 sessions, and sessions with the same last-activity time on a page boundary
-/// can be missed. A short prefix is still served that way rather than refused, since it works and older registries
-/// need the paging anyway.
+/// A prefix is looked up in one request (<c>GET /v1/transcripts?keyPrefix=…&amp;limit=11</c>) when it is one the registry
+/// accepts (at least as long as its <c>limits</c> say, and characters a key may hold). A shorter prefix, which the registry
+/// would refuse, is matched by paging through the registry's session list, 200 at a time, until a page comes back short or
+/// enough candidates are found to refuse: one request per 200 sessions, and sessions with the same last-activity time on a
+/// page boundary can be missed. A short prefix is still served that way rather than refused, since it works.
 /// </para>
 /// </remarks>
 internal sealed class SessionReader : ISessionReader
@@ -162,7 +160,7 @@ internal sealed class SessionReader : ISessionReader
 
         // The registry's id wins over a key that is the same GUID: it is what every record gives as `id`. A GUID that is no
         // transcript's id goes on as a key.
-        if (Guid.TryParse(id, out var registryId) && check.Supports(RegistryCapability.TranscriptIds) == CapabilitySupport.Listed)
+        if (Guid.TryParse(id, out var registryId))
         {
             var got = await _api.GetByIdAsync(registry, token, registryId, cancellationToken);
             if (got.Ok && harnesses.FirstOrDefault(h => h.Id == got.Value!.Transcript.Harness) is { } harness)
@@ -171,10 +169,10 @@ internal sealed class SessionReader : ISessionReader
                 return SessionOpenResult.Fail(SessionSyncFailure.RegistryUnreachable, got.Error, registry);
         }
 
-        // One request when the registry can look a prefix up itself; a whole subagent key is no session's prefix, so
+        // One request when the prefix is as long as the registry looks up; a whole subagent key is no session's prefix, so
         // nothing found that way still tries the id as a whole key. So does a prefix the registry refuses (400): no
         // session key starts with something the registry will not even look up.
-        if (check.Supports(RegistryCapability.TranscriptPrefixLookup) == CapabilitySupport.Listed && IsLookupPrefix(id, RegistryLimits.Of(check.Meta).TranscriptKeyPrefixMinLength))
+        if (IsLookupPrefix(id, RegistryLimits.Of(check.Meta).TranscriptKeyPrefixMinLength))
         {
             var found = await _api.ListAsync(
                 registry, token, new TranscriptListQuery(null, null, harnessId, null, MaxCandidates + 1, KeyPrefix: id), cancellationToken);

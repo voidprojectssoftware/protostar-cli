@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Protostar.Cli.Unit;
 
-/// <summary>The skills <c>sessions show</c> lists for a session: which are installed here, and how an older registry is handled.</summary>
+/// <summary>The skills <c>sessions show</c> lists for a session: which are installed here, and that a failed list gives none.</summary>
 public sealed class SessionSkillsTests
 {
     private const string Key = "7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d";
@@ -29,7 +29,7 @@ public sealed class SessionSkillsTests
     private SessionSkills Sut()
     {
         var api = new RegistryApi(_registry);
-        return new SessionSkills(new RegistryCapabilities(api), api, _skills ?? new LocalSkills(_local), _facts, api, new FakeMachine());
+        return new SessionSkills(api, _skills ?? new LocalSkills(_local), _facts, api, new FakeMachine());
     }
 
     private static OpenedSession Session(Guid? project = null) => new(
@@ -136,19 +136,8 @@ public sealed class SessionSkillsTests
     }
 
     [Fact]
-    public async Task A_registry_that_lists_capabilities_without_session_skills_is_not_asked()
+    public async Task A_404_gives_no_list()
     {
-        Used("code-review");
-        _registry.Capabilities = ["sessions", "redacted-read"];
-
-        Assert.Null(await Sut().GetAsync(Session(), null, "/work", CancellationToken.None));
-        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.EndsWith("/skills", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task A_registry_that_lists_no_capabilities_is_asked_and_its_404_gives_no_list()
-    {
-        _registry.Capabilities = null;
         _registry.Skills = null;
 
         Assert.Null(await Sut().GetAsync(Session(), null, "/work", CancellationToken.None));

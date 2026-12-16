@@ -65,3 +65,48 @@ Feature: A registry older than 0.14.0 is refused, with how to update it
     Then the exit code is 1
     And the output contains "needs registry 0.14.0 or newer"
     And the harness settings do not contain "capture"
+
+  # The refusal is safe because every command asks /v1/meta before its first write. The stub answers every request it
+  # was not told about with 500, so a command that wrote anything before asking would show it in the requests.
+  Scenario Outline: <command> against a 0.12.0 registry refuses before it writes anything
+    Given a fake claude-code harness
+    And a global skill named "notes" in the harness
+    And an agent named "reviewer" in the harness
+    And a session transcript "7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d" in the harness
+    And a memory file "deploy.md" in the harness that no transcript accounts for
+    And I am signed in to a registry that reports version "0.12.0" and lists every 0.14.0 capability
+    When I run protostar with "<command> <arguments> --json --registry {registry}"
+    Then the exit code is 1
+    And standard output is the JSON error "registry_outdated"
+    And the registry received no write
+
+    Examples:
+      | command           | arguments                                                       |
+      | skills push       | --harness-home {harnessHome}                                    |
+      | skills pull       | --harness-home {harnessHome}                                    |
+      | skills delete     | notes --personal-only --yes --harness-home {harnessHome}        |
+      | skills rename     | notes notes2 --personal-only                                    |
+      | agents push       | --harness-home {harnessHome}                                    |
+      | agents delete     | reviewer --personal-only --yes --harness-home {harnessHome}     |
+      | memories push     | --harness-home {harnessHome}                                    |
+      | memories delete   | deploy.md --yes --harness-home {harnessHome}                    |
+      | sessions push     | --harness-home {harnessHome}                                    |
+      | configs push      | --harness-home {harnessHome}                                    |
+      | clusters create   | team                                                            |
+      | machines rename   | laptop                                                          |
+      | auth token create | --name ci                                                       |
+
+  # sync checks the sign-in first, which a registry of any version answers, so the stub answers it here too.
+  Scenario: sync against a 0.12.0 registry refuses before it writes anything
+    Given a fake claude-code harness
+    And a global skill named "notes" in the harness
+    And I am signed in to a registry that reports version "0.12.0" and lists every 0.14.0 capability
+    And PROTOSTAR_TOKEN is "protostar_pat_outdated"
+    And the registry answers "GET /v1/access-tokens/current " with:
+      """
+      {"accessToken":{"id":"1d8509b1-d259-416b-8923-041c0c425976","name":"laptop","readOnly":false,"expiresAt":"2099-01-01T00:00:00+00:00"},"login":"priya"}
+      """
+    When I run protostar with "sync --yes --json --harness-home {harnessHome} --registry {registry}"
+    Then the exit code is 1
+    And standard output is the JSON error "registry_outdated"
+    And the registry received no write

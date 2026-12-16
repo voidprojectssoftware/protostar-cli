@@ -161,24 +161,6 @@ public sealed class MachineServiceTests
     }
 
     [Fact]
-    public async Task A_registry_without_snapshots_or_memory_leaves_those_unknown_and_is_not_asked()
-    {
-        var snapshots = new Snapshots();
-        var memory = new Memory();
-
-        var result = await Sut(new Transcripts([Laptop]), snapshots, memory, capabilities: ["sessions"]).ListAsync(Registry, CancellationToken.None);
-
-        var row = Assert.Single(result.Machines);
-        Assert.False(result.SnapshotsKnown);
-        Assert.Null(row.MemoryFiles);
-        Assert.Equal(0, snapshots.Calls + memory.Calls);
-        var json = MachinesPresenter.Record(row);
-        Assert.False(json.ContainsKey("snapshot"));
-        Assert.False(json.ContainsKey("memory"));
-        Assert.Equal(Laptop.Id.ToString(), json["id"]!.GetValue<string>());
-    }
-
-    [Fact]
     public async Task A_failed_part_is_unknown_but_a_failed_machine_list_fails_the_command()
     {
         var parts = await Sut(new Transcripts([Laptop]), new Snapshots { Fails = true }, new Memory { Fails = true }).ListAsync(Registry, CancellationToken.None);
@@ -283,7 +265,7 @@ public sealed class MachineServiceTests
             return Task.FromResult(ApiResult<bool>.Success(true));
         }
         public Task<ApiResult<TranscriptPosition>> RegisterTranscriptAsync(Uri registry, string accessToken, LocalTranscript transcript, Guid machineId, ProjectFacts? project, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<AppendResult> AppendAsync(Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, ChunkEncoding encoding, bool sessionEnded, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<AppendResult> AppendAsync(Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, bool sessionEnded, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ApiResult<bool>> EndedAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken) => throw new NotSupportedException();

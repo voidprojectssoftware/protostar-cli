@@ -23,11 +23,10 @@ internal interface ITranscriptApi
     Task<ApiResult<TranscriptPosition>> RegisterTranscriptAsync(
         Uri registry, string accessToken, LocalTranscript transcript, Guid machineId, ProjectFacts? project, CancellationToken cancellationToken);
 
-    /// <summary><c>POST /v1/transcripts/{harness}/{key}/content</c>: appends one chunk of whole lines, compressed on the wire as <paramref name="encoding"/> says.</summary>
-    /// <param name="encoding">How the chunk is compressed on the wire; <see cref="ChunkEncoding.Zstd"/> only for a registry that lists <c>zstd-chunk-upload</c>.</param>
+    /// <summary><c>POST /v1/transcripts/{harness}/{key}/content</c>: appends one chunk of whole lines, compressed on the wire as zstd.</summary>
     /// <param name="sessionEnded">
     /// Sends <c>Protostar-Session-Ended: true</c>, which says the session ended with this chunk so the registry compacts it
-    /// now; only for a registry that lists <c>session-ended-signal</c>. <c>false</c> sends no header at all.
+    /// now. <c>false</c> sends no header at all.
     /// </param>
     /// <remarks>
     /// A registry that does not know <paramref name="machineId"/> answers <see cref="AppendStatus.UnknownMachine"/>, and one
@@ -35,7 +34,7 @@ internal interface ITranscriptApi
     /// </remarks>
     Task<AppendResult> AppendAsync(
         Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId,
-        ReadOnlyMemory<byte> chunk, ChunkEncoding encoding, bool sessionEnded, CancellationToken cancellationToken);
+        ReadOnlyMemory<byte> chunk, bool sessionEnded, CancellationToken cancellationToken);
 
     /// <summary><c>POST /v1/transcripts/{harness}/{key}/ended</c>: says the transcript's session ended, when no chunk is left to carry it.</summary>
     /// <remarks>
@@ -255,17 +254,6 @@ internal enum AppendStatus
 
     /// <summary>The transcript's session was deleted from the registry, so it must not be sent again.</summary>
     Deleted,
-}
-
-/// <summary>How a transcript chunk is compressed on its way to the registry.</summary>
-/// <remarks>The registry stores every chunk as zstd whichever it receives (registry ADR 0014); this is the wire only.</remarks>
-internal enum ChunkEncoding
-{
-    /// <summary>gzip, which every registry takes.</summary>
-    Gzip,
-
-    /// <summary>zstd at level 3 with a 16 MiB window, as the registry stores it; needs <c>zstd-chunk-upload</c>.</summary>
-    Zstd,
 }
 
 /// <summary>The result of appending a chunk.</summary>

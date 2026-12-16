@@ -54,13 +54,13 @@ internal sealed partial class RegistryApi : ITranscriptApi
     /// <inheritdoc />
     public async Task<AppendResult> AppendAsync(
         Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId,
-        ReadOnlyMemory<byte> chunk, ChunkEncoding encoding, bool sessionEnded, CancellationToken cancellationToken)
+        ReadOnlyMemory<byte> chunk, bool sessionEnded, CancellationToken cancellationToken)
     {
         var path = $"{TranscriptPath(harness, key)}/content?revision={revision}&offset={offset}&machineId={machineId}";
         using var request = Request(HttpMethod.Post, registry, path, accessToken);
-        var body = new ByteArrayContent(encoding == ChunkEncoding.Zstd ? Zstd(chunk.Span) : Gzip(chunk.Span));
+        var body = new ByteArrayContent(Zstd(chunk.Span));
         body.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        body.Headers.ContentEncoding.Add(encoding == ChunkEncoding.Zstd ? "zstd" : "gzip");
+        body.Headers.ContentEncoding.Add("zstd");
         request.Content = body;
         request.Headers.Add("X-Content-SHA256", Convert.ToHexStringLower(SHA256.HashData(chunk.Span)));
         if (sessionEnded)
@@ -375,14 +375,6 @@ internal sealed partial class RegistryApi : ITranscriptApi
         using var compressor = new ZstdSharp.Compressor(ZstdLevel);
         compressor.SetParameter(ZstdSharp.Unsafe.ZSTD_cParameter.ZSTD_c_windowLog, ZstdWindowLog);
         return compressor.Wrap(raw).ToArray();
-    }
-
-    private static byte[] Gzip(ReadOnlySpan<byte> raw)
-    {
-        using var output = new MemoryStream();
-        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
-            gzip.Write(raw);
-        return output.ToArray();
     }
 
     private sealed record PositionBody(int Revision, long Length);
