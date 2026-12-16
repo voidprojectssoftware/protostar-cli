@@ -88,9 +88,10 @@ internal static partial class ConfigApply
     /// <param name="ledger">The last pull of this source here; <c>null</c> when there was none.</param>
     /// <param name="home">This machine's home folder.</param>
     /// <param name="sourceName">The source's name, for reasons.</param>
+    /// <param name="patterns">The secret patterns <paramref name="here"/> was built with; <see cref="SecretMatcher.BuiltIn"/> when <c>null</c>.</param>
     public static ApplyItems Plan(
         ConfigDiff diff, IReadOnlyDictionary<string, JsonObject> source, IReadOnlyDictionary<string, JsonObject> here,
-        IReadOnlyDictionary<string, HarnessConfigurationEntry> raw, ConfigLedgerSource? ledger, string home, string sourceName)
+        IReadOnlyDictionary<string, HarnessConfigurationEntry> raw, ConfigLedgerSource? ledger, string home, string sourceName, SecretMatcher? patterns = null)
     {
         var items = new List<ApplyItem>();
         var secrets = new List<string>();
@@ -193,7 +194,7 @@ internal static partial class ConfigApply
             // What this machine would hold afterwards is what it holds now: the difference is only a secret the source
             // lacks and this machine keeps. Nothing to write.
             if (here.TryGetValue(entry.Key, out var current)
-                && WrittenHashes("claude-code", home, [built.Write!], OperatingSystem.IsWindows())[entry.Key] == EntryHash(current))
+                && WrittenHashes("claude-code", home, [built.Write!], OperatingSystem.IsWindows(), patterns)[entry.Key] == EntryHash(current))
                 continue;
 
             items.Add(Item(step, write: built.Write, missing: built.Missing));
@@ -263,12 +264,21 @@ internal static partial class ConfigApply
     }
 
     /// <summary>The hash of each of <paramref name="writes"/> as this machine will hold it once written: built as a push builds it.</summary>
-    public static IReadOnlyDictionary<string, string> WrittenHashes(string harness, string home, IEnumerable<ConfigurationWrite> writes, bool ignoreCase)
+    /// <param name="harness">The harness id.</param>
+    /// <param name="home">This machine's home folder.</param>
+    /// <param name="writes">What was, or would be, written.</param>
+    /// <param name="ignoreCase">Match the home folder ignoring case, as on Windows.</param>
+    /// <param name="secrets">
+    /// The patterns the push to the same registry holds values back with (protostar-cli#363), so the hash agrees with the one the
+    /// registry's diff and the next pull compare; <see cref="SecretMatcher.BuiltIn"/> when <c>null</c>, as with no registry.
+    /// </param>
+    public static IReadOnlyDictionary<string, string> WrittenHashes(
+        string harness, string home, IEnumerable<ConfigurationWrite> writes, bool ignoreCase, SecretMatcher? secrets = null)
     {
         var entries = writes.Where(w => !w.Remove)
             .Select(w => new HarnessConfigurationEntry(w.Key, w.Kind, w.Value?.DeepClone(), w.Content, w.Executable))
             .ToList();
-        var document = ConfigurationDocument.Build(harness, new HarnessConfiguration(home, entries, []), ignoreCase);
+        var document = ConfigurationDocument.Build(harness, new HarnessConfiguration(home, entries, []), ignoreCase, secrets: secrets);
         return Entries(JsonNode.Parse(document.Json)!.AsObject()).ToDictionary(p => p.Key, p => EntryHash(p.Value), StringComparer.Ordinal);
     }
 

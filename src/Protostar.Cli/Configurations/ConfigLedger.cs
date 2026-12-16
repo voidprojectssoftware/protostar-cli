@@ -39,7 +39,12 @@ internal interface IConfigLedger
     string? Pushed(Uri registry, string configDir);
 
     /// <summary>Records that the setup with <paramref name="fingerprint"/> is the registry's snapshot as version <paramref name="version"/>. Best effort, as <see cref="Record(Uri, string, string, ConfigLedgerSource)"/>.</summary>
-    void RecordPushed(Uri registry, string configDir, string fingerprint, int version);
+    /// <param name="registry">The registry backed up to.</param>
+    /// <param name="configDir">The harness folder.</param>
+    /// <param name="fingerprint">The fingerprint with the built-in secret patterns.</param>
+    /// <param name="version">The snapshot version.</param>
+    /// <param name="served">The fingerprint with the registry's own patterns, when the push used them; <c>null</c> otherwise.</param>
+    void RecordPushed(Uri registry, string configDir, string fingerprint, int version, ServedFingerprint? served = null);
 }
 
 /// <summary>One source's last apply.</summary>
@@ -58,7 +63,19 @@ internal sealed record ConfigLedgerSource(
     /// <summary>The values the source held back (names, never values), for <c>configs secrets</c>; empty in a ledger written before <c>configs secrets</c> existed, until the next pull.</summary>
     [JsonPropertyName("heldBack")]
     public IReadOnlyList<HeldBackSecret> HeldBack { get; init; } = [];
+
+    /// <summary>Only in the record of this machine's own push to a registry that served its secret patterns: the fingerprint as that push built it.</summary>
+    /// <remarks><see cref="Fingerprint"/> stays the built-in patterns' one, which a check without the registry's patterns compares (protostar-cli#363).</remarks>
+    [JsonPropertyName("served"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ServedFingerprint? Served { get; init; }
 }
+
+/// <summary>A setup's fingerprint built with a registry's own secret patterns (protostar-cli#363).</summary>
+/// <param name="Fingerprint">The fingerprint, as <see cref="ConfigLedgerSource.Fingerprint"/> but with the registry's patterns.</param>
+/// <param name="Patterns">The version of the registry's set it was built with (<see cref="SecretMatcher.Version"/>); empty when the registry named none.</param>
+internal sealed record ServedFingerprint(
+    [property: JsonPropertyName("fingerprint")] string Fingerprint,
+    [property: JsonPropertyName("patterns")] string Patterns);
 
 /// <summary>A value a source held back, by name and place: what <c>configs secrets</c> may ask for, or must say it cannot fill.</summary>
 /// <param name="Key">The entry key, such as <c>mcp/github</c> or <c>settings/env/EDITOR</c>.</param>
@@ -149,8 +166,8 @@ internal sealed class ConfigLedger : IConfigLedger
     public string? Pushed(Uri registry, string configDir) => Get(registry, configDir, PushSource)?.Fingerprint;
 
     /// <inheritdoc />
-    public void RecordPushed(Uri registry, string configDir, string fingerprint, int version) =>
-        Record(registry, configDir, PushSource, new ConfigLedgerSource("this machine", version, DateTimeOffset.UtcNow, new Dictionary<string, ConfigLedgerEntry>(), fingerprint));
+    public void RecordPushed(Uri registry, string configDir, string fingerprint, int version, ServedFingerprint? served = null) =>
+        Record(registry, configDir, PushSource, new ConfigLedgerSource("this machine", version, DateTimeOffset.UtcNow, new Dictionary<string, ConfigLedgerEntry>(), fingerprint) { Served = served });
 
     // Beside the machine:ID records of what was applied, in the same file, so an older CLI reads the file as it did and skips it.
     internal const string PushSource = "push";

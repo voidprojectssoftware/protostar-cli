@@ -245,7 +245,7 @@ public sealed class ConfigSecretsTests : IDisposable
 
         public string? Pushed(Uri registry, string configDir) => throw new InvalidOperationException("configs secrets never pushes.");
 
-        public void RecordPushed(Uri registry, string configDir, string fingerprint, int version) => throw new InvalidOperationException("configs secrets never pushes.");
+        public void RecordPushed(Uri registry, string configDir, string fingerprint, int version, ServedFingerprint? served = null) => throw new InvalidOperationException("configs secrets never pushes.");
     }
 
     private sealed class Claude : IClaudeCommand

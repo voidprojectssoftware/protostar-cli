@@ -56,7 +56,8 @@ internal sealed partial class ConfigurationService
     }
 
     // A server the last pull wrote, now with a value added, is recorded as it is now, so the next pull does not take the
-    // value for a change made here and call the entry a conflict. One changed here otherwise keeps its record.
+    // value for a change made here and call the entry a conflict. One changed here otherwise keeps its record. configs secrets
+    // asks no registry, so the hashes are the built-in patterns' (protostar-cli#363).
     private void RecordServers(SecretsFound found, IReadOnlyList<ConfigurationWrite> written)
     {
         if (written.Count == 0)
