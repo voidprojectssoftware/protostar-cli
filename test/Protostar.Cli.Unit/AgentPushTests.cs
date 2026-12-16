@@ -47,9 +47,52 @@ public sealed class AgentPushTests : IDisposable
         return path;
     }
 
-    private AgentPushService Sut() => new(
+    private AgentPushService Sut(ISyncStateAnswers? answers = null) => new(
         new HarnessCatalog([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())]),
-        new FakeTokens(() => _session), _api, new RegistryCapabilities(_meta), _ledger, new SkillPushServiceTests.FakeFacts(), new SkillPushServiceTests.FakeMachine(), _projects, new Protostar.Cli.Projects.CheckoutBranches(), new FakeMachineRegistration(), NoSyncState.Instance);
+        new FakeTokens(() => _session), _api, new RegistryCapabilities(_meta), _ledger, new SkillPushServiceTests.FakeFacts(), new SkillPushServiceTests.FakeMachine(), _projects, new Protostar.Cli.Projects.CheckoutBranches(), new FakeMachineRegistration(), answers ?? ModelSyncState.Of(_api, _ledger));
+
+    // ----- a sync-state request the registry fails (cli#372) -----
+
+    [Fact]
+    public async Task A_sync_state_request_the_registry_fails_stops_the_push_before_anything_is_uploaded_or_recorded()
+    {
+        var synced = Personal("reviewer.md", "reviewer");
+        await Sut().PushAsync(Request(), CancellationToken.None);
+        File.AppendAllText(synced, "Edited here.\n");
+        Personal("critic.md", "critic");
+        var before = _ledger.Get(Registry, synced);
+        var pushed = _api.Pushed.Count;
+        var answers = ModelSyncState.Of(_api, _ledger);
+        answers.Fail = true;
+
+        var result = await Sut(answers).PushAsync(Request(), CancellationToken.None);
+
+        Assert.Equal(AgentPushRunFailure.SyncStateFailed, result.Failure);
+        Assert.False(result.Succeeded);
+        Assert.Contains("500", result.Detail);
+        Assert.Contains("Nothing was changed here or uploaded", AgentPushPresenter.FailureMessage(result, null));
+        Assert.Equal(pushed, _api.Pushed.Count);
+        Assert.Equal(before, _ledger.Get(Registry, synced));
+        Assert.Null(_ledger.Get(Registry, Path.Combine(Home, "agents", "critic.md")));
+    }
+
+    [Fact]
+    public async Task The_hook_stays_quiet_when_its_sync_state_request_fails_and_uploads_nothing()
+    {
+        Personal("critic.md", "critic");
+        var answers = ModelSyncState.Of(_api, _ledger);
+        answers.Fail = true;
+        var (log, records) = (new List<string>(), new List<CaptureRecord>());
+
+        var result = await Sut(answers).PushAsync(Request(fromHook: true), CancellationToken.None);
+        var exit = CapturePresenter.RenderBackgroundAgentPush(result, TextWriter.Null, log.Add, records.Add);
+
+        Assert.Equal(AgentPushRunFailure.SyncStateFailed, result.Failure);
+        Assert.Equal(0, exit);
+        Assert.False(Assert.Single(records).Ok);
+        Assert.Empty(_api.Pushed);
+        Assert.Empty(_ledger.Entries(Registry));
+    }
 
     private AgentPushRequest Request(bool fromHook = false, bool force = false, params string[] names) =>
         new(names, null, Home, Repo, RegistryUrl, force, fromHook);
@@ -92,8 +135,8 @@ public sealed class AgentPushTests : IDisposable
         Assert.NotNull(_api.Pushed.Single(p => p.Path == "linter.md").Project);
         Assert.Equal(3, _api.Pushed.Count);
         Assert.All(second.Entries, e => Assert.Equal(AgentPushStatus.Unchanged, e.Outcome.Status));
-        // The first run lists to recognise a copy of a removed agent among its unsynced copies; the second to confirm.
-        Assert.Equal(2, _api.ListCalls);
+        // The registry's sync-state answer recognises a copy of a removed agent, so only the second run, with synced agents, lists.
+        Assert.Equal(1, _api.ListCalls);
     }
 
     [Fact]
@@ -640,7 +683,7 @@ public sealed class AgentPushTests : IDisposable
     }
 
     [Fact]
-    public async Task The_hook_reports_an_unsynced_copy_of_a_deleted_agent_once_with_one_list_and_then_costs_nothing()
+    public async Task The_hook_reports_an_unsynced_copy_of_a_deleted_agent_once_without_a_list_and_then_costs_nothing()
     {
         _meta.Meta = WithRemovedHashes;
         var file = Personal("oldie.md", "oldie");
@@ -655,7 +698,7 @@ public sealed class AgentPushTests : IDisposable
         Assert.Equal(AgentPushStatus.Removed, Assert.Single(first.Entries).Outcome.Status);
         Assert.Empty(changedAfter);
         Assert.Equal(AgentPushStatus.Unchanged, Assert.Single(second.Entries).Outcome.Status);
-        Assert.Equal(lists + 1, _api.ListCalls);
+        Assert.Equal(lists, _api.ListCalls); // the hook asks sync-state, never the list
         Assert.Empty(_api.Pushed);
     }
 
@@ -822,8 +865,6 @@ public sealed class AgentPushTests : IDisposable
         var list = await api.ListAgentsAsync(Registry, "tok", CancellationToken.None);
 
         Assert.Equal([new RegistryRemovedAgentVersion(1, "AA"), new RegistryRemovedAgentVersion(2, "BB")], Assert.Single(list.Removed).Versions);
-        Assert.Equal(2, list.CopyOf("oldie", null, "bb")?.Version);
-        Assert.Null(list.CopyOf("oldie", Guid.NewGuid(), "bb"));
     }
 
     private sealed class Stub(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler

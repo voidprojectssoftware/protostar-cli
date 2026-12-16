@@ -48,14 +48,14 @@ public sealed class AgentChangeTests : IDisposable
 
     private static HarnessCatalog Catalog => new([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())]);
 
-    private AgentChangeService Changes(Machine m) => new(new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), _projects, new FakeMachine(), NoSyncState.Instance);
+    private AgentChangeService Changes(Machine m) => new(new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), _projects, new FakeMachine(), ModelSyncState.Of(_api, m.Ledger));
 
     private Task<AgentPullRunResult> Pull(Machine m) =>
-        new AgentPullService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), NoSyncState.Instance)
+        new AgentPullService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), ModelSyncState.Of(_api, m.Ledger))
             .PullAsync(new AgentPullRequest([], null, m.Home, RegistryUrl), CancellationToken.None);
 
     private Task<AgentPushRunResult> Push(Machine m, bool fromHook = false) =>
-        new AgentPushService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), NoSyncState.Instance)
+        new AgentPushService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), m.Ledger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), ModelSyncState.Of(_api, m.Ledger))
             .PushAsync(new AgentPushRequest([], null, m.Home, null, RegistryUrl, FromHook: fromHook), CancellationToken.None);
 
     private async Task<AgentTarget> Find(Machine m, string name, string? projectStart = null, bool projectOnly = false)
@@ -162,7 +162,7 @@ public sealed class AgentChangeTests : IDisposable
         var (onA, _) = await OnBothMachines("reviewer");
         Write(onA, FakeAgentApi.File("senior-reviewer", "v1"));
 
-        var remote = await new AgentPullService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _a.Ledger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), NoSyncState.Instance)
+        var remote = await new AgentPullService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _a.Ledger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), ModelSyncState.Of(_api, _a.Ledger))
             .CompareAsync(new AgentRemoteRequest(null, _a.Home, RegistryUrl), CancellationToken.None);
 
         var listed = Assert.Single(remote.Agents);
@@ -269,7 +269,7 @@ public sealed class AgentChangeTests : IDisposable
         Assert.Equal(FakeAgentApi.File("migrator", "v1"), File.ReadAllText(onA));
         Assert.NotNull(_a.Ledger.Get(Registry, onA)); // kept, so the hook still sees an unchanged copy as backed up
 
-        Assert.Empty(new AgentPushService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _a.Ledger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), NoSyncState.Instance).Changed(_a.Home, null, RegistryUrl));
+        Assert.Empty(new AgentPushService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _a.Ledger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), ModelSyncState.Of(_api, _a.Ledger)).Changed(_a.Home, null, RegistryUrl));
         Assert.Equal(AgentPushStatus.Removed, Assert.Single((await Push(_a)).Entries).Outcome.Status);
         Assert.Equal(AgentPushStatus.Removed, Assert.Single((await Push(_b, fromHook: true)).Entries).Outcome.Status);
         Assert.Equal(AgentPushStatus.Removed, Assert.Single((await Push(_b)).Entries).Outcome.Status);
@@ -279,7 +279,7 @@ public sealed class AgentChangeTests : IDisposable
     }
 
     // A project agent in Repo recorded as synced at v1 under a project a link has since moved it out of, found with a
-    // registry that lists sync-state answering every copy with answer.
+    // registry whose sync-state answers every copy with answer.
     private async Task<(AgentTarget Target, string Path, FakeSyncStateApi SyncState)> FindMovedAsync(Guid old, Func<SyncStateQuestion, SyncStateAnswer> answer)
     {
         Directory.CreateDirectory(Repo);
@@ -290,7 +290,7 @@ public sealed class AgentChangeTests : IDisposable
         var syncState = new FakeSyncStateApi { Answer = answer };
         var capabilities = new RegistryCapabilities(_meta);
         var found = await new AgentChangeService(new Tokens(), _api, capabilities, _a.Ledger, new FakeFacts(), _projects, new FakeMachine(),
-                new SyncStateAnswers(syncState, capabilities))
+                new SyncStateAnswers(syncState))
             .FindAsync(new AgentTargetRequest("reviewer", RegistryUrl, Repo, ProjectOnly: true), CancellationToken.None);
         Assert.Equal(AgentPullRunFailure.None, found.Failure);
         return (found.Target!, path, syncState);
@@ -313,8 +313,8 @@ public sealed class AgentChangeTests : IDisposable
     [Fact]
     public async Task With_sync_state_a_copy_the_registry_does_not_place_in_the_agent_s_project_is_not_its_copy()
     {
-        // The CLI's own rule would follow this record (the list has no reviewer under the old project, and v1's content is the
-        // recorded content); the registry's answer decides instead.
+        // The list has no reviewer under the old project, and v1's content is the recorded content, but only the registry's
+        // answer decides whether the record follows.
         var old = Guid.NewGuid();
         var (target, path, syncState) = await FindMovedAsync(old, _ => new SyncStateAnswer(RegistrySyncState.NotInRegistry, null));
 

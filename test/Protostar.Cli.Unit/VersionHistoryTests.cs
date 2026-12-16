@@ -97,7 +97,7 @@ public sealed class VersionHistoryTests
     private static RegistryMeta Meta(params string[] capabilities) => new() { ApiMajors = [1], Capabilities = ["skills", .. capabilities] };
 
     private static VersionHistoryService Service(FakeRegistryApi api, FakeVersions versions, LocalSkill? local = null) =>
-        new(new SkillChangeService(new Tokens(), api, new RegistryCapabilities(api), new FakeLedger(), new FakeFacts(), null!, new FakeMachine(), new FakeMachineRegistration(), NoSyncState.Instance),
+        new(new SkillChangeService(new Tokens(), api, new RegistryCapabilities(api), new FakeLedger(), new FakeFacts(), null!, new FakeMachine(), new FakeMachineRegistration(), ModelSyncState.Of(api)),
             null!, new RegistryCapabilities(api), new Tokens(), api, null!, null!, versions, local ?? new LocalSkill(null), null!);
 
     [Fact]

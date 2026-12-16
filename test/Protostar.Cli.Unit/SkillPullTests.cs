@@ -44,7 +44,7 @@ public sealed class SkillPullServiceTests : IDisposable
     {
         var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
         var catalog = new HarnessCatalog([harness]);
-        return new SkillPullService(catalog, new Tokens(lookup ?? SessionLookups.Of(noSession ? null : session ?? Session())), api, new RegistryCapabilities(api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches(), answers ?? NoSyncState.Instance);
+        return new SkillPullService(catalog, new Tokens(lookup ?? SessionLookups.Of(noSession ? null : session ?? Session())), api, new RegistryCapabilities(api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches(), answers ?? ModelSyncState.Of(api, _ledger));
     }
 
     private static StoredToken Session(bool expired = false) => new()
@@ -112,12 +112,12 @@ public sealed class SkillPullServiceTests : IDisposable
         {
             Answer = q => q.Name == "tidy" ? new SyncStateAnswer(RegistrySyncState.Stale, true) : new SyncStateAnswer(RegistrySyncState.NotInRegistry, null),
         };
-        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+        var answers = new SyncStateAnswers(registry);
 
         var remote = await Build(_api, answers: answers).CompareAsync(Remote(), CancellationToken.None);
         var pull = await Build(_api, answers: answers).PullAsync(Pull(), CancellationToken.None);
 
-        // The CLI's own rules would say "update available": the copy is unchanged since v1. The registry's answer wins.
+        // The copy is unchanged since v1, but the registry's answer is the state, whatever the files suggest.
         Assert.Equal(SkillSyncState.ChangedBoth, remote.Skills.Single(s => s.Name == "tidy").State);
         Assert.Equal(SkillPullStatus.ChangedBoth, pull.Entries.Single(e => e.Name == "tidy").Status);
         Assert.Equal(Manifest("tidy"), File.ReadAllText(Path.Combine(path, "SKILL.md")));
@@ -135,26 +135,11 @@ public sealed class SkillPullServiceTests : IDisposable
         RecordSynced(path, 1);
         var registry = new FakeSyncStateApi { Answer = _ => new SyncStateAnswer(RegistrySyncState.Removed, false, LastVersion: 1, RenamedTo: "neat") };
 
-        var remote = await Build(_api, answers: new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities())).CompareAsync(Remote(), CancellationToken.None);
+        var remote = await Build(_api, answers: new SyncStateAnswers(registry)).CompareAsync(Remote(), CancellationToken.None);
 
         var gone = remote.Skills.Single(s => s.Name == "tidy");
         Assert.Equal(SkillSyncState.RemovedInRegistry, gone.State);
         Assert.Contains("Renamed to 'neat' in the registry (at v1)", gone.Note);
-    }
-
-    [Fact]
-    public async Task A_registry_without_sync_state_is_not_asked_and_the_clis_own_rules_decide()
-    {
-        Publish("tidy", 1);
-        var path = Local("tidy", ("SKILL.md", Manifest("tidy")));
-        RecordSynced(path, 1);
-        Publish("tidy", 2, ("SKILL.md", Manifest("tidy", "v2")));
-        var registry = new FakeSyncStateApi { Answer = _ => new SyncStateAnswer(RegistrySyncState.Stale, true) };
-
-        var remote = await Build(_api, answers: new SyncStateAnswers(registry, new RegistryCapabilities(_api))).CompareAsync(Remote(), CancellationToken.None);
-
-        Assert.Equal(SkillSyncState.UpdateAvailable, remote.Skills.Single(s => s.Name == "tidy").State);
-        Assert.Empty(registry.Requests);
     }
 
     [Fact]
@@ -176,6 +161,72 @@ public sealed class SkillPullServiceTests : IDisposable
         Assert.Equal(("hello", 2), (_ledger.Get(RegistryUri, Path.Combine(SkillsDir, "hello"))!.Name, _ledger.Get(RegistryUri, Path.Combine(SkillsDir, "hello"))!.Version));
         Assert.Empty(_api.Downloaded);
         Assert.True(result.Succeeded);
+    }
+
+    // ----- a sync-state request the registry fails, and the one follow-up round (cli#372) -----
+
+    [Fact]
+    public async Task A_sync_state_request_the_registry_fails_stops_the_pull_before_anything_is_written()
+    {
+        Publish("tidy", 1);
+        var path = Local("tidy", ("SKILL.md", Manifest("tidy")));
+        RecordSynced(path, 1);
+        Publish("tidy", 2, ("SKILL.md", Manifest("tidy", "v2")));
+        Publish("fresh", 1);
+        var before = _ledger.Get(RegistryUri, path);
+        var answers = ModelSyncState.Of(_api, _ledger);
+        answers.Fail = true;
+
+        var result = await Build(_api, answers: answers).PullAsync(Pull(), CancellationToken.None);
+
+        Assert.Equal(SkillPullRunFailure.SyncStateFailed, result.Failure);
+        Assert.False(result.Succeeded);
+        Assert.Empty(result.Entries);
+        Assert.Contains("500", result.Detail);
+        Assert.Equal(Manifest("tidy"), File.ReadAllText(Path.Combine(path, "SKILL.md")));
+        Assert.False(Directory.Exists(Path.Combine(SkillsDir, "fresh")));
+        Assert.Equal(before, _ledger.Get(RegistryUri, path));
+        Assert.Empty(_api.Downloaded);
+    }
+
+    [Fact]
+    public async Task A_copy_a_pull_renamed_to_follow_a_rename_is_asked_about_again_in_one_follow_up_request()
+    {
+        var path = Local("greet-user", ("SKILL.md", Manifest("greet-user")));
+        RecordSyncedAs(path, "greet-user", 1);
+        RenamedInRegistry("greet-user", "hello", 1);
+        Publish("hello", 3, ("SKILL.md", Manifest("hello", "v3")));
+        var answers = ModelSyncState.Of(_api, _ledger);
+
+        var result = await Build(_api, answers: answers).PullAsync(Pull(), CancellationToken.None);
+
+        Assert.Equal(SkillPullStatus.FollowedRename, result.Entries.Single(e => e.Name == "greet-user").Status);
+        Assert.Equal((SkillPullStatus.Updated, 3), (result.Entries.Single(e => e.Name == "hello").Status, result.Entries.Single(e => e.Name == "hello").Version));
+        Assert.Equal(Manifest("hello", "v3"), File.ReadAllText(Path.Combine(SkillsDir, "hello", "SKILL.md")));
+        Assert.Equal(2, answers.Requests.Count);
+        Assert.Contains(answers.Requests[1], q => q.Name == "hello");
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_renamed_copy_the_follow_up_request_gets_no_answer_for_is_reported_unknown_and_left_as_it_is()
+    {
+        var path = Local("greet-user", ("SKILL.md", Manifest("greet-user")));
+        RecordSyncedAs(path, "greet-user", 1);
+        RenamedInRegistry("greet-user", "hello", 1);
+        Publish("hello", 3, ("SKILL.md", Manifest("hello", "v3")));
+        var answers = ModelSyncState.Of(_api, _ledger);
+        answers.FailFrom = 2;
+
+        var result = await Build(_api, answers: answers).PullAsync(Pull(), CancellationToken.None);
+
+        var unknown = result.Entries.Single(e => e.Name == "hello");
+        Assert.Equal(SkillPullStatus.Unknown, unknown.Status);
+        Assert.Contains("asking again failed", unknown.Message);
+        Assert.Equal(Manifest("hello"), File.ReadAllText(Path.Combine(SkillsDir, "hello", "SKILL.md")));
+        Assert.Equal(2, answers.Requests.Count);
+        Assert.False(result.Succeeded);
+        Assert.Contains("unknown, left as it is", SkillPullPresenter.Describe(unknown));
     }
 
     [Fact]
@@ -325,19 +376,6 @@ public sealed class SkillPullServiceTests : IDisposable
         Assert.Contains("earlier skill named 'tidy'", kept.Message);
         Assert.Equal(SkillPullStatus.Updated, Assert.Single(forced.Entries).Status);
         Assert.Equal(Manifest("tidy", "brand-new tidy"), File.ReadAllText(Path.Combine(path, "SKILL.md")));
-    }
-
-    [Theory]
-    [InlineData(1, 3, nameof(SkillSyncState.RemovedInRegistry))]
-    [InlineData(3, 3, nameof(SkillSyncState.LocalChanges))]
-    [InlineData(1, 1, nameof(SkillSyncState.UpdateAvailable))]
-    public void Classify_tells_a_copy_of_an_earlier_skill_of_the_name_from_a_copy_of_this_one(int synced, int firstVersion, string expected)
-    {
-        var files = new List<SkillUploadFile> { new("SKILL.md", Encoding.UTF8.GetBytes("old")) };
-        var remote = new RegistrySkill("tidy", null, synced == 1 && firstVersion == 1 ? 2 : 3, "other", DateTimeOffset.UnixEpoch, FirstVersion: firstVersion);
-        var recorded = new SkillLedgerEntry(SkillFileReader.Hash(files), synced, "tidy");
-
-        Assert.Equal(expected, SkillPullService.Classify(files, remote, recorded).ToString());
     }
 
     [Fact]
@@ -496,34 +534,6 @@ public sealed class SkillPullServiceTests : IDisposable
         Assert.Equal(SkillSyncState.ChangedBoth, alpha.State);
         Assert.Equal(1, alpha.LocalVersion);
         Assert.Equal(2, alpha.Remote!.Version);
-    }
-
-    [Fact]
-    public async Task Content_the_registry_refused_as_stale_is_changed_on_both_sides_even_without_a_version()
-    {
-        // A record without a version cannot show the registry moved; the refusal can, and wins.
-        var path = Local("alpha", ("SKILL.md", Manifest("alpha", "mine")));
-        var hash = SkillFileReader.Hash(SkillFileReader.Read(path));
-        _ledger.Record(RegistryUri, path, new SkillLedgerEntry("synced", null, "alpha", null, hash, 2));
-        Publish("alpha", 2, ("SKILL.md", Manifest("alpha", "theirs")));
-
-        var pulled = await Build().PullAsync(Pull(), CancellationToken.None);
-
-        Assert.Equal(SkillPullStatus.ChangedBoth, Assert.Single(pulled.Entries).Status);
-        Assert.Equal(Manifest("alpha", "mine"), File.ReadAllText(Path.Combine(path, "SKILL.md")));
-    }
-
-    [Fact]
-    public async Task A_copy_that_never_synced_and_was_refused_is_changed_on_both_sides()
-    {
-        var path = Local("alpha", ("SKILL.md", Manifest("alpha", "mine")));
-        var hash = SkillFileReader.Hash(SkillFileReader.Read(path));
-        _ledger.Record(RegistryUri, path, new SkillLedgerEntry(string.Empty, 0, "alpha", null, hash, 1));
-        Publish("alpha", 1, ("SKILL.md", Manifest("alpha", "theirs")));
-
-        var result = await Build().CompareAsync(Remote(), CancellationToken.None);
-
-        Assert.Equal(SkillSyncState.ChangedBoth, Assert.Single(result.Skills).State);
     }
 
     [Fact]
@@ -1309,7 +1319,7 @@ public sealed class SkillPullServiceTests : IDisposable
         PublishProject(home, "deploy", 1);
 
         var harness = new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand());
-        var sut = new SkillPullService(new HarnessCatalog([harness]), new Tokens(SessionLookups.Of(Session())), _api, new RegistryCapabilities(_api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches(), NoSyncState.Instance);
+        var sut = new SkillPullService(new HarnessCatalog([harness]), new Tokens(SessionLookups.Of(Session())), _api, new RegistryCapabilities(_api), _ledger, new ProjectFactsResolver(), _projects, new FakeMachine(), new CheckoutBranches(), ModelSyncState.Of(_api, _ledger));
         var pull = await sut.PullAsync(new SkillPullRequest([], null, config, Registry, ProjectStart: home), CancellationToken.None);
 
         var entry = Assert.Single(pull.Entries);
@@ -1376,16 +1386,18 @@ public sealed class SkillPullServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_record_is_not_followed_on_a_name_match_alone()
+    public async Task A_record_the_registry_places_only_by_name_is_followed_but_never_treated_as_unedited()
     {
+        // The registry's rule (ADR 0007): the one skill elsewhere covering the copy's base is where a link moved it, edited
+        // since when its content is not that version's. The CLI follows the registry, and protects the copy.
         var a = Repo("a");
-        var (path, old) = CopySyncedBeforeTheMove(a);
+        var (path, _) = CopySyncedBeforeTheMove(a);
         MovedHereAndUpdated(a, v1Body: "another skill's first version");
 
         var remote = await Build().CompareAsync(Remote() with { ProjectStart = a }, CancellationToken.None);
 
-        Assert.Equal(SkillSyncState.LocalChanges, Assert.Single(remote.Skills).State);
-        Assert.Equal(old, _ledger.Get(RegistryUri, path)!.ProjectId);
+        Assert.Equal(SkillSyncState.ChangedBoth, Assert.Single(remote.Skills).State);
+        Assert.Equal(ProjectOf(a), _ledger.Get(RegistryUri, path)!.ProjectId);
     }
 
     [Fact]

@@ -171,7 +171,7 @@ public sealed class SetupBackupTests : IDisposable
     public async Task Sync_backs_up_the_setup_but_not_with_a_read_only_token()
     {
         var configurations = new FakeConfigurations();
-        var steps = new SyncSteps(null!, null!, null!, null!, null!, configurations, SessionOf.None, NoSyncState.Instance);
+        var steps = new SyncSteps(null!, null!, null!, null!, null!, configurations, SessionOf.None, new ModelSyncState());
 
         var kept = await steps.SetupBackupAsync(new SyncScope(Registry, Claude, null), CancellationToken.None);
         var readOnly = await steps.SetupBackupAsync(new SyncScope(Registry, Claude, null, PullOnly: true), CancellationToken.None);

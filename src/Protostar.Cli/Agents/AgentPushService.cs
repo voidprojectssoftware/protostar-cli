@@ -30,14 +30,15 @@ namespace Protostar.Cli.Agents;
 /// project cannot be told is not sent.
 /// </para>
 /// <para>
-/// The command also settles an unedited copy recorded under another project by <see cref="LinkedAgentCopy"/>: still that
-/// project's agent, so reported unchanged, or this folder's project's, so sent with base 0 like an edited one. The hook
+/// The command also settles an unedited copy recorded under another project by the registry's answer about it (its
+/// left-behind fate): still that project's agent, so reported unchanged, or this folder's project's, so sent with base 0
+/// like an edited one. The hook
 /// lists nothing, so it only ever sends edited copies, and names the project they went to from the push's answer.
 /// </para>
 /// <para>
-/// A record of a project agent that a link on another machine moved is followed through
-/// <see cref="MovedAgentLedger.FollowAsync"/>: an agent of that name in another project, none left in the recorded
-/// project, and the recorded version's content (from the list, or one download when the agent moved on since) the same.
+/// A record of a project agent that a link on another machine moved is followed when the registry's answer about the copy
+/// says a link moved it (registry ADR 0007). How every copy stands is the registry's to say; a failed sync-state request
+/// stops the run before anything is uploaded or recorded.
 /// </para>
 /// </remarks>
 internal sealed class AgentPushService : IAgentPushService
@@ -429,40 +430,44 @@ internal sealed class AgentPushService : IAgentPushService
         }
 
         var match = unsynced;
-        RegistryAgentList? listed = null;
-        if (mustList || match)
+        IReadOnlyList<RegistryAgent> agents = [];
+        if (mustList)
         {
-            listed = await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
+            var listed = await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
             if (listed.Agents is null)
                 return AgentPushRunResult.Fail(AgentPushRunFailure.ListFailed, listed.Error, registry);
+            agents = listed.Agents;
         }
 
-        // From a registry that decides sync state (ADR 0007), one request answers for every copy left to settle; the rules
-        // below then read its answers. From an older registry, none, and the CLI's own copy of the rules decides as before.
-        var answers = listed is null
-            ? new Dictionary<int, SyncStateAnswer>()
-            : await AskAsync(registry, session.AccessToken, selected, pending.Concat(unconfirmed).Concat(renamedHere), HereAsync, cancellationToken);
+        // The registry alone decides how each copy stands (ADR 0007): one request answers for every copy left to settle, and the
+        // steps below only read its answers. Without them nothing can be settled, so the run stops before any upload. The hook
+        // asks only to recognise unsynced copies; confirming what the ledger says, which needs the list, is the command's job.
+        IReadOnlyDictionary<int, SyncStateAnswer> answers = new Dictionary<int, SyncStateAnswer>();
+        if (mustList || match)
+        {
+            var (asked, notAnswered) = await AskAsync(registry, session.AccessToken, selected, pending.Concat(unconfirmed).Concat(renamedHere), HereAsync, cancellationToken);
+            if (asked is null)
+                return AgentPushRunResult.Fail(AgentPushRunFailure.SyncStateFailed, notAnswered, registry);
+            answers = asked;
+        }
 
         if (match)
-            await MatchUnsyncedAsync(registry, selected, pending, entries, gone, listed!, HereAsync, request.Force, answers, cancellationToken);
+            await MatchUnsyncedAsync(registry, selected, pending, entries, gone, HereAsync, request.Force, answers);
 
         if (mustList)
         {
-            var list = listed!;
-            var agents = list.Agents!;
-
             foreach (var (index, content, hash) in renamedHere)
             {
-                if (SettleRenamedHere(registry, selected[index], content, hash, list, request.Force, answers.GetValueOrDefault(index)) is { } settled)
+                if (SettleRenamedHere(registry, selected[index], content, hash, request.Force, answers.GetValueOrDefault(index)) is { } settled)
                     entries[index] = new AgentPushEntry(selected[index], settled);
                 else
                     pending.Add((index, content, hash));
             }
 
             // An unedited project agent copy recorded under a project other than its folder's (pulled while the folder was
-            // linked elsewhere) is still that project's agent, or this folder's project's and never synced there
-            // (LinkedAgentCopy). An edited one is never still that project's: the folder check below sends it with no base.
-            // A copy of an agent removed from the registry is reported as such below, like any other.
+            // linked elsewhere) is still that project's agent, or this folder's project's and never synced there, as the
+            // registry's answer's left-behind fate says. An edited one is never still that project's: the folder check below
+            // sends it with no base. A copy of an agent removed from the registry is reported as such below, like any other.
             foreach (var (index, content, hash) in unconfirmed.ToList())
             {
                 var agent = selected[index];
@@ -471,24 +476,20 @@ internal sealed class AgentPushService : IAgentPushService
 
                 // A record of an agent a link moved follows it first, so a move is never mistaken for a copy an unlink left.
                 var answer = answers.GetValueOrDefault(index);
-                await StillInRegistryAsync(registry, session.AccessToken, agent, agents, answer, cancellationToken);
-                if (Synced(registry, agent) is not { ProjectId: { } syncedIn } recorded)
-                    continue;
-                if (answer is null ? list.RemovalOf(recorded.Name, syncedIn, recorded.Version) is not null : answer.LeftBehind == LeftBehindFate.Removed)
+                StillInRegistry(registry, agent, answer);
+                if (Synced(registry, agent) is not { ProjectId: not null } recorded || answer?.LeftBehind is not { } fate || fate == LeftBehindFate.Removed)
                     continue;
                 var here = await HereAsync(agent);
-                if (!here.Ok || !LinkedAgentCopy.NamesOtherProject(recorded, here.Value!.ProjectId))
+                if (!here.Ok || !AgentLeftBehindNotes.NamesOtherProject(recorded, here.Value!.ProjectId))
                     continue;
 
-                // The registry says whose the copy is now, when it was asked; otherwise the CLI's own rule does.
-                var still = answer?.LeftBehind is not null
-                    ? answer is { LeftBehind: LeftBehindFate.StillLinked, Current: { } linked }
-                        ? agents.FirstOrDefault(a => a.ProjectId == linked.ProjectId && string.Equals(a.Name, linked.Name, StringComparison.Ordinal))
-                        : null
-                    : LinkedAgentCopy.StillOf(recorded, hash, here.Value.ProjectId, agents);
+                // The registry says whose the copy is now.
+                var still = answer is { LeftBehind: LeftBehindFate.StillLinked, Current: { } linked }
+                    ? agents.FirstOrDefault(a => a.ProjectId == linked.ProjectId && string.Equals(a.Name, linked.Name, StringComparison.Ordinal))
+                    : null;
                 unconfirmed.RemoveAll(u => u.Index == index);
                 if (still is { } owner)
-                    entries[index] = new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Unchanged, recorded.Version, LinkedAgentCopy.StillNote(owner), owner.ProjectId, owner.ProjectName));
+                    entries[index] = new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Unchanged, recorded.Version, AgentLeftBehindNotes.StillNote(owner.ProjectName), owner.ProjectId, owner.ProjectName));
                 else
                     pending.Add((index, content, hash));
             }
@@ -499,10 +500,18 @@ internal sealed class AgentPushService : IAgentPushService
             {
                 var agent = selected[index];
                 var answer = answers.GetValueOrDefault(index);
-                if (await StillInRegistryAsync(registry, session.AccessToken, agent, agents, answer, cancellationToken))
+                var stillThere = StillInRegistry(registry, agent, answer);
+                if (stillThere is null)
+                {
+                    pending.RemoveAll(p => p.Index == index);
+                    entries[index] = new AgentPushEntry(agent, Unknown(Synced(registry, agent)));
+                    continue;
+                }
+
+                if (stillThere.Value)
                     continue;
                 gone.Add(index);
-                if (Removal(registry, agent, list, answer) is { } removal && !request.Force)
+                if (Removal(registry, agent, answer) is { } removal && !request.Force)
                 {
                     pending.RemoveAll(p => p.Index == index);
                     entries[index] = new AgentPushEntry(agent, RefuseRemoved(registry, agent, hash, removal));
@@ -512,12 +521,17 @@ internal sealed class AgentPushService : IAgentPushService
             foreach (var (index, content, hash) in unconfirmed)
             {
                 var agent = selected[index];
-                if (await StillInRegistryAsync(registry, session.AccessToken, agent, agents, answers.GetValueOrDefault(index), cancellationToken))
+                var stillThere = StillInRegistry(registry, agent, answers.GetValueOrDefault(index));
+                if (stillThere is null)
+                {
+                    entries[index] = new AgentPushEntry(agent, Unknown(Synced(registry, agent)));
+                }
+                else if (stillThere.Value)
                 {
                     var recorded = _ledger.Get(registry, agent.Path)!;
                     entries[index] = new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Unchanged, recorded.Version, null, recorded.ProjectId));
                 }
-                else if (Removal(registry, agent, list, answers.GetValueOrDefault(index)) is { } removal)
+                else if (Removal(registry, agent, answers.GetValueOrDefault(index)) is { } removal)
                 {
                     // Unedited since it synced, so nothing of this machine's is at risk: only report it.
                     entries[index] = new AgentPushEntry(agent, new AgentPushOutcome(AgentPushStatus.Removed, removal.LastVersion,
@@ -775,85 +789,49 @@ internal sealed class AgentPushService : IAgentPushService
     // The registry's agent names in one scope (a project, or personal when ProjectId is null), or the failure that stops the run.
     private sealed record RegistryNames(Guid? ProjectId, IReadOnlyList<RegistryAgent> Agents, IReadOnlyList<RegistryRemovedAgent> Removed, AgentPushRunResult? Failure);
 
-    // Whether the registry agent this copy last synced as is still listed. A copy that never synced counts as present.
-    // An agent of that name whose versions start after the copy's is a new agent that reused the name, not this one. One
-    // a link moved to another project is followed there (MovedAgentLedger.FollowAsync).
-    // The registry's answer about the copy, when it was asked, says so instead, and names where a link moved it.
-    private async Task<bool> StillInRegistryAsync(
-        Uri registry, string accessToken, DiscoveredAgent agent, IReadOnlyList<RegistryAgent> agents, SyncStateAnswer? answer, CancellationToken cancellationToken)
+    // Whether the registry agent this copy last synced as is still there, as the registry's answer about the copy says; one a
+    // link moved to another project is followed there (its record points at that project from then on). A copy that never
+    // synced counts as present. Null when the registry gave no answer about the copy: unknown, never guessed.
+    private bool? StillInRegistry(Uri registry, DiscoveredAgent agent, SyncStateAnswer? answer)
     {
         if (Synced(registry, agent) is not { } recorded)
             return true;
+        if (answer is null)
+            return null;
 
-        if (answer is not null)
-        {
-            if (answer is { State: RegistrySyncState.MovedToProject, Current: { } moved } && recorded.ProjectId != moved.ProjectId)
-                _ledger.Record(registry, agent.Path, recorded with { ProjectId = moved.ProjectId });
-            return AgentSyncQuestions.StillThere(answer);
-        }
-
-        if (agents.Any(a => a.ProjectId == recorded.ProjectId && string.Equals(a.Name, recorded.Name, StringComparison.Ordinal) &&
-                            !(recorded.Version >= 1 && recorded.Version < a.FirstVersion)))
-            return true;
-
-        foreach (var moved in agents.Where(a => a.ProjectId is not null && a.ProjectId != recorded.ProjectId && string.Equals(a.Name, recorded.Name, StringComparison.Ordinal)))
-        {
-            var followed = await MovedAgentLedger.FollowAsync(_api, _ledger, registry, accessToken, agent.Path, recorded, moved, agents, cancellationToken);
-            if (followed?.ProjectId == moved.ProjectId)
-                return true;
-        }
-
-        return false;
+        if (answer is { State: RegistrySyncState.MovedToProject, Current: { } moved } && recorded.ProjectId != moved.ProjectId)
+            _ledger.Record(registry, agent.Path, recorded with { ProjectId = moved.ProjectId });
+        return AgentSyncQuestions.StillThere(answer);
     }
 
-    // Recognises each pending copy that no sync record vouches for but whose content is a version of an agent deleted or
-    // renamed in its scope (UnsyncedAgentCopy). It is recorded as having synced that version, which is what it is, so every
-    // later run treats it like any other copy of a removed agent; then it is reported rather than uploaded, or, with
-    // --force, restored on purpose as a new agent. A project agent's folder is resolved only when a removed project agent of
-    // its name carries hashes, so a never-synced copy of a new agent costs no extra request.
+    // A copy left as it is because the registry gave no answer about how it stands: nothing is sent, and nothing is guessed.
+    private static AgentPushOutcome Unknown(AgentLedgerEntry? recorded) =>
+        new(AgentPushStatus.Failed, recorded?.Version,
+            "The registry gave no answer about how this copy stands (unknown), so it was left as it is and nothing was sent. The next push asks again.");
+
+    // Recognises each pending copy that no sync record vouches for but whose content is, as the registry answered, a version
+    // of an agent deleted or renamed in its scope. It is recorded as having synced that version, which is what it is, so every
+    // later run treats it like any other copy of a removed agent; then it is reported rather than uploaded, or, with --force,
+    // restored on purpose as a new agent. A copy the registry was not asked about (a project agent whose folder's project
+    // could not be told) is not recognised.
     private async Task MatchUnsyncedAsync(
         Uri registry, IReadOnlyList<DiscoveredAgent> selected, List<(int Index, byte[] Content, string Hash)> pending, AgentPushEntry?[] entries,
-        HashSet<int> gone, RegistryAgentList list, Func<DiscoveredAgent, Task<ApiResult<RemoteProject>>> here, bool force,
-        IReadOnlyDictionary<int, SyncStateAnswer> answers, CancellationToken cancellationToken)
+        HashSet<int> gone, Func<DiscoveredAgent, Task<ApiResult<RemoteProject>>> here, bool force, IReadOnlyDictionary<int, SyncStateAnswer> answers)
     {
         foreach (var (index, _, hash) in pending.ToList())
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var agent = selected[index];
             var inProject = agent.Scope == AgentScope.Project;
-            if (Synced(registry, agent) is not null)
+            if (Synced(registry, agent) is not null ||
+                !answers.TryGetValue(index, out var answer) || answer is not { State: RegistrySyncState.CopyOfRemoved, CopyOfVersion: { } of })
+            {
                 continue;
-
-            RegistryRemovedAgent removal;
-            AgentLedgerEntry recorded;
-            if (answers.TryGetValue(index, out var answer))
-            {
-                // The registry recognised the copy (or not); its scope is the folder's project the question named.
-                if (answer is not { State: RegistrySyncState.CopyOfRemoved, CopyOfVersion: { } of })
-                    continue;
-                var scope = inProject ? (await here(agent)).Value?.ProjectId : null;
-                removal = new RegistryRemovedAgent(agent.Name!, scope, answer.LastVersion ?? of, answer.RenamedTo);
-                recorded = new AgentLedgerEntry(hash, of, removal.Name, removal.ProjectId);
-            }
-            else
-            {
-                if (!UnsyncedAgentCopy.Possible(list, agent.Name!, inProject))
-                    continue;
-
-                Guid? scope = null;
-                if (inProject)
-                {
-                    var folder = await here(agent);
-                    if (!folder.Ok || folder.Value!.ProjectId is not { } id)
-                        continue;
-                    scope = id;
-                }
-
-                if (UnsyncedAgentCopy.Recognise(list, agent.Name!, scope, hash) is not { Removal: var found, Recorded: var synced })
-                    continue;
-                (removal, recorded) = (found, synced);
             }
 
+            // Its scope is the folder's project the question named.
+            var scope = inProject ? (await here(agent)).Value?.ProjectId : null;
+            var removal = new RegistryRemovedAgent(agent.Name!, scope, answer.LastVersion ?? of, answer.RenamedTo);
+            var recorded = new AgentLedgerEntry(hash, of, removal.Name, removal.ProjectId);
             _ledger.Record(registry, agent.Path, recorded);
             // What the registry answers for the copy now that it is recorded at that version: removed, and not edited since.
             _answers.Learned(registry, AgentSyncQuestions.Recorded(recorded, hash, inProject, recorded.ProjectId),
@@ -870,39 +848,46 @@ internal sealed class AgentPushService : IAgentPushService
         }
     }
 
-    // The registry's answer about the copy says it, when it was asked (AgentSyncQuestions.Removal).
-    private RegistryRemovedAgent? Removal(Uri registry, DiscoveredAgent agent, RegistryAgentList list, SyncStateAnswer? answer) =>
-        Synced(registry, agent) is not { } recorded ? null
-        : answer is not null ? AgentSyncQuestions.Removal(answer, recorded.Name, recorded.ProjectId)
-        : list.RemovalOf(recorded.Name, recorded.ProjectId, recorded.Version);
+    // The registry's removal of the agent this copy last synced as, when its answer about the copy says it came from one
+    // (AgentSyncQuestions.Removal); null when the copy never synced, or there is no answer.
+    private RegistryRemovedAgent? Removal(Uri registry, DiscoveredAgent agent, SyncStateAnswer? answer) =>
+        Synced(registry, agent) is not { } recorded || answer is null ? null : AgentSyncQuestions.Removal(answer, recorded.Name, recorded.ProjectId);
 
     // Asks the registry, in one request, about every copy in `settling` as AgentSyncQuestions describes it, and returns each
     // copy's answer as its sync record says it synced (a file renamed here: as the agent it synced as), or as never synced when
-    // no record vouches for it. A project agent's folder is resolved first (once per folder); a copy whose folder cannot be
-    // resolved is not asked about. Empty from a registry without sync-state, which is not asked anything.
-    private async Task<IReadOnlyDictionary<int, SyncStateAnswer>> AskAsync(
+    // no record vouches for it; or, when the request failed, no answers and why. A project agent's folder is resolved first
+    // (once per folder). A copy whose folder cannot be resolved is asked about only as its record says it synced, without a
+    // folder, so whether its agent is still there is known; one that never synced is not asked about.
+    private async Task<(IReadOnlyDictionary<int, SyncStateAnswer>? Answers, string? Error)> AskAsync(
         Uri registry, string accessToken, IReadOnlyList<DiscoveredAgent> selected, IEnumerable<(int Index, byte[] Content, string Hash)> settling,
         Func<DiscoveredAgent, Task<ApiResult<RemoteProject>>> here, CancellationToken cancellationToken)
     {
-        if (!await _answers.DecidesAsync(registry, cancellationToken))
-            return new Dictionary<int, SyncStateAnswer>();
-
         var copies = new List<(int Index, SyncStateQuestion Question)>();
         var questions = new List<SyncStateQuestion>();
         foreach (var (index, _, hash) in settling)
         {
             var agent = selected[index];
             var inProject = agent.Scope == AgentScope.Project;
+            var recorded = _ledger.Get(registry, agent.Path);
             Guid? folder = null;
             if (inProject)
             {
                 var resolved = await here(agent);
                 if (!resolved.Ok)
+                {
+                    if ((Synced(registry, agent) ?? (recorded is not null && RenamedHere(recorded, agent) ? recorded : null)) is { } unplaced)
+                    {
+                        var unplacedQuestion = AgentSyncQuestions.For(unplaced.Name, unplaced.ProjectId, unplaced.Version, hash, inProject: false, null);
+                        questions.Add(unplacedQuestion);
+                        copies.Add((index, unplacedQuestion));
+                    }
+
                     continue;
+                }
+
                 folder = resolved.Value!.ProjectId;
             }
 
-            var recorded = _ledger.Get(registry, agent.Path);
             questions.AddRange(AgentSyncQuestions.AllFor(recorded, agent.Name!, hash, inProject, folder));
             var question = Synced(registry, agent) is { } synced ? AgentSyncQuestions.Recorded(synced, hash, inProject, folder)
                 : recorded is not null && RenamedHere(recorded, agent) ? AgentSyncQuestions.Recorded(recorded, hash, inProject, folder)
@@ -911,15 +896,17 @@ internal sealed class AgentPushService : IAgentPushService
                 copies.Add((index, question));
         }
 
-        var book = await _answers.AskAsync(registry, accessToken, questions, cancellationToken);
+        var asked = await _answers.AskAsync(registry, accessToken, questions, cancellationToken);
+        if (asked.Book is not { } book)
+            return (null, asked.Error);
         var answers = new Dictionary<int, SyncStateAnswer>();
         foreach (var (index, question) in copies)
         {
-            if (book?.Of(question) is { } answer)
+            if (book.Of(question) is { } answer)
                 answers[index] = answer;
         }
 
-        return answers;
+        return (answers, null);
     }
 
     // An edited copy of a removed agent: nothing is uploaded, and the refusal is recorded so the hook does not send it again.
@@ -957,16 +944,17 @@ internal sealed class AgentPushService : IAgentPushService
     // has other edits. When that agent is gone some other way there is nothing to rename: refused, or with --force backed up as
     // a new agent (its old record dropped, so it is sent with no base).
     private AgentPushOutcome? SettleRenamedHere(
-        Uri registry, DiscoveredAgent agent, byte[] content, string hash, RegistryAgentList list, bool force, SyncStateAnswer? answer)
+        Uri registry, DiscoveredAgent agent, byte[] content, string hash, bool force, SyncStateAnswer? answer)
     {
         var recorded = _ledger.Get(registry, agent.Path)!;
         var name = agent.Name!;
 
-        // The registry's answer about the agent the file synced as, when it was asked: removed or replaced, or still there.
-        var removal = answer is not null ? AgentSyncQuestions.Removal(answer, recorded.Name, recorded.ProjectId) : list.RemovalOf(recorded.Name, recorded.ProjectId, recorded.Version);
-        var stillThere = answer is not null
-            ? answer.State is RegistrySyncState.UpToDate or RegistrySyncState.UpdateAvailable or RegistrySyncState.Edited or RegistrySyncState.Stale
-            : list.Agents!.Any(a => a.ProjectId == recorded.ProjectId && string.Equals(a.Name, recorded.Name, StringComparison.Ordinal));
+        // The registry's answer about the agent the file synced as: removed or replaced, or still there. Without one the copy is
+        // left as it is, never guessed.
+        if (answer is null)
+            return Unknown(recorded);
+        var removal = AgentSyncQuestions.Removal(answer, recorded.Name, recorded.ProjectId);
+        var stillThere = answer.State is RegistrySyncState.UpToDate or RegistrySyncState.UpdateAvailable or RegistrySyncState.Edited or RegistrySyncState.Stale;
         if (removal is null && stillThere)
             return RefuseRenamedHere(registry, agent, recorded, hash, RenamedHereMessage(recorded.Name, name));
 

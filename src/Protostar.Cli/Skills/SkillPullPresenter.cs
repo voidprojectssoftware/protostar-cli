@@ -13,7 +13,7 @@ internal static class SkillPullPresenter
     /// <summary>Whether <paramref name="failure"/> means the registry could not be asked, so <c>skills list</c> lists this machine instead.</summary>
     public static bool RegistryNotAsked(SkillPullRunFailure failure) => failure is
         SkillPullRunFailure.NotLoggedIn or SkillPullRunFailure.SessionExpired or SkillPullRunFailure.RegistryUnreachable
-        or SkillPullRunFailure.Incompatible or SkillPullRunFailure.ListFailed;
+        or SkillPullRunFailure.Incompatible or SkillPullRunFailure.ListFailed or SkillPullRunFailure.SyncStateFailed;
 
     /// <summary>
     /// Renders the skills on this machine alone, for <c>skills list --local</c> or when <paramref name="failure"/> says the
@@ -206,6 +206,7 @@ internal static class SkillPullPresenter
             (Of(SkillPullStatus.FollowedRename), "renamed here to follow the registry", null),
             (Of(SkillPullStatus.RemovedInRegistry), "kept although deleted or renamed in the registry", Theme.Warn),
             (Of(SkillPullStatus.OffDefaultBranch), "not written on this branch", Theme.Warn),
+            (Of(SkillPullStatus.Unknown), "left as they are: the registry gave no answer about them", Theme.Fail),
             (result.Entries.Count(e => e.Dismissed), "dismissed (kept here unsynced)", Theme.Muted)) + ".");
         if (result.Warning is { } warning)
             AnsiConsole.MarkupLine($"[{Theme.Warn}]{Markup.Escape(warning)}[/]");
@@ -232,7 +233,7 @@ internal static class SkillPullPresenter
     internal static string Describe(SkillComparison skill, int? version = null)
     {
         var (state, note) = Parts(skill, version);
-        var labelled = skill.State is SkillSyncState.Conflict or SkillSyncState.OtherProject or SkillSyncState.RemovedInRegistry;
+        var labelled = skill.State is SkillSyncState.Conflict or SkillSyncState.OtherProject or SkillSyncState.RemovedInRegistry or SkillSyncState.Unknown;
         return labelled ? $"{state}: {Markup.Escape(note ?? string.Empty)}"
             : note is null ? state
             : $"{state} {Markup.Escape(note)}";
@@ -245,6 +246,7 @@ internal static class SkillPullPresenter
         SkillSyncState.OtherProject => ($"[{Theme.Muted}]other project[/]", skill.Note),
         SkillSyncState.RemovedInRegistry when skill.Remote is not null => ($"[{Theme.Warn}]a new skill took this name[/]", skill.Note),
         SkillSyncState.RemovedInRegistry => ($"[{Theme.Warn}]gone from the registry[/]", skill.Note),
+        SkillSyncState.Unknown => ($"[{Theme.Fail}]unknown[/]", skill.Note),
         SkillSyncState.UpToDate or SkillSyncState.UpdateAvailable or SkillSyncState.LocalOnly => (State(skill, version), skill.Note),
         _ => (State(skill, version), null),
     };
@@ -270,6 +272,7 @@ internal static class SkillPullPresenter
 
     internal static string Describe(SkillPullEntry entry) =>
         entry.Status is SkillPullStatus.Conflict or SkillPullStatus.OtherProject or SkillPullStatus.FollowedRename or SkillPullStatus.RemovedInRegistry or SkillPullStatus.OffDefaultBranch
+            or SkillPullStatus.Unknown
             ? $"{Outcome(entry)}: {Markup.Escape(entry.Message ?? string.Empty)}"
         : entry.Message is { } message ? $"{Outcome(entry)} {Markup.Escape(message)}"
         : Outcome(entry);
@@ -288,6 +291,7 @@ internal static class SkillPullPresenter
         SkillPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry[/]",
         SkillPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry[/]",
         SkillPullStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here[/]",
+        SkillPullStatus.Unknown => $"[{Theme.Fail}]unknown, left as it is[/]",
         _ => $"[{Theme.Fail}]failed[/]",
     };
 
@@ -322,6 +326,15 @@ internal static class SkillPullPresenter
     private static string Named(IReadOnlyList<string> names) =>
         names.Count <= 3 ? string.Join(", ", names.Select(n => $"[bold]{Markup.Escape(n)}[/]")) : $"the {names.Count} named";
 
+    /// <summary>Why a push or pull of <paramref name="kind"/> stopped when the registry did not say how this machine's copies stand.</summary>
+    /// <param name="kind"><c>skills</c> or <c>agents</c>.</param>
+    /// <param name="authority">The registry, as scheme, host and port.</param>
+    /// <param name="detail">What the sync-state request answered.</param>
+    /// <remarks>The registry alone decides sync state (registry ADR 0007), so without its answer nothing is changed here.</remarks>
+    internal static string SyncStateFailure(string kind, string authority, string? detail) =>
+        $"Could not ask {authority} how the {kind} on this machine stand against it" + (string.IsNullOrWhiteSpace(detail) ? "" : $" ({detail.TrimEnd('.')})") +
+        ". Nothing was changed here or uploaded; run the command again once the registry answers.";
+
     internal static string? FailureMessage(SkillPullRunFailure failure, string? detail, Uri? registry, IHarnessCatalog catalog)
     {
         var authority = Authority(registry);
@@ -337,6 +350,7 @@ internal static class SkillPullPresenter
             SkillPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             SkillPullRunFailure.Incompatible => detail,
             SkillPullRunFailure.ListFailed => $"Could not list skills in {authority}: {detail}",
+            SkillPullRunFailure.SyncStateFailed => SyncStateFailure("skills", authority, detail),
             SkillPullRunFailure.SkillNotFound => $"There is no skill named '{detail}' in {authority}. Run `protostar skills list` to see what is there.",
             SkillPullRunFailure.InvalidVersion => detail,
             SkillPullRunFailure.VersionNotFound => $"Could not fetch that version from {authority}: {detail}",

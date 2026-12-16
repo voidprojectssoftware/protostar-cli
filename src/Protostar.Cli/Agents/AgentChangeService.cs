@@ -114,9 +114,7 @@ internal sealed class AgentChangeService : IAgentChangeService
                     $"There is no agent with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar agents list --json` to see their ids.", registry);
 
             // Only a project agent of this folder's project gets its facts, which an edit's push needs; elsewhere an edit is refused.
-            return new AgentTargetResult(AgentPullRunFailure.None, null, registry,
-                new AgentTarget(registry, session.AccessToken, byId, await CopiesOfAsync(registry, session.AccessToken, byId, Listed(agents), cancellationToken),
-                    byId.ProjectId is { } owner && owner == hereProject ? hereFacts : null));
+            return await TargetAsync(registry, session.AccessToken, byId, byId.ProjectId is { } owner && owner == hereProject ? hereFacts : null, cancellationToken);
         }
 
         var named = agents.Where(a => string.Equals(a.Name, request.Name, StringComparison.Ordinal)).ToList();
@@ -131,16 +129,20 @@ internal sealed class AgentChangeService : IAgentChangeService
                 registry);
         }
 
-        return new AgentTargetResult(AgentPullRunFailure.None, null, registry,
-            new AgentTarget(registry, session.AccessToken, agent, await CopiesOfAsync(registry, session.AccessToken, agent, Listed(agents), cancellationToken),
-                agent.ProjectId is null ? null : hereFacts));
+        return await TargetAsync(registry, session.AccessToken, agent, agent.ProjectId is null ? null : hereFacts, cancellationToken);
     }
 
-    private static Func<Task<IReadOnlyList<RegistryAgent>?>> Listed(IReadOnlyList<RegistryAgent> agents) =>
-        () => Task.FromResult<IReadOnlyList<RegistryAgent>?>(agents);
+    // The target for `agent`, with this machine's copies of it; a failure when the registry did not say where a moved copy's agent went.
+    private async Task<AgentTargetResult> TargetAsync(Uri registry, string accessToken, RegistryAgent agent, ProjectFacts? facts, CancellationToken cancellationToken)
+    {
+        var (copies, notAnswered) = await CopiesOfAsync(registry, accessToken, agent, cancellationToken);
+        return copies is null
+            ? AgentTargetResult.Fail(AgentPullRunFailure.SyncStateFailed, notAnswered, registry)
+            : new AgentTargetResult(AgentPullRunFailure.None, null, registry, new AgentTarget(registry, accessToken, agent, copies, facts));
+    }
 
     // The registry's answer for the name, in the scopes the request names: the personal agent unless --project, and this folder's
-    // project's agent when it is known. The agents list is read only when a ledger record may follow a moved agent.
+    // project's agent when it is known.
     private async Task<AgentTargetResult> LookUpAsync(
         AgentTargetRequest request, Uri registry, string accessToken, Guid? hereProject, ProjectFacts? hereFacts, string? hereProblem,
         CancellationToken cancellationToken)
@@ -160,12 +162,7 @@ internal sealed class AgentChangeService : IAgentChangeService
         }
 
         var agent = found.Item!;
-        IReadOnlyList<RegistryAgent>? agents = null;
-        async Task<IReadOnlyList<RegistryAgent>?> ListAsync() =>
-            agents ??= (await _api.ListAgentsAsync(registry, accessToken, cancellationToken)).Agents;
-        return new AgentTargetResult(AgentPullRunFailure.None, null, registry,
-            new AgentTarget(registry, accessToken, agent, await CopiesOfAsync(registry, accessToken, agent, ListAsync, cancellationToken),
-                agent.ProjectId is null ? null : hereFacts));
+        return await TargetAsync(registry, accessToken, agent, agent.ProjectId is null ? null : hereFacts, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -322,34 +319,33 @@ internal sealed class AgentChangeService : IAgentChangeService
     }
 
     // The files the ledger records as synced with exactly this registry agent (name and project) that still exist,
-    // including those recorded under the project a link moved the agent out of, once their record follows it. A registry
-    // that lists sync-state says where such a copy's agent went, asked once for all of them (registry#132); for an older
-    // one, or a copy it was not asked about, the CLI's rule decides (MovedAgentLedger.FollowAsync), which needs the whole
-    // list, asked for only when a record names another project than the agent's. When it cannot be read, the record stays.
-    private async Task<List<LocalAgentCopy>> CopiesOfAsync(
-        Uri registry, string accessToken, RegistryAgent agent, Func<Task<IReadOnlyList<RegistryAgent>?>> agents, CancellationToken cancellationToken)
+    // including those recorded under the project a link moved the agent out of, once their record follows it. The registry
+    // says where such a copy's agent went, asked once for all of them (registry#132); a copy that cannot be read is not asked
+    // about and keeps its record. Null copies, and why, when the request failed.
+    private async Task<(List<LocalAgentCopy>? Copies, string? Error)> CopiesOfAsync(
+        Uri registry, string accessToken, RegistryAgent agent, CancellationToken cancellationToken)
     {
         var entries = _ledger.Entries(registry).OrderBy(e => e.Key, StringComparer.Ordinal)
             .Where(e => string.Equals(e.Value.Name, agent.Name, StringComparison.Ordinal) && e.Value.ContentHash.Length > 0 && File.Exists(e.Key))
             .ToList();
         bool Elsewhere(AgentLedgerEntry entry) => entry.ProjectId is { } from && agent.ProjectId is { } to && from != to;
-        var book = entries.Any(e => Elsewhere(e.Value))
-            ? await _answers.AskAsync(registry, accessToken, entries.Where(e => Elsewhere(e.Value)).Select(e => MoveQuestion(e.Key, e.Value)).OfType<SyncStateQuestion>(), cancellationToken)
-            : null;
+        SyncStateBook? book = null;
+        if (entries.Any(e => Elsewhere(e.Value)))
+        {
+            var asked = await _answers.AskAsync(registry, accessToken, entries.Where(e => Elsewhere(e.Value)).Select(e => MoveQuestion(e.Key, e.Value)).OfType<SyncStateQuestion>(), cancellationToken);
+            if (asked.Book is null)
+                return (null, asked.Error);
+            book = asked.Book;
+        }
 
         var copies = new List<LocalAgentCopy>();
         foreach (var (path, entry) in entries)
         {
-            AgentLedgerEntry? recorded = entry;
-            if (Elsewhere(entry))
-            {
-                if (book?.Of(MoveQuestion(path, entry)) is { } answer)
-                    recorded = FollowMove(registry, path, entry, answer, agent);
-                else if (await agents() is { } all)
-                    recorded = await MovedAgentLedger.FollowAsync(_api, _ledger, registry, accessToken, path, entry, agent, all, cancellationToken);
-            }
+            var recorded = entry;
+            if (Elsewhere(entry) && book?.Of(MoveQuestion(path, entry)) is { } answer)
+                recorded = FollowMove(registry, path, entry, answer, agent);
 
-            if (recorded!.ProjectId != agent.ProjectId)
+            if (recorded.ProjectId != agent.ProjectId)
                 continue;
 
             try
@@ -363,11 +359,11 @@ internal sealed class AgentChangeService : IAgentChangeService
             }
         }
 
-        return copies;
+        return (copies, null);
     }
 
     // A copy whose record names another project than the agent's, asked about as its record says it synced; null for a
-    // copy that cannot be read, which the CLI's rule settles.
+    // copy that cannot be read, which then keeps its record.
     private static SyncStateQuestion? MoveQuestion(string path, AgentLedgerEntry entry)
     {
         try

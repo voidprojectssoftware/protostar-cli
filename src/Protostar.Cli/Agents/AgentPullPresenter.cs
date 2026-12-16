@@ -12,7 +12,8 @@ internal static class AgentPullPresenter
     /// <summary>Whether <paramref name="failure"/> means the registry could not be asked, so <c>agents list</c> lists this machine instead.</summary>
     public static bool RegistryNotAsked(AgentPullRunFailure failure) => failure is
         AgentPullRunFailure.NotLoggedIn or AgentPullRunFailure.SessionExpired or AgentPullRunFailure.RegistryUnreachable
-        or AgentPullRunFailure.Incompatible or AgentPullRunFailure.RegistryTooOld or AgentPullRunFailure.ListFailed;
+        or AgentPullRunFailure.Incompatible or AgentPullRunFailure.RegistryTooOld or AgentPullRunFailure.ListFailed
+        or AgentPullRunFailure.SyncStateFailed;
 
     /// <summary>
     /// Renders the agents on this machine alone, for <c>agents list --local</c> or when <paramref name="failure"/> says the
@@ -212,6 +213,7 @@ internal static class AgentPullPresenter
             (Of(AgentPullStatus.FollowedRename), "renamed here to follow the registry", null),
             (Of(AgentPullStatus.RemovedInRegistry), "kept although deleted or renamed in the registry", Theme.Warn),
             (Of(AgentPullStatus.OffDefaultBranch), "not written on this branch", Theme.Warn),
+            (Of(AgentPullStatus.Unknown), "left as they are: the registry gave no answer about them", Theme.Fail),
             (result.Entries.Count(e => e.Dismissed), "dismissed (kept here unsynced)", Theme.Muted)) + ".");
         if (result.Warning is { } warning)
             AnsiConsole.MarkupLine($"[{Theme.Warn}]{Markup.Escape(warning)}[/]");
@@ -238,7 +240,7 @@ internal static class AgentPullPresenter
     internal static string Describe(AgentComparison agent, int? version = null)
     {
         var (state, note) = Parts(agent, version);
-        var labelled = agent.State is AgentSyncState.Conflict or AgentSyncState.OtherProject or AgentSyncState.RemovedInRegistry;
+        var labelled = agent.State is AgentSyncState.Conflict or AgentSyncState.OtherProject or AgentSyncState.RemovedInRegistry or AgentSyncState.Unknown;
         return labelled ? $"{state}: {Markup.Escape(note ?? string.Empty)}"
             : note is null ? state
             : $"{state} {Markup.Escape(note)}";
@@ -251,6 +253,7 @@ internal static class AgentPullPresenter
         AgentSyncState.OtherProject => ($"[{Theme.Muted}]other project[/]", agent.Note),
         AgentSyncState.RemovedInRegistry when agent.Remote is not null => ($"[{Theme.Warn}]a new agent took this name[/]", agent.Note),
         AgentSyncState.RemovedInRegistry => ($"[{Theme.Warn}]gone from the registry[/]", agent.Note),
+        AgentSyncState.Unknown => ($"[{Theme.Fail}]unknown[/]", agent.Note),
         AgentSyncState.UpToDate or AgentSyncState.UpdateAvailable or AgentSyncState.LocalOnly => (State(agent, version), agent.Note),
         _ => (State(agent, version), null),
     };
@@ -274,6 +277,7 @@ internal static class AgentPullPresenter
     /// <summary>Markup for what a pull did with one agent, with its message. Also used by <c>setup</c>.</summary>
     internal static string Describe(AgentPullEntry entry) =>
         entry.Status is AgentPullStatus.Conflict or AgentPullStatus.OtherProject or AgentPullStatus.FollowedRename or AgentPullStatus.RemovedInRegistry or AgentPullStatus.OffDefaultBranch
+            or AgentPullStatus.Unknown
             ? $"{Outcome(entry)}: {Markup.Escape(entry.Message ?? string.Empty)}"
         : entry.Message is { } message ? $"{Outcome(entry)} {Markup.Escape(message)}"
         : Outcome(entry);
@@ -292,6 +296,7 @@ internal static class AgentPullPresenter
         AgentPullStatus.RemovedInRegistry when entry.Dismissed => $"[{Theme.Muted}]kept, removed from the registry[/]",
         AgentPullStatus.RemovedInRegistry => $"[{Theme.Warn}]kept, removed from the registry[/]",
         AgentPullStatus.OffDefaultBranch => $"[{Theme.Warn}]not synced here[/]",
+        AgentPullStatus.Unknown => $"[{Theme.Fail}]unknown, left as it is[/]",
         _ => $"[{Theme.Fail}]failed[/]",
     };
 
@@ -322,6 +327,7 @@ internal static class AgentPullPresenter
             AgentPullRunFailure.SessionExpired => detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             AgentPullRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             AgentPullRunFailure.ListFailed => $"Could not list agents in {authority}: {detail}",
+            AgentPullRunFailure.SyncStateFailed => Skills.SkillPullPresenter.SyncStateFailure("agents", authority, detail),
             AgentPullRunFailure.AgentNotFound => $"There is no agent named '{detail}' in {authority}. Run `protostar agents list` to see what is there.",
             AgentPullRunFailure.VersionNotFound => $"Could not fetch that version from {authority}: {detail}",
             AgentPullRunFailure.ReadOnlyToken => Auth.AccessTokenPresenter.ReadOnlyChange,

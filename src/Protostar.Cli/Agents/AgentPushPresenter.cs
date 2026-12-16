@@ -91,6 +91,7 @@ internal static class AgentPushPresenter
             AgentPushRunFailure.SessionExpired => result.Detail ?? $"Your session for {authority} has expired. Run `protostar auth login` again.",
             AgentPushRunFailure.RegistryUnreachable => $"Could not reach the registry at {authority}.",
             AgentPushRunFailure.ListFailed => $"Could not list the agents in {authority} to confirm what is backed up: {result.Detail}",
+            AgentPushRunFailure.SyncStateFailed => Skills.SkillPullPresenter.SyncStateFailure("agents", authority, result.Detail),
             _ => result.Detail,
         };
     }

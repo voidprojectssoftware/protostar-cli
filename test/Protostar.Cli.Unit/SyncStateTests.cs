@@ -16,65 +16,45 @@ public sealed class SyncStateAnswersTests
         SyncStateQuestion.Of(SyncItemKind.Skill, name, null, version, hash.PadRight(64, '0'));
 
     [Fact]
-    public async Task A_registry_without_sync_state_is_not_asked_and_gives_no_book()
-    {
-        var api = new FakeSyncStateApi();
-        var sut = new SyncStateAnswers(api, MetaOnlyRegistry.Capabilities(MetaOnlyRegistry.Current));
-
-        var book = await sut.AskAsync(Registry, "tok", [Copy("tidy")], CancellationToken.None);
-
-        Assert.Null(book);
-        Assert.Empty(api.Requests);
-        Assert.False(await sut.DecidesAsync(Registry, CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task A_registry_that_lists_no_capabilities_is_not_asked()
-    {
-        var api = new FakeSyncStateApi();
-        var sut = new SyncStateAnswers(api, MetaOnlyRegistry.Capabilities(new RegistryMeta { ApiMajors = [1] }));
-
-        Assert.Null(await sut.AskAsync(Registry, "tok", [Copy("tidy")], CancellationToken.None));
-        Assert.Empty(api.Requests);
-    }
-
-    [Fact]
     public async Task Every_question_goes_in_one_request_and_is_not_asked_again()
     {
         var api = new FakeSyncStateApi();
-        var sut = new SyncStateAnswers(api, FakeSyncStateApi.Capabilities());
+        var sut = new SyncStateAnswers(api);
 
         var first = await sut.AskAsync(Registry, "tok", [Copy("tidy"), Copy("notes"), Copy("tidy")], CancellationToken.None);
         var second = await sut.AskAsync(Registry, "tok", [Copy("notes"), Copy("tidy"), Copy("race")], CancellationToken.None);
 
         Assert.Equal([["tidy", "notes"], ["race"]], api.Requests.Select(r => r.Select(q => q.Name).ToArray()).ToArray());
-        Assert.Equal(RegistrySyncState.UpToDate, first!.Of(Copy("tidy"))!.State);
-        Assert.Equal(RegistrySyncState.UpToDate, second!.Of(Copy("race"))!.State);
-        Assert.Null(second.Of(Copy("never-asked")));
+        Assert.Equal(RegistrySyncState.UpToDate, first.Book!.Of(Copy("tidy"))!.State);
+        Assert.Equal(RegistrySyncState.UpToDate, second.Book!.Of(Copy("race"))!.State);
+        Assert.Null(second.Book!.Of(Copy("never-asked")));
     }
 
     [Fact]
     public async Task A_question_is_the_same_whatever_case_its_hash_is_in()
     {
         var api = new FakeSyncStateApi();
-        var sut = new SyncStateAnswers(api, FakeSyncStateApi.Capabilities());
+        var sut = new SyncStateAnswers(api);
 
         await sut.AskAsync(Registry, "tok", [Copy("tidy", hash: "ab")], CancellationToken.None);
         var book = await sut.AskAsync(Registry, "tok", [Copy("tidy", hash: "AB")], CancellationToken.None);
 
         Assert.Single(api.Requests);
-        Assert.NotNull(book!.Of(Copy("tidy", hash: "Ab")));
+        Assert.NotNull(book.Book!.Of(Copy("tidy", hash: "Ab")));
     }
 
     [Fact]
-    public async Task A_failed_request_gives_no_book_and_a_later_ask_tries_again()
+    public async Task A_failed_request_gives_no_book_but_why_and_a_later_ask_tries_again()
     {
         var api = new FakeSyncStateApi { Fail = true };
-        var sut = new SyncStateAnswers(api, FakeSyncStateApi.Capabilities());
+        var sut = new SyncStateAnswers(api);
 
-        Assert.Null(await sut.AskAsync(Registry, "tok", [Copy("tidy")], CancellationToken.None));
+        var failed = await sut.AskAsync(Registry, "tok", [Copy("tidy")], CancellationToken.None);
+        Assert.False(failed.Ok);
+        Assert.Null(failed.Book);
+        Assert.Equal("down", failed.Error);
         api.Fail = false;
-        Assert.NotNull((await sut.AskAsync(Registry, "tok", [Copy("tidy")], CancellationToken.None))!.Of(Copy("tidy")));
+        Assert.NotNull((await sut.AskAsync(Registry, "tok", [Copy("tidy")], CancellationToken.None)).Book!.Of(Copy("tidy")));
         Assert.Equal(2, api.Requests.Count);
     }
 
@@ -82,26 +62,26 @@ public sealed class SyncStateAnswersTests
     public async Task More_copies_than_one_request_takes_go_in_as_few_requests_as_fit()
     {
         var api = new FakeSyncStateApi();
-        var sut = new SyncStateAnswers(api, FakeSyncStateApi.Capabilities());
+        var sut = new SyncStateAnswers(api);
 
         var book = await sut.AskAsync(Registry, "tok", Enumerable.Range(0, ISyncStateApi.MaxQuestions + 1).Select(i => Copy($"s{i}")), CancellationToken.None);
 
         Assert.Equal([ISyncStateApi.MaxQuestions, 1], api.Requests.Select(r => r.Count).ToArray());
-        Assert.NotNull(book!.Of(Copy($"s{ISyncStateApi.MaxQuestions}")));
+        Assert.NotNull(book.Book!.Of(Copy($"s{ISyncStateApi.MaxQuestions}")));
     }
 
     [Fact]
     public async Task A_copy_a_push_recorded_reads_as_it_was_learned_without_asking()
     {
         var api = new FakeSyncStateApi();
-        var sut = new SyncStateAnswers(api, FakeSyncStateApi.Capabilities());
+        var sut = new SyncStateAnswers(api);
         await sut.AskAsync(Registry, "tok", [Copy("tidy")], CancellationToken.None);
 
         sut.Learned(Registry, Copy("tidy", version: 2, hash: "cd"), new SyncStateAnswer(RegistrySyncState.UpToDate, false));
         var book = await sut.AskAsync(Registry, "tok", [Copy("tidy", version: 2, hash: "cd")], CancellationToken.None);
 
         Assert.Single(api.Requests);
-        Assert.Equal((RegistrySyncState.UpToDate, false), (book!.Of(Copy("tidy", version: 2, hash: "cd"))!.State, book.Of(Copy("tidy", version: 2, hash: "cd"))!.Edited));
+        Assert.Equal((RegistrySyncState.UpToDate, false), (book.Book!.Of(Copy("tidy", version: 2, hash: "cd"))!.State, book.Book.Of(Copy("tidy", version: 2, hash: "cd"))!.Edited));
     }
 }
 
@@ -225,21 +205,6 @@ internal sealed class FakeSyncStateApi : ISyncStateApi
         return Task.FromResult(Fail
             ? ApiResult<IReadOnlyList<SyncStateAnswer>>.Fail("down")
             : ApiResult<IReadOnlyList<SyncStateAnswer>>.Success([.. questions.Select(Answer)]));
-    }
-}
-
-/// <summary>A registry without <c>sync-state</c>, as far as <see cref="ISyncStateAnswers"/> goes: never asked, so the CLI's own rules decide.</summary>
-internal sealed class NoSyncState : ISyncStateAnswers
-{
-    public static readonly NoSyncState Instance = new();
-
-    public Task<bool> DecidesAsync(Uri registry, CancellationToken cancellationToken) => Task.FromResult(false);
-
-    public Task<SyncStateBook?> AskAsync(Uri registry, string accessToken, IEnumerable<SyncStateQuestion> questions, CancellationToken cancellationToken) =>
-        Task.FromResult<SyncStateBook?>(null);
-
-    public void Learned(Uri registry, SyncStateQuestion question, SyncStateAnswer answer)
-    {
     }
 }
 

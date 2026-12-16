@@ -123,6 +123,9 @@ internal enum SkillPullRunFailure
     /// <summary>The registry answered but would not list the skills; see the detail.</summary>
     ListFailed,
 
+    /// <summary>The registry did not answer how this machine's copies of its skills stand (<c>POST /v1/sync-state</c>), so nothing was changed; see the detail.</summary>
+    SyncStateFailed,
+
     /// <summary>A requested skill name is not in the registry.</summary>
     SkillNotFound,
 
@@ -192,6 +195,12 @@ internal enum SkillSyncState
     /// <see cref="SkillComparison.Note"/> for which project and where it would go.
     /// </summary>
     OtherProject,
+
+    /// <summary>
+    /// Installed here, but the registry gave no answer about how it stands, not even when asked again later in the same run
+    /// (registry ADR 0007: the registry alone decides). Left as it is and never guessed; see <see cref="SkillComparison.Note"/>.
+    /// </summary>
+    Unknown,
 }
 
 /// <summary>One skill name in one harness, compared with the registry.</summary>
@@ -274,6 +283,9 @@ internal enum SkillPullStatus
     /// the message names both branches.
     /// </summary>
     OffDefaultBranch,
+
+    /// <summary>Left as it is: the registry gave no answer about how this copy stands (<see cref="SkillSyncState.Unknown"/>); see the message.</summary>
+    Unknown,
 }
 
 /// <summary>One skill a pull handled.</summary>
@@ -313,7 +325,7 @@ internal sealed record SkillPullRunResult(
     /// do not count as failures, since <c>--force</c> is the documented way past them; a conflict has no
     /// flag that resolves it, so it needs the user's attention.
     /// </summary>
-    public bool Succeeded => Failure == SkillPullRunFailure.None && Entries.All(e => e.Status is not (SkillPullStatus.Failed or SkillPullStatus.Conflict));
+    public bool Succeeded => Failure == SkillPullRunFailure.None && Entries.All(e => e.Status is not (SkillPullStatus.Failed or SkillPullStatus.Conflict or SkillPullStatus.Unknown));
 
     public static SkillPullRunResult Fail(SkillPullRunFailure failure, string? detail, Uri? registry = null) =>
         new(failure, detail, registry, []);

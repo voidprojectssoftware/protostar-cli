@@ -850,7 +850,8 @@ internal static class SetupPresenter
                 (Pulled(SkillPullStatus.Updated), "updated", null),
                 (Pulled(SkillPullStatus.FollowedRename), "renamed here to follow the registry", null),
                 (Pulled(SkillPullStatus.OffDefaultBranch), "not written on this branch", Theme.Warn),
-                (Pulled(SkillPullStatus.Failed), "failed", Theme.Fail));
+                (Pulled(SkillPullStatus.Failed), "failed", Theme.Fail),
+                (Pulled(SkillPullStatus.Unknown), "left as they are: the registry gave no answer about them", Theme.Fail));
 
         var showHarness = pull.Entries.Select(e => e.Harness.Id).Distinct().Count() > 1;
         var pushLines = (push?.Entries ?? [])
@@ -907,7 +908,8 @@ internal static class SetupPresenter
                 (Pulled(AgentPullStatus.Updated), "updated", null),
                 (Pulled(AgentPullStatus.FollowedRename), "renamed here to follow the registry", null),
                 (Pulled(AgentPullStatus.OffDefaultBranch), "not written on this branch", Theme.Warn),
-                (Pulled(AgentPullStatus.Failed), "failed", Theme.Fail));
+                (Pulled(AgentPullStatus.Failed), "failed", Theme.Fail),
+                (Pulled(AgentPullStatus.Unknown), "left as they are: the registry gave no answer about them", Theme.Fail));
 
         var pushLines = (push?.Entries ?? [])
             .Where(e => e.Outcome.Status is AgentPushStatus.Created or AgentPushStatus.Failed ||

@@ -162,51 +162,7 @@ internal sealed record RegistrySkill(
 /// <param name="Removed">
 /// The skill names the caller deleted or renamed away (registry#58); empty from a registry that does not remember them.
 /// </param>
-internal sealed record RegistrySkillList(IReadOnlyList<RegistrySkill>? Skills, string? Error, IReadOnlyList<RegistryRemovedSkill>? Removed = null)
-{
-    /// <summary>
-    /// The removal of the registry skill <paramref name="name"/> in <paramref name="projectId"/> that a copy last synced at
-    /// <paramref name="syncedVersion"/> came from; <c>null</c> when that copy is not of a removed skill.
-    /// </summary>
-    /// <remarks>
-    /// The registry's own rule (it refuses such a push): a copy that synced a version from 1 up to the removed skill's last
-    /// version is a copy of it. A copy that never synced a version (0), or whose record predates versions (<c>null</c>), is not.
-    /// When a new skill has taken the name since, the registry no longer lists the removal, but the new skill's versions
-    /// start after the removed skill's, so a copy synced below its first version is still a copy of the removed skill
-    /// (<see cref="RegistryRemovedSkill.Replaced"/>).
-    /// </remarks>
-    public RegistryRemovedSkill? RemovalOf(string name, Guid? projectId, int? syncedVersion)
-    {
-        if (syncedVersion is not { } synced || synced < 1)
-            return null;
-
-        // A skill of that name now, numbered after the copy's version, reused the name of the skill the copy came from.
-        if (Skills?.FirstOrDefault(s => s.ProjectId == projectId && string.Equals(s.Name, name, StringComparison.Ordinal)) is { } live)
-            return synced < live.FirstVersion ? new RegistryRemovedSkill(live.Name, projectId, live.FirstVersion - 1, null, Replaced: true) : null;
-
-        return Removed?.FirstOrDefault(r => r.ProjectId == projectId && string.Equals(r.Name, name, StringComparison.Ordinal) && synced <= r.LastVersion);
-    }
-
-    /// <summary>
-    /// The removed skills named <paramref name="name"/>, in any scope, that had a version whose content hash is
-    /// <paramref name="registryHash"/>, each with that version: what a copy no sync record vouches for could be a copy of.
-    /// </summary>
-    /// <param name="name">The copy's skill name.</param>
-    /// <param name="registryHash">The copy's content hash as the registry computes it (<c>SkillFileReader.RegistryHash</c>).</param>
-    /// <remarks>
-    /// A copy whose bytes equal a version of a removed skill is that skill, however it got here (a restored backup, dotfiles,
-    /// a lost sync history), so it is treated as having synced that version (cli#128). Only the registry's own hashes are
-    /// compared; nothing is uploaded to ask. Empty from a registry that does not send the hashes (before
-    /// <c>skill-tombstone-hashes</c>), so such a copy is pushed as a new skill as before. When two versions share the hash
-    /// (a change undone), the later one is taken.
-    /// </remarks>
-    public IEnumerable<(RegistryRemovedSkill Removal, int Version)> CopiesOf(string name, string registryHash) =>
-        (Removed ?? [])
-            .Where(r => string.Equals(r.Name, name, StringComparison.Ordinal))
-            .Select(r => (Removal: r, Version: r.Versions.Where(v => string.Equals(v.ContentHash, registryHash, StringComparison.OrdinalIgnoreCase))
-                .Select(v => v.Version).DefaultIfEmpty(0).Max()))
-            .Where(m => m.Version >= 1 && m.Version <= m.Removal.LastVersion);
-}
+internal sealed record RegistrySkillList(IReadOnlyList<RegistrySkill>? Skills, string? Error, IReadOnlyList<RegistryRemovedSkill>? Removed = null);
 
 /// <summary>A skill name the caller deleted or renamed away in the registry.</summary>
 /// <param name="Name">The removed name.</param>
