@@ -300,7 +300,9 @@ compared: status already says what is pending.
 Everything else comes from this machine. The registry is asked one quick question first, whether the stored sign-in
 is still good (and that the cluster, if any, still exists), which gives up after 3 seconds; only when it is good does
 status make the comparison: one pass of list requests, no downloads. `--offline` skips both. With no stored sign-in
-the registry is not contacted at all.
+the registry is not contacted at all. A registry that does not answer in 3 seconds may be waking up (one whose database
+pauses when idle takes 15 to 30 seconds to answer its first request), so it is asked once more and given 30 seconds;
+only then does status say it did not answer.
 
 Exits `0` when the machine is syncing and `1` when something needs attention: not
 signed in, the sign-in refused, the registry not answering, no harness, hooks
@@ -728,7 +730,9 @@ each skill you see one of:
 - **updated to vN**: the registry had this skill, and stored your edit as version N.
 - **unchanged (vN)**: the registry already had exactly this content.
 - **refused**: the registry would not store it (for example, it is over the size
-  limit or its SKILL.md is missing), with the reason.
+  limit or its SKILL.md is missing), with the reason. A skill larger than the registry
+  takes in one push (`skillRequestBytes` in `/v1/meta`, about 4 MB on a registry
+  behind AWS Lambda) is refused before it is sent.
 - **skipped**: another skill with the same name and identical content was already
   pushed in this run, so the registry already has it.
 - **conflict**: another skill of the same scope with the same name but different
@@ -1591,6 +1595,9 @@ $ protostar configs push
 | `--harness-home <DIR>` | Read Claude Code's setup from this folder instead of `~/.claude`. `.claude.json` is then read from inside it. |
 | `--json` | Print the backup as one [JSON object](json-output.md#config-changes). |
 
+A setup larger than the registry takes in one request (`configurationRequestBytes` in `/v1/meta`, about 4 MB on a
+registry behind AWS Lambda) is refused before it is sent, with its size and the limit.
+
 ### `protostar configs list`
 
 Bare `protostar configs` runs this, with any options given, and exits like it.
@@ -2095,6 +2102,12 @@ on.
 
 A transcript another protostar process is already uploading (a capture hook's
 background push, say) is skipped with that reason and goes next time.
+
+A transcript is sent in chunks of whole lines, each no larger, compressed, than the
+registry takes in one request (`transcriptChunkBytes` in `/v1/meta`: 16 MiB, or
+about 4 MB on a registry behind AWS Lambda). A single line too large for that on
+its own is not sent: the transcript fails with that reason, and the lines before it
+are kept.
 
 The exit code is `0` when everything is backed up, `130` when stopped with Ctrl+C,
 and `1` otherwise.
@@ -2854,6 +2867,13 @@ When it starts, it connects to the registry:
   registry answers that it does not know the machine (`unknown-machine`, after it was removed there, say), the machine
   registers again, once, and the request is sent again: with the header when that worked, and otherwise without it, as
   is every later request until `protostar mcp` restarts.
+- **A registry that is waking up:** one whose database pauses when idle takes 15 to 30 seconds to answer its first
+  request, longer than a harness may wait for a server to start (Claude Code waits 30 seconds by default, `MCP_TIMEOUT`).
+  So the server starts within 10 seconds whatever the registry does. A registry that has not answered by then is
+  waited for behind it: its capabilities are asked for up to 15 seconds, and once more for 30 (also after a `503`).
+  Meanwhile `tools/list` answers with the local read-only tools, and a tool call waits for the registry. Once it
+  answers, calls are forwarded, and the server tells the agent its tool list changed, so the next `tools/list` is the
+  registry's. A registry that refuses the connection is not waited for.
 - **A registry it cannot reach or connect to, or one older than 0.14.0:** it serves its own read-only tools, `search`,
   `list_sessions`, `get_session`, `get_session_skills`, `get_session_agents`, `get_memory` and `get_agent`. Everything
   they return is redacted by the registry, and one result is at most 80,000 characters, with long sessions paged.
