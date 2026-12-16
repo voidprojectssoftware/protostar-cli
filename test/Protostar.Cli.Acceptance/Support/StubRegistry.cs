@@ -12,7 +12,9 @@ namespace Protostar.Cli.Acceptance.Support;
 /// <remarks>
 /// Plain HTTP over a <see cref="TcpListener"/>, one request per connection (<c>Connection: close</c>), so it needs no
 /// certificate and no URL reservation on Windows. Enough to show how a command treats a registry's capabilities
-/// without running one.
+/// without running one. It runs on threads of its own with blocking reads, as the unit tests' OTLP receiver does: on a
+/// loaded Windows runner the test host's thread pool can be busy for seconds, and a command with a short deadline, such
+/// as the 3 s in which <c>status</c> checks the sign-in, then took the stub for a registry that does not answer (cli#316).
 /// </remarks>
 public sealed class StubRegistry : IDisposable
 {
@@ -95,44 +97,44 @@ public sealed class StubRegistry : IDisposable
             return;
         _listener.Start();
         _started = true;
-        _ = Task.Run(AcceptAsync);
+        new Thread(Accept) { IsBackground = true, Name = "stub registry" }.Start();
     }
 
-    private async Task AcceptAsync()
+    private void Accept()
     {
         while (!_stop.IsCancellationRequested)
         {
             TcpClient client;
             try
             {
-                client = await _listener.AcceptTcpClientAsync(_stop.Token);
+                client = _listener.AcceptTcpClient();
             }
-            catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException or InvalidOperationException)
             {
                 return;
             }
 
-            _ = Task.Run(() => AnswerAsync(client));
+            new Thread(() => Answer(client)) { IsBackground = true, Name = "stub registry request" }.Start();
         }
     }
 
-    private async Task AnswerAsync(TcpClient client)
+    private void Answer(TcpClient client)
     {
         using (client)
         {
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-                timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                // Blocking reads and writes, each bounded, so no answer waits for the thread pool.
+                client.ReceiveTimeout = client.SendTimeout = 10_000;
                 var stream = client.GetStream();
                 var reader = new StreamReader(stream, Encoding.ASCII);
-                var requestLine = await reader.ReadLineAsync(timeout.Token) ?? "";
+                var requestLine = reader.ReadLine() ?? "";
                 string? traceparent = null;
                 string? authorization = null;
                 string? machine = null;
                 var length = 0;
                 var chunked = false;
-                while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 } header)
+                while (reader.ReadLine() is { Length: > 0 } header)
                 {
                     // Of the headers, the trace context (ADR 0006), the credential, the machine named (registry#206) and the body's length matter here.
                     if (header.StartsWith("traceparent:", StringComparison.OrdinalIgnoreCase))
@@ -148,7 +150,7 @@ public sealed class StubRegistry : IDisposable
                 }
 
                 // The bodies sent here are ASCII JSON, so the reader that read the headers reads the body too.
-                var requestBody = chunked ? await ReadChunkedAsync(reader, timeout.Token) : await ReadAsync(reader, length, timeout.Token);
+                var requestBody = chunked ? ReadChunked(reader) : Read(reader, length);
 
                 lock (_requests)
                 {
@@ -170,42 +172,42 @@ public sealed class StubRegistry : IDisposable
                 var head = $"HTTP/1.1 {answer.Status} Stub\r\n" +
                            (answer.Body.Length > 0 ? $"Content-Type: {answer.ContentType}\r\n" : "") +
                            $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n";
-                await stream.WriteAsync(Encoding.ASCII.GetBytes(head), timeout.Token);
-                await stream.WriteAsync(body, timeout.Token);
+                stream.Write(Encoding.ASCII.GetBytes(head));
+                stream.Write(body);
             }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException or SocketException)
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
             {
                 // A client that went away; nothing to answer.
             }
         }
     }
 
-    private static async Task<string> ReadAsync(StreamReader reader, int length, CancellationToken cancellationToken)
+    private static string Read(StreamReader reader, int length)
     {
         var read = new char[length];
         var got = 0;
-        while (got < length && await reader.ReadAsync(read.AsMemory(got, length - got), cancellationToken) is var n and > 0)
+        while (got < length && reader.Read(read, got, length - got) is var n and > 0)
             got += n;
         return new string(read, 0, got);
     }
 
     // A body sent in chunks (RFC 9112 section 7.1), as a client streaming JSON sends it: each chunk's size in hex, then the chunk.
-    private static async Task<string> ReadChunkedAsync(StreamReader reader, CancellationToken cancellationToken)
+    private static string ReadChunked(StreamReader reader)
     {
         var body = new StringBuilder();
-        while (await reader.ReadLineAsync(cancellationToken) is { } sizeLine)
+        while (reader.ReadLine() is { } sizeLine)
         {
             var size = int.Parse(sizeLine.Split(';')[0].Trim(), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
             if (size == 0)
             {
-                while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 })
+                while (reader.ReadLine() is { Length: > 0 })
                 {
                 }
                 break;
             }
 
-            body.Append(await ReadAsync(reader, size, cancellationToken));
-            await reader.ReadLineAsync(cancellationToken);
+            body.Append(Read(reader, size));
+            reader.ReadLine();
         }
 
         return body.ToString();
