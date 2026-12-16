@@ -69,7 +69,7 @@ internal static class SetupJson
         ["steps"] = new JsonArray([.. result.Steps.Select(s => (JsonNode)Step(s, catalog, pushCommand))]),
         ["decisions"] = new JsonArray([.. result.Steps.SelectMany(SyncJson.Decisions)]),
         ["kept"] = new JsonArray([.. result.Steps.SelectMany(SyncJson.Kept)]),
-        ["new"] = SyncJson.New([.. result.Steps.SelectMany(s => s.New)], result.Steps.Any(s => s.HeldNew)),
+        ["new"] = SyncJson.New([.. result.Steps.SelectMany(s => s.New)]),
         ["plan"] = result.Plan is { } plan ? Plan(plan) : null,
     };
 

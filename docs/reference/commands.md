@@ -176,9 +176,14 @@ read-only token and one local edit still exits `0`. One changed here and in the 
 machine added since this machine last synced: ones no record of this machine's syncs names, whose newest version
 another machine pushed. On a terminal it lists them, each with the machine that added it, and asks once,
 "Install these 2 here?", yes by default. A no leaves them in the registry, and the summary names each under "Left out"
-with the `skills pull` or `agents pull` command that installs it; the next sync asks again. With `--yes`, with no
-terminal, or with `--json`, they are installed, and each is named with its machine (`new, from old-laptop`, and
-`new` in the JSON). On a machine's first sync, everything is new and nothing is asked.
+with the `skills pull` or `agents pull` command that installs it. The no is remembered on this machine
+(`~/.protostar/declined.json`, by registry, with the version declined): the next sync, setup included, asks nothing about
+that item, leaves it out again and lists it under "Left out" as "not installed, as you chose before". It is asked about
+again when another machine pushes a new version of it. The way back in is the command the summary names:
+`protostar skills pull NAME` (or `agents pull NAME`) installs it, and from then on it syncs like any other. With
+`--yes`, with no terminal, or with `--json`, what was not declined is installed, and each is named with its machine
+(`new, from old-laptop`, and `new` in the JSON); what was declined stays out. On a machine's first sync, everything is
+new and nothing is asked.
 
 `sync` does not sign in, install hooks, register the MCP server or back up
 sessions: run [`protostar setup`](#protostar-setup) once on a new machine for
@@ -386,6 +391,7 @@ Install protostar to a per-user directory and add it to `PATH`.
 |---|---|
 | `--dir <DIR>` | Install to a specific directory instead of the default per-user location. |
 | `--no-modify-path` | Do not edit `PATH`; you manage it yourself. |
+| `--json` | Print one object instead of text: the binary installed, `PATH`, and the hooks. See [JSON output](json-output.md#install-and-uninstall). |
 
 See [Installation](../get-started/installation.md) and
 [Update, move, or uninstall](../guides/manage-your-installation.md).
@@ -641,6 +647,7 @@ points at stays.
 | `--no-modify-path` | Do not remove the install folder from `PATH`. |
 | `--no-hooks` | Keep the capture hooks in detected harnesses. |
 | `--harness-home <DIR>` | Override the harness config root when removing hooks. |
+| `--json` | Print one object instead of text. See [JSON output](json-output.md#install-and-uninstall). |
 
 ## `protostar install-hooks`
 
@@ -657,6 +664,7 @@ harnesses; otherwise it runs non-interactively.
 | `--exe-path <PATH>` | Path to the protostar binary the hooks should invoke. Defaults to the running binary. |
 | `--dry-run` | Show what would change without writing. |
 | `--remove` | Remove protostar's capture hooks instead of installing them. |
+| `--json` | Print one object instead of text, with what changed in each harness. Nothing is asked: every harness found is used, as with `--yes`. See [JSON output](json-output.md#install-hooks). |
 
 See [Connect your harness](../get-started/connect-your-harness.md).
 
@@ -3051,6 +3059,7 @@ Refused while `PROTOSTAR_TOKEN` is set, since that access token would be used in
 | `--token <TOKEN>` | Sign this machine in with an [access token](configuration.md#access-tokens) instead of a browser. The value stays in your shell history and is shown to other users by `ps`; `--token-stdin` avoids both. |
 | `--token-stdin` | As `--token`, reading the token from standard input, such as a pipe or a file. On a terminal it asks for the token and shows nothing of what is typed. |
 | `--machine-name <NAME>` | Name this machine in the registry once signed in, as [`machines rename`](#protostar-machines-rename-new) does. Defaults to the host name; with an access token in `PROTOSTAR_TOKEN`, the token's name. |
+| `--json` | Print one object instead of text. Needs `--token` or `--token-stdin`: the browser sign-in needs a person, so `--json` without either is refused. See [JSON output](json-output.md#auth-login-and-auth-logout). |
 
 With `--token` or `--token-stdin` the registry is asked about the token first; a wrong, revoked or expired token, or a
 registry that does not answer, saves nothing and says why. The token is stored in `credentials.json` as a browser
@@ -3086,7 +3095,8 @@ with `protostar auth status >/dev/null`. `--json` prints one object with the sig
 ### `protostar auth logout`
 
 Remove the stored session for the registry, a stored access token included. The saved default registry is kept. A
-removed access token still works elsewhere until it expires or is revoked.
+removed access token still works elsewhere until it expires or is revoked. `--json` prints one object; see
+[JSON output](json-output.md#auth-login-and-auth-logout).
 
 ### `protostar auth token create`
 
@@ -3102,6 +3112,7 @@ container, set [`PROTOSTAR_TOKEN`](configuration.md#access-tokens) to it instead
 | `--read-only` | A token that can pull but never change anything: the registry refuses every write with it. |
 | `--expires <TIME>` | How long it works, such as `30d`, `12h` or `45m` (default `90d`, at most `365d`). There are no tokens that never expire. |
 | `--registry <URL>` | The registry to create it in. |
+| `--json` | Print one object on standard output, the value included, and nothing on standard error. See [JSON output](json-output.md#auth-token). |
 
 A new token with the name of a revoked or expired one is the same machine.
 
@@ -3113,7 +3124,8 @@ ones are not. `--json` prints an array of objects with `id`, `name`, `readOnly`,
 
 ### `protostar auth token revoke`
 
-`protostar auth token revoke NAME` stops a token working, from its next request on.
+`protostar auth token revoke NAME` stops a token working, from its next request on. `--json` prints the token revoked
+as one object; see [JSON output](json-output.md#auth-token).
 
 The three `auth token` commands need a browser sign-in: they refuse to run while `PROTOSTAR_TOKEN` is set or the machine
 is signed in with an access token, and the registry refuses them with any access token. They need a registry that lists the `access-tokens` capability.

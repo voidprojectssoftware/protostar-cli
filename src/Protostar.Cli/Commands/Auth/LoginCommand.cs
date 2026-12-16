@@ -57,7 +57,12 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         [Description("This machine's name in the registry.")]
         public string? MachineName { get; init; }
 
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text. Needs --token or --token-stdin.")]
+        public bool Json { get; init; }
+
         public override ValidationResult Validate() =>
+            Json && Token is null && !TokenStdin ? ValidationResult.Error("--json signs in with an access token, given with --token or --token-stdin: the browser sign-in needs a person.") :
             MachineName is not null && Machines.MachineName.Check(MachineName, "--machine-name") is { } badName ? ValidationResult.Error(badName) :
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
@@ -74,6 +79,8 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         }
         catch (FormatException ex)
         {
+            if (settings.Json)
+                return SessionsJson.Error(SessionsJson.InvalidRegistry, ex.Message);
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(ex.Message)}[/]");
             return 1;
         }
@@ -81,6 +88,8 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         // A sign-in would be stored and then ignored, so say so rather than open a browser.
         if (_environment.IsSet)
         {
+            if (settings.Json)
+                return SessionsJson.Error(SessionsJson.AccessTokenInUse, $"{AuthConstants.TokenEnvVar} is set, and its access token is used instead of any sign-in. Unset it to sign in here.");
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{AuthConstants.TokenEnvVar} is set[/], and its access token is used instead of any sign-in. Unset it to sign in here.");
             return 1;
         }
@@ -90,6 +99,14 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
             var value = settings.Token ?? await TokenInput.ReadAsync(cancellation);
             var signedIn = await Waiting.ForAsync($"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInWithTokenAsync(registry, value.Trim(), cancellation));
             var named = signedIn.Succeeded ? await NameAsync(settings, cancellation) : null;
+            if (settings.Json)
+            {
+                // Signed in, but not named as --machine-name asked: the rename's error object says why.
+                if (named is { Renamed: false })
+                    return MachinesPresenter.RenderRenameJson(named, _catalog);
+                return SignInPresenter.RenderLoginJson(signedIn, named?.Name ?? (signedIn.Succeeded ? _identity.Get().Name : null));
+            }
+
             var exit = SignInPresenter.RenderTokenSignIn(signedIn, named is { Renamed: true } ? named.Name : signedIn.Succeeded ? _identity.Get().Name : null);
             return exit != 0 || named is null or { Renamed: true } ? exit : MachinesPresenter.RenderRename(named, _catalog);
         }

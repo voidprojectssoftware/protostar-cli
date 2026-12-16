@@ -61,6 +61,68 @@ internal static class SignInPresenter
         return 0;
     }
 
+    /// <summary>The <c>--json</c> error code of a credentials file that could not be read, or written.</summary>
+    internal const string CredentialsUnusable = "credentials_unusable";
+
+    /// <summary>Prints <c>auth login --json</c>, a sign-in with an access token, and returns the exit code: the <see cref="LoginRecord"/>, or the error object.</summary>
+    /// <param name="result">The sign-in.</param>
+    /// <param name="machineName">This machine's name in the registry, as <see cref="RenderTokenSignIn"/> takes it.</param>
+    public static int RenderLoginJson(SignInResult result, string? machineName)
+    {
+        if (!result.Succeeded)
+            return SessionsJson.Error(LoginCode(result.Failure), LoginProblem(result));
+        SessionsJson.WriteObject(LoginRecord(result, machineName));
+        return 0;
+    }
+
+    /// <summary>A sign-in as <c>auth login --json</c> prints it: <c>registry</c>, <c>login</c>, <c>machine</c> and <c>accessToken</c> (<c>name</c>, <c>readOnly</c>, <c>expiresAt</c>).</summary>
+    internal static JsonObject LoginRecord(SignInResult result, string? machineName)
+    {
+        var record = new JsonObject { ["registry"] = Authority(result.Registry) };
+        if (result.Login is { Length: > 0 } login)
+            record["login"] = login;
+        if ((machineName ?? result.Token?.Name) is { } machine)
+            record["machine"] = machine;
+        if (result.Token is { } token)
+            record["accessToken"] = new JsonObject { ["name"] = token.Name, ["readOnly"] = token.ReadOnly, ["expiresAt"] = token.ExpiresAt };
+        return record;
+    }
+
+    /// <summary>The <c>--json</c> error code of a sign-in that failed, as <c>setup --json</c> gives it.</summary>
+    internal static string LoginCode(SignInFailure failure) => failure switch
+    {
+        SignInFailure.RegistryUnreachable or SignInFailure.NotARegistry => SessionsJson.RegistryUnreachable,
+        SignInFailure.Incompatible => SessionsJson.RegistryIncompatible,
+        SignInFailure.Rejected => SessionsJson.InvalidToken,
+        SignInFailure.SaveFailed => CredentialsUnusable,
+        _ => "failed",
+    };
+
+    // Why a sign-in failed, in plain words, without the markup the text lines carry.
+    private static string LoginProblem(SignInResult result) => result.Failure == SignInFailure.SaveFailed
+        ? Markup.Remove(string.Join(" ", Problem(result)))
+        : $"Not signed in to {Authority(result.Registry)}, and nothing was saved. {result.Detail}".TrimEnd();
+
+    /// <summary>Prints <c>auth logout --json</c> and returns 0: <c>registry</c>, <c>outcome</c> (<c>signedOut</c> or <c>notSignedIn</c>), and the flags that matter.</summary>
+    /// <param name="accessToken">The sign-in removed was an access token, which still works elsewhere until it expires.</param>
+    /// <param name="environmentToken"><c>PROTOSTAR_TOKEN</c> is set, so its access token stays in use.</param>
+    public static int RenderLogoutJson(string registry, bool signedOut, bool accessToken, bool environmentToken)
+    {
+        SessionsJson.WriteObject(LogoutRecord(registry, signedOut, accessToken, environmentToken));
+        return 0;
+    }
+
+    /// <summary>What <see cref="RenderLogoutJson"/> prints.</summary>
+    internal static JsonObject LogoutRecord(string registry, bool signedOut, bool accessToken, bool environmentToken)
+    {
+        var record = new JsonObject { ["registry"] = registry, ["outcome"] = signedOut ? "signedOut" : "notSignedIn" };
+        if (accessToken)
+            record["accessToken"] = true;
+        if (environmentToken)
+            record["environmentToken"] = true;
+        return record;
+    }
+
     /// <summary>The one line that tells a machine the browser cannot come back to how to sign in with an access token instead.</summary>
     public static string TokenRoute(Uri registry)
     {
