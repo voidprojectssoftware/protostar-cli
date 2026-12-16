@@ -372,7 +372,7 @@ internal sealed class SkillPushService : ISkillPushService
             var (answers, notAnswered) = await AskAsync(registry, session.AccessToken, selected, pending.Concat(unconfirmed), heres, cancellationToken);
             if (answers is null)
             {
-                // Say why when the registry is down or too old to answer; otherwise pass on what the request said.
+                // Say why when the registry is down or will not be used; otherwise pass on what the request said.
                 if (await CheckRegistryAsync(registry, cancellationToken) is { } failure)
                     return failure;
                 return SkillPushRunResult.Fail(SkillPushRunFailure.SyncStateFailed, notAnswered, registry);

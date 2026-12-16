@@ -57,8 +57,7 @@ internal interface IMemoryLedger
 /// own over; <c>null</c> when none. A pull never offers that content again (cli#167).
 /// </param>
 /// <param name="Id">
-/// The registry's id for the file this content was confirmed as (registry ADR 0009); <c>null</c> when recorded before ids, or by
-/// a registry without them. The version numbers are that file's: once a link merges it into another project's file
+/// The registry's id for the file this content was confirmed as (registry ADR 0009); <c>null</c> when recorded before ids. The version numbers are that file's: once a link merges it into another project's file
 /// (registry#160) they are renumbered, so a pull or push that meets another id treats the version as unknown.
 /// </param>
 /// <param name="MovedTo">

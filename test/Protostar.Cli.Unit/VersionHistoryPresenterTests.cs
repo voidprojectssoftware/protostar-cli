@@ -7,7 +7,7 @@ using Xunit;
 namespace Protostar.Cli.Unit;
 
 /// <summary>
-/// Contract tests for <see cref="VersionHistoryPresenter.RenderHistory"/> and <see cref="RegistryHistory.PerVersion"/>: one row per
+/// Contract tests for <see cref="VersionHistoryPresenter.RenderHistory"/>: one row per
 /// version, a rename or delete said on the version it happened at, and one machine label per machine (registry#215).
 /// </summary>
 public sealed class VersionHistoryPresenterTests
@@ -71,33 +71,6 @@ public sealed class VersionHistoryPresenterTests
         Assert.Contains("edited, then deleted", rows[0]);
         Assert.Contains("with its 2 versions", output);
         Assert.Contains(T0.AddMinutes(9).ToLocalTime().ToString("yyyy-MM-dd HH:mm"), output);
-    }
-
-    [Fact]
-    public void An_older_registrys_rename_and_delete_entries_become_events_on_their_versions()
-    {
-        var older = new RegistryHistory("beta", null, true,
-        [
-            new RegistryHistoryEntry("deleted", 2, T0.AddMinutes(9), null, null, null, null, false),
-            new RegistryHistoryEntry("edited", 2, null, "HASH2", null, null, null, false),
-            new RegistryHistoryEntry("renamed", 1, T0.AddMinutes(1), null, null, "alpha", "beta", true),
-            new RegistryHistoryEntry("created", 1, null, "HASH1", null, null, null, false),
-        ]);
-
-        var history = older.PerVersion();
-
-        Assert.Equal([2, 1], history.Versions.Select(v => v.Version));
-        Assert.Equal("deleted", Assert.Single(history.Versions[0].Events!).Change);
-        Assert.Equal(("renamed", "alpha"), (Assert.Single(history.Versions[1].Events!).Change, history.Versions[1].Events![0].From));
-        Assert.Equal(T0.AddMinutes(9), history.DeletedAt);
-    }
-
-    [Fact]
-    public void A_history_already_one_entry_per_version_is_left_as_it_is()
-    {
-        var history = new RegistryHistory("alpha", null, false, [Version("renamed", 2, 1, from: "a", to: "alpha"), Version("created", 1, 0)]);
-
-        Assert.Same(history, history.PerVersion());
     }
 
     // The table's body rows: the lines that name a version.

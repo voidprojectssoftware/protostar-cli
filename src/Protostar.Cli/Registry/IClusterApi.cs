@@ -90,7 +90,7 @@ internal sealed record RemoteCluster
     /// <summary>The projects in it, each with everything that belongs to it.</summary>
     [JsonPropertyName("projects")] public IReadOnlyList<RemoteClusterMember> Projects { get; init; } = [];
 
-    /// <summary>The configuration it carries, at most one; empty from a registry older than <c>cluster-configurations</c>.</summary>
+    /// <summary>The configuration it carries, at most one; empty for none.</summary>
     [JsonPropertyName("configurations")] public IReadOnlyList<RemoteClusterMember> Configurations { get; init; } = [];
 }
 

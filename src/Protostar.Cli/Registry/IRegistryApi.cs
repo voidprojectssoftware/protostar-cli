@@ -141,9 +141,8 @@ internal sealed record SkillProject(Guid MachineId, ProjectFacts Facts);
 /// (registry#58), whose versions follow the removed skill's. 1 from a registry that does not say.
 /// </param>
 /// <remarks>
-/// <c>Id</c> is the skill's own id (registry ADR 0009), which a rename or a move to another project keeps; <c>null</c> from a
-/// registry older than <c>skill-ids</c>. <c>Provenance</c> is where the current version came from (registry ADR 0012); <c>null</c>
-/// from a registry older than <c>version-provenance</c>.
+/// <c>Id</c> is the skill's own id (registry ADR 0009), which a rename or a move to another project keeps. <c>Provenance</c> is
+/// where the current version came from (registry ADR 0012); <c>null</c> for a version stored before the registry recorded it.
 /// </remarks>
 internal sealed record RegistrySkill(
     string Name, string? Description, int Version, string ContentHash, DateTimeOffset UpdatedAt, Guid? ProjectId = null, string? ProjectName = null,

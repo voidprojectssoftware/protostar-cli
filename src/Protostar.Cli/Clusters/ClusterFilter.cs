@@ -76,7 +76,7 @@ internal sealed class ClusterFilter
     /// <param name="resolve">Asks the registry which project a folder is in.</param>
     /// <param name="facts">Reads a folder's facts.</param>
     /// <param name="coverage">What the cluster covers, when the registry already answered it (<c>cluster-coverage</c>).</param>
-    /// <param name="cover">Asks the registry what the cluster covers, after <paramref name="find"/>; <c>null</c> answers for a registry without it.</param>
+    /// <param name="cover">Asks the registry what the cluster covers, after <paramref name="find"/>; <c>null</c> answers when the request failed.</param>
     /// <param name="syncedName">The name a local copy last synced as, from the ledger; <c>null</c> for one that never synced.</param>
     public ClusterFilter(
         ChosenCluster chosen, IEnumerable<LocalItem> here,

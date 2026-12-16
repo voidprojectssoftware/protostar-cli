@@ -227,7 +227,7 @@ internal sealed record TranscriptPosition(int Revision, long Length);
 
 /// <summary>What the registry holds of one transcript, as a lookup answers it.</summary>
 /// <param name="Known">Whether the registry holds it at all; when false, <paramref name="Revision"/> and <paramref name="Length"/> are <c>null</c>.</param>
-/// <param name="Deleted">Whether its session was deleted from the registry, so it must not be sent again; false from a registry without <c>session-delete</c>.</param>
+/// <param name="Deleted">Whether its session was deleted from the registry, so it must not be sent again.</param>
 internal sealed record TranscriptLookup(string Harness, string Key, bool Known, int? Revision, long? Length, bool Deleted = false);
 
 /// <summary>What happened to an appended chunk.</summary>
@@ -277,7 +277,7 @@ internal sealed record TranscriptDetail(
 /// <summary>A transcript as the registry lists it.</summary>
 internal sealed record RemoteTranscript
 {
-    /// <summary>The id the registry gave the transcript (registry ADR 0009), apart from its <see cref="Key"/>; <c>null</c> from a registry older than <c>transcript-ids</c>.</summary>
+    /// <summary>The id the registry gave the transcript (registry ADR 0009), apart from its <see cref="Key"/>.</summary>
     [JsonPropertyName("id")] public Guid? Id { get; init; }
     [JsonPropertyName("harness")] public string Harness { get; init; } = "";
     [JsonPropertyName("key")] public string Key { get; init; } = "";
@@ -299,11 +299,11 @@ internal sealed record RemoteTranscript
     [JsonPropertyName("assistantMessages")] public int AssistantMessages { get; init; }
     [JsonPropertyName("length")] public long Length { get; init; }
 
-    /// <summary>What its current revision takes in the registry's store, compressed, beside <see cref="Length"/>, its raw size; <c>null</c> from a registry older than <c>transcript-stored-bytes</c>.</summary>
+    /// <summary>What its current revision takes in the registry's store, compressed, beside <see cref="Length"/>, its raw size.</summary>
     [JsonPropertyName("storedBytes")] public long? StoredBytes { get; init; }
     [JsonPropertyName("subagentCount")] public int SubagentCount { get; init; }
 
-    /// <summary>Where it came from as its latest registration recorded it (registry ADR 0012): machine and system then, CLI and harness versions; <c>null</c> from a registry older than <c>version-provenance</c>.</summary>
+    /// <summary>Where it came from as its latest registration recorded it (registry ADR 0012): machine and system then, CLI and harness versions; <c>null</c> when it recorded none.</summary>
     [JsonPropertyName("provenance")] public RegistryProvenance? Provenance { get; init; }
 }
 

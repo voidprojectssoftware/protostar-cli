@@ -26,7 +26,6 @@ internal interface IMemoryApi
     Task<ApiResult<RemoteMemoryProjectFiles>> ListMemoryFilesAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory/{projectId}/content</c>: every memory file of the project with its current version's bytes.</summary>
-    /// <remarks>A registry from before memories pull answers with an error that says to update it.</remarks>
     Task<ApiResult<RemoteMemoryContent>> GetMemoryContentAsync(Uri registry, string accessToken, Guid projectId, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/memory/{projectId}/content?redacted=true</c>: the project's memory files, or the one at <paramref name="path"/>, with secrets redacted.</summary>
@@ -188,7 +187,7 @@ internal sealed record MemoryDeleteAnswer
 /// <param name="Version">The file's current version: the one written, or for a refusal the one there now.</param>
 /// <param name="Change"><c>created</c>, <c>versioned</c> or <c>unchanged</c> when taken; <c>null</c> for a refusal.</param>
 /// <param name="Message">For a refusal, the registry's reason.</param>
-/// <param name="Id">The file's own id (registry ADR 0009) when taken; <c>null</c> for a refusal, or from a registry older than <c>memory-file-ids</c>.</param>
+/// <param name="Id">The file's own id (registry ADR 0009) when taken; <c>null</c> for a refusal.</param>
 internal sealed record MemoryWriteAnswer(MemoryWriteRefusal Refusal, int Version, string? Change, string? Message = null, Guid? Id = null);
 
 /// <summary>Why the registry refused a memory write it understood.</summary>
@@ -209,14 +208,13 @@ internal sealed record RemoteMemoryProject
     [JsonPropertyName("projectId")] public Guid ProjectId { get; init; }
     [JsonPropertyName("projectName")] public string ProjectName { get; init; } = "";
 
-    /// <summary>The remote or folder the project was seen from; <c>null</c> from a registry without project names, whose name is the origin.</summary>
+    /// <summary>The remote or folder the project was seen from, display only.</summary>
     [JsonPropertyName("projectOrigin")] public string? ProjectOrigin { get; init; }
 
     /// <summary>How many memory files it has, deleted ones included.</summary>
     [JsonPropertyName("files")] public int Files { get; init; }
 
     /// <summary>Whether it stands in for a memory folder nobody could place (registry ADR 0008), so no checkout of it exists to pull into.</summary>
-    /// <remarks>Always false from a registry without <c>memory-stand-in</c>, which has no stand-ins.</remarks>
     [JsonPropertyName("standIn")] public bool StandIn { get; init; }
 }
 
@@ -241,7 +239,7 @@ internal sealed record RemoteMemoryProjectFiles
 /// <summary>One memory file as the registry lists it: what it keeps of it, and which machines sent it.</summary>
 internal sealed record RemoteMemoryListedFile
 {
-    /// <summary>The file's own id (registry ADR 0009); <c>null</c> from a registry without <c>memory-file-ids</c>.</summary>
+    /// <summary>The file's own id (registry ADR 0009).</summary>
     [JsonPropertyName("id")] public Guid? Id { get; init; }
 
     [JsonPropertyName("path")] public string Path { get; init; } = "";
@@ -256,7 +254,7 @@ internal sealed record RemoteMemoryListedFile
     /// <summary>When a version was added or a copy changed.</summary>
     [JsonPropertyName("updatedAt")] public DateTimeOffset UpdatedAt { get; init; }
 
-    /// <summary>When the file was deleted from the registry for every machine (<c>memories delete</c>); <c>null</c> while it is not, and from a registry without <c>memory-delete</c>.</summary>
+    /// <summary>When the file was deleted from the registry for every machine (<c>memories delete</c>); <c>null</c> while it is not.</summary>
     [JsonPropertyName("deletedAt")] public DateTimeOffset? DeletedAt { get; init; }
 
     /// <summary>Whether every version was erased (<c>memories delete --all-versions</c>): the file is then a marker with no versions.</summary>
@@ -290,7 +288,7 @@ internal sealed record RemoteMemoryContent
 /// <summary>One memory file's current version, with its bytes.</summary>
 internal sealed record RemoteMemoryFile
 {
-    /// <summary>The file's own id (registry ADR 0009); <c>null</c> from a registry without <c>memory-file-ids</c>.</summary>
+    /// <summary>The file's own id (registry ADR 0009).</summary>
     [JsonPropertyName("id")] public Guid? Id { get; init; }
 
     /// <summary>Its path within the memory folder, with <c>/</c> separators. Checked before anything is written.</summary>
@@ -304,10 +302,9 @@ internal sealed record RemoteMemoryFile
     [JsonPropertyName("content")] public byte[] Content { get; init; } = [];
 
     /// <summary>The machine that first sent this version: whose change it is.</summary>
-    /// <remarks><see cref="Guid.Empty"/> from a registry older than protostar-cli#47.</remarks>
     [JsonPropertyName("machineId")] public Guid MachineId { get; init; }
 
-    /// <summary>That machine's name; <c>null</c> once it is no longer registered, or from an older registry.</summary>
+    /// <summary>That machine's name; <c>null</c> once it is no longer registered.</summary>
     [JsonPropertyName("machineName")] public string? MachineName { get; init; }
 
     /// <summary>When this version's content was written on the machine that sent it, or when the registry stored it when that machine did not say (registry#227).</summary>
@@ -315,11 +312,10 @@ internal sealed record RemoteMemoryFile
     [JsonPropertyName("writtenAt")] public DateTimeOffset? WrittenAt { get; init; }
 
     /// <summary>Where this version came from as it was then: the machine's name and system (registry ADR 0012).</summary>
-    /// <remarks><c>null</c> from a registry without <c>version-provenance</c>; only a machine id for a version from before it.</remarks>
+    /// <remarks><c>null</c>, or only a machine id, for a version stored before the registry recorded it.</remarks>
     [JsonPropertyName("provenance")] public RegistryProvenance? Provenance { get; init; }
 
     /// <summary>Every version of the file with the version it was edited from, so a pull can tell which versions build on the one it has.</summary>
-    /// <remarks>Empty from a registry older than protostar-cli#47.</remarks>
     [JsonPropertyName("history")] public IReadOnlyList<RemoteMemoryVersionBase> History { get; init; } = [];
 
     /// <summary>Whether this is the file's current version, rather than an earlier one asked for by number.</summary>
@@ -403,6 +399,6 @@ internal sealed record MemoryFileOutcome
     /// <summary>The version this machine's copy points at; <c>null</c> for <c>unknown</c>.</summary>
     [JsonPropertyName("version")] public int? Version { get; init; }
 
-    /// <summary>The file's own id (registry ADR 0009); <c>null</c> for <c>unknown</c>, and from a registry without <c>memory-file-ids</c>.</summary>
+    /// <summary>The file's own id (registry ADR 0009); <c>null</c> for <c>unknown</c>.</summary>
     [JsonPropertyName("id")] public Guid? Id { get; init; }
 }
