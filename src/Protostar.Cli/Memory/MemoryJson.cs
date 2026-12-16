@@ -32,7 +32,7 @@ internal static class MemoryJson
     public static JsonNode ShowRecord(RemoteMemoryContent project, RemoteMemoryFile file) => JsonSerializer.SerializeToNode(
         new ShowRow(
             file.Id, project.ProjectId, project.ProjectName, file.Path, file.Version, file.Current, file.MachineId, file.MachineName,
-            file.DeletedEverywhere ? true : null, Encoding.UTF8.GetString(file.Content), file.Provenance),
+            file.DeletedEverywhere ? true : null, Encoding.UTF8.GetString(file.Content), file.Provenance, file.WrittenAt),
         TranscriptJson.Options)!;
 
     /// <summary>A <c>memories push</c> record: one memory folder on this machine and what the push did with it.</summary>
@@ -72,5 +72,5 @@ internal static class MemoryJson
 
     private sealed record ShowRow(
         Guid? Id, Guid ProjectId, string Project, string Path, int Version, bool Current, Guid MachineId, string? MachineName, bool? DeletedEverywhere, string Content,
-        RegistryProvenance? Provenance);
+        RegistryProvenance? Provenance, DateTimeOffset? WrittenAt);
 }

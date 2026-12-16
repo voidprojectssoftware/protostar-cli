@@ -274,6 +274,10 @@ internal sealed record RemoteMemoryVersion
 
     /// <summary>When the registry received it: when its content was written, as no pull or copy record ever moves it; <c>null</c> from a registry that does not say.</summary>
     [JsonPropertyName("createdAt")] public DateTimeOffset? CreatedAt { get; init; }
+
+    /// <summary>When its content was written on the machine that sent it, or <see cref="CreatedAt"/> when that machine did not say (registry#227).</summary>
+    /// <remarks><c>null</c> from a registry without <c>memory-written-at</c>.</remarks>
+    [JsonPropertyName("writtenAt")] public DateTimeOffset? WrittenAt { get; init; }
 }
 
 /// <summary>A project's memory files with their content, as the registry answers it.</summary>
@@ -306,6 +310,10 @@ internal sealed record RemoteMemoryFile
 
     /// <summary>That machine's name; <c>null</c> once it is no longer registered, or from an older registry.</summary>
     [JsonPropertyName("machineName")] public string? MachineName { get; init; }
+
+    /// <summary>When this version's content was written on the machine that sent it, or when the registry stored it when that machine did not say (registry#227).</summary>
+    /// <remarks><c>null</c> from a registry without <c>memory-written-at</c>.</remarks>
+    [JsonPropertyName("writtenAt")] public DateTimeOffset? WrittenAt { get; init; }
 
     /// <summary>Where this version came from as it was then: the machine's name and system (registry ADR 0012).</summary>
     /// <remarks><c>null</c> from a registry without <c>version-provenance</c>; only a machine id for a version from before it.</remarks>
@@ -367,7 +375,11 @@ internal sealed record MemoryHarnessFolder(string Harness, string Name);
 /// The id of the file <paramref name="BaseVersion"/> numbers; a registry with <c>memory-follows-link</c> ignores the base when
 /// that is no longer the file at this path (registry#160). <c>null</c> when this machine never learned it.
 /// </param>
-internal sealed record MemoryUpload(string Path, byte[] Content, int? BaseVersion = null, Guid? Id = null);
+/// <param name="WrittenAt">
+/// When the file was last written here, its modification time, for a registry with <c>memory-written-at</c> (registry#227);
+/// <c>null</c> otherwise, and then the request carries no such field.
+/// </param>
+internal sealed record MemoryUpload(string Path, byte[] Content, int? BaseVersion = null, Guid? Id = null, DateTimeOffset? WrittenAt = null);
 
 /// <summary>What a memories push did, as the registry answers it.</summary>
 internal sealed record MemoryPushResponse

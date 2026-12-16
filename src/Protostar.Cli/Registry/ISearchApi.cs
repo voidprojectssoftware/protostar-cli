@@ -54,7 +54,7 @@ internal sealed record SearchHit
     [JsonPropertyName("machineId")] public Guid? MachineId { get; init; }
     [JsonPropertyName("machineName")] public string? MachineName { get; init; }
 
-    /// <summary>For a session, its latest activity; for memory, when the file last changed; for an agent, when its current version was pushed.</summary>
+    /// <summary>For a session, its latest activity; for memory, when the version matched was written (on the machine, with <c>memory-written-at</c>); for an agent, when its current version was pushed.</summary>
     [JsonPropertyName("date")] public DateTimeOffset? Date { get; init; }
 
     /// <summary>Redacted text around the match, each match between <c>«</c> and <c>»</c>.</summary>

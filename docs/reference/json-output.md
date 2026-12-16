@@ -291,7 +291,7 @@ folder on this machine that was skipped. `type` tells them apart.
 | `path` | string | The file's path in the project's memory folder, which `memories show` takes. |
 | `versions` | integer | How many versions the registry keeps, numbered from 1, or after the erased ones for a file created again after an erase. Absent when it has none of the file or was not asked. |
 | `updatedAt` | time | When the registry last recorded a change to the file on any machine. Absent as for `versions`. |
-| `writtenAt` | time | When the registry received the file's newest version: when it was written. A pull never moves it, as it moves `updatedAt`. Absent as for `versions`, and from a registry that does not say. |
+| `writtenAt` | time | When the file's newest version was written: on the machine that sent it, when the registry lists `memory-written-at` and that machine said so, else when the registry received it. A pull never moves it, as it moves `updatedAt`. Absent as for `versions`, and from a registry that does not say. |
 | `deletedAt` | time | When the file was deleted from the registry for every machine (`memories delete`). Absent while it is not. Such a file is listed only while this machine has a copy. |
 | `erased` | boolean | `true` when every version was erased (`memories delete --all-versions`), else absent. |
 | `copies` | array | One object per machine and checkout: see below. |
@@ -543,6 +543,7 @@ machine's file as it is.
 | `deletedEverywhere` | boolean | `true` when every machine that had the file deleted it, else absent. |
 | `content` | string | The file's text, with secrets redacted by the registry. |
 | `provenance` | object | Where this version came from, a [provenance](#provenance) object. Absent from a registry older than `version-provenance`. |
+| `writtenAt` | time | When this version was written on the machine that sent it (its file's modification time there), or when the registry received it when that machine did not say. A pull never moves it. Absent from a registry without `memory-written-at`. |
 
 ## `skills history` and `agents history` {#skills-history-and-agents-history}
 
@@ -733,7 +734,7 @@ registry's own records, and the title and snippet are redacted by the registry.
 | `project` | string | The project's name. |
 | `machineId` | string (UUID) | For a session, the machine it came from; for memory, the machine that sent the version matched. Absent for an agent. |
 | `machineName` | string | That machine's name. |
-| `date` | time | For a session, its latest activity; for memory, when the file last changed; for an agent, when its current version was pushed. |
+| `date` | time | For a session, its latest activity; for memory, when the version matched was written (on the machine that sent it, from a registry with `memory-written-at`, else when the registry received it), never when a machine pulled it; for an agent, when its current version was pushed. |
 | `snippet` | string | The text around the match, with each matched word between `«` and `»`. It can hold line breaks. |
 
 No match is an empty array, `[]`, with exit code `0`. A registry that does not

@@ -92,6 +92,34 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_registry_that_lists_memory_written_at_is_sent_each_files_modification_time()
+    {
+        var alpha = Project("/src/alpha", "/src/alpha");
+        Memory(alpha, "MEMORY.md", "index");
+        var written = new DateTime(2026, 10, 1, 8, 30, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(Path.Combine(alpha, "memory", "MEMORY.md"), written);
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryWrittenAt];
+
+        await Push();
+
+        Assert.Equal(new DateTimeOffset(written), _registry.SentWrittenAt["MEMORY.md"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_registry_without_memory_written_at_is_sent_no_written_time(bool listsCapabilities)
+    {
+        var alpha = Project("/src/alpha", "/src/alpha");
+        Memory(alpha, "MEMORY.md", "index");
+        _registry.Capabilities = listsCapabilities ? [RegistryCapability.Memory] : null;
+
+        await Push();
+
+        Assert.Null(_registry.SentWrittenAt["MEMORY.md"]);
+    }
+
+    [Fact]
     public async Task A_second_push_with_nothing_changed_makes_no_network_call()
     {
         var alpha = Project("/src/alpha", "/src/alpha");
@@ -2478,6 +2506,9 @@ public sealed class MemorySyncTests : IDisposable
         /// <summary>The id each pushed file was last synced as, sent with its base.</summary>
         public Dictionary<string, Guid?> SentId { get; } = [];
 
+        /// <summary>When each pushed file was written, as last sent (registry#227).</summary>
+        public Dictionary<string, DateTimeOffset?> SentWrittenAt { get; } = [];
+
         public int Versions(string folder, string path) => _files[(folder, path)].Versions.Count;
 
         public bool IsDeleted(string folder, string path) => _files[(folder, path)].Deleted;
@@ -2527,6 +2558,7 @@ public sealed class MemorySyncTests : IDisposable
                 Sent[file.Path] = Encoding.UTF8.GetString(file.Content);
                 SentBase[file.Path] = file.BaseVersion;
                 SentId[file.Path] = file.Id;
+                SentWrittenAt[file.Path] = file.WrittenAt;
                 var hash = Convert.ToHexString(SHA256.HashData(file.Content));
                 var (versions, _) = _files.GetValueOrDefault((folder, file.Path), ([], false));
                 var change = versions.Count == 0 ? "created" : versions.Contains(hash) ? "unchanged" : "versioned";

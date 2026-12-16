@@ -69,7 +69,7 @@ internal static partial class SearchPresenter
                 new Markup($"[bold]{Kind(hit)}[/]"),
                 new Rows(
                     new Markup(Markup.Escape(SessionsPresenter.Truncate(Title(hit), room))),
-                    new Markup($"[{Theme.Muted}]{Markup.Escape(SessionsPresenter.Truncate(Meta(hit), room))}[/]"),
+                    new Markup($"[{Theme.Muted}]{Markup.Escape(SessionsPresenter.Truncate(Meta(hit, result.MemoryWrittenAt), room))}[/]"),
                     new Markup(Highlight(Segments(hit.Snippet, 2 * room))),
                     new Markup($"[{Theme.Accent}]{Markup.Escape(Opens(hit))}[/]")));
         }
@@ -170,14 +170,15 @@ internal static partial class SearchPresenter
 
     private static string Command(FormattableString command) => ShellWord.Line(command) ?? ShellWord.Words(command);
 
-    // "project · machine · 2026-11-20 10:00 · 7d3c9a52": the session's short id last, as sessions show takes it.
-    private static string Meta(SearchHit hit)
+    // "project · machine · 2026-11-20 10:00 · 7d3c9a52": the session's short id last, as sessions show takes it. A memory hit's
+    // date says "written" when the registry dates it by when it was written on the machine (registry#227), so it is not read as a pull.
+    private static string Meta(SearchHit hit, bool memoryWrittenAt)
     {
         var parts = hit.Kind == SearchService.AgentKind
             ? new List<string> { hit.ProjectName ?? "personal" }
             : new List<string> { hit.ProjectName ?? "(no project)", hit.MachineName ?? "(unknown machine)" };
         if (hit.Date is { } date)
-            parts.Add(date.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
+            parts.Add((memoryWrittenAt && hit.Kind == "memory" ? "written " : "") + date.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
         if (hit.Key is { } key)
             parts.Add(SessionsPresenter.Short(key));
         return string.Join(" · ", parts);
