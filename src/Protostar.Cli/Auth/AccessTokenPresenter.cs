@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -32,13 +33,21 @@ internal static class AccessTokenPresenter
     /// So <c>$(protostar auth token create --name ci)</c> is the value and nothing else. The <c>auth login</c> command that signs another
     /// machine in with it, the value included, follows on standard error: the one other place the value is shown.
     /// </remarks>
-    public static int RenderCreated(TokenResult<CreatedAccessToken> result)
+    /// <param name="result">The token made, or why not.</param>
+    /// <param name="json"><c>--json</c>: one object, <see cref="CreatedRecord"/>, on standard output and nothing on standard error.</param>
+    public static int RenderCreated(TokenResult<CreatedAccessToken> result, bool json = false)
     {
         if (result.Value is not { } created)
-            return Failed(result.Error);
+            return json ? SessionsJson.Error(result.Code!, result.Error!) : Failed(result.Error);
 
         var token = created.AccessToken;
         var registry = RegistryEndpoint.CredentialKey(result.Registry!);
+        if (json)
+        {
+            SessionsJson.WriteObject(CreatedRecord(created, registry));
+            return 0;
+        }
+
         Console.Error.WriteLine(
             $"Created the {(token.ReadOnly ? "read-only " : "")}access token '{token.Name}' for {registry}. It works until {Day(token.ExpiresAt)}.");
         Console.Error.WriteLine("This is the only time its value is shown:");
@@ -88,12 +97,31 @@ internal static class AccessTokenPresenter
         return 0;
     }
 
-    public static int RenderRevoked(TokenResult<AccessTokenInfo> result)
+    /// <summary>Says the token is revoked, or with <paramref name="json"/> prints its record, and returns the exit code.</summary>
+    public static int RenderRevoked(TokenResult<AccessTokenInfo> result, bool json = false)
     {
         if (result.Value is not { } token)
-            return Failed(result.Error);
+            return json ? SessionsJson.Error(result.Code!, result.Error!) : Failed(result.Error);
+        if (json)
+        {
+            SessionsJson.WriteObject(Record(token));
+            return 0;
+        }
         AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Revoked[/] the access token [{Theme.Accent}]{Markup.Escape(token.Name)}[/]. Whatever still uses it is refused from now on.");
         return 0;
+    }
+
+    /// <summary>An access token as <c>auth token list --json</c> prints it: <c>id</c>, <c>name</c>, <c>readOnly</c>, <c>machineId</c>, <c>createdAt</c>, <c>expiresAt</c>.</summary>
+    internal static JsonObject Record(AccessTokenInfo token) => JsonSerializer.SerializeToNode(token, TranscriptJson.Options)!.AsObject();
+
+    /// <summary>What <c>auth token create --json</c> prints: the token's <see cref="Record"/>, then <c>value</c>, shown this once, and <c>registry</c>.</summary>
+    /// <remarks>The value is in the object, as it is alone on standard output without <c>--json</c>: a script that asked for JSON reads it from there.</remarks>
+    internal static JsonObject CreatedRecord(CreatedAccessToken created, string registry)
+    {
+        var record = Record(created.AccessToken);
+        record["value"] = created.Value;
+        record["registry"] = registry;
+        return record;
     }
 
     /// <summary>"access token 'ci' (read-only, until 2027-03-12)", as plain text.</summary>

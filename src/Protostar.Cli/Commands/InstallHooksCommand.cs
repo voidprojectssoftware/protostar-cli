@@ -52,6 +52,10 @@ internal sealed class InstallHooksCommand : Command<InstallHooksCommand.Settings
         [CommandOption("--remove")]
         [Description("Remove the capture hooks instead.")]
         public bool Remove { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text. Asks nothing.")]
+        public bool Json { get; init; }
     }
 
     protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -67,12 +71,15 @@ internal sealed class InstallHooksCommand : Command<InstallHooksCommand.Settings
         // Prompt only when nothing forced a selection: no --yes, no --all, no explicit --harness ids,
         // and an actual TTY to prompt into. Otherwise act on every detected harness.
         var interactive = !settings.Yes
+            && !settings.Json
             && !settings.All
             && settings.Harness is not { Length: > 0 }
             && Terminal.CanType;
         HarnessSelector? selector = interactive ? HookInstallPresenter.Prompt : null;
 
         var result = settings.Remove ? _hooks.Uninstall(options, selector) : _hooks.Install(options, selector);
-        return HookInstallPresenter.Render(result, settings.DryRun, _catalog);
+        return settings.Json
+            ? HookInstallPresenter.RenderJson(result, settings.DryRun, _catalog)
+            : HookInstallPresenter.Render(result, settings.DryRun, _catalog);
     }
 }

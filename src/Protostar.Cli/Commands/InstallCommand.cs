@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Install;
+using Protostar.Cli.Sessions;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -41,6 +42,10 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
         [CommandOption("--harness-home <DIR>")]
         [Description("Override the harness config root when installing hooks.")]
         public string? HarnessHome { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -48,12 +53,16 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
         var source = Environment.ProcessPath;
         if (source is null || !File.Exists(source))
         {
+            if (settings.Json)
+                return SessionsJson.Error(InstallJson.InstallFailed, "Could not determine the running executable to install.");
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Could not determine the running executable to install.[/]");
             return 1;
         }
 
         if ((settings.Dir ?? InstallLocations.DefaultDir()) is not { } dir)
         {
+            if (settings.Json)
+                return SessionsJson.Error(InstallJson.InstallFailed, InstallLocations.NoDefaultDir);
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{InstallLocations.NoDefaultDir}[/]");
             return 1;
         }
@@ -62,6 +71,8 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
 
         if (PathsEqual(source, dest))
         {
+            if (settings.Json)
+                return Json(settings, dir, dest, InstallJson.OutcomeAlreadyInstalled, frameworkDependent: false);
             AnsiConsole.MarkupLine($"[{Theme.Ok}]protostar[/] is already installed at [{Theme.Muted}]{Markup.Escape(dest)}[/].");
             ReportPath(dir, settings.NoModifyPath);
             return InstallHooksTail(settings, dest);
@@ -91,10 +102,14 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
         }
         catch (Exception ex)
         {
+            if (settings.Json)
+                return SessionsJson.Error(InstallJson.InstallFailed, $"Install failed: {ex.Message}");
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Install failed:[/] {Markup.Escape(ex.Message)}");
             return 1;
         }
 
+        if (settings.Json)
+            return Json(settings, dir, dest, InstallJson.OutcomeInstalled, frameworkDependent: !isSingleFile);
         AnsiConsole.MarkupLine($"Installed [{Theme.Accent}]protostar[/] [{Theme.Muted}]v{CliInfo.Version}[/] → [{Theme.Muted}]{Markup.Escape(dest)}[/]");
         if (!isSingleFile)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]Framework-dependent build: copied the full build output; requires the .NET runtime.[/]");
@@ -132,6 +147,20 @@ internal sealed class InstallCommand : Command<InstallCommand.Settings>
             ExePathOverride = dest,
         });
         return HookInstallPresenter.Render(result, dryRun: false, _catalog);
+    }
+
+    // --json: the PATH and the hooks as the text does them, said in one object (InstallJson.Install).
+    private int Json(Settings settings, string dir, string dest, string outcome, bool frameworkDependent)
+    {
+        var hint = settings.NoModifyPath ? null : PathManager.EnsureOnPath(dir);
+        var hooks = settings.NoHooks ? null : _hooks.Install(new HookInstallOptions
+        {
+            RootOverride = settings.HarnessHome,
+            ExePathOverride = dest,
+        });
+        var onPath = settings.NoModifyPath ? PathManager.IsOnPath(dir) : hint is null;
+        SessionsJson.WriteObject(InstallJson.Install(outcome, dest, frameworkDependent, onPath, hint, hooks, _catalog));
+        return InstallJson.HooksFailed(hooks) ? 1 : 0;
     }
 
     private static void ReportPath(string dir, bool noModifyPath)

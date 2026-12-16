@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Install;
+using Protostar.Cli.Sessions;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -36,12 +37,18 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
         [CommandOption("--harness-home <DIR>")]
         [Description("Override the harness config root when removing hooks.")]
         public string? HarnessHome { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override int Execute(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         if ((settings.Dir ?? InstallLocations.DefaultDir()) is not { } chosen)
         {
+            if (settings.Json)
+                return SessionsJson.Error(InstallJson.InstallFailed, InstallLocations.NoDefaultDir);
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{InstallLocations.NoDefaultDir}[/]");
             return 1;
         }
@@ -51,18 +58,22 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
 
         // Remove the capture hooks first: they point at the binary we are about to delete, so
         // leaving them would dangle. Opt out with --no-hooks.
+        HookRunResult? hooks = null;
         if (!settings.NoHooks)
         {
             // Hook removal is best-effort: render its outcome but never let it fail the uninstall.
-            var hooks = _hooks.Uninstall(new HookInstallOptions
+            hooks = _hooks.Uninstall(new HookInstallOptions
             {
                 RootOverride = settings.HarnessHome,
             });
-            HookInstallPresenter.Render(hooks, dryRun: false, _catalog);
+            if (!settings.Json)
+                HookInstallPresenter.Render(hooks, dryRun: false, _catalog);
         }
 
         if (!File.Exists(dest))
         {
+            if (settings.Json)
+                return Json(InstallJson.Uninstall(InstallJson.OutcomeNotInstalled, dir, keptFolder: false, finishesOnExit: false, hooks, _catalog));
             AnsiConsole.MarkupLine($"[{Theme.Muted}]Nothing to remove: {Markup.Escape(dest)} does not exist.[/]");
             return 0;
         }
@@ -80,6 +91,8 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
         }
         catch (Exception ex)
         {
+            if (settings.Json)
+                return SessionsJson.Error(InstallJson.InstallFailed, $"Uninstall failed: {ex.Message}");
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Uninstall failed:[/] {Markup.Escape(ex.Message)}");
             return 1;
         }
@@ -109,6 +122,8 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
         }
         catch (Exception ex)
         {
+            if (settings.Json)
+                return SessionsJson.Error(InstallJson.InstallFailed, $"Uninstall failed: {ex.Message}");
             AnsiConsole.MarkupLine($"[{Theme.Fail}]Uninstall failed:[/] {Markup.Escape(ex.Message)}");
             return 1;
         }
@@ -116,11 +131,20 @@ internal sealed class UninstallCommand : Command<UninstallCommand.Settings>
         // The other tools in a kept folder may still need it on PATH.
         if (!settings.NoModifyPath && !keepsOthers)
             PathManager.RemoveFromPath(dir);
+        if (settings.Json)
+            return Json(InstallJson.Uninstall(InstallJson.OutcomeRemoved, dir, keptFolder: keepsOthers, finishesOnExit: deferred, hooks, _catalog));
         AnsiConsole.MarkupLine($"Removed [{Theme.Accent}]protostar[/] from [{Theme.Muted}]{Markup.Escape(dir)}[/].");
         if (keepsOthers)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]Kept the folder, its other files and its PATH entry.[/]");
         if (deferred)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]The running executable finishes deleting itself as this process exits.[/]");
+        return 0;
+    }
+
+    // Hook removal never fails an uninstall, with --json too: its record says what happened in each harness.
+    private static int Json(System.Text.Json.Nodes.JsonObject record)
+    {
+        SessionsJson.WriteObject(record);
         return 0;
     }
 }

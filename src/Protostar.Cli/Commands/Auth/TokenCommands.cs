@@ -30,6 +30,10 @@ internal sealed class TokenCreateCommand : AsyncCommand<TokenCreateCommand.Setti
         [DefaultValue("90d")]
         public string Expires { get; init; } = "90d";
 
+        [CommandOption("--json")]
+        [Description("Print one JSON object, the value included, instead of text.")]
+        public bool Json { get; init; }
+
         /// <summary><see cref="Expires"/> as a time; <c>null</c> when it is not one the registry would take.</summary>
         internal TimeSpan? Lifetime
         {
@@ -50,7 +54,7 @@ internal sealed class TokenCreateCommand : AsyncCommand<TokenCreateCommand.Setti
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        AccessTokenPresenter.RenderCreated(await Waiting.ForAsync($"Creating the access token on {Waiting.Registry(settings.Registry)}", () => _tokens.CreateAsync(settings.Registry, settings.Name!, settings.ReadOnly, settings.Lifetime!.Value, cancellation)));
+        AccessTokenPresenter.RenderCreated(await Waiting.ForAsync($"Creating the access token on {Waiting.Registry(settings.Registry)}", () => _tokens.CreateAsync(settings.Registry, settings.Name!, settings.ReadOnly, settings.Lifetime!.Value, cancellation)), settings.Json);
 }
 
 /// <summary><c>protostar auth token list</c>: the user's access tokens, never with their values.</summary>
@@ -83,8 +87,12 @@ internal sealed class TokenRevokeCommand : AsyncCommand<TokenRevokeCommand.Setti
         [CommandArgument(0, "<NAME>")]
         [Description("The token's name, as `protostar auth token list` shows it.")]
         public string Name { get; init; } = "";
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        AccessTokenPresenter.RenderRevoked(await Waiting.ForAsync($"Revoking the access token on {Waiting.Registry(settings.Registry)}", () => _tokens.RevokeAsync(settings.Registry, settings.Name, cancellation)));
+        AccessTokenPresenter.RenderRevoked(await Waiting.ForAsync($"Revoking the access token on {Waiting.Registry(settings.Registry)}", () => _tokens.RevokeAsync(settings.Registry, settings.Name, cancellation)), settings.Json);
 }
