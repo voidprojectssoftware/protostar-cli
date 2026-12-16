@@ -62,7 +62,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
         if (!check.Ok)
             return SkillTargetResult.Fail(SkillPullService.Failure(check), check.Detail, registry);
 
-        if (request.Id is null && check.Supports(RegistryCapability.NameLookup) == CapabilitySupport.Listed)
+        if (request.Id is not { } wanted)
             return await LookUpAsync(request, registry, session.AccessToken, cancellationToken);
 
         var list = await _registry.ListSkillsAsync(registry, session.AccessToken, cancellationToken);
@@ -82,32 +82,17 @@ internal sealed partial class SkillChangeService : ISkillChangeService
                 hereProblem = resolved.Error;
         }
 
-        RegistrySkill? skill;
-        if (request.Id is { } wanted)
-        {
-            skill = skills.FirstOrDefault(s => s.Id == wanted);
-            if (skill is null)
-                return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound,
-                    $"There is no skill with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar skills list --json` to see their ids.", registry);
+        var skill = skills.FirstOrDefault(s => s.Id == wanted);
+        if (skill is null)
+            return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound,
+                $"There is no skill with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar skills list --json` to see their ids.", registry);
 
-            // A rename or an edit pushes the skill again, which a project skill needs its folder's facts for.
-            if (skill.ProjectId is { } owner && owner != hereProject && request.Needs is RegistryCapability.SkillRename or RegistryCapability.StaleSkillPush)
-                return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound,
-                    $"Skill {wanted} is '{skill.Name}' of the project {skill.ProjectName ?? owner.ToString()}, and this folder is not in it: run this from a " +
-                    "checkout of that project, or pass --project <DIR>." + (hereProblem is null ? "" : $" (Could not tell which project this folder is in: {hereProblem})"),
-                    registry);
-        }
-        else
-        {
-            var named = skills.Where(s => string.Equals(s.Name, request.Name, StringComparison.Ordinal)).ToList();
-            skill = (hereProject is { } id ? named.FirstOrDefault(s => s.ProjectId == id) : null)
-                ?? named.FirstOrDefault(s => s.ProjectId is null);
-            if (skill is null)
-            {
-                var elsewhere = named.Where(s => s.ProjectId is not null).Select(s => s.ProjectName ?? s.ProjectId.ToString()!).ToList();
-                return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound, NotFound(request, registry, elsewhere, hereProblem), registry);
-            }
-        }
+        // A rename or an edit pushes the skill again, which a project skill needs its folder's facts for.
+        if (skill.ProjectId is { } owner && owner != hereProject && request.Needs is RegistryCapability.SkillRename or RegistryCapability.StaleSkillPush)
+            return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound,
+                $"Skill {wanted} is '{skill.Name}' of the project {skill.ProjectName ?? owner.ToString()}, and this folder is not in it: run this from a " +
+                "checkout of that project, or pass --project <DIR>." + (hereProblem is null ? "" : $" (Could not tell which project this folder is in: {hereProblem})"),
+                registry);
 
         return new SkillTargetResult(SkillPullRunFailure.None, null, registry,
             new SkillTarget(registry, session.AccessToken, skill,
@@ -194,36 +179,21 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     {
         var skill = target.Skill;
         (SkillPushOutcome Outcome, string? Hash)? push;
-        var check = await _capabilities.RequireAsync(target.Registry, cancellationToken);
-        if (check.Supports(RegistryCapability.RenameRewritesName) == CapabilitySupport.Listed)
+        // The registry sets the SKILL.md name line itself, in the rename's transaction (registry#181).
+        var rewritten = await _registry.RenameSkillSettingNameAsync(
+            target.Registry, target.AccessToken, skill.Route, skill.RouteProjectId, newName, cancellationToken, _machine.Get().Id);
+        if (!rewritten.Ok)
         {
-            // The registry sets the SKILL.md name line itself, in the rename's transaction (registry#181).
-            var rewritten = await _registry.RenameSkillSettingNameAsync(
-                target.Registry, target.AccessToken, skill.Route, skill.RouteProjectId, newName, cancellationToken, _machine.Get().Id);
-            if (!rewritten.Ok)
-            {
-                return new SkillRenameResult(target, null, rewritten.Stale
-                    ? "a push of this skill reached the registry while it was being renamed, so nothing changed. Run the rename again."
-                    : rewritten.Error, []);
-            }
-            newName = rewritten.Name!;
-            if (newName == skill.Name)
-                return new SkillRenameResult(target, newName, null, []);
-
-            // An unedited copy of the version that was current matches the stored one once its own name line is set the same way.
-            push = rewritten.NameRewritten ? (new SkillPushOutcome(SkillPushStatus.Created, rewritten.Version, null, skill.ProjectId), null) : null;
+            return new SkillRenameResult(target, null, rewritten.Stale
+                ? "a push of this skill reached the registry while it was being renamed, so nothing changed. Run the rename again."
+                : rewritten.Error, []);
         }
-        else
-        {
-            var renamed = await _registry.RenameSkillAsync(target.Registry, target.AccessToken, skill.Route, skill.RouteProjectId, newName, cancellationToken);
-            if (!renamed.Ok)
-                return new SkillRenameResult(target, null, renamed.Error, []);
-            newName = renamed.Value!;
-            if (newName == skill.Name)
-                return new SkillRenameResult(target, newName, null, []);
+        newName = rewritten.Name!;
+        if (newName == skill.Name)
+            return new SkillRenameResult(target, newName, null, []);
 
-            push = await PushRenamedManifestAsync(target, newName, cancellationToken);
-        }
+        // An unedited copy of the version that was current matches the stored one once its own name line is set the same way.
+        push = rewritten.NameRewritten ? (new SkillPushOutcome(SkillPushStatus.Created, rewritten.Version, null, skill.ProjectId), null) : null;
 
         var copies = new List<LocalCopyRename>();
         foreach (var copy in target.Copies)
@@ -238,28 +208,6 @@ internal sealed partial class SkillChangeService : ISkillChangeService
         }
 
         return new SkillRenameResult(target, newName, null, copies, push?.Outcome);
-    }
-
-    // Pushes the registry's current version with its SKILL.md name set to the new name, as the next version, so the
-    // skill's own content agrees with its name; null when its SKILL.md declares no name, so nothing needs to change.
-    private async Task<(SkillPushOutcome Outcome, string Hash)?> PushRenamedManifestAsync(SkillTarget target, string newName, CancellationToken cancellationToken)
-    {
-        var skill = target.Skill;
-        var download = await _registry.GetSkillFilesAsync(target.Registry, target.AccessToken, newName, skill.ProjectId, null, cancellationToken);
-        if (download.Content is not { } content)
-            return (new SkillPushOutcome(SkillPushStatus.Failed, null, download.Error), "");
-
-        var (files, changed) = RenameInManifest(content.Files.Select(f => new SkillUploadFile(f.RelativePath, f.Content)), newName);
-        if (!changed)
-            return null;
-
-        // Based on the version just downloaded, so a push from another machine in between is refused, not overwritten.
-        var project = target.ProjectFacts is { } facts ? new SkillProject(_machine.Get().Id, facts) : null;
-        await _registration.EnsureAsync(target.Registry, target.AccessToken, cancellationToken);
-        var pushed = await _registry.PushSkillAsync(target.Registry, target.AccessToken, newName, files, project, content.Version, _machine.Get().Id, cancellationToken);
-        if (pushed.Succeeded && pushed.ProjectId != skill.ProjectId)
-            pushed = new SkillPushOutcome(SkillPushStatus.Failed, null, "The registry filed the renamed SKILL.md under another project.");
-        return (pushed, SkillFileReader.Hash(files));
     }
 
     // A copy's ledger record under its new name. An unedited copy is recorded with its rewritten content, so it stays

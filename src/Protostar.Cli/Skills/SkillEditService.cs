@@ -277,15 +277,12 @@ internal sealed class SkillEditService : ISkillEditService
 
         // The registry's draft (create-templates, registry#181): the same bytes for a plain name, the name quoted where YAML needs it.
         // NameProblem above stays: a name is a folder name here too, which is stricter than the registry's rule.
-        if (check.Supports(RegistryCapability.CreateTemplates) == CapabilitySupport.Listed)
-        {
-            var drafted = await _registry.GetSkillTemplateAsync(registry, session.AccessToken, name, cancellationToken);
-            if (drafted.Refused)
-                return Fail(SkillPullRunFailure.NameRefused, drafted.Error, registry);
-            if (drafted.Value is not { } text)
-                return Fail(SkillPullRunFailure.ListFailed, $"the template a new skill starts from could not be read ({drafted.Error})", registry);
-            template = Encoding.UTF8.GetBytes(text);
-        }
+        var drafted = await _registry.GetSkillTemplateAsync(registry, session.AccessToken, name, cancellationToken);
+        if (drafted.Refused)
+            return Fail(SkillPullRunFailure.NameRefused, drafted.Error, registry);
+        if (drafted.Value is not { } text)
+            return Fail(SkillPullRunFailure.ListFailed, $"the template a new skill starts from could not be read ({drafted.Error})", registry);
+        template = Encoding.UTF8.GetBytes(text);
 
         var list = await _registry.ListSkillsAsync(registry, session.AccessToken, cancellationToken);
         if (list.Skills is not { } skills)

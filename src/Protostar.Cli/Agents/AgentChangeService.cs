@@ -77,7 +77,7 @@ internal sealed class AgentChangeService : IAgentChangeService
             return AgentTargetResult.Fail(failure, check.Detail, registry);
         }
 
-        var lookUp = request.Id is null && check.Supports(RegistryCapability.NameLookup) == CapabilitySupport.Listed;
+        var lookUp = request.Id is null;
         RegistryAgentList? list = null;
         if (!lookUp)
         {
@@ -99,8 +99,8 @@ internal sealed class AgentChangeService : IAgentChangeService
                 hereProblem = resolved.Error;
         }
 
-        // With name-lookup (registry#181) the registry decides what the name means, by the same rule as here. Asking it for no
-        // scope would mean every scope, so --project in a folder whose project is unknown is answered from the list, as before.
+        // The registry decides what the name means (name-lookup, registry#181), by the same rule as here. Asking it for no scope
+        // would mean every scope, so --project in a folder whose project is unknown is answered from the list.
         if (lookUp && (!request.ProjectOnly || hereProject is not null))
             return await LookUpAsync(request, registry, session.AccessToken, hereProject, hereFacts, hereProblem, cancellationToken);
         list ??= await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
@@ -209,28 +209,17 @@ internal sealed class AgentChangeService : IAgentChangeService
         // The version each copy is recorded at afterwards: the one it synced, unless the registry set the stored file's name line
         // (rename-rewrites-name, registry#181), which moves a copy of the version that was current to the version that says the new name.
         Func<LocalAgentCopy, int> versionAfter = copy => copy.Recorded.Version;
-        var check = await _capabilities.RequireAsync(target.Registry, cancellationToken);
-        if (check.Supports(RegistryCapability.RenameRewritesName) == CapabilitySupport.Listed)
+        var rewritten = await _api.RenameAgentSettingNameAsync(
+            target.Registry, target.AccessToken, agent.Route, agent.RouteProjectId, newName, cancellationToken, _machine.Get().Id);
+        if (!rewritten.Ok)
         {
-            var rewritten = await _api.RenameAgentSettingNameAsync(
-                target.Registry, target.AccessToken, agent.Route, agent.RouteProjectId, newName, cancellationToken, _machine.Get().Id);
-            if (!rewritten.Ok)
-            {
-                return new AgentRenameResult(target, null, rewritten.Stale
-                    ? "a push of this agent reached the registry while it was being renamed, so nothing changed. Run the rename again."
-                    : rewritten.Error, [], []);
-            }
-            newName = rewritten.Name!;
-            if (rewritten.Version is { } now)
-                versionAfter = copy => copy.Recorded.Version == agent.Version ? now : copy.Recorded.Version;
+            return new AgentRenameResult(target, null, rewritten.Stale
+                ? "a push of this agent reached the registry while it was being renamed, so nothing changed. Run the rename again."
+                : rewritten.Error, [], []);
         }
-        else
-        {
-            var renamed = await _api.RenameAgentAsync(target.Registry, target.AccessToken, agent.Route, agent.RouteProjectId, newName, cancellationToken);
-            if (!renamed.Ok)
-                return new AgentRenameResult(target, null, renamed.Error, [], []);
-            newName = renamed.Value!;
-        }
+        newName = rewritten.Name!;
+        if (rewritten.Version is { } now)
+            versionAfter = copy => copy.Recorded.Version == agent.Version ? now : copy.Recorded.Version;
 
         if (newName == agent.Name)
             return new AgentRenameResult(target, newName, null, [], []);

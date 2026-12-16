@@ -84,39 +84,6 @@ public sealed class AgentChangeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_rename_rewrites_the_name_line_here_and_moves_the_file_and_an_unedited_copy_elsewhere_follows_on_pull()
-    {
-        var (onA, onB) = await OnBothMachines("reviewer");
-        var movedTo = Path.Combine(_a.Agents, "code-reviewer.md");
-
-        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
-
-        Assert.Equal("code-reviewer", result.NewName);
-        Assert.Equal(new LocalAgentRename(onA, true, null, MovedTo: movedTo), Assert.Single(result.Copies));
-        Assert.False(File.Exists(onA));
-        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(movedTo));
-        Assert.Null(_a.Ledger.Get(Registry, onA));
-        Assert.Equal(("code-reviewer", 1), (_a.Ledger.Get(Registry, movedTo)!.Name, _a.Ledger.Get(Registry, movedTo)!.Version));
-        Assert.Equal("code-reviewer", Assert.Single(await Listed()).Name);
-
-        // A: nothing to push and nothing to pull, by hand or from the hook.
-        Assert.Empty(new AgentPushService(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _a.Ledger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), NoSyncState.Instance).Changed(_a.Home, null, RegistryUrl));
-        Assert.Equal(AgentPushStatus.Unchanged, Assert.Single((await Push(_a)).Entries).Outcome.Status);
-        Assert.Equal(AgentPullStatus.UpToDate, Assert.Single((await Pull(_a)).Entries).Status);
-
-        // B: the hook sees an unchanged copy and sends nothing; a push by hand reports the rename; the pull follows it in place.
-        Assert.Equal(AgentPushStatus.Unchanged, Assert.Single((await Push(_b, fromHook: true)).Entries).Outcome.Status);
-        Assert.Equal(AgentPushStatus.Removed, Assert.Single((await Push(_b)).Entries).Outcome.Status);
-        var pulled = await Pull(_b);
-        Assert.Equal(AgentPullStatus.FollowedRename, Assert.Single(pulled.Entries, e => e.Name == "reviewer").Status);
-        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(onB));
-        Assert.Equal(AgentPushStatus.Unchanged, Assert.Single((await Push(_b)).Entries).Outcome.Status);
-
-        Assert.Single(_api.Pushed); // only A's first backup
-        Assert.Equal(["code-reviewer"], (await Listed()).Select(a => a.Name));
-    }
-
-    [Fact]
     public async Task An_edited_copy_elsewhere_is_kept_and_reported_and_its_push_does_not_bring_the_old_name_back()
     {
         var (_, onB) = await OnBothMachines("reviewer");
@@ -162,7 +129,7 @@ public sealed class AgentChangeTests : IDisposable
 
         Assert.Equal("senior-reviewer", result.NewName);
         Assert.Equal(new LocalAgentRename(onA, true, null, AlreadyNamed: true, MovedTo: movedTo), Assert.Single(result.Copies));
-        Assert.Equal(new AgentLedgerEntry(AgentPushService.Hash(File.ReadAllBytes(movedTo)), 1, "senior-reviewer", null), _a.Ledger.Get(Registry, movedTo));
+        Assert.Equal(new AgentLedgerEntry(AgentPushService.Hash(File.ReadAllBytes(movedTo)), 2, "senior-reviewer", null), _a.Ledger.Get(Registry, movedTo));
         Assert.Equal(AgentPushStatus.Unchanged, Assert.Single((await Push(_a)).Entries).Outcome.Status);
         Assert.Equal(AgentPullStatus.UpToDate, Assert.Single((await Pull(_a)).Entries).Status);
 
@@ -171,24 +138,6 @@ public sealed class AgentChangeTests : IDisposable
         Assert.DoesNotContain(pulled.Entries, e => e.Status == AgentPullStatus.Conflict);
         Assert.Equal(FakeAgentApi.File("senior-reviewer", "v1"), File.ReadAllText(onB));
         Assert.Single(_api.Pushed);
-    }
-
-    [Fact]
-    public async Task A_name_line_edit_with_other_edits_is_renamed_and_its_edits_stay_to_push_on_the_same_base()
-    {
-        var (onA, onB) = await OnBothMachines("reviewer");
-        Write(onA, FakeAgentApi.File("senior-reviewer", "v1 and more"));
-
-        var result = await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "senior-reviewer", CancellationToken.None);
-        _api.Bases.Clear();
-        var pushed = Assert.Single((await Push(_a)).Entries).Outcome;
-
-        Assert.Equal(new LocalAgentRename(onA, true, null, AlreadyNamed: true, Edited: true, MovedTo: Path.Combine(_a.Agents, "senior-reviewer.md")), Assert.Single(result.Copies));
-        Assert.Equal((AgentPushStatus.Created, 2), (pushed.Status, pushed.Version));
-        Assert.Equal([1], _api.Bases);
-        await Pull(_b);
-        await Pull(_b);
-        Assert.Equal(FakeAgentApi.File("senior-reviewer", "v1 and more"), File.ReadAllText(onB));
     }
 
     [Fact]
@@ -386,7 +335,9 @@ public sealed class AgentChangeTests : IDisposable
         var project = await Find(_a, "linter", Repo, projectOnly: true);
 
         Assert.Equal(AgentPullRunFailure.Ambiguous, ambiguous.Failure);
-        Assert.Contains("both a personal agent and an agent of project app", ambiguous.Detail);
+        Assert.Contains("'linter' names more than one agent, so none was picked", ambiguous.Detail);
+        Assert.Contains("personal agent: id", ambiguous.Detail);
+        Assert.Contains("agent of project app: id", ambiguous.Detail);
         Assert.Contains("--personal-only", ambiguous.Detail);
         Assert.Null(personal.Agent.ProjectId);
         Assert.Equal(RepoProject, project.Agent.ProjectId);
@@ -458,20 +409,6 @@ public sealed class AgentChangeTests : IDisposable
     }
 
     [Fact]
-    public async Task Without_name_lookup_the_agents_list_decides_as_before()
-    {
-        Directory.CreateDirectory(Repo);
-        _api.Publish(null, "linter.md", "linter", "personal");
-        _api.Publish(RepoProject, "linter.md", "linter", "project");
-
-        var ambiguous = await Changes(_a).FindAsync(new AgentTargetRequest("linter", RegistryUrl, Repo), CancellationToken.None);
-
-        Assert.Contains("both a personal agent and an agent of project app", ambiguous.Detail);
-        Assert.Empty(_api.Lookups);
-        Assert.Equal(1, _api.ListCalls);
-    }
-
-    [Fact]
     public async Task With_rename_rewrites_name_the_stored_file_says_the_new_name_and_the_copy_here_is_up_to_date_with_it()
     {
         Lists(RegistryCapability.RenameRewritesName);
@@ -526,18 +463,6 @@ public sealed class AgentChangeTests : IDisposable
         Assert.Contains("while it was being renamed, so nothing changed", result.Error);
         Assert.Equal(FakeAgentApi.File("reviewer", "v1"), File.ReadAllText(onA));
         Assert.Equal("reviewer", _a.Ledger.Get(Registry, onA)!.Name);
-    }
-
-    [Fact]
-    public async Task Without_rename_rewrites_name_the_rename_leaves_the_stored_file_as_it_was()
-    {
-        await OnBothMachines("reviewer");
-
-        await Changes(_a).RenameAsync(await Find(_a, "reviewer"), "code-reviewer", CancellationToken.None);
-
-        Assert.Empty(_api.RenamedSettingName);
-        Assert.Equal([("reviewer", (Guid?)null, (string?)"code-reviewer")], _api.Changes);
-        Assert.Equal(1, Assert.Single(await Listed()).Version);
     }
 
     private sealed record Machine(string Home)
