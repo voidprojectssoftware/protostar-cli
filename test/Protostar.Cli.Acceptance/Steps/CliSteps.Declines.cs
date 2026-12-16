@@ -33,6 +33,7 @@ public sealed partial class CliSteps
             _registry.Answer("GET /v1/skills?includeProjects=true", _ => Json(SkillList()));
             _registry.Answer("GET /v1/agents?includeProjects=true", _ => Json("""{"agents":[],"removed":[]}"""));
             _registry.Answer("GET /v1/memory ", _ => Json("[]"));
+            _registry.Answer("POST /v1/sync-state ", body => Json(SyncState(body)));
         }
 
         if (!known)
@@ -58,6 +59,46 @@ public sealed partial class CliSteps
                 ["removed"] = new JsonArray(),
             }.ToJsonString();
         }
+    }
+
+    // The registry's answer about each copy, by its rule (registry ADR 0007) over these personal skills, whose every version
+    // is this file: its current version, an earlier one unedited, changed here, or not a skill it has.
+    private string SyncState(string body)
+    {
+        var items = new JsonArray();
+        foreach (var item in JsonNode.Parse(body)!["items"]!.AsArray())
+        {
+            var name = (string)item!["name"]!;
+            var baseVersion = (int?)item["baseVersion"] ?? 0;
+            var hash = (string)item["contentHash"]!;
+            int? current;
+            lock (_registrySkills)
+                current = item["projectId"] is null && _registrySkills.TryGetValue(name, out var version) ? version : null;
+
+            string state;
+            bool? edited = null;
+            if (current is not { } at)
+                state = "notInRegistry";
+            else if (string.Equals(hash, RegistryHash(name, at), StringComparison.OrdinalIgnoreCase))
+                (state, edited) = ("upToDate", baseVersion >= 1 ? baseVersion != at : (bool?)null);
+            else if (baseVersion >= 1 && baseVersion < at && string.Equals(hash, RegistryHash(name, baseVersion), StringComparison.OrdinalIgnoreCase))
+                (state, edited) = ("updateAvailable", (bool?)false);
+            else
+                (state, edited) = baseVersion >= 1 && baseVersion < at ? ("stale", true) : ("edited", baseVersion >= 1 ? true : (bool?)null);
+
+            items.Add(new JsonObject
+            {
+                ["kind"] = (string)item["kind"]!,
+                ["name"] = name,
+                ["state"] = state,
+                ["edited"] = edited,
+                ["current"] = current is { } now
+                    ? new JsonObject { ["name"] = name, ["projectId"] = null, ["version"] = now, ["contentHash"] = RegistryHash(name, now), ["firstVersion"] = 1 }
+                    : null,
+            });
+        }
+
+        return new JsonObject { ["items"] = items }.ToJsonString();
     }
 
     private string SkillFiles(string name)

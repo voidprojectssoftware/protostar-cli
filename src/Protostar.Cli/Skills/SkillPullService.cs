@@ -15,14 +15,12 @@ namespace Protostar.Cli.Skills;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A local skill matches a registry skill by exact name first, then ignoring case. It is up to date when
-/// its files hash to the registry's content hash. Otherwise the ledger decides: if the local files still
-/// match what was last pushed or pulled as this same registry skill, nobody edited them here and the
-/// registry simply moved on (an update is available); if they do not, or there is no such record, the
-/// difference may be local work and is protected. When the copy was edited here since the version it last
-/// synced and the registry has moved past that version too, or the registry refused this exact content as stale,
-/// it is changed on both sides (<see cref="SkillSyncState.ChangedBoth"/>): protected the same way, and shown so
-/// the user can choose which to keep.
+/// A local skill matches a registry skill by exact name first, then ignoring case. How the copy stands against it is the
+/// registry's answer (registry ADR 0007): asked once per run, for every copy here, with what this machine knows of each (the
+/// version its ledger says it last synced, and its content hash). Up to date, an update available (unedited since an earlier
+/// version), edited here (protected), or changed on both sides (<see cref="SkillSyncState.ChangedBoth"/>: protected the same
+/// way, and shown so the user can choose which to keep). A failed request stops the run before anything is written; a copy
+/// the registry gave no answer for, even when asked again, is <see cref="SkillSyncState.Unknown"/> and left as it is.
 /// </para>
 /// <para>
 /// <c>--version N</c> compares with, and pulls, version N of one named skill instead of its current version, so
@@ -173,6 +171,7 @@ internal sealed class SkillPullService : ISkillPullService
             return SkillPullRunResult.Fail(SkillPullRunFailure.VersionNotFound, pinError, registry);
 
         var entries = new List<SkillPullEntry>();
+        var settled = new List<(Target Target, List<Match> Matches, bool Renamed)>();
         foreach (var each in context.Targets)
         {
             var target = each;
@@ -198,9 +197,20 @@ internal sealed class SkillPullService : ISkillPullService
                 {
                     target = target with { Local = local };
                     matches = MatchAll(target, InScope(target, selected), InScope(target, context.Skills), out _);
+                    settled.Add((target, matches, true));
+                    continue;
                 }
             }
 
+            settled.Add((target, matches, false));
+        }
+
+        // A copy renamed above to follow a rename is not the copy the registry was asked about at the start: one follow-up
+        // request, for every target at once, asks about it as it is now. A copy still unanswered after it is left as it is.
+        context = await FollowUpAsync(context, [.. settled.Where(t => t.Renamed).Select(t => t.Target)], cancellationToken);
+
+        foreach (var (target, matches, _) in settled)
+        {
             foreach (var match in matches)
             {
                 var version = pinned.Of(match.Remote);
@@ -314,6 +324,9 @@ internal sealed class SkillPullService : ISkillPullService
         if (comparison.State != SkillSyncState.UpToDate && target.Branch?.Holds("project skills") is { } held)
             return new SkillPullEntry(harness, remote.Name, SkillPullStatus.OffDefaultBranch, remote.Version, comparison.LocalPath ?? Path.Combine(target.SkillsDirectory, remote.Name), held, project);
 
+        if (comparison.State == SkillSyncState.Unknown)
+            return new SkillPullEntry(harness, remote.Name, SkillPullStatus.Unknown, remote.Version, comparison.LocalPath!, comparison.Note, project);
+
         if (comparison.State == SkillSyncState.Conflict)
         {
             return new SkillPullEntry(harness, remote.Name, SkillPullStatus.Conflict, remote.Version,
@@ -390,21 +403,20 @@ internal sealed class SkillPullService : ISkillPullService
     // the ledger has no record of is matched by content instead (UnsyncedCopyOf).
     private RemovedCopy? RemovedCopyOf(Context context, Target target, DiscoveredSkill local)
     {
-        if (context.Listing is not { } listing)
+        if (context.Book is not { } book)
             return null;
         if (_ledger.Get(context.Registry!, local.Path) is not { } recorded)
-            return UnsyncedCopyOf(context.Book, listing, target, local);
+            return UnsyncedCopyOf(book, target, local);
         if (recorded.ProjectId is null != (target.Scope == SkillScope.Global))
             return null;
 
-        var answer = context.Book is { } book && RegistryHashOrNull(local.Path) is { } registryHash
-            ? book.Of(SkillSyncQuestions.Recorded(recorded, local.Name, registryHash, target.Scope == SkillScope.Project, target.ProjectId))
-            : null;
-        var removal = answer is not null
-            ? SkillSyncQuestions.Removal(answer, recorded.Name ?? local.Name, recorded.ProjectId)
-            : listing.RemovalOf(recorded.Name ?? local.Name, recorded.ProjectId, recorded.Version);
-        if (removal is null)
+        // The registry says whether the copy is of a removed skill; a copy it gave no answer for (unreadable) is not shown to be.
+        if (RegistryHashOrNull(local.Path) is not { } registryHash ||
+            book.Of(SkillSyncQuestions.Recorded(recorded, local.Name, registryHash, target.Scope == SkillScope.Project, target.ProjectId)) is not { } answer ||
+            SkillSyncQuestions.Removal(answer, recorded.Name ?? local.Name, recorded.ProjectId) is not { } removal)
+        {
             return null;
+        }
 
         string? hash;
         try
@@ -417,18 +429,15 @@ internal sealed class SkillPullService : ISkillPullService
         }
 
         // The registry says whether the copy differs from the version it synced; it cannot for a tombstone from before it kept
-        // version hashes, and then this machine's record of what it synced does, as before.
-        return new RemovedCopy(local, recorded, removal, answer?.Edited ?? hash != recorded.ContentHash) { Hash = hash };
+        // version hashes, and then this machine's record of what it synced (ledger bookkeeping, not a rule) does.
+        return new RemovedCopy(local, recorded, removal, answer.Edited ?? hash != recorded.ContentHash) { Hash = hash };
     }
 
     // A copy the ledger has no record of (a restored backup, dotfiles, a lost sync history) whose content is a version of a
     // skill deleted or renamed in this target's scope: a copy of that skill, unedited since that version (cli#128). The
     // record it would have had is returned, not written; following a rename records it under the new name.
-    private static RemovedCopy? UnsyncedCopyOf(SyncStateBook? book, RegistrySkillList listing, Target target, DiscoveredSkill local)
+    private static RemovedCopy? UnsyncedCopyOf(SyncStateBook book, Target target, DiscoveredSkill local)
     {
-        if (book is null && !(listing.Removed ?? []).Any(r => r.Versions.Count > 0 && string.Equals(r.Name, local.Name, StringComparison.Ordinal)))
-            return null;
-
         IReadOnlyList<SkillUploadFile> files;
         try
         {
@@ -443,17 +452,13 @@ internal sealed class SkillPullService : ISkillPullService
         if (target.Scope == SkillScope.Project && scope is null)
             return null;
         var registryHash = SkillFileReader.RegistryHash(files);
-        var answer = book?.Of(SkillSyncQuestions.Unsynced(local.Name, registryHash, target.Scope == SkillScope.Project, target.ProjectId));
-        if (book is not null && answer is null && !(listing.Removed ?? []).Any(r => r.Versions.Count > 0 && string.Equals(r.Name, local.Name, StringComparison.Ordinal)))
+        if (book.Of(SkillSyncQuestions.Unsynced(local.Name, registryHash, target.Scope == SkillScope.Project, target.ProjectId)) is not
+            { State: RegistrySyncState.CopyOfRemoved, CopyOfVersion: { } version } answer)
+        {
             return null;
-        var match = answer is not null
-            ? answer is { State: RegistrySyncState.CopyOfRemoved, CopyOfVersion: { } of }
-                ? (Removal: new RegistryRemovedSkill(local.Name, scope, answer.LastVersion ?? of, answer.RenamedTo), Version: of)
-                : default((RegistryRemovedSkill Removal, int Version)?)
-            : listing.CopiesOf(local.Name, registryHash).FirstOrDefault(m => m.Removal.ProjectId == scope);
-        if (match is not { Removal: { } removal, Version: var version })
-            return null;
+        }
 
+        var removal = new RegistryRemovedSkill(local.Name, scope, answer.LastVersion ?? version, answer.RenamedTo);
         var recorded = new SkillLedgerEntry(SkillFileReader.Hash(files), version, removal.Name, removal.ProjectId);
         return new RemovedCopy(local, recorded, removal, Edited: false, Unsynced: true) { Hash = recorded.ContentHash };
     }
@@ -538,17 +543,19 @@ internal sealed class SkillPullService : ISkillPullService
             $"Or run {ShellWord.Inline($"protostar skills push {local.Name} --force")} to keep this as a separate skill named '{local.Name}', or {dismiss}.";
     }
 
-    // Why a local copy no registry skill here claims, recorded under another project, is this folder's project's now
-    // (LinkedSkillCopy); null for any other copy that is only here.
+    // Why a local copy no registry skill here claims, recorded under another project, is this folder's project's now, as the
+    // registry's answer about it says (its left-behind fate); null for any other copy that is only here.
     private string? NoLongerLinkedNote(Context context, Target target, DiscoveredSkill local)
     {
         if (target.Scope != SkillScope.Project || _ledger.Get(context.Registry!, local.Path) is not { } recorded ||
-            !LinkedSkillCopy.NamesOtherProject(recorded, target.ProjectId))
+            !SkillLeftBehindNotes.NamesOtherProject(recorded, target.ProjectId))
         {
             return null;
         }
 
-        return LinkedSkillCopy.WhyNotStill(recorded, HashOrNull(local.Path), context.Skills) + ". `protostar skills push` backs it up there.";
+        var fate = Answer(context.Book, recorded, local, target.ProjectId)?.LeftBehind;
+        var from = context.Skills.FirstOrDefault(s => s.ProjectId == recorded.ProjectId && string.Equals(s.Name, recorded.Name, StringComparison.Ordinal))?.ProjectName;
+        return SkillLeftBehindNotes.WhyNotStill(recorded, from, fate) + ". `protostar skills push` backs it up there.";
     }
 
     private static string? RegistryHashOrNull(string path)
@@ -556,18 +563,6 @@ internal sealed class SkillPullService : ISkillPullService
         try
         {
             return SkillFileReader.RegistryHash(SkillFileReader.Read(path));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    private static string? HashOrNull(string path)
-    {
-        try
-        {
-            return SkillFileReader.Hash(SkillFileReader.Read(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -650,8 +645,6 @@ internal sealed class SkillPullService : ISkillPullService
             : null;
         if (asked is not null)
             recorded = FollowMove(registry, installed.Path, recorded!, asked, current);
-        else
-            recorded = await MovedSkillLedger.FollowAsync(_registry, _ledger, registry, context.AccessToken!, installed.Path, recorded, current, context.Skills, cancellationToken);
         if (recorded is not null &&
             (!string.Equals(recorded.Name ?? installed.Name, remote.Name, StringComparison.Ordinal) || recorded.ProjectId != remote.ProjectId))
         {
@@ -670,10 +663,13 @@ internal sealed class SkillPullService : ISkillPullService
         }
 
         // The registry's answer about this copy against this skill: as the version its record names, or as never synced. A copy
-        // it was not asked about (one a pull renamed to follow a rename in this run) is decided by the CLI's rules, as before.
+        // a pull renamed to follow a rename in this run was asked about in the follow-up round; one the registry still gave no
+        // answer for is left as it is, never guessed.
         var answer = context.Book?.Of(SkillSyncQuestions.For(
             current.Name, current.ProjectId, recorded?.Version, SkillFileReader.RegistryHash(files), inProject, target.ProjectId));
-        var state = answer is not null ? SkillSyncQuestions.State(answer) : Classify(files, current, recorded);
+        if (answer is null)
+            return new SkillComparison(harness, installed.Name, SkillSyncState.Unknown, remote, installed.Path, recorded?.Version, UnknownNote(context), project);
+        var state = SkillSyncQuestions.State(answer);
         if (pinned is not null)
         {
             // Against an earlier version: already there, or safe to replace only when nothing here is unsaved work.
@@ -686,13 +682,13 @@ internal sealed class SkillPullService : ISkillPullService
             ? $"This copy is of an earlier skill named '{remote.Name}' (synced at v{recorded!.Version}), deleted from the registry since; the registry's " +
               $"'{remote.Name}' is a new skill that took the name. Run {ShellWord.Inline($"protostar skills pull {remote.Name} --force")} to replace this copy with it, or " +
               $"{ShellWord.Inline($"protostar skills push {remote.Name} --as NEW-NAME")} to keep this copy as a separate skill."
-            : held ? LinkedSkillCopy.StillNote(current)
+            : held ? SkillLeftBehindNotes.StillNote(current.ProjectName)
             : null;
         return new SkillComparison(harness, installed.Name, state, remote, installed.Path, recorded?.Version, note, project);
     }
 
     // The record of a copy the registry says a link moved, pointed at the project it moved to and saved, when that is the
-    // registry skill the copy matched here; otherwise the record unchanged (MovedSkillLedger.FollowAsync, decided by the registry).
+    // registry skill the copy matched here; otherwise the record unchanged. Only the registry decides that a link moved it.
     private SkillLedgerEntry FollowMove(Uri registry, string path, SkillLedgerEntry recorded, SyncStateAnswer answer, RegistrySkill remote)
     {
         if (answer is not { State: RegistrySyncState.MovedToProject, Current: { } moved } || moved.ProjectId != remote.ProjectId ||
@@ -706,32 +702,10 @@ internal sealed class SkillPullService : ISkillPullService
         return followed;
     }
 
-    /// <summary>Decides how local <paramref name="files"/> compare with <paramref name="remote"/>, given the last recorded sync.</summary>
-    /// <remarks>
-    /// The CLI's own copy of the registry's rule, for a registry without <c>sync-state</c> (ADR 0007): one that has it answers
-    /// instead (<see cref="SkillSyncQuestions.State"/>). Delete it when the oldest supported registry has <c>sync-state</c>.
-    /// A copy synced at a version below the registry skill's first version is a copy of an earlier skill of that name,
-    /// deleted since, not of this one (<see cref="SkillSyncState.RemovedInRegistry"/>): never replaced without <c>--force</c>.
-    /// Changed on both sides when the registry refused this exact content as stale, or when the copy differs from what
-    /// it last synced and the registry has a newer version than that. A record from before versions were kept cannot
-    /// show the registry moved, so such a copy stays <see cref="SkillSyncState.LocalChanges"/>, which is protected alike.
-    /// </remarks>
-    internal static SkillSyncState Classify(IReadOnlyList<SkillUploadFile> files, RegistrySkill remote, SkillLedgerEntry? recorded)
-    {
-        if (string.Equals(SkillFileReader.RegistryHash(files), remote.ContentHash, StringComparison.OrdinalIgnoreCase))
-            return SkillSyncState.UpToDate;
-        if (recorded is null)
-            return SkillSyncState.LocalChanges;
-        if (recorded.Version is { } earlier && earlier >= 1 && earlier < remote.FirstVersion)
-            return SkillSyncState.RemovedInRegistry;
-
-        var hash = SkillFileReader.Hash(files);
-        if (recorded.RefusedHash == hash)
-            return SkillSyncState.ChangedBoth;
-        if (recorded.ContentHash == hash)
-            return (recorded.Version ?? 0) < remote.Version ? SkillSyncState.UpdateAvailable : SkillSyncState.LocalChanges;
-        return recorded.Version is { } synced && synced < remote.Version ? SkillSyncState.ChangedBoth : SkillSyncState.LocalChanges;
-    }
+    // What a comparison the registry gave no answer for says: it was asked, and asked again, and is left as it is.
+    private static string UnknownNote(Context context) =>
+        "The registry gave no answer about how this copy stands" + (context.FollowUpError is { } error ? $" (asking again failed: {error.TrimEnd('.')})" : "") +
+        ", so it was left as it is. Run the command again to ask again.";
 
     private void RecordInstalled(Uri registry, string path, RegistrySkill remote)
     {
@@ -908,23 +882,52 @@ internal sealed class SkillPullService : ISkillPullService
             }
         }
 
-        // One request for every copy here, from a registry that decides sync state (ADR 0007); null from an older one, whose
-        // states the CLI's own rules decide below, as before.
-        var book = await _answers.AskAsync(registry, session.AccessToken, targets.SelectMany(t => Questions(registry, t)), cancellationToken);
+        // One request for every copy here: the registry alone decides how each stands (ADR 0007). Without its answers nothing
+        // can be decided, so the run stops here, before anything is written.
+        var asked = await _answers.AskAsync(registry, session.AccessToken, targets.SelectMany(t => Questions(registry, t, skills)), cancellationToken);
+        if (asked.Book is not { } book)
+            return Context.Fail(SkillPullRunFailure.SyncStateFailed, asked.Error, registry);
         for (var i = 0; i < targets.Count; i++)
         {
             if (targets[i].Scope == SkillScope.Project)
                 targets[i] = targets[i] with { Held = Held(targets[i].Local, here!.ProjectId, registry, skills, book) };
         }
 
-        return new Context(SkillPullRunFailure.None, null, registry, targets, skills, session.AccessToken, here, list) { Book = book };
+        return new Context(SkillPullRunFailure.None, null, registry, targets, skills, session.AccessToken, here) { Book = book };
     }
 
-    // What the registry is asked about each copy in a target, so every lookup below finds its answer (SkillSyncQuestions).
-    private IEnumerable<SyncStateQuestion> Questions(Uri registry, Target target) =>
-        target.Local.SelectMany(l => RegistryHashOrNull(l.Path) is { } hash
-            ? SkillSyncQuestions.AllFor(_ledger.Get(registry, l.Path), l.Name, hash, target.Scope == SkillScope.Project, target.ProjectId)
-            : []);
+    // The one follow-up round: asks about the copies in `renamed` as they are now (a pull renamed them earlier in this run, so
+    // the first request described them as they were). Every target's copies go in one request, and it is never repeated. When
+    // it fails, the copies it asked about stay unanswered, and are reported as unknown and left as they are.
+    private async Task<Context> FollowUpAsync(Context context, IReadOnlyList<Target> renamed, CancellationToken cancellationToken)
+    {
+        if (renamed.Count == 0)
+            return context;
+        var asked = await _answers.AskAsync(context.Registry!, context.AccessToken!, renamed.SelectMany(t => Questions(context.Registry!, t, context.Skills!)), cancellationToken);
+        return asked.Book is { } book ? context with { Book = book } : context with { FollowUpError = asked.Error };
+    }
+
+    // What the registry is asked about each copy in a target, so every lookup below finds its answer (SkillSyncQuestions): also
+    // as the registry skill of its scope whose name it matches only ignoring case, which the comparison asks about as never
+    // synced unless its record names that skill exactly.
+    private IEnumerable<SyncStateQuestion> Questions(Uri registry, Target target, IReadOnlyList<RegistrySkill> skills)
+    {
+        var inProject = target.Scope == SkillScope.Project;
+        Guid? scope = inProject ? target.ProjectId : null;
+        foreach (var local in target.Local)
+        {
+            if (RegistryHashOrNull(local.Path) is not { } hash)
+                continue;
+            var recorded = _ledger.Get(registry, local.Path);
+            foreach (var question in SkillSyncQuestions.AllFor(recorded, local.Name, hash, inProject, target.ProjectId))
+                yield return question;
+            foreach (var remote in skills.Where(r => r.ProjectId == scope && string.Equals(r.Name, local.Name, StringComparison.OrdinalIgnoreCase)))
+            {
+                var vouches = recorded is not null && string.Equals(recorded.Name ?? local.Name, remote.Name, StringComparison.Ordinal) && recorded.ProjectId == remote.ProjectId;
+                yield return SkillSyncQuestions.For(remote.Name, remote.ProjectId, vouches ? recorded!.Version : null, hash, inProject, target.ProjectId);
+            }
+        }
+    }
 
     // Which project the folder is in, and the checkout root its project skills live under: the repo top level
     // of this checkout (so a worktree is its own root), or the folder itself outside git.
@@ -978,23 +981,21 @@ internal sealed class SkillPullService : ISkillPullService
     }
 
     // The other projects' skills that copies among `local`, in a folder of project `folderProject`, still belong to: those
-    // pulled while the folder was linked elsewhere and left alone since (LinkedSkillCopy). Reads only copies whose record
-    // names another project. The registry says which, when it decides sync state (its answer's left-behind fate).
-    private List<RegistrySkill> Held(IReadOnlyList<DiscoveredSkill> local, Guid? folderProject, Uri registry, IReadOnlyList<RegistrySkill> skills, SyncStateBook? book) =>
+    // pulled while the folder was linked elsewhere and left alone since. Reads only copies whose record names another
+    // project; the registry says which (its answer's left-behind fate).
+    private List<RegistrySkill> Held(IReadOnlyList<DiscoveredSkill> local, Guid? folderProject, Uri registry, IReadOnlyList<RegistrySkill> skills, SyncStateBook book) =>
         local
             .Select(l => (Copy: l, Recorded: _ledger.Get(registry, l.Path)))
-            .Where(c => LinkedSkillCopy.NamesOtherProject(c.Recorded, folderProject))
-            .Select(c => Answer(book, c.Recorded!, c.Copy, folderProject) is { } answer
-                ? answer is { LeftBehind: LeftBehindFate.StillLinked, Current: { } owner }
-                    ? skills.FirstOrDefault(s => s.ProjectId == owner.ProjectId && string.Equals(s.Name, owner.Name, StringComparison.Ordinal))
-                    : null
-                : LinkedSkillCopy.StillOf(c.Recorded, HashOrNull(c.Copy.Path), folderProject, skills))
+            .Where(c => SkillLeftBehindNotes.NamesOtherProject(c.Recorded, folderProject))
+            .Select(c => Answer(book, c.Recorded!, c.Copy, folderProject) is { LeftBehind: LeftBehindFate.StillLinked, Current: { } owner }
+                ? skills.FirstOrDefault(s => s.ProjectId == owner.ProjectId && string.Equals(s.Name, owner.Name, StringComparison.Ordinal))
+                : null)
             .OfType<RegistrySkill>()
             .Distinct()
             .ToList();
 
-    // The registry's answer about a project skill copy as its record says it synced; null without a book, or for a copy it
-    // was not asked about (unreadable, say).
+    // The registry's answer about a project skill copy as its record says it synced; null for a copy it was not asked about
+    // (unreadable, say).
     private static SyncStateAnswer? Answer(SyncStateBook? book, SkillLedgerEntry recorded, DiscoveredSkill copy, Guid? folderProject) =>
         book is not null && RegistryHashOrNull(copy.Path) is { } hash
             ? book.Of(SkillSyncQuestions.Recorded(recorded, copy.Name, hash, inProject: true, folderProject))
@@ -1030,7 +1031,7 @@ internal sealed class SkillPullService : ISkillPullService
         string? ProjectName,
         IReadOnlyList<DiscoveredSkill> Local)
     {
-        /// <summary>For a project target, the other projects' skills its copies still belong to (<see cref="LinkedSkillCopy"/>).</summary>
+        /// <summary>For a project target, the other projects' skills its copies still belong to, as the registry says.</summary>
         public IReadOnlyList<RegistrySkill> Held { get; init; } = [];
 
         /// <summary>For a project target, where its checkout stands against the default branch; <c>null</c> for a global target.</summary>
@@ -1047,11 +1048,13 @@ internal sealed class SkillPullService : ISkillPullService
         IReadOnlyList<Target> Targets,
         IReadOnlyList<RegistrySkill> Skills,
         string? AccessToken,
-        Here? Here = null,
-        RegistrySkillList? Listing = null)
+        Here? Here = null)
     {
-        /// <summary>The registry's answers about this machine's copies; <c>null</c> from a registry without <c>sync-state</c>.</summary>
+        /// <summary>The registry's answers about this machine's copies; <c>null</c> only on a failed context.</summary>
         public SyncStateBook? Book { get; init; }
+
+        /// <summary>Why the follow-up round (<see cref="FollowUpAsync"/>) got no answers; <c>null</c> when it was not needed or answered.</summary>
+        public string? FollowUpError { get; init; }
 
         public static Context Fail(SkillPullRunFailure failure, string? detail, Uri? registry) =>
             new(failure, detail, registry, [], [], null);

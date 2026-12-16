@@ -200,11 +200,20 @@ internal sealed class FakeAgentApi : IAgentApi
     public Task<RegistryAgentList> ListAgentsAsync(Uri registry, string accessToken, CancellationToken cancellationToken)
     {
         ListCalls++;
-        return Task.FromResult(new RegistryAgentList(
-            _agents.Select(Listed).ToList(),
-            _removed.Select(r => new RegistryRemovedAgent(r.Key.Item2, r.Key.Item1, r.Value.Last, r.Value.RenamedTo) { Versions = r.Value.Versions ?? [] }).ToList(),
-            null));
+        return Task.FromResult(UncountedList());
     }
+
+    /// <summary>The list as <see cref="ListAgentsAsync"/> answers it, without counting a request (for <see cref="ModelSyncState"/>).</summary>
+    public RegistryAgentList UncountedList() => new(
+        _agents.Select(Listed).ToList(),
+        _removed.Select(r => new RegistryRemovedAgent(r.Key.Item2, r.Key.Item1, r.Value.Last, r.Value.RenamedTo) { Versions = r.Value.Versions ?? [] }).ToList(),
+        null);
+
+    /// <summary>The content hashes the registry holds for a version of an agent: its bytes, and its bytes named as the agent is now.</summary>
+    public IReadOnlyList<string> VersionHashes(string name, Guid? projectId, int version) =>
+        _agents.TryGetValue((projectId, name), out var agent) && agent.Versions.TryGetValue(version, out var stored)
+            ? [Hash(stored.Bytes), Hash(AgentInstaller.Named(stored.Bytes, agent.Name))]
+            : [];
 
     private static RegistryAgent Listed(KeyValuePair<(Guid?, string), Stored> a) =>
         new(a.Value.Name, a.Value.Version, a.Value.Hash, a.Key.Item1, a.Key.Item1 is null ? null : "app", a.Value.First, "A test agent.", a.Value.Path);

@@ -53,9 +53,9 @@ internal interface ISyncSteps
 {
     /// <summary>Asks the registry once how every skill and agent copy in <paramref name="scope"/> stands, so the steps that follow need not ask.</summary>
     /// <remarks>
-    /// Only a registry that lists <c>sync-state</c> is asked (registry ADR 0007); with an older one, or no session, this does
-    /// nothing and each step decides with the CLI's own rules, as before. Never fails: a step that finds no answer decides
-    /// the old way. A fake that does not prime does nothing.
+    /// The registry alone decides how each copy stands (registry ADR 0007). Without a session this does nothing. Never fails:
+    /// a step that finds no answer here asks for it itself, and stops on its own failure, so a failed request here costs one
+    /// more try, not a guess. A fake that does not prime does nothing.
     /// </remarks>
     Task PrimeAsync(SyncScope scope, CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -128,8 +128,6 @@ internal sealed class SyncSteps : ISyncSteps
             return;
         }
 
-        if (!await _answers.DecidesAsync(registry, cancellationToken))
-            return;
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } session })
             return;
@@ -143,6 +141,7 @@ internal sealed class SyncSteps : ISyncSteps
                 new AgentPushRequest([], null, scope.HarnessHome, start, scope.Registry) { Cluster = scope.Cluster }, session.AccessToken, cancellationToken));
         }
 
+        // A failed request is not this step's to report: each step asks again for what it needs, and stops on its own failure.
         await _answers.AskAsync(registry, session.AccessToken, questions, cancellationToken);
     }
 
@@ -171,7 +170,7 @@ internal sealed class SyncSteps : ISyncSteps
         var outcome = pull switch
         {
             { Failure: SkillPullRunFailure.NoHarness } => SetupOutcome.Skipped,
-            _ when pull.Failure != SkillPullRunFailure.None || pull.Entries.Any(e => e.Status == SkillPullStatus.Failed) => SetupOutcome.Failed,
+            _ when pull.Failure != SkillPullRunFailure.None || pull.Entries.Any(e => e.Status is SkillPullStatus.Failed or SkillPullStatus.Unknown) => SetupOutcome.Failed,
             _ when push is not null && (push.Failure != SkillPushRunFailure.None || push.Entries.Any(e => e.Outcome.Status == SkillPushStatus.Failed)) => SetupOutcome.Failed,
             _ when push?.Entries.Any(e => e.Outcome.Status == SkillPushStatus.Created) == true ||
                 pull.Entries.Any(e => e.Status is SkillPullStatus.Installed or SkillPullStatus.Updated or SkillPullStatus.FollowedRename) => SetupOutcome.Done,
@@ -208,7 +207,7 @@ internal sealed class SyncSteps : ISyncSteps
         var outcome = pull switch
         {
             { Failure: AgentPullRunFailure.NoHarness or AgentPullRunFailure.RegistryTooOld } => SetupOutcome.Skipped,
-            _ when pull.Failure != AgentPullRunFailure.None || pull.Entries.Any(e => e.Status == AgentPullStatus.Failed) => SetupOutcome.Failed,
+            _ when pull.Failure != AgentPullRunFailure.None || pull.Entries.Any(e => e.Status is AgentPullStatus.Failed or AgentPullStatus.Unknown) => SetupOutcome.Failed,
             _ when push is not null && (push.Failure != AgentPushRunFailure.None || push.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Failed)) => SetupOutcome.Failed,
             _ when push?.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Created) == true ||
                 pull.Entries.Any(e => e.Status is AgentPullStatus.Installed or AgentPullStatus.Updated or AgentPullStatus.FollowedRename) => SetupOutcome.Done,

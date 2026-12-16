@@ -1968,7 +1968,7 @@ public sealed class SetupServiceTests
         return await service.RunAsync(request, Interaction(), CancellationToken.None);
     }
 
-    private SyncSteps Steps() => new(_push, _skills, _agentPush, _agentPull, _memory, _configurations, SessionOf.None, NoSyncState.Instance);
+    private SyncSteps Steps() => new(_push, _skills, _agentPush, _agentPull, _memory, _configurations, SessionOf.None, new ModelSyncState());
 
     private SetupInteraction Interaction() => new(
         _reported.Add,

@@ -40,9 +40,9 @@ public sealed class AgentPullTests : IDisposable
 
     private HarnessCatalog Catalog => new([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())]);
 
-    private AgentPullService Sut(ISyncStateAnswers? answers = null) => new(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _ledger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), answers ?? NoSyncState.Instance);
+    private AgentPullService Sut(ISyncStateAnswers? answers = null) => new(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _ledger, new FakeFacts(), _projects, new FakeMachine(), new CheckoutBranches(), answers ?? ModelSyncState.Of(_api, _ledger));
 
-    private AgentPushService Push(ISyncStateAnswers? answers = null) => new(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _ledger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), answers ?? NoSyncState.Instance);
+    private AgentPushService Push(ISyncStateAnswers? answers = null) => new(Catalog, new Tokens(), _api, new RegistryCapabilities(_meta), _ledger, new FakeFacts(), new FakeMachine(), _projects, new CheckoutBranches(), new FakeMachineRegistration(), answers ?? ModelSyncState.Of(_api, _ledger));
 
     private Task<AgentPullRunResult> Pull(bool force = false, string? project = null, int? version = null, params string[] names) =>
         Sut().PullAsync(new AgentPullRequest(names, null, Home, RegistryUrl, force, project, version), CancellationToken.None);
@@ -68,7 +68,7 @@ public sealed class AgentPullTests : IDisposable
         {
             Answer = q => q.Name == "reviewer" ? new SyncStateAnswer(RegistrySyncState.Stale, true) : new SyncStateAnswer(RegistrySyncState.Edited, true),
         };
-        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+        var answers = new SyncStateAnswers(registry);
 
         var push = await Push(answers).PushAsync(new AgentPushRequest([], null, Home, null, RegistryUrl), CancellationToken.None);
         var pull = await Sut(answers).PullAsync(new AgentPullRequest([], null, Home, RegistryUrl), CancellationToken.None);
@@ -100,7 +100,7 @@ public sealed class AgentPullTests : IDisposable
                 ? new SyncStateAnswer(RegistrySyncState.CopyOfRemoved, null, LastVersion: 1, CopyOfVersion: 1)
                 : new SyncStateAnswer(RegistrySyncState.NotInRegistry, null),
         };
-        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+        var answers = new SyncStateAnswers(registry);
 
         var push = await Push(answers).PushAsync(new AgentPushRequest([], null, Home, null, RegistryUrl), CancellationToken.None);
         var remote = await Sut(answers).CompareAsync(new AgentRemoteRequest(null, Home, RegistryUrl), CancellationToken.None);
@@ -121,7 +121,7 @@ public sealed class AgentPullTests : IDisposable
         _api.Publish(null, "critic.md", "critic", "v1");
         File.WriteAllText(path, File.ReadAllText(path).Replace("name: helper", "name: critic"));
         var registry = new FakeSyncStateApi();
-        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+        var answers = new SyncStateAnswers(registry);
 
         await Sut(answers).CompareAsync(new AgentRemoteRequest(null, Home, RegistryUrl), CancellationToken.None);
         await Sut(answers).PullAsync(new AgentPullRequest([], null, Home, RegistryUrl), CancellationToken.None);
@@ -131,19 +131,6 @@ public sealed class AgentPullTests : IDisposable
         var asked = Assert.Single(registry.Requests);
         Assert.Contains(asked, q => (q.Name, q.BaseVersion) == ("helper", 1));
         Assert.Contains(asked, q => (q.Name, q.BaseVersion) == ("critic", 1));
-    }
-
-    [Fact]
-    public async Task A_registry_without_sync_state_is_not_asked_about_agents()
-    {
-        Write(Path.Combine(Agents, "reviewer.md"), FakeAgentApi.File("reviewer", "v1"));
-        await Push().PushAsync(new AgentPushRequest([], null, Home, null, RegistryUrl), CancellationToken.None);
-        var registry = new FakeSyncStateApi { Answer = _ => new SyncStateAnswer(RegistrySyncState.Stale, true) };
-
-        var remote = await Sut(new SyncStateAnswers(registry, new RegistryCapabilities(_meta))).CompareAsync(new AgentRemoteRequest(null, Home, RegistryUrl), CancellationToken.None);
-
-        Assert.Equal(AgentSyncState.UpToDate, Assert.Single(remote.Agents).State);
-        Assert.Empty(registry.Requests);
     }
 
     [Fact]
@@ -283,6 +270,75 @@ public sealed class AgentPullTests : IDisposable
         Assert.Empty(_api.Pushed);
     }
 
+    // ----- a sync-state request the registry fails, and the one follow-up round (cli#372) -----
+
+    [Fact]
+    public async Task A_sync_state_request_the_registry_fails_stops_the_pull_before_anything_is_written()
+    {
+        _api.Publish(null, "reviewer.md", "reviewer", "v1");
+        await Pull();
+        _api.PushFromElsewhere(null, "reviewer", "v2");
+        _api.Publish(null, "critic.md", "critic", "v1");
+        var file = Path.Combine(Agents, "reviewer.md");
+        var before = _ledger.Get(Registry, file);
+        var downloads = _api.Downloads.Count;
+        var answers = ModelSyncState.Of(_api, _ledger);
+        answers.Fail = true;
+
+        var result = await Sut(answers).PullAsync(new AgentPullRequest([], null, Home, RegistryUrl), CancellationToken.None);
+
+        Assert.Equal(AgentPullRunFailure.SyncStateFailed, result.Failure);
+        Assert.False(result.Succeeded);
+        Assert.Empty(result.Entries);
+        Assert.Contains("500", result.Detail);
+        Assert.Equal(FakeAgentApi.File("reviewer", "v1"), File.ReadAllText(file));
+        Assert.False(File.Exists(Path.Combine(Agents, "critic.md")));
+        Assert.Equal(before, _ledger.Get(Registry, file));
+        Assert.Equal(downloads, _api.Downloads.Count);
+    }
+
+    [Fact]
+    public async Task A_copy_a_pull_renamed_to_follow_a_rename_is_asked_about_again_in_one_follow_up_request()
+    {
+        _api.Publish(null, "reviewer.md", "reviewer", "v1");
+        await Pull();
+        _api.Rename(null, "reviewer", "code-reviewer");
+        _api.PushFromElsewhere(null, "code-reviewer", "v2");
+        var file = Path.Combine(Agents, "reviewer.md");
+        var answers = ModelSyncState.Of(_api, _ledger);
+
+        var result = await Sut(answers).PullAsync(new AgentPullRequest([], null, Home, RegistryUrl), CancellationToken.None);
+
+        Assert.Equal(AgentPullStatus.FollowedRename, Assert.Single(result.Entries, e => e.Name == "reviewer").Status);
+        Assert.Equal(AgentPullStatus.Updated, Assert.Single(result.Entries, e => e.Name == "code-reviewer").Status);
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v2"), File.ReadAllText(file));
+        Assert.Equal(2, answers.Requests.Count);
+        Assert.Contains(answers.Requests[1], q => q.Name == "code-reviewer");
+        Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task A_renamed_copy_the_follow_up_request_gets_no_answer_for_is_reported_unknown_and_left_as_it_is()
+    {
+        _api.Publish(null, "reviewer.md", "reviewer", "v1");
+        await Pull();
+        _api.Rename(null, "reviewer", "code-reviewer");
+        _api.PushFromElsewhere(null, "code-reviewer", "v2");
+        var file = Path.Combine(Agents, "reviewer.md");
+        var answers = ModelSyncState.Of(_api, _ledger);
+        answers.FailFrom = 2;
+
+        var result = await Sut(answers).PullAsync(new AgentPullRequest([], null, Home, RegistryUrl), CancellationToken.None);
+
+        var unknown = Assert.Single(result.Entries, e => e.Name == "code-reviewer");
+        Assert.Equal(AgentPullStatus.Unknown, unknown.Status);
+        Assert.Contains("asking again failed", unknown.Message);
+        Assert.Equal(FakeAgentApi.File("code-reviewer", "v1"), File.ReadAllText(file));
+        Assert.Equal(2, answers.Requests.Count);
+        Assert.False(result.Succeeded);
+        Assert.Contains("unknown, left as it is", AgentPullPresenter.Describe(unknown));
+    }
+
     [Fact]
     public async Task An_edited_copy_of_a_renamed_agent_is_kept_and_reported()
     {
@@ -387,7 +443,7 @@ public sealed class AgentPullTests : IDisposable
 
         Assert.Equal(AgentPushStatus.Unchanged, Assert.Single(result.Entries).Outcome.Status);
         Assert.Equal(elsewhere, _ledger.Get(Registry, file)!.ProjectId);
-        Assert.Contains(("linter", (int?)1), _api.Downloads);
+        Assert.Empty(_api.Downloads); // the registry's answer says where it moved; nothing is downloaded to tell
     }
 
     // A project agent pulled at v1 while the repo was linked to another project, which still has it (cli#133).

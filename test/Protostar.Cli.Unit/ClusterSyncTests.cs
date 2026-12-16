@@ -38,10 +38,11 @@ public sealed class ClusterSyncTests : IDisposable
     private readonly Store _store = new();
     private readonly SignedIn _signIn = new();
     private readonly FakeConfigurations _configurations = new();
-    private ISyncStateAnswers _answers = NoSyncState.Instance;
+    private ISyncStateAnswers _answers;
 
     public ClusterSyncTests()
     {
+        _answers = ModelSyncState.Of(_skills, _agents, _skillLedger, _agentLedger);
         Directory.CreateDirectory(Home);
         PublishSkill("brew");
         PublishSkill("secret");
@@ -625,7 +626,7 @@ public sealed class ClusterSyncTests : IDisposable
         {
             Answer = q => q.BaseVersion == 0 ? new SyncStateAnswer(RegistrySyncState.NotInRegistry, null) : new SyncStateAnswer(RegistrySyncState.UpToDate, false),
         };
-        _answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+        _answers = new SyncStateAnswers(registry);
         WriteSkill("mine", "x");
         WriteAgent("bot", "x");
 
@@ -645,7 +646,7 @@ public sealed class ClusterSyncTests : IDisposable
     // ── this machine ──────────────────────────────────────────────────────────────
 
     private ClusterChoice Choice() => new(
-        _clusters, _store, Catalog, new Tokens(), _skills, _agents, _skillLedger, _agentLedger, _projects, new FakeFacts(), new FakeMachine());
+        _clusters, _store, Catalog, new Tokens(), _answers, _skillLedger, _agentLedger, _projects, new FakeFacts(), new FakeMachine());
 
     private static HarnessCatalog Catalog => new([new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())]);
 

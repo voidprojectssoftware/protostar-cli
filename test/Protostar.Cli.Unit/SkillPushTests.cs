@@ -51,7 +51,7 @@ public sealed class SkillPushServiceTests : IDisposable
     {
         api ??= new FakeRegistryApi();
         api.Skills.AddRange(_inRegistry.Where(r => !api.Skills.Contains(r)));
-        var sut = new SkillPushService(new FakeSkillService(skills.ToList()), new FakeTokens(lookup ?? SessionLookups.Of(session)), api, new RegistryCapabilities(api), _ledger, _facts, new FakeMachine(), _projects, _branches, _registration, answers ?? NoSyncState.Instance);
+        var sut = new SkillPushService(new FakeSkillService(skills.ToList()), new FakeTokens(lookup ?? SessionLookups.Of(session)), api, new RegistryCapabilities(api), _ledger, _facts, new FakeMachine(), _projects, _branches, _registration, answers ?? ModelSyncState.Of(api, _ledger));
         _registration.Before = () => api.Pushed.Count;
         return (sut, api);
     }
@@ -239,11 +239,11 @@ public sealed class SkillPushServiceTests : IDisposable
         Edit(skill, "edited");
         api.Pushed.Clear();
         var registry = new FakeSyncStateApi { Answer = _ => new SyncStateAnswer(RegistrySyncState.Removed, true, LastVersion: 1, RenamedTo: "neat") };
-        var (sut, _) = Build([skill], Session(), api, answers: new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities()));
+        var (sut, _) = Build([skill], Session(), api, answers: new SyncStateAnswers(registry));
 
         var result = await sut.PushAsync(Request(), CancellationToken.None);
 
-        // The fake registry still lists 'tidy', so the CLI's own rules would upload the edit as v2.
+        // The fake registry still lists 'tidy', but the registry's answer is what counts.
         var outcome = Assert.Single(result.Entries).Outcome;
         Assert.Equal((SkillPushStatus.Removed, "neat", 1), (outcome.Status, outcome.RenamedTo, outcome.Version));
         Assert.Empty(api.Pushed);
@@ -260,7 +260,7 @@ public sealed class SkillPushServiceTests : IDisposable
                 ? new SyncStateAnswer(RegistrySyncState.CopyOfRemoved, null, LastVersion: 1, CopyOfVersion: 1)
                 : new SyncStateAnswer(RegistrySyncState.NotInRegistry, null),
         };
-        var answers = new SyncStateAnswers(registry, FakeSyncStateApi.Capabilities());
+        var answers = new SyncStateAnswers(registry);
         var api = new FakeRegistryApi { Meta = new RegistryMeta { ApiMajors = [1], Capabilities = [.. MetaOnlyRegistry.Current.Capabilities!, RegistryCapability.SkillTombstoneHashes] } };
         var (sut, _) = Build([skill], Session(), api, answers: answers);
 
@@ -273,8 +273,55 @@ public sealed class SkillPushServiceTests : IDisposable
         Assert.Equal(SkillPushStatus.Removed, Assert.Single(result.Entries).Outcome.Status);
         Assert.Equal(1, recorded.Version);
         Assert.Single(registry.Requests);
-        Assert.Equal(RegistrySyncState.Removed, book!.Of(SkillSyncQuestions.Recorded(recorded, "orphan", SkillFileReader.RegistryHash(SkillFileReader.Read(skill.Path)), false, null))!.State);
+        Assert.Equal(RegistrySyncState.Removed, book.Book!.Of(SkillSyncQuestions.Recorded(recorded, "orphan", SkillFileReader.RegistryHash(SkillFileReader.Read(skill.Path)), false, null))!.State);
         Assert.Empty(api.Pushed);
+    }
+
+    // ----- a sync-state request the registry fails (cli#372) -----
+
+    [Fact]
+    public async Task A_sync_state_request_the_registry_fails_stops_the_push_before_anything_is_uploaded_or_recorded()
+    {
+        var synced = Skill("tidy");
+        var (seed, api) = Build([synced], Session());
+        await seed.PushAsync(Request(), CancellationToken.None);
+        Edit(synced, "edited");
+        var fresh = Skill("fresh");
+        var before = _ledger.Get(RegistryUri, synced.Path);
+        api.Pushed.Clear();
+        var answers = ModelSyncState.Of(api, _ledger);
+        answers.Fail = true;
+        var (sut, _) = Build([synced, fresh], Session(), api, answers: answers);
+
+        var result = await sut.PushAsync(Request(), CancellationToken.None);
+
+        Assert.Equal(SkillPushRunFailure.SyncStateFailed, result.Failure);
+        Assert.False(result.Succeeded);
+        Assert.Contains("500", result.Detail);
+        Assert.Contains("Nothing was changed here or uploaded", SkillPushPresenter.FailureMessage(result, new HarnessCatalog([])));
+        Assert.Empty(api.Pushed);
+        Assert.Equal(before, _ledger.Get(RegistryUri, synced.Path));
+        Assert.Null(_ledger.Get(RegistryUri, fresh.Path));
+    }
+
+    [Fact]
+    public async Task The_capture_hook_stays_quiet_when_its_sync_state_request_fails_and_uploads_nothing()
+    {
+        var fresh = Skill("fresh");
+        var api = new FakeRegistryApi();
+        var answers = ModelSyncState.Of(api, _ledger);
+        answers.Fail = true;
+        var (sut, _) = Build([fresh], Session(), api, answers: answers);
+        var (log, records) = (new List<string>(), new List<Capture.CaptureRecord>());
+
+        var result = await sut.PushAsync(Request() with { FromHook = true }, CancellationToken.None);
+        var exit = Capture.CapturePresenter.Render("PostToolUse", new Capture.CaptureResult(Capture.CaptureAction.SkillBackedUp, "fresh", result, null), TextWriter.Null, log.Add, records.Add);
+
+        Assert.Equal(SkillPushRunFailure.SyncStateFailed, result.Failure);
+        Assert.Equal(0, exit);
+        Assert.False(Assert.Single(records).Ok);
+        Assert.Empty(api.Pushed);
+        Assert.Null(_ledger.Get(RegistryUri, fresh.Path));
     }
 
     [Fact]
@@ -811,7 +858,7 @@ public sealed class SkillPushServiceTests : IDisposable
         var sent = Assert.Single(api.Pushed).Project!;
         Assert.Equal(FakeMachine.Id, sent.MachineId);
         Assert.Equal(project.ProjectRoot, sent.Facts.WorkingDirectory);
-        Assert.Equal([project.ProjectRoot!], _facts.Asked);
+        Assert.Equal([project.ProjectRoot!], _facts.Asked.Distinct());
     }
 
     [Fact]
@@ -992,7 +1039,7 @@ public sealed class SkillPushServiceTests : IDisposable
 
         Assert.Equal((SkillPushStatus.Removed, "hello"), (Assert.Single(first.Entries).Outcome.Status, first.Entries[0].Outcome.RenamedTo));
         Assert.Equal(SkillPushStatus.Unchanged, Assert.Single(second.Entries).Outcome.Status);
-        Assert.Equal(1, api.ListCalls);
+        Assert.Equal(0, api.ListCalls); // the hook asks sync-state, never the list
         Assert.Empty(api.Pushed);
     }
 
@@ -1771,7 +1818,7 @@ public sealed class SkillPushServiceTests : IDisposable
 
             // Like the registry: a push from a copy of a removed skill is refused; any other push of the name drops its tombstone.
             if (!Skills.Any(s => s.Name == name && s.ProjectId == projectId) &&
-                new RegistrySkillList([], null, Removed).RemovalOf(name, projectId, baseVersion) is { } removal)
+                Removed.FirstOrDefault(r => r.Name == name && r.ProjectId == projectId && baseVersion is { } b && b >= 1 && b <= r.LastVersion) is { } removal)
             {
                 return Task.FromResult(new SkillPushOutcome(SkillPushStatus.Removed, removal.LastVersion, "refused: removed", projectId, RenamedTo: removal.RenamedTo));
             }
@@ -2213,23 +2260,7 @@ public sealed class RegistryApiTests
         var removed = Assert.Single(list.Removed!);
         Assert.Equal(("greet-user", (Guid?)null, 1, "hello"), (removed.Name, removed.ProjectId, removed.LastVersion, removed.RenamedTo));
         Assert.Equal([new RegistryRemovedVersion(1, "ABC")], removed.Versions);
-        Assert.Equal([(removed, 1)], list.CopiesOf("greet-user", "abc"));
-        Assert.Empty(list.CopiesOf("greet-user", "DEF"));
         Assert.Empty(olderList.Removed!);
-        Assert.Null(olderList.RemovalOf("greet-user", null, 1));
-    }
-
-    [Theory]
-    [InlineData(1, true)]
-    [InlineData(3, true)]
-    [InlineData(4, false)]
-    [InlineData(0, false)]
-    [InlineData(null, false)]
-    public void A_copy_is_of_a_removed_skill_when_it_synced_a_version_up_to_the_last_one(int? synced, bool removed)
-    {
-        var list = new RegistrySkillList([], null, [new RegistryRemovedSkill("tidy", null, 3, null)]);
-
-        Assert.Equal(removed, list.RemovalOf("tidy", null, synced) is not null);
     }
 
     [Fact]

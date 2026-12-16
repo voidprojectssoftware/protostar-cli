@@ -27,14 +27,17 @@ public sealed class SkillChangeServiceTests : IDisposable
 
     private string SkillsDir => Path.Combine(_root, "skills");
 
-    // The registry's POST /v1/sync-state: asked only when _api's meta lists sync-state.
+    // The registry's POST /v1/sync-state, for a test that answers for the registry itself.
     private readonly FakeSyncStateApi _syncState = new();
+
+    // The registry's own rules over _api unless a test answers for it through _syncState.
+    private ISyncStateAnswers? _answers;
 
     private ISkillChangeService Build()
     {
         var capabilities = new RegistryCapabilities(_api);
         return new SkillChangeService(new Tokens(), _api, capabilities, _ledger, new FakeFacts(), _projects, new FakeMachine(), new FakeMachineRegistration(),
-            new SyncStateAnswers(_syncState, capabilities));
+            _answers ?? ModelSyncState.Of(_api, _ledger));
     }
 
     private static string Manifest(string name, string body = "body") => $"---\nname: {name}\ndescription: d\n---\n{body}";
@@ -344,8 +347,7 @@ public sealed class SkillChangeServiceTests : IDisposable
         var target = await FindAsync("notes", projectStart: _root);
 
         Assert.Equal(path, Assert.Single(target.Copies).Path);
-        Assert.Equal(1, _api.ListCalls);
-        Assert.Empty(_syncState.Requests);
+        Assert.Equal(0, _api.ListCalls);
     }
 
     [Fact]
@@ -357,6 +359,7 @@ public sealed class SkillChangeServiceTests : IDisposable
         _projects.ProjectId = repo;
         Publish("notes", 1, Manifest("notes"), repo, "repo");
         var path = SyncedCopy("notes", "notes", 1, Manifest("notes"), old);
+        _answers = new SyncStateAnswers(_syncState);
         _syncState.Answer = q => new SyncStateAnswer(RegistrySyncState.MovedToProject, false,
             new SyncStateCurrent("notes", repo, 1, q.ContentHash, 1), new SyncStateProject(repo, "repo"));
 
@@ -379,6 +382,7 @@ public sealed class SkillChangeServiceTests : IDisposable
         _projects.ProjectId = repo;
         Publish("notes", 1, Manifest("notes"), repo, "repo");
         var path = SyncedCopy("notes", "notes", 1, Manifest("notes"), old);
+        _answers = new SyncStateAnswers(_syncState);
         _syncState.Answer = _ => new SyncStateAnswer(RegistrySyncState.NotInRegistry, null);
 
         var target = await FindAsync("notes", projectStart: _root);

@@ -22,8 +22,10 @@ internal interface IAgentPushService
     /// <para>
     /// Each push names the version its copy last synced (from <see cref="IAgentLedger"/>), so an edit made from an older
     /// version is refused as <see cref="AgentPushStatus.Stale"/> and the refusal is remembered. Except from the hook, a run
-    /// with agents the ledger says are synced lists the registry's agents once, so a copy of an agent deleted or renamed
-    /// elsewhere is reported (<see cref="AgentPushStatus.Removed"/>) instead of uploaded, unless <see cref="AgentPushRequest.Force"/>.
+    /// with agents the ledger says are synced lists the registry's agents once and asks how every copy left to settle stands
+    /// (one sync-state request, registry ADR 0007), so a copy of an agent deleted or renamed elsewhere is reported
+    /// (<see cref="AgentPushStatus.Removed"/>) instead of uploaded, unless <see cref="AgentPushRequest.Force"/>. A failed
+    /// sync-state request stops the run before anything is uploaded or recorded (<see cref="AgentPushRunFailure.SyncStateFailed"/>).
     /// </para>
     /// <para>
     /// A file whose <c>name</c> line no longer says the agent it synced as is refused (<see cref="AgentPushStatus.Refused"/>),
@@ -126,6 +128,9 @@ internal enum AgentPushRunFailure
 
     /// <summary>The registry would not list the agents needed to confirm what the ledger says; see the detail.</summary>
     ListFailed,
+
+    /// <summary>The registry did not answer how this machine's copies of its agents stand (<c>POST /v1/sync-state</c>), so nothing was changed; see the detail.</summary>
+    SyncStateFailed,
 
     /// <summary>The access token in use is read-only, so there is no push.</summary>
     ReadOnlyToken,

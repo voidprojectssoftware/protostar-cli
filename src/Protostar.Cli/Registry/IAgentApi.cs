@@ -172,50 +172,7 @@ internal sealed record RegistryRemovedAgentVersion(int Version, string ContentHa
 /// <param name="Agents">The caller's agents; <c>null</c> when the request failed.</param>
 /// <param name="Removed">The names the caller deleted or renamed away.</param>
 /// <param name="Error">Why the request failed; <c>null</c> on success.</param>
-internal sealed record RegistryAgentList(IReadOnlyList<RegistryAgent>? Agents, IReadOnlyList<RegistryRemovedAgent> Removed, string? Error)
-{
-    /// <summary>
-    /// The removal of the agent <paramref name="name"/> in <paramref name="projectId"/> that a copy last synced at
-    /// <paramref name="syncedVersion"/> came from; <c>null</c> when that copy is not of a removed agent.
-    /// </summary>
-    /// <remarks>The registry's own rule, as <see cref="RegistrySkillList.RemovalOf"/>: a copy synced at a version from 1 up to the last one.</remarks>
-    public RegistryRemovedAgent? RemovalOf(string name, Guid? projectId, int? syncedVersion)
-    {
-        if (syncedVersion is not { } synced || synced < 1)
-            return null;
-
-        if (Agents?.FirstOrDefault(a => a.ProjectId == projectId && string.Equals(a.Name, name, StringComparison.Ordinal)) is { } live)
-            return synced < live.FirstVersion ? new RegistryRemovedAgent(live.Name, projectId, live.FirstVersion - 1, null, Replaced: true) : null;
-
-        return Removed.FirstOrDefault(r => r.ProjectId == projectId && string.Equals(r.Name, name, StringComparison.Ordinal) && synced <= r.LastVersion);
-    }
-
-    /// <summary>
-    /// The agent named <paramref name="name"/> removed in <paramref name="projectId"/> that had a version whose content hash
-    /// is <paramref name="hash"/>, with that version: what a copy no sync record vouches for is a copy of. <c>null</c> when none.
-    /// </summary>
-    /// <param name="name">The copy's agent name (its <c>name:</c> line).</param>
-    /// <param name="projectId">The copy's scope: its folder's project, or <c>null</c> for a personal agent.</param>
-    /// <param name="hash">The copy's SHA-256 over its file's bytes, as the registry computes it; compared ignoring case.</param>
-    /// <remarks>
-    /// The agents' copy of <see cref="RegistrySkillList.CopiesOf"/> (cli#141): a copy whose bytes equal a version of a
-    /// removed agent is that agent at that version, however it got here. Never matches from a registry without
-    /// <c>agent-tombstone-hashes</c>, which sends no hashes. When two versions share the hash (a change undone), the later
-    /// one is taken.
-    /// </remarks>
-    public (RegistryRemovedAgent Removal, int Version)? CopyOf(string name, Guid? projectId, string hash)
-    {
-        foreach (var removal in Removed.Where(r => r.ProjectId == projectId && string.Equals(r.Name, name, StringComparison.Ordinal)))
-        {
-            var version = removal.Versions.Where(v => string.Equals(v.ContentHash, hash, StringComparison.OrdinalIgnoreCase))
-                .Select(v => v.Version).DefaultIfEmpty(0).Max();
-            if (version >= 1 && version <= removal.LastVersion)
-                return (removal, version);
-        }
-
-        return null;
-    }
-}
+internal sealed record RegistryAgentList(IReadOnlyList<RegistryAgent>? Agents, IReadOnlyList<RegistryRemovedAgent> Removed, string? Error);
 
 /// <summary>What happened to one agent file.</summary>
 internal enum AgentPushStatus

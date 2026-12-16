@@ -136,6 +136,11 @@ public sealed partial class CliSteps : IDisposable
         File.WriteAllText(Path.Combine(dir, "SKILL.md"), $"---\nname: {name}\ndescription: test skill\n---\nBody.\n");
     }
 
+    // The skill "a global skill named ... in the harness" wrote, untouched.
+    [Then("the global skill {string} in the harness is as it was written")]
+    public void ThenTheGlobalSkillIsAsWritten(string name) =>
+        Assert.Equal($"---\nname: {name}\ndescription: test skill\n---\nBody.\n", File.ReadAllText(Path.Combine(_harness.ConfigDir, "skills", name, "SKILL.md")));
+
     [Given("an agent named {string} in the harness")]
     public void GivenAnAgentInTheHarness(string name)
     {

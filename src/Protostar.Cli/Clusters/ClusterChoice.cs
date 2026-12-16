@@ -94,8 +94,7 @@ internal sealed class ClusterChoice : IClusterChoice
     private readonly IClusterStore _store;
     private readonly IHarnessCatalog _catalog;
     private readonly IAccessTokenProvider _tokens;
-    private readonly IRegistryApi _skills;
-    private readonly IAgentApi _agents;
+    private readonly ISyncStateAnswers _answers;
     private readonly ISkillLedger _skillLedger;
     private readonly IAgentLedger _agentLedger;
     private readonly IProjectApi _projects;
@@ -103,15 +102,14 @@ internal sealed class ClusterChoice : IClusterChoice
     private readonly IMachineIdentity _machine;
 
     public ClusterChoice(
-        IClusterService clusters, IClusterStore store, IHarnessCatalog catalog, IAccessTokenProvider tokens, IRegistryApi skills, IAgentApi agents,
+        IClusterService clusters, IClusterStore store, IHarnessCatalog catalog, IAccessTokenProvider tokens, ISyncStateAnswers answers,
         ISkillLedger skillLedger, IAgentLedger agentLedger, IProjectApi projects, IProjectFactsResolver facts, IMachineIdentity machine)
     {
         _clusters = clusters;
         _store = store;
         _catalog = catalog;
         _tokens = tokens;
-        _skills = skills;
-        _agents = agents;
+        _answers = answers;
         _skillLedger = skillLedger;
         _agentLedger = agentLedger;
         _projects = projects;
@@ -315,45 +313,65 @@ internal sealed class ClusterChoice : IClusterChoice
     private sealed record Removal(string? RenamedTo);
 
     // For each item that is a copy of a personal skill or agent deleted or renamed in the registry since it synced, what
-    // happened to it. Asks for the lists only when an item has a sync record to look up.
+    // happened to it, as the registry's sync-state answer for the copy says (registry ADR 0007). Asks only when an item has a
+    // sync record to ask about; a copy that cannot be read is not asked about, and so not taken for a removed one.
     private async Task<(Dictionary<LocalItem, Removal>? Removals, ClusterProblem? Problem)> RemovalsAsync(
         Uri registry, IReadOnlyList<LocalItem> items, CancellationToken cancellationToken)
     {
         var removals = new Dictionary<LocalItem, Removal>();
-        var skills = items.Where(i => i.Kind == ClusterItemKind.Skill)
-            .Select(i => (Item: i, Record: _skillLedger.Get(registry, i.Path))).Where(i => i.Record is { ProjectId: null }).ToList();
-        var agents = items.Where(i => i.Kind == ClusterItemKind.Agent)
-            .Select(i => (Item: i, Record: _agentLedger.Get(registry, i.Path))).Where(i => i.Record is { ProjectId: null }).ToList();
-        if (skills.Count + agents.Count == 0)
+        var asked = new List<(LocalItem Item, SyncStateQuestion Question, string Name)>();
+        foreach (var item in items)
+        {
+            if (item.Kind == ClusterItemKind.Skill && _skillLedger.Get(registry, item.Path) is { ProjectId: null } skill && SkillHash(item.Path) is { } skillHash)
+                asked.Add((item, SkillSyncQuestions.Recorded(skill, item.Name!, skillHash, inProject: false, null), skill.Name ?? item.Name!));
+            else if (item.Kind == ClusterItemKind.Agent && _agentLedger.Get(registry, item.Path) is { ProjectId: null } agent && AgentHash(item.Path) is { } agentHash)
+                asked.Add((item, AgentSyncQuestions.Recorded(agent, agentHash, inProject: false, null), agent.Name));
+        }
+
+        if (asked.Count == 0)
             return (removals, null);
 
         if ((await _tokens.GetSessionAsync(registry, cancellationToken)) is not { State: SessionState.Current, Session.AccessToken: { } token })
-            return (null, new ClusterProblem(SessionSyncFailure.SessionExpired, "The sign-in could not be used to list what is in the registry.", []));
-        if (skills.Count > 0)
+            return (null, new ClusterProblem(SessionSyncFailure.SessionExpired, "The sign-in could not be used to ask the registry what is in it.", []));
+        var answered = await _answers.AskAsync(registry, token, asked.Select(a => a.Question), cancellationToken);
+        if (answered.Book is not { } book)
+            return (null, NotAsked(answered.Error));
+        foreach (var (item, question, name) in asked)
         {
-            var list = await _skills.ListSkillsAsync(registry, token, cancellationToken);
-            if (list.Skills is null)
-                return (null, NotListed(list.Error));
-            foreach (var (item, record) in skills)
-            {
-                if (list.RemovalOf(record!.Name ?? item.Name!, null, record.Version) is { } removal)
-                    removals[item] = new Removal(removal.RenamedTo);
-            }
-        }
-
-        if (agents.Count > 0)
-        {
-            var list = await _agents.ListAgentsAsync(registry, token, cancellationToken);
-            if (list.Agents is null)
-                return (null, NotListed(list.Error));
-            foreach (var (item, record) in agents)
-            {
-                if (list.RemovalOf(record!.Name, null, record.Version) is { } removal)
-                    removals[item] = new Removal(removal.RenamedTo);
-            }
+            if (book.Of(question) is not { } answer)
+                continue;
+            var removal = item.Kind == ClusterItemKind.Skill
+                ? SkillSyncQuestions.Removal(answer, name, null) is { } skillRemoval ? new Removal(skillRemoval.RenamedTo) : null
+                : AgentSyncQuestions.Removal(answer, name, null) is { } agentRemoval ? new Removal(agentRemoval.RenamedTo) : null;
+            if (removal is not null)
+                removals[item] = removal;
         }
 
         return (removals, null);
+    }
+
+    private static string? SkillHash(string path)
+    {
+        try
+        {
+            return SkillFileReader.RegistryHash(SkillFileReader.Read(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string? AgentHash(string path)
+    {
+        try
+        {
+            return AgentPushService.Hash(File.ReadAllBytes(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private List<LocalItem> Here(string? harnessHome)
@@ -427,8 +445,8 @@ internal sealed class ClusterChoice : IClusterChoice
     private static ClusterProblem NotWritten => new(
         SessionSyncFailure.NoCluster, $"Which cluster to keep to could not be written to {ProtostarPaths.ConfigDir()}.", []);
 
-    private static ClusterProblem NotListed(string? error) =>
-        new(SessionSyncFailure.RegistryUnreachable, $"Could not list what is in the registry. {error}".TrimEnd(), []);
+    private static ClusterProblem NotAsked(string? error) =>
+        new(SessionSyncFailure.RegistryUnreachable, $"Could not ask the registry how the copies here stand. {error}".TrimEnd(), []);
 
     private static ClusterOpening Stop(ClusterProblem problem) => new(Problem: problem);
 

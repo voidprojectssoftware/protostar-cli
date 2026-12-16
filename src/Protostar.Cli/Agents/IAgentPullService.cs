@@ -111,6 +111,9 @@ internal enum AgentPullRunFailure
     /// <summary>The registry answered but would not list the agents; see the detail.</summary>
     ListFailed,
 
+    /// <summary>The registry did not answer how this machine's copies of its agents stand (<c>POST /v1/sync-state</c>), so nothing was changed; see the detail.</summary>
+    SyncStateFailed,
+
     /// <summary>A requested agent name is not in the registry.</summary>
     AgentNotFound,
 
@@ -168,6 +171,12 @@ internal enum AgentSyncState
 
     /// <summary>A project agent of a project other than this folder's. Never written here; the note says whose it is.</summary>
     OtherProject,
+
+    /// <summary>
+    /// Installed here, but the registry gave no answer about how it stands, not even when asked again later in the same run
+    /// (registry ADR 0007: the registry alone decides). Left as it is and never guessed; see the note.
+    /// </summary>
+    Unknown,
 }
 
 /// <summary>One agent name in one harness, compared with the registry.</summary>
@@ -231,6 +240,9 @@ internal enum AgentPullStatus
     /// the message names both branches.
     /// </summary>
     OffDefaultBranch,
+
+    /// <summary>Left as it is: the registry gave no answer about how this copy stands (<see cref="AgentSyncState.Unknown"/>); see the message.</summary>
+    Unknown,
 }
 
 /// <summary>One agent a pull handled.</summary>
@@ -261,7 +273,7 @@ internal sealed record AgentPullRunResult(AgentPullRunFailure Failure, string? D
     public string? Warning { get; init; }
 
     /// <summary>True when the run went ahead and no agent failed or conflicted; copies kept for local changes are not failures.</summary>
-    public bool Succeeded => Failure == AgentPullRunFailure.None && Entries.All(e => e.Status is not (AgentPullStatus.Failed or AgentPullStatus.Conflict));
+    public bool Succeeded => Failure == AgentPullRunFailure.None && Entries.All(e => e.Status is not (AgentPullStatus.Failed or AgentPullStatus.Conflict or AgentPullStatus.Unknown));
 
     public static AgentPullRunResult Fail(AgentPullRunFailure failure, string? detail, Uri? registry = null) => new(failure, detail, registry, []);
 }

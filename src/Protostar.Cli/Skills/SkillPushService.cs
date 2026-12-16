@@ -22,10 +22,11 @@ namespace Protostar.Cli.Skills;
 /// pushed; the other is skipped if its content is identical and reported as a conflict if not. A global and a
 /// project skill of the same name are separate registry skills and are both pushed. A skill whose content
 /// matches the <see cref="ISkillLedger"/> record for the same scope is unchanged: the capture hook takes the
-/// ledger's word for it and makes no network call, while the command confirms it against the registry's skill list,
-/// one request per run however many skills there are, so a skill deleted or renamed from another machine is never
-/// reported as safe. A copy of a skill the registry remembers removing (the list's removed names) is reported and not
-/// uploaded, so a push or setup never undoes a delete or rename; one the registry has no memory of is backed up again.
+/// ledger's word for it and makes no network call, while the command confirms it with the registry (one sync-state
+/// request per run however many skills there are, registry ADR 0007), so a skill deleted or renamed from another machine is
+/// never reported as safe. A copy the registry says is of a removed skill is reported and not uploaded, so a push or setup
+/// never undoes a delete or rename; one the registry has no memory of is backed up again. A failed sync-state request
+/// stops the run before anything is uploaded or recorded.
 /// <para>
 /// The base version each push names is the version the ledger says this copy last synced (pushed or pulled), not
 /// the registry's current one: that is what makes a stale edit detectable. A copy the ledger has no record of, for
@@ -34,9 +35,9 @@ namespace Protostar.Cli.Skills;
 /// </para>
 /// <para>
 /// A project skill copy recorded under a project other than its folder's (pulled while the folder was linked elsewhere)
-/// is settled by <see cref="LinkedSkillCopy"/>, the rule <c>skills list</c> and <c>pull</c> use too: still that project's
-/// skill, so unchanged, or this folder's project's, so pushed there as a new skill (base 0). The command asks the registry
-/// which project the folder is in to decide. A recorded base is a version of the project the record names, so it is sent
+/// is settled by the registry's answer about it (its left-behind fate), as <c>skills list</c> and <c>pull</c> settle it: still
+/// that project's skill, so unchanged, or this folder's project's, so pushed there as a new skill (base 0). The command asks
+/// the registry which project the folder is in to ask. A recorded base is a version of the project the record names, so it is sent
 /// only to that project (#138): the hook, which does not list, asks which project the folder is in, once per folder, but
 /// only for an edited copy it is about to upload anyway, and sends a copy recorded under another project with no base.
 /// When the registry cannot say which project the folder is in, such a copy is not sent at all. The hook still costs
@@ -314,8 +315,9 @@ internal sealed class SkillPushService : ISkillPushService
         // unchanged or ledgered skill still costs the hook nothing.
         var unsynced = request.As is null && pending.Any(p => Synced(registry, selected[p.Index]) is null);
         var match = unsynced;
-        var mustList = verify && (unconfirmed.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null)) || match;
-        if (pending.Count == 0 && !mustList)
+        var mustList = verify && (unconfirmed.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null));
+        var mustAsk = mustList || match;
+        if (pending.Count == 0 && !mustAsk)
             return new SkillPushRunResult(SkillPushRunFailure.None, null, registry, entries.OfType<SkillPushEntry>().ToList());
 
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
@@ -346,30 +348,44 @@ internal sealed class SkillPushService : ISkillPushService
 
         // Which project each project skill's folder is in, asked at most once per folder.
         var heres = new Dictionary<string, (bool Known, Guid? Id)>(StringComparer.Ordinal);
-        if (mustList)
+        if (mustAsk)
         {
-            var list = await _registry.ListSkillsAsync(registry, session.AccessToken, cancellationToken);
-            if (list.Skills is not { } skills)
+            // The hook asks only to recognise unsynced copies below; confirming what the ledger says, which needs the list, is
+            // the command's job.
+            IReadOnlyList<RegistrySkill> skills = [];
+            if (mustList)
             {
-                // Say why when the registry is down or speaks another API; otherwise pass on what the list said.
-                if (await CheckRegistryAsync(registry, [], cancellationToken) is { } failure)
-                    return failure;
-                return SkillPushRunResult.Fail(SkillPushRunFailure.ListFailed, list.Error, registry);
+                var list = await _registry.ListSkillsAsync(registry, session.AccessToken, cancellationToken);
+                if (list.Skills is null)
+                {
+                    // Say why when the registry is down or speaks another API; otherwise pass on what the list said.
+                    if (await CheckRegistryAsync(registry, [], cancellationToken) is { } failure)
+                        return failure;
+                    return SkillPushRunResult.Fail(SkillPushRunFailure.ListFailed, list.Error, registry);
+                }
+
+                skills = list.Skills;
             }
 
-            // From a registry that decides sync state (ADR 0007), one request answers for every copy left to settle; the rules
-            // below then read its answers. From an older registry, none, and the CLI's own copy of the rules decides as before.
-            var answers = await AskAsync(registry, session.AccessToken, selected, pending.Concat(unconfirmed), heres, cancellationToken);
+            // The registry alone decides how each copy stands (ADR 0007): one request answers for every copy left to settle, and
+            // the steps below only read its answers. Without them nothing can be settled, so the run stops before any upload.
+            var (answers, notAnswered) = await AskAsync(registry, session.AccessToken, selected, pending.Concat(unconfirmed), heres, cancellationToken);
+            if (answers is null)
+            {
+                // Say why when the registry is down or too old to answer; otherwise pass on what the request said.
+                if (await CheckRegistryAsync(registry, [], cancellationToken) is { } failure)
+                    return failure;
+                return SkillPushRunResult.Fail(SkillPushRunFailure.SyncStateFailed, notAnswered, registry);
+            }
 
             if (match)
-                await MatchUnsyncedAsync(registry, session.AccessToken, selected, pending, entries, gone, list, heres, request.Force, answers, cancellationToken);
+                MatchUnsynced(registry, selected, pending, entries, gone, heres, request.Force, answers);
 
-            // The hook lists only to recognise unsynced copies above; confirming what the ledger says is the command's job.
-            if (verify)
+            if (mustList)
             {
                 // A project skill copy recorded under a project other than its folder's (pulled while the folder was linked
-                // elsewhere): still that project's skill, or this folder's project's and never synced there (LinkedSkillCopy).
-                // A copy of a skill removed from the registry is reported as such below, like any other.
+                // elsewhere): still that project's skill, or this folder's project's and never synced there, as the registry's
+                // answer's left-behind fate says. A copy of a skill removed from the registry is reported as such below, like any other.
                 var held = new Dictionary<int, RegistrySkill>();
                 foreach (var (index, _, hash) in pending.Concat(unconfirmed).ToList())
                 {
@@ -388,35 +404,24 @@ internal sealed class SkillPushService : ISkillPushService
                     // A record of a skill a link moved follows it first (to this folder's project, as a rule), so a move is never
                     // mistaken for a copy left behind by an unlink.
                     var answer = answers.GetValueOrDefault(index);
-                    await StillInRegistryAsync(registry, session.AccessToken, skill, skills, answer, cancellationToken);
-                    if (Synced(registry, skill) is not { ProjectId: { } syncedIn } recorded || !LinkedSkillCopy.NamesOtherProject(recorded, here.Id))
-                        continue;
-
-                    if (answer?.LeftBehind is { } fate)
+                    StillInRegistry(registry, skill, answer);
+                    if (Synced(registry, skill) is not { ProjectId: not null } recorded || !SkillLeftBehindNotes.NamesOtherProject(recorded, here.Id) ||
+                        answer?.LeftBehind is not { } fate || fate == LeftBehindFate.Removed)
                     {
-                        // The registry says whose the copy is now.
-                        if (fate == LeftBehindFate.Removed)
-                            continue;
-                        if (fate == LeftBehindFate.StillLinked && answer.Current is { } still &&
-                            skills.FirstOrDefault(s => s.ProjectId == still.ProjectId && string.Equals(s.Name, still.Name, StringComparison.Ordinal)) is { } linked)
-                        {
-                            held[index] = linked;
-                        }
-                        else
-                        {
-                            disowned[index] = LinkedSkillCopy.WhyNotStill(recorded, hash, skills);
-                        }
-
                         continue;
                     }
 
-                    if (list.RemovalOf(recorded.Name ?? skill.Name, syncedIn, recorded.Version) is not null)
-                        continue;
-
-                    if (LinkedSkillCopy.StillOf(recorded, hash, here.Id, skills) is { } owner)
-                        held[index] = owner;
+                    // The registry says whose the copy is now.
+                    if (fate == LeftBehindFate.StillLinked && answer.Current is { } still &&
+                        skills.FirstOrDefault(s => s.ProjectId == still.ProjectId && string.Equals(s.Name, still.Name, StringComparison.Ordinal)) is { } linked)
+                    {
+                        held[index] = linked;
+                    }
                     else
-                        disowned[index] = LinkedSkillCopy.WhyNotStill(recorded, hash, skills);
+                    {
+                        var from = skills.FirstOrDefault(s => s.ProjectId == recorded.ProjectId && string.Equals(s.Name, recorded.Name, StringComparison.Ordinal));
+                        disowned[index] = SkillLeftBehindNotes.WhyNotStill(recorded, from?.ProjectName, fate);
+                    }
                 }
 
                 // A copy whose registry skill is gone is either a copy of a skill deleted or renamed since it synced, which is
@@ -426,10 +431,20 @@ internal sealed class SkillPushService : ISkillPushService
                 {
                     var skill = selected[index];
                     var answer = answers.GetValueOrDefault(index);
-                    if (disowned.ContainsKey(index) || await StillInRegistryAsync(registry, session.AccessToken, skill, skills, answer, cancellationToken))
+                    if (disowned.ContainsKey(index))
+                        continue;
+                    var still = StillInRegistry(registry, skill, answer);
+                    if (still is null)
+                    {
+                        pending.RemoveAll(p => p.Index == index);
+                        entries[index] = new SkillPushEntry(skill, Unknown(Synced(registry, skill)));
+                        continue;
+                    }
+
+                    if (still.Value)
                         continue;
                     gone.Add(index);
-                    if (Removal(registry, skill, list, answer) is { } removal && !request.Force)
+                    if (Removal(registry, skill, answer) is { } removal && !request.Force)
                     {
                         pending.RemoveAll(p => p.Index == index);
                         entries[index] = new SkillPushEntry(skill, RefuseRemoved(registry, skill, hash, removal));
@@ -447,13 +462,17 @@ internal sealed class SkillPushService : ISkillPushService
                     else if (held.TryGetValue(index, out var owner))
                     {
                         entries[index] = new SkillPushEntry(skill, new SkillPushOutcome(SkillPushStatus.Unchanged, recorded.Version,
-                            LinkedSkillCopy.StillNote(owner), owner.ProjectId, owner.ProjectName));
+                            SkillLeftBehindNotes.StillNote(owner.ProjectName), owner.ProjectId, owner.ProjectName));
                     }
-                    else if (await StillInRegistryAsync(registry, session.AccessToken, skill, skills, answers.GetValueOrDefault(index), cancellationToken))
+                    else if (StillInRegistry(registry, skill, answers.GetValueOrDefault(index)) is not { } still)
+                    {
+                        entries[index] = new SkillPushEntry(skill, Unknown(recorded));
+                    }
+                    else if (still)
                     {
                         entries[index] = new SkillPushEntry(skill, new SkillPushOutcome(SkillPushStatus.Unchanged, recorded.Version, null, recorded.ProjectId));
                     }
-                    else if (Removal(registry, skill, list, answers.GetValueOrDefault(index)) is { } removal)
+                    else if (Removal(registry, skill, answers.GetValueOrDefault(index)) is { } removal)
                     {
                         // Unedited since it synced, so there is nothing of this machine's to protect: only report it.
                         entries[index] = new SkillPushEntry(skill, new SkillPushOutcome(SkillPushStatus.Removed, removal.LastVersion,
@@ -548,54 +567,28 @@ internal sealed class SkillPushService : ISkillPushService
         return null;
     }
 
-    // Recognises each pending copy that no sync record vouches for but whose content is a version of a skill deleted or
-    // renamed in its scope (RegistrySkillList.CopiesOf). It is recorded as having synced that version, which is what it
-    // is, so every later run treats it like any other copy of a removed skill; then it is reported rather than uploaded,
-    // or, with --force, restored on purpose as a new skill. A project skill's folder is resolved only when a removed skill
-    // of some project matches it, so a never-synced copy of a new skill costs no extra request.
-    private async Task MatchUnsyncedAsync(
-        Uri registry, string accessToken, IReadOnlyList<DiscoveredSkill> selected, List<(int Index, IReadOnlyList<SkillUploadFile> Files, string Hash)> pending,
-        SkillPushEntry?[] entries, HashSet<int> gone, RegistrySkillList list, Dictionary<string, (bool Known, Guid? Id)> heres, bool force,
-        IReadOnlyDictionary<int, SyncStateAnswer> answers, CancellationToken cancellationToken)
+    // Recognises each pending copy that no sync record vouches for but whose content is, as the registry answered, a version
+    // of a skill deleted or renamed in its scope. It is recorded as having synced that version, which is what it is, so every
+    // later run treats it like any other copy of a removed skill; then it is reported rather than uploaded, or, with
+    // --force, restored on purpose as a new skill. A copy the registry was not asked about (a project skill whose folder's
+    // project could not be told) is not recognised.
+    private void MatchUnsynced(
+        Uri registry, IReadOnlyList<DiscoveredSkill> selected, List<(int Index, IReadOnlyList<SkillUploadFile> Files, string Hash)> pending,
+        SkillPushEntry?[] entries, HashSet<int> gone, Dictionary<string, (bool Known, Guid? Id)> heres, bool force,
+        IReadOnlyDictionary<int, SyncStateAnswer> answers)
     {
         foreach (var (index, files, hash) in pending.ToList())
         {
             var skill = selected[index];
-            if (Synced(registry, skill) is not null)
+            if (Synced(registry, skill) is not null ||
+                !answers.TryGetValue(index, out var answer) || answer is not { State: RegistrySyncState.CopyOfRemoved, CopyOfVersion: { } version })
+            {
                 continue;
-
-            RegistryRemovedSkill removal;
-            int version;
-            if (answers.TryGetValue(index, out var answer))
-            {
-                // The registry recognised the copy (or not); its scope is the folder's project the question named.
-                if (answer is not { State: RegistrySyncState.CopyOfRemoved, CopyOfVersion: { } of })
-                    continue;
-                var scope = skill.Scope == SkillScope.Project ? heres[skill.ProjectRoot ?? skill.Path].Id : null;
-                (removal, version) = (new RegistryRemovedSkill(skill.Name, scope, answer.LastVersion ?? of, answer.RenamedTo), of);
-            }
-            else
-            {
-                var matches = list.CopiesOf(skill.Name, SkillFileReader.RegistryHash(files)).ToList();
-                if (matches.Count == 0)
-                    continue;
-
-                Guid? scope = null;
-                if (skill.Scope == SkillScope.Project)
-                {
-                    if (!matches.Any(m => m.Removal.ProjectId is not null))
-                        continue;
-                    var here = await FolderProjectAsync(registry, accessToken, skill, heres, cancellationToken);
-                    if (here.Id is not { } id)
-                        continue;
-                    scope = id;
-                }
-
-                if (matches.FirstOrDefault(m => m.Removal.ProjectId == scope) is not { Removal: { } found, Version: var at })
-                    continue;
-                (removal, version) = (found, at);
             }
 
+            // Its scope is the folder's project the question named.
+            var scope = skill.Scope == SkillScope.Project ? heres[skill.ProjectRoot ?? skill.Path].Id : null;
+            var removal = new RegistryRemovedSkill(skill.Name, scope, answer.LastVersion ?? version, answer.RenamedTo);
             _ledger.Record(registry, skill.Path, new SkillLedgerEntry(hash, version, removal.Name, removal.ProjectId));
             // What the registry answers for the copy now that it is recorded at that version: removed, and not edited since.
             _answers.Learned(registry,
@@ -641,17 +634,17 @@ internal sealed class SkillPushService : ISkillPushService
         return asked[folder] = resolved.Ok ? (true, resolved.Value!.ProjectId) : (false, null);
     }
 
-    // The hook's half of LinkedSkillCopy: a pending project skill copy whose record names a project other than its folder's
-    // is pushed with no base (disowned), as the command pushes it, so the registry refuses it as changed in both places when
-    // the folder's project has a skill of that name. Without the skill list the hook cannot tell the other project's name,
-    // and an edited copy (the only kind the hook sends) is never still that project's. When the folder's project cannot be
+    // The hook's half of the left-behind fate: a pending project skill copy whose record names a project other than its
+    // folder's is pushed with no base (disowned), as the command pushes it, so the registry refuses it as changed in both
+    // places when the folder's project has a skill of that name. The hook asks the registry nothing about it: an edited copy
+    // (the only kind the hook sends) is never still that project's, and the registry decides at the upload. When the folder's project cannot be
     // told, the copy is not sent: its base cannot be shown to be this project's, and the next run asks again.
     private async Task SettleHookBasesAsync(
         Uri registry, string accessToken, List<DiscoveredSkill> selected, List<(int Index, IReadOnlyList<SkillUploadFile> Files, string Hash)> pending,
         SkillPushEntry?[] entries, HashSet<int> gone, Dictionary<int, string> disowned, Dictionary<string, (bool Known, Guid? Id)> heres,
         CancellationToken cancellationToken)
     {
-        foreach (var (index, _, hash) in pending.ToList())
+        foreach (var (index, _, _) in pending.ToList())
         {
             var skill = selected[index];
             if (skill.Scope != SkillScope.Project || gone.Contains(index) || Synced(registry, skill) is not { ProjectId: not null } recorded)
@@ -663,9 +656,9 @@ internal sealed class SkillPushService : ISkillPushService
                 pending.RemoveAll(p => p.Index == index);
                 entries[index] = new SkillPushEntry(skill, Unchecked(recorded));
             }
-            else if (LinkedSkillCopy.NamesOtherProject(recorded, here.Id))
+            else if (SkillLeftBehindNotes.NamesOtherProject(recorded, here.Id))
             {
-                disowned[index] = LinkedSkillCopy.WhyNotStill(recorded, hash, []);
+                disowned[index] = SkillLeftBehindNotes.WhyNotStill(recorded, null, LeftBehindFate.ChangedHere);
             }
         }
     }
@@ -676,24 +669,26 @@ internal sealed class SkillPushService : ISkillPushService
             $"Could not tell which project this folder is in now, so this copy's base (v{recorded.Version ?? 0}, recorded against the project it last synced in) " +
             "could not be checked against it. Nothing was sent; the next push tries again.");
 
-    // The registry's removal of the skill this copy last synced as, when the copy came from it (RegistrySkillList.RemovalOf).
-    // The registry's answer about the copy says it, when it was asked (SkillSyncQuestions.Removal).
-    private RegistryRemovedSkill? Removal(Uri registry, DiscoveredSkill skill, RegistrySkillList list, SyncStateAnswer? answer) =>
-        Synced(registry, skill) is not { } recorded ? null
-        : answer is not null ? SkillSyncQuestions.Removal(answer, recorded.Name ?? skill.Name, recorded.ProjectId)
-        : list.RemovalOf(recorded.Name ?? skill.Name, recorded.ProjectId, recorded.Version);
+    // A copy left as it is because the registry gave no answer about how it stands: nothing is sent, and nothing is guessed.
+    private static SkillPushOutcome Unknown(SkillLedgerEntry? recorded) =>
+        new(SkillPushStatus.Failed, recorded?.Version,
+            "The registry gave no answer about how this copy stands (unknown), so it was left as it is and nothing was sent. The next push asks again.");
+
+    // The registry's removal of the skill this copy last synced as, when its answer about the copy says it came from one
+    // (SkillSyncQuestions.Removal); null when the copy never synced, or there is no answer.
+    private RegistryRemovedSkill? Removal(Uri registry, DiscoveredSkill skill, SyncStateAnswer? answer) =>
+        Synced(registry, skill) is not { } recorded || answer is null ? null
+        : SkillSyncQuestions.Removal(answer, recorded.Name ?? skill.Name, recorded.ProjectId);
 
     // Asks the registry, in one request, about every copy in `settling` as SkillSyncQuestions describes it, and returns each
-    // copy's answer as its sync record says it synced, or as never synced when no record vouches for it. A project skill's
-    // folder is resolved first (once per folder); a copy whose folder cannot be resolved is not asked about. Empty from a
-    // registry without sync-state, which is not asked anything, so nothing more is resolved for it either.
-    private async Task<IReadOnlyDictionary<int, SyncStateAnswer>> AskAsync(
+    // copy's answer as its sync record says it synced, or as never synced when no record vouches for it; or, when the request
+    // failed, no answers and why. A project skill's folder is resolved first (once per folder). A copy whose folder cannot be
+    // resolved is asked about only as its record says it synced, without a folder, so whether its skill is still there is
+    // known; one that never synced is not asked about.
+    private async Task<(IReadOnlyDictionary<int, SyncStateAnswer>? Answers, string? Error)> AskAsync(
         Uri registry, string accessToken, IReadOnlyList<DiscoveredSkill> selected, IEnumerable<(int Index, IReadOnlyList<SkillUploadFile> Files, string Hash)> settling,
         Dictionary<string, (bool Known, Guid? Id)> heres, CancellationToken cancellationToken)
     {
-        if (!await _answers.DecidesAsync(registry, cancellationToken))
-            return new Dictionary<int, SyncStateAnswer>();
-
         var copies = new List<(int Index, SyncStateQuestion Question)>();
         var questions = new List<SyncStateQuestion>();
         foreach (var (index, files, _) in settling)
@@ -701,15 +696,25 @@ internal sealed class SkillPushService : ISkillPushService
             var skill = selected[index];
             var inProject = skill.Scope == SkillScope.Project;
             Guid? folder = null;
+            var registryHash = SkillFileReader.RegistryHash(files);
             if (inProject)
             {
                 var here = await FolderProjectAsync(registry, accessToken, skill, heres, cancellationToken);
                 if (!here.Known)
+                {
+                    if (Synced(registry, skill) is { } unplaced)
+                    {
+                        var unplacedQuestion = SkillSyncQuestions.For(unplaced.Name ?? skill.Name, unplaced.ProjectId, unplaced.Version, registryHash, inProject: false, null);
+                        questions.Add(unplacedQuestion);
+                        copies.Add((index, unplacedQuestion));
+                    }
+
                     continue;
+                }
+
                 folder = here.Id;
             }
 
-            var registryHash = SkillFileReader.RegistryHash(files);
             var recorded = _ledger.Get(registry, skill.Path);
             questions.AddRange(SkillSyncQuestions.AllFor(recorded, skill.Name, registryHash, inProject, folder));
             var question = Synced(registry, skill) is { } synced
@@ -719,15 +724,17 @@ internal sealed class SkillPushService : ISkillPushService
                 copies.Add((index, question));
         }
 
-        var book = await _answers.AskAsync(registry, accessToken, questions, cancellationToken);
+        var asked = await _answers.AskAsync(registry, accessToken, questions, cancellationToken);
+        if (asked.Book is not { } book)
+            return (null, asked.Error);
         var answers = new Dictionary<int, SyncStateAnswer>();
         foreach (var (index, question) in copies)
         {
-            if (book?.Of(question) is { } answer)
+            if (book.Of(question) is { } answer)
                 answers[index] = answer;
         }
 
-        return answers;
+        return (answers, null);
     }
 
     // An edited copy of a removed skill: nothing is uploaded, and the refusal is recorded like a stale one, so the hook does
@@ -743,38 +750,20 @@ internal sealed class SkillPushService : ISkillPushService
             RemovedMessage(skill.Name, removal, edited: true), recorded.ProjectId, RenamedTo: removal.RenamedTo);
     }
 
-    // Whether the registry skill this copy last synced as (its name and project, from the ledger) is in the registry's
-    // list. A copy that never synced has nothing to lose, so it counts as present. The list holds every project's
-    // skills, so a skill of another project is never mistaken for this one, and a skill that a link moved to another
-    // project is followed there (MovedSkillLedger) rather than treated as deleted.
-    // The registry's answer about the copy, when it was asked, says so instead, and names where a link moved it.
-    private async Task<bool> StillInRegistryAsync(
-        Uri registry, string accessToken, DiscoveredSkill skill, IReadOnlyList<RegistrySkill> skills, SyncStateAnswer? answer, CancellationToken cancellationToken)
+    // Whether the registry skill this copy last synced as (its name and project, from the ledger) is still there, as the
+    // registry's answer about the copy says; a skill a link moved to another project is followed there (its record points at
+    // that project from then on). A copy that never synced has nothing to lose, so it counts as present. Null when the
+    // registry gave no answer about the copy: unknown, never guessed.
+    private bool? StillInRegistry(Uri registry, DiscoveredSkill skill, SyncStateAnswer? answer)
     {
         if (Synced(registry, skill) is not { } recorded)
             return true;
+        if (answer is null)
+            return null;
 
-        if (answer is not null)
-        {
-            if (answer is { State: RegistrySyncState.MovedToProject, Current: { } moved } && recorded.ProjectId != moved.ProjectId)
-                _ledger.Record(registry, skill.Path, recorded with { ProjectId = moved.ProjectId });
-            return SkillSyncQuestions.StillThere(answer);
-        }
-
-        // A skill of that name whose versions start after this copy's is a new skill that reused the name, not this one.
-        var name = recorded.Name ?? skill.Name;
-        if (skills.Any(s => s.ProjectId == recorded.ProjectId && string.Equals(s.Name, name, StringComparison.Ordinal) &&
-                            !(recorded.Version is { } synced && synced >= 1 && synced < s.FirstVersion)))
-            return true;
-
-        foreach (var moved in skills.Where(s => s.ProjectId is not null && s.ProjectId != recorded.ProjectId && string.Equals(s.Name, name, StringComparison.Ordinal)))
-        {
-            var followed = await MovedSkillLedger.FollowAsync(_registry, _ledger, registry, accessToken, skill.Path, recorded with { Name = name }, moved, skills, cancellationToken);
-            if (followed?.ProjectId == moved.ProjectId)
-                return true;
-        }
-
-        return false;
+        if (answer is { State: RegistrySyncState.MovedToProject, Current: { } moved } && recorded.ProjectId != moved.ProjectId)
+            _ledger.Record(registry, skill.Path, recorded with { ProjectId = moved.ProjectId });
+        return SkillSyncQuestions.StillThere(answer);
     }
 
     // Pushes one skill based on the version its copy last synced, and records the result. A stale refusal is recorded,
