@@ -92,7 +92,8 @@ public sealed class AgentPushTests : IDisposable
         Assert.NotNull(_api.Pushed.Single(p => p.Path == "linter.md").Project);
         Assert.Equal(3, _api.Pushed.Count);
         Assert.All(second.Entries, e => Assert.Equal(AgentPushStatus.Unchanged, e.Outcome.Status));
-        Assert.Equal(1, _api.ListCalls);
+        // The first run lists to recognise a copy of a removed agent among its unsynced copies; the second to confirm.
+        Assert.Equal(2, _api.ListCalls);
     }
 
     [Fact]
@@ -141,12 +142,13 @@ public sealed class AgentPushTests : IDisposable
         await Sut().PushAsync(Request(), CancellationToken.None);
         _session = SessionLookups.Of(null);
         var metaBefore = _meta.MetaCalls;
+        var listsBefore = _api.ListCalls;
 
         var result = await Sut().PushAsync(Request(fromHook: true), CancellationToken.None);
 
         Assert.Equal(AgentPushStatus.Unchanged, Assert.Single(result.Entries).Outcome.Status);
         Assert.Single(_api.Pushed);
-        Assert.Equal(0, _api.ListCalls);
+        Assert.Equal(listsBefore, _api.ListCalls);
         Assert.Equal(metaBefore, _meta.MetaCalls);
     }
 
@@ -655,20 +657,6 @@ public sealed class AgentPushTests : IDisposable
         Assert.Equal(AgentPushStatus.Unchanged, Assert.Single(second.Entries).Outcome.Status);
         Assert.Equal(lists + 1, _api.ListCalls);
         Assert.Empty(_api.Pushed);
-    }
-
-    [Fact]
-    public async Task Against_a_registry_without_the_hashes_an_unsynced_copy_is_pushed_as_before_and_the_hook_does_not_list()
-    {
-        var file = Personal("oldie.md", "oldie");
-        await UnsyncedCopyOf(file);
-        _api.Delete(null, "oldie");
-        var lists = _api.ListCalls;
-
-        var outcome = Assert.Single((await Sut().PushAsync(Request(fromHook: true), CancellationToken.None)).Entries).Outcome;
-
-        Assert.Equal((AgentPushStatus.Created, 2), (outcome.Status, outcome.Version));
-        Assert.Equal(lists, _api.ListCalls);
     }
 
     [Fact]

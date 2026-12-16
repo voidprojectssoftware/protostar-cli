@@ -365,9 +365,8 @@ internal sealed class AgentPushService : IAgentPushService
         var mustList = verify && (unconfirmed.Count > 0 || renamedHere.Count > 0 || pending.Any(p => Synced(registry, selected[p.Index]) is not null));
 
         // A copy no sync record vouches for may still be a byte-identical copy of an agent since deleted or renamed
-        // (cli#141). The command and the hook both check, but only for such a copy, which was about to be uploaded anyway,
-        // and only from a registry that sends the hashes: an unchanged or ledgered agent still costs the hook nothing, and an
-        // older registry is pushed to exactly as before.
+        // (cli#141). The command and the hook both check, but only for such a copy, which was about to be uploaded anyway:
+        // an unchanged or ledgered agent still costs the hook nothing.
         var unsynced = request.As is null && pending.Any(p => Synced(registry, selected[p.Index]) is null);
         AgentPushRunResult Done() => new(AgentPushRunFailure.None, null, registry, entries.OfType<AgentPushEntry>().ToList())
         {
@@ -429,7 +428,7 @@ internal sealed class AgentPushService : IAgentPushService
             return here;
         }
 
-        var match = unsynced && check.Supports(RegistryCapability.AgentTombstoneHashes) == CapabilitySupport.Listed;
+        var match = unsynced;
         RegistryAgentList? listed = null;
         if (mustList || match)
         {

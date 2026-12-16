@@ -463,7 +463,7 @@ internal sealed class AgentPullService : IAgentPullService
         if (context.Listing is not { } listing)
             return null;
         if (_ledger.Get(context.Registry!, local.Path) is not { } recorded)
-            return context.MatchByContent || context.Book is not null ? UnsyncedCopyOf(context.Book, listing, target, local) : null;
+            return UnsyncedCopyOf(context.Book, listing, target, local);
         if (recorded.ProjectId is null != (target.Scope == AgentScope.Personal))
             return null;
 
@@ -819,12 +819,7 @@ internal sealed class AgentPullService : IAgentPullService
                 targets[i] = targets[i] with { Held = Held(targets[i].Local, here!.ProjectId, registry, agents, book) };
         }
 
-        // A copy with no sync record is matched by content only when the registry says its tombstones carry the hashes.
-        return new Context(AgentPullRunFailure.None, null, registry, targets, agents, session.AccessToken, here, list)
-        {
-            MatchByContent = check.Supports(RegistryCapability.AgentTombstoneHashes) == CapabilitySupport.Listed,
-            Book = book,
-        };
+        return new Context(AgentPullRunFailure.None, null, registry, targets, agents, session.AccessToken, here, list) { Book = book };
     }
 
     // What the registry is asked about each copy in a target, so every lookup below finds its answer (AgentSyncQuestions).
@@ -930,9 +925,6 @@ internal sealed class AgentPullService : IAgentPullService
     {
         /// <summary>The registry's answers about this machine's copies; <c>null</c> from a registry without <c>sync-state</c>.</summary>
         public SyncStateBook? Book { get; init; }
-
-        /// <summary>The registry lists <c>agent-tombstone-hashes</c>, so a copy with no sync record can be recognised (<see cref="UnsyncedAgentCopy"/>).</summary>
-        public bool MatchByContent { get; init; }
 
         public static Context Fail(AgentPullRunFailure failure, string? detail, Uri? registry) => new(failure, detail, registry, [], [], null);
     }
