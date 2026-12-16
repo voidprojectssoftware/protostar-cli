@@ -894,8 +894,9 @@ and `nextOffset` when there are more, `get_session_skills` gives `session` (a
 session record) and `skills` (each with `name`, `uses`, `firstUsedAt`,
 `lastUsedAt`, `skillId`, `version`, `versionInferred` and `deleted`, as the
 registry reports them), and `get_memory` gives `projectId`,
-`project`, `files` (each with `path`, `version`, `machineId`, `machineName`,
-`deletedEverywhere` when set, `content`, and `truncated` when cut) and `omitted`
+`project`, `files` (each with `id`, `path`, `version`, `machineId`, `machineName`,
+`writtenAt` (when that version was written on the machine that sent it, from a
+registry that lists `memory-written-at`), `deletedEverywhere` when set, `content`, and `truncated` when cut) and `omitted`
 (paths that did not fit), and `get_agent` gives `name`, `projectId`, `project`,
 `version`, `description`, `path`, `pushedAt`, `content` (the whole file) and
 `truncated` when cut. A failed call is a tool error whose text is the
