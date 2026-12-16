@@ -72,13 +72,13 @@ public sealed class AuthInstallJsonTests
     }
 
     [Theory]
-    [InlineData(SignInFailure.Rejected, "invalid_token")]
-    [InlineData(SignInFailure.RegistryUnreachable, "registry_unreachable")]
-    [InlineData(SignInFailure.NotARegistry, "registry_unreachable")]
-    [InlineData(SignInFailure.Incompatible, "registry_incompatible")]
-    [InlineData(SignInFailure.SaveFailed, "credentials_unusable")]
-    public void A_login_that_failed_has_the_code_setup_gives_it(SignInFailure failure, string code) =>
-        Assert.Equal(code, SignInPresenter.LoginCode(failure));
+    [InlineData(nameof(SignInFailure.Rejected), "invalid_token")]
+    [InlineData(nameof(SignInFailure.RegistryUnreachable), "registry_unreachable")]
+    [InlineData(nameof(SignInFailure.NotARegistry), "registry_unreachable")]
+    [InlineData(nameof(SignInFailure.Incompatible), "registry_incompatible")]
+    [InlineData(nameof(SignInFailure.SaveFailed), "credentials_unusable")]
+    public void A_login_that_failed_has_the_code_setup_gives_it(string failure, string code) =>
+        Assert.Equal(code, SignInPresenter.LoginCode(Enum.Parse<SignInFailure>(failure)));
 
     [Fact]
     public void Logout_says_what_it_did_and_leaves_out_flags_that_are_false()
