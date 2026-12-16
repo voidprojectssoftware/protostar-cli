@@ -84,9 +84,50 @@ expired, or belongs to another registry; the registry does not say which. On a m
 `protostar auth token list` shows the ones that exist. Create another and set `PROTOSTAR_TOKEN` to it, or sign in with
 it again (`protostar auth login --token-stdin`): with the same name it stays the same machine.
 
+### "This protostar needs registry 0.14.0 or newer" {#registry-outdated}
+
+This protostar works only with a registry of version 0.14.0 or newer. Every command that asks the registry
+reads its version once, from `/v1/meta` (the same request that lists its capabilities), and refuses an
+older one before it writes anything, here or in the registry. The message names this protostar's version,
+the registry's, and how to update it. With `--json` the error code is `registry_outdated` and the exit code
+is 1. Signing in (`auth login`) is refused the same way, before the browser opens, and so are the MCP
+tools of `protostar mcp`.
+
+Update the registry. On a home server, from its folder:
+
+```bash
+./registry.sh update
+```
+
+[Upgrade, back up and restore](/registry/self-hosting/maintain) covers the other ways to run it. Nothing
+on this machine needs to change, and nothing was lost: what the hooks did not back up meanwhile is backed
+up by the next push or `protostar sync`.
+
+What counts as the version:
+
+- **A release** (`0.13.2`) older than 0.14.0 is refused.
+- **A dev build** reports a pre-release version: an edge image (`0.14.1-alpha.0.3`), or `0.1.0-alpha.0`
+  from an image built without its git history. Its version says nothing reliable about its age, so it is
+  judged by its capabilities alone.
+- **Any registry** that lists no capabilities, or lacks one that every 0.14.0 registry lists, is refused
+  whatever version it reports. The message names the first one missing.
+
+The capture hooks never fail noisily because of this. Against an older registry a hook, and the
+background push it starts, does nothing, writes nothing, records no failure and exits 0. Run any command
+(`protostar status`, say) to see why nothing is backing up.
+
+To see what a registry reports:
+
+```bash
+curl -k https://localhost:7443/v1/meta
+# {"service":"protostar-registry","version":"0.14.0","apiMajors":[1],"capabilities":["skills","sessions",…]}
+```
+
 ### "This registry is too old for …" {#registry-too-old}
 
-A shared registry can lag behind the CLI. Before a command uses a feature added
+A shared registry can lag behind the CLI. Every registry this protostar uses is
+0.14.0 or newer (see [above](#registry-outdated)), so this message is now only
+about features added after 0.14.0. Before a command uses a feature added
 within API v1, it checks the registry's **capabilities** (the `capabilities`
 list in `/v1/meta`) and, when the feature is missing, stops with this message
 instead of failing on a 404. With `--json` the error code is

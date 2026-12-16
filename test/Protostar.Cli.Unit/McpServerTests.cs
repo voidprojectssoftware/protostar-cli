@@ -28,12 +28,12 @@ public sealed class McpServerTests
     private readonly FakeRegistry _registry = new();
     private StoredToken? _token = new() { Registry = Registry, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) };
 
-    private HistoryTools Sut()
+    private HistoryTools Sut(bool gated = false)
     {
         var api = new RegistryApi(_registry);
         var catalog = new Catalog(new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand()));
         var tokens = new Tokens(() => SessionLookups.Of(_token));
-        var capabilities = new RegistryCapabilities(api);
+        IRegistryCapabilities capabilities = gated ? new CurrentRegistryCapabilities(new RegistryCapabilities(api)) : new RegistryCapabilities(api);
         var reader = new SessionReader(catalog, tokens, capabilities, api);
         return new HistoryTools(
             new SearchService(tokens, capabilities, api, new NotGit(), api, new FakeMachine()),
@@ -105,6 +105,28 @@ public sealed class McpServerTests
         Assert.False(messages[2].ContainsKey("agentId"));
         Assert.Equal("a1b2", messages[4]["agentId"]!.GetValue<string>());
         Assert.Equal(("general-purpose", true), (messages[5]["agentType"]!.GetValue<string>(), messages[5]["linked"]!.GetValue<bool>()));
+    }
+
+    [Theory]
+    [InlineData("search")]
+    [InlineData("get_session")]
+    [InlineData("get_memory")]
+    public async Task A_tool_on_a_registry_older_than_0_14_0_is_a_tool_error_with_code_registry_outdated_and_the_reason(string tool)
+    {
+        // cli#372: the gate throws; the tool answers with the reason rather than the SDK's "an error occurred".
+        _registry.Capabilities = ["sessions", "search", "redacted-read", "memory", "memory-redacted-read"];
+        var sut = Sut(gated: true);
+
+        var result = tool switch
+        {
+            "search" => await sut.SearchAsync("migration"),
+            "get_session" => await sut.GetSessionAsync(SessionId),
+            _ => await sut.GetMemoryAsync(project: ProjectId.ToString()),
+        };
+
+        Assert.Equal(SessionsJson.RegistryOutdated, ErrorCode(result));
+        Assert.Contains("needs registry 0.14.0 or newer", Body(result)["error"]!["message"]!.GetValue<string>());
+        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath != "/v1/meta");
     }
 
     [Fact]
