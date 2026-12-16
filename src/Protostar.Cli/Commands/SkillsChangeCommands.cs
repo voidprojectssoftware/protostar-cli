@@ -69,6 +69,10 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
         [Description("Print JSON instead of text. Needs --yes.")]
         public bool Json { get; init; }
 
+        [CommandOption("--harness-home <DIR>")]
+        [Description("Only the personal copies under this config folder.")]
+        public string? HarnessHome { get; init; }
+
         /// <summary>What to do with this machine's copies: remove (true), keep (false), or ask (<c>null</c>).</summary>
         public bool? RemoveLocal => Local ? true : KeepLocal ? false : null;
 
@@ -81,6 +85,7 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name, RegistryCapability.SkillDelete) with { Changes = true }, cancellation));
+        found = found with { Target = found.Target?.Within(settings.HarnessHome) };
         if (settings.Json)
             return await DeleteJsonAsync(found, settings.Local, cancellation);
         if (SkillChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
@@ -131,6 +136,10 @@ internal sealed class SkillsRenameCommand : AsyncCommand<SkillsRenameCommand.Set
         /// <summary>The name it takes: the second argument, or with <c>--id</c> the only one.</summary>
         public string Renamed => Id is null ? NewName : OldName;
 
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
+
         public override ValidationResult Validate() =>
             Id is not null
                 ? string.IsNullOrWhiteSpace(OldName) || !string.IsNullOrWhiteSpace(NewName)
@@ -144,9 +153,10 @@ internal sealed class SkillsRenameCommand : AsyncCommand<SkillsRenameCommand.Set
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.OldName, RegistryCapability.SkillRename) with { Changes = true }, cancellation));
-        if (SkillChangePresenter.RenderFindFailure(found, _catalog) is { } failed)
+        if ((settings.Json ? SkillChangePresenter.FindFailureJson(found, _catalog) : SkillChangePresenter.RenderFindFailure(found, _catalog)) is { } failed)
             return failed;
-        return SkillChangePresenter.RenderRename(await Waiting.ForAsync($"Renaming the skill on {Waiting.Registry(settings.Registry)}", () => _changes.RenameAsync(found.Target!, settings.Renamed, cancellation)));
+        var renamed = await Waiting.ForAsync($"Renaming the skill on {Waiting.Registry(settings.Registry)}", () => _changes.RenameAsync(found.Target!, settings.Renamed, cancellation));
+        return settings.Json ? SkillChangeJson.Renamed(renamed) : SkillChangePresenter.RenderRename(renamed);
     }
 }
 
@@ -190,12 +200,24 @@ internal sealed class SkillsDismissCommand : AsyncCommand<SkillsDismissCommand.S
         [CommandOption("--registry <URL>")]
         [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON array instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var request = new SkillPullRequest(settings.Names, settings.Harness, settings.HarnessHome, settings.Registry,
             ProjectStart: settings.GlobalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory());
-        return SkillPullPresenter.RenderDismiss(await Waiting.ForAsync($"Checking the skill with {Waiting.Registry(settings.Registry)}", () => _pull.DismissAsync(request, cancellation)), _catalog);
+        var dismissed = await Waiting.ForAsync($"Checking the skill with {Waiting.Registry(settings.Registry)}", () => _pull.DismissAsync(request, cancellation));
+        return settings.Json ? SkillChangeJson.Pulled(dismissed, _catalog) : SkillPullPresenter.RenderDismiss(dismissed, _catalog);
     }
+}
+
+/// <summary>Words the skill and agent commands share for a command line <c>--json</c> refuses.</summary>
+internal static class ChangeUsage
+{
+    /// <summary>Why <c>create</c> and <c>edit</c> refuse <c>--json</c> without <c>--from</c>.</summary>
+    public const string JsonNeedsFrom = "--json needs --from: no editor is opened, so the file comes from FILE or standard input.";
 }

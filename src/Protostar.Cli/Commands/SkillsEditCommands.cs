@@ -3,6 +3,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Sessions;
 using Protostar.Cli.Skills;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -99,13 +100,20 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         [CommandOption("--registry <URL>")]
         [Description("The registry's URL, instead of the one setup saved.")]
         public string? Registry { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text. Needs --from.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() =>
+            Json && From is null ? ValidationResult.Error(ChangeUsage.JsonNeedsFrom) : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var request = new SkillCreateRequest(settings.Name, settings.Registry, settings.HarnessHome, settings.Project);
         var check = await Waiting.ForAsync($"Checking the name on {Waiting.Registry(settings.Registry)}", () => _edits.CheckCreateAsync(request, cancellation));
-        if (SkillEditPresenter.RenderCreateCheck(check, _catalog) is { } stopped)
+        if ((settings.Json ? SkillChangeJson.CreateCheck(check, _catalog) : SkillEditPresenter.RenderCreateCheck(check, _catalog)) is { } stopped)
             return stopped;
 
         string? draft = null;
@@ -114,7 +122,7 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         {
             var (read, problem) = Draft.ReadFrom(from);
             if (read is null)
-                return SkillEditPresenter.RenderEditorProblem(problem!, null);
+                return settings.Json ? SessionsJson.Error(SessionsJson.InvalidArgument, problem!) : SkillEditPresenter.RenderEditorProblem(problem!, null);
             manifest = read;
         }
         else
@@ -126,7 +134,9 @@ internal sealed class SkillsCreateCommand : AsyncCommand<SkillsCreateCommand.Set
         }
 
         var result = await Waiting.ForAsync($"Backing up the skill to {Waiting.Registry(settings.Registry)}", () => _edits.CreateAsync(check, manifest, cancellation));
-        return SkillEditPresenter.RenderCreate(result, _catalog, draft, CaptureRecords.Append);
+        return settings.Json
+            ? SkillChangeJson.Created(result, _catalog, CaptureRecords.Append)
+            : SkillEditPresenter.RenderCreate(result, _catalog, draft, CaptureRecords.Append);
     }
 }
 
@@ -158,14 +168,19 @@ internal sealed class SkillsEditCommand : AsyncCommand<SkillsEditCommand.Setting
         [Description("Claude Code's config folder, for this machine's copy.")]
         public string? HarnessHome { get; init; }
 
-        public override ValidationResult Validate() => ValidateNamed(Name);
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text. Needs --from.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() =>
+            Json && From is null ? ValidationResult.Error(ChangeUsage.JsonNeedsFrom) : ValidateNamed(Name);
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var start = await Waiting.ForAsync($"Downloading the skill from {Waiting.Registry(settings.Registry)}",
             () => _edits.StartEditAsync(settings.Target(settings.Name, RegistryCapability.StaleSkillPush), cancellation));
-        if (SkillEditPresenter.RenderEditStart(start, _catalog) is { } stopped)
+        if ((settings.Json ? SkillChangeJson.EditStart(start, _catalog) : SkillEditPresenter.RenderEditStart(start, _catalog)) is { } stopped)
             return stopped;
 
         var draft = start.Draft!;
@@ -175,7 +190,7 @@ internal sealed class SkillsEditCommand : AsyncCommand<SkillsEditCommand.Setting
             if (read is null)
             {
                 Draft.Discard(draft.Path);
-                return SkillEditPresenter.RenderEditorProblem(problem!, null);
+                return settings.Json ? SessionsJson.Error(SessionsJson.InvalidArgument, problem!) : SkillEditPresenter.RenderEditorProblem(problem!, null);
             }
             File.WriteAllBytes(draft.Path, read);
         }
@@ -186,6 +201,6 @@ internal sealed class SkillsEditCommand : AsyncCommand<SkillsEditCommand.Setting
 
         var projectStart = settings.GlobalOnly ? null : settings.Project ?? Directory.GetCurrentDirectory();
         var result = await Waiting.ForAsync($"Backing up the edit to {Waiting.Registry(settings.Registry)}", () => _edits.FinishEditAsync(draft, settings.HarnessHome, projectStart, cancellation));
-        return SkillEditPresenter.RenderEdit(result);
+        return settings.Json ? SkillChangeJson.Edited(result) : SkillEditPresenter.RenderEdit(result);
     }
 }

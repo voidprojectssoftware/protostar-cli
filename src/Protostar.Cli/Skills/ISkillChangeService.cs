@@ -86,7 +86,17 @@ internal sealed record SkillTargetRequest(string Name, string? Registry, string?
 /// <param name="Skill">The registry skill.</param>
 /// <param name="Copies">This machine's copies of it, from the ledger; empty when none.</param>
 /// <param name="ProjectFacts">The folder's facts when <paramref name="Skill"/> is a project skill, for the push a rename makes; <c>null</c> for a global skill.</param>
-internal sealed record SkillTarget(Uri Registry, string AccessToken, RegistrySkill Skill, IReadOnlyList<LocalSkillCopy> Copies, ProjectFacts? ProjectFacts);
+internal sealed record SkillTarget(Uri Registry, string AccessToken, RegistrySkill Skill, IReadOnlyList<LocalSkillCopy> Copies, ProjectFacts? ProjectFacts)
+{
+    /// <summary>This target with only the copies under <paramref name="harnessHome"/>, for a personal skill; itself when there is no folder or the skill is a project's.</summary>
+    /// <remarks>
+    /// <c>delete --harness-home</c>: the ledger records every copy on this machine, under any config folder, so the folder
+    /// given narrows the personal copies shown, and removed with <c>--local</c>, to its own. A project's copies are in its
+    /// checkouts, not in a config folder, so they stay.
+    /// </remarks>
+    public SkillTarget Within(string? harnessHome) =>
+        harnessHome is null || Skill.ProjectId is not null ? this : this with { Copies = [.. Copies.Where(c => Infrastructure.LocalPaths.IsUnder(harnessHome, c.Path))] };
+}
 
 /// <summary>One of this machine's copies of a registry skill.</summary>
 /// <param name="Path">The skill folder.</param>

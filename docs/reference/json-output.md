@@ -5,7 +5,7 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar skills list`, `show`, `push` and `delete`, `protostar agents list`, `show`, `push` and `delete`, `protostar memories list`, `show`, `push`, `create`, `edit`, `move`, `pull` and `delete`, `protostar clusters list`, `show`, `create`, `rename`, `add`, `remove` and `delete`, `protostar configs push`, `create`, `edit`, `rename`, `pull` and `delete`, `protostar machines` and `machines rename`, `protostar projects link` and `unlink`,
+The `protostar sessions` commands, `protostar skills list`, `show`, `push`, `create`, `edit`, `pull`, `rename`, `dismiss` and `delete`, `protostar agents list`, `show`, `push`, `create`, `edit`, `pull`, `rename`, `dismiss` and `delete`, `protostar memories list`, `show`, `push`, `create`, `edit`, `move`, `pull` and `delete`, `protostar clusters list`, `show`, `create`, `rename`, `add`, `remove` and `delete`, `protostar configs push`, `create`, `edit`, `rename`, `pull` and `delete`, `protostar machines` and `machines rename`, `protostar projects link` and `unlink`,
 `protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `auth login`, `auth logout`, `auth token create`, `list` and `revoke`, `protostar install`, `uninstall` and `install-hooks`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
@@ -39,6 +39,8 @@ codes. The output without `--json` is unchanged.
 | `protostar agents push` | One JSON array of [agent push records](#skills-push-and-agents-push). |
 | `protostar memories push` | One JSON array of [memory folder records](#memories-push). |
 | `protostar memories create`, `edit`, `move` | One JSON object, [the file as stored](#memory-changes). |
+| `protostar skills create`, `edit`, `rename`; `agents` the same | One JSON object, [what changed](#skill-and-agent-changes). |
+| `protostar skills pull`, `dismiss`; `agents` the same | One JSON array of [pull records](#skill-and-agent-changes). |
 | `protostar memories pull` | One JSON array of [pulled checkout records](#memory-changes). |
 | `protostar configs push`, `create`, `edit`, `rename`, `pull` | One JSON object, [what was stored or written](#config-changes). |
 | `protostar setup` | One JSON object, the [setup](#setup). |
@@ -395,6 +397,34 @@ as in [`memories list`](#memories-list), per folder it could not place.
 
 Failures are as for [`skills push`](#skills-push-and-agents-push): the exit code is `1`
 when a folder has an `error`.
+
+## `skills` and `agents`: `create`, `edit`, `rename`, `pull` and `dismiss` {#skill-and-agent-changes}
+
+Each works for agents as for skills: `type` is `agent` instead of `skill`. Nothing a file holds is printed.
+
+`create` and `edit` take the file with `--from` under `--json`, since no editor is opened; without it the command line
+is refused (`invalid_usage`). `create` prints the new skill as [`skills push`](#skills-push-and-agents-push) prints
+one it pushed, with `notInCluster`, the cluster this machine keeps to, which a new personal skill is not added to. A
+name in use, or deleted or renamed away, is `refused`. A file written but not backed up is the error, with `path`,
+where it is.
+
+`edit` prints `type`, `name`, `id`, `projectId` and `project` when known, `outcome` (`edited`, or `unchanged` when
+nothing was sent), `version` (the registry's now, or the one downloaded when unchanged), `copies`, this machine's
+copies brought level after the edit as [`sync`](#sync) prints a pulled skill, and `copyError` when they could not be.
+A copy here with changes never pushed is `refused` with `unpushedChanges` (their paths). A changed `name:` line or a file
+that cannot be read back is `invalid_argument`; a registry that moved on while you edited is `refused` with
+`currentVersion`. When the edit was not sent, the error's `draft` is where it is kept.
+
+`rename` prints `type`, `name` (the new one), `previousName`, `id`, `projectId`, `project`, `renamed` (`false` when it
+already had that name), for a skill `push` (`version` of the `SKILL.md` that names it so, or `error`: then the exit code
+is `1`), and `copies`: each `path`, `previousPath` when it moved, `renamed` (its name line says the new name), for an
+agent `unpushedChanges`, and `note` when something was left as it was. The registry's refusal is `refused`; for an
+agent, so is a copy with changes never pushed, with `unpushedChanges`.
+
+`pull` and `dismiss` print one record per skill as [`sync`](#sync) prints a pulled one: `type`, `name`, `harness`,
+`project`, `result`, `version`, `path`, `message` and `dismissed`. The exit code is the text's: `1` when a skill
+failed or was a conflict. A name that matches nothing is `not_found`, and errors that stop the run are as for
+[`skills list`](#skills-list-and-agents-list).
 
 ## `memories create`, `edit`, `move` and `pull` {#memory-changes}
 
