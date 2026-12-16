@@ -317,7 +317,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
             span.SetTag(CliAttributes.ResourceVersion, pushed.Version);
             span.SetTag(CliAttributes.Outcome, pushed.Created ? "created" : "unchanged");
         }
-        else if (run.Failure == SessionSyncFailure.Incompatible || run.Refusal?.Type == NoHarness)
+        else if (run.Refusal?.Type == NoHarness)
         {
             span.SetTag(CliAttributes.Outcome, "skipped");
         }

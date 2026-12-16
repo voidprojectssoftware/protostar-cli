@@ -124,9 +124,8 @@ A session or subagent has two names, and a record gives each its own field.
 `id` is the id the registry gave the transcript (registry ADR 0009). It stays the
 same when the session is backed up from another machine or its folder moves to
 another project, and it is never reused. A record only has it when the registry
-gave it: a transcript on this machine that the registry does not hold, a
-`sessions status` or `sessions push` record, and a registry older than
-`transcript-ids` have none.
+gave it: a transcript on this machine that the registry does not hold, and a
+`sessions status` or `sessions push` record, have none.
 
 `key` is the harness's own key for the transcript. For Claude Code that is the
 session id (a UUID, the transcript's file name), and for a subagent
@@ -166,9 +165,9 @@ the session, `id` first.
 | `startedAt`, `lastActivityAt` | time | Its first and latest timestamps. |
 | `userMessages`, `assistantMessages` | integer | Prompts typed and replies. |
 | `length` | integer | Bytes backed up, uncompressed. |
-| `storedBytes` | integer | What those bytes take in the registry's store, compressed. Absent from a registry older than `transcript-stored-bytes`. |
+| `storedBytes` | integer | What those bytes take in the registry's store, compressed. |
 | `subagentCount` | integer | Subagent transcripts backed up for it. |
-| `provenance` | object | Where it came from, as its latest backup recorded it: a [provenance](#provenance) object, without `source`. Absent from a registry older than `version-provenance`. |
+| `provenance` | object | Where it came from, as its latest backup recorded it: a [provenance](#provenance) object, without `source`. Absent when the registry has none. |
 | `pending` | object | Only for a session on this machine not fully backed up: `bytes` still to send, `inRegistry` (whether the registry holds part of it), `fromFile` (the registry has none of it, so the row was made from the file and has no title or counts), `path`, `changedAt`. |
 
 When the registry cannot be asked (not signed in, unreachable), this machine's
@@ -233,7 +232,7 @@ after the result of the call that ran it.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `prompt`, `reply`, `toolCall`, `toolResult`, `subagentStart` or `subagentEnd` (or `session` for the first record). |
-| `transcriptId` | string (UUID) | The registry's [id](#ids) for the transcript the message is in: the session's, or a subagent's for what ran inside it. Absent from a registry older than `transcript-ids`. |
+| `transcriptId` | string (UUID) | The registry's [id](#ids) for the transcript the message is in: the session's, or a subagent's for what ran inside it. |
 | `transcriptKey` | string | That transcript's [key](#ids). |
 | `harness` | string | The harness. |
 | `at` | time | The message's timestamp. |
@@ -297,7 +296,7 @@ folder on this machine that was skipped. `type` tells them apart.
 | Field | Type | Meaning |
 |---|---|---|
 | `type` | string | `file`, or `skippedFolder` for a folder that could not be matched to a project of its own. |
-| `id` | string (UUID) | The file's id in the registry, which never changes and which `memories show --id` takes. Absent for a file only on this machine, and from a registry without `memory-file-ids`. |
+| `id` | string (UUID) | The file's id in the registry, which never changes and which `memories show --id` takes. Absent for a file only on this machine. |
 | `projectId` | string (UUID) | The project. Absent when the registry has no such project yet or was not asked. |
 | `project` | string | The project's name, or its folder's name when the registry was not asked. |
 | `path` | string | The file's path in the project's memory folder, which `memories show` takes. |
@@ -336,7 +335,7 @@ with `--local` or because the registry could not be asked, has neither.
 |---|---|---|
 | `type` | string | `skill` or `agent`. |
 | `name` | string | The skill's or agent's name, which the other commands take. |
-| `id` | string (UUID) | The registry's id for it (registry ADR 0009), which `--id` takes and a rename or a move to another project keeps. Absent when it is not in the registry, the registry was not asked, or it is older than `skill-ids` or `agent-ids`. |
+| `id` | string (UUID) | The registry's id for it (registry ADR 0009), which `--id` takes and a rename or a move to another project keeps. Absent when it is not in the registry, or the registry was not asked. |
 | `harness` | string | The harness the copy here belongs to. Absent when the registry was not asked. |
 | `scope` | string | `global` (a personal skill, as the text output calls it; the value stays for scripts) or `project` for a skill, `personal` or `project` for an agent. |
 | `project` | string | The project's name, for a project item. Absent when the registry was not asked. |
@@ -347,7 +346,7 @@ with `--local` or because the registry could not be asked, has neither.
 | `file` | string | Agents only: the file's path relative to the agents folder. |
 | `description` | string | The description, from the registry or, when it was not asked, from the copy here. |
 | `note` | string | Why it is a conflict, whose it is, or what happened to it in the registry. |
-| `provenance` | object | Where the registry's current version came from: a [provenance](#provenance) object. Absent when the registry has none, or is older than `version-provenance`. |
+| `provenance` | object | Where the registry's current version came from: a [provenance](#provenance) object. Absent when the registry has none. |
 
 When the registry cannot be asked, this machine's items are listed as a
 [failed list](#a-list-that-failed): the error object, with them in `local`, each
@@ -479,12 +478,12 @@ the error object instead, on both outputs.
 The `clusterConfiguration` step has `step`, `outcome`, `skip` (`declined` never appears with `--json`, which asks nothing; `noClaudeCommand` when the only entries left need Claude Code's `claude` command, which is not a failure), `configuration` (its name), `version` (the one planned), `written` (the keys applied here) and `problems` when it could not be planned. With `--json` nothing is previewed or asked: `--yes` applies, and without it nothing is written.
 
 The `configuration` step has `step`, `outcome` (`done` for a new version, `alreadyDone`, `skipped`, `failed`), `skip`
-when skipped (`registryTooOld`, `noHarness`, `readOnlyToken`; in `setup`, also `noTerminal`, and `noClaudeCommand` when the only entries of `--settings-from` left need Claude Code's `claude` command), `snapshot` when it ran (`machine`, `version`, `created`
+when skipped (`noHarness`, `readOnlyToken`; in `setup`, also `noTerminal`, and `noClaudeCommand` when the only entries of `--settings-from` left need Claude Code's `claude` command), `snapshot` when it ran (`machine`, `version`, `created`
 for a new version, `sent`, `unchanged` when the setup matched its last backup and nothing was asked of the registry,
 `entries`, `heldBack`, a count of values kept on this machine) and `problems` when it could not be backed up.
 
 Each step has `step`, `outcome` (`done`, `alreadyDone`, `needsDecision`, `skipped`,
-`failed`), `skip` when skipped (`noHarness`, `registryTooOld`), `pushed` (the
+`failed`), `skip` when skipped (`noHarness`), `pushed` (the
 records of [`skills push`](#skills-push-and-agents-push), `agents push` or
 [`memories push`](#memories-push); absent when nothing was pushed), `pulled` and
 `problems` (why the push or pull could not run, as sentences). A pulled skill or
@@ -520,7 +519,7 @@ without `--yes`. Another machine's settings are applied only when `--settings-fr
 Every step has `step` (`signIn`, `hooks`, `cluster`, `checkouts`, `skills`, `agents`, `memory`, `clusterConfiguration`,
 `configuration`, `mcp`, `sessions`; `cluster` and `checkouts` only when there is something to say, `clusterConfiguration`
 only with a cluster that carries one), `outcome` (`done`, `alreadyDone`, `needsDecision`, `skipped`, `failed`), `skip`
-when it was skipped (`notSignedIn`, `registryUnreachable`, `noHarness`, `registryTooOld`, `noTerminal`, `noClaudeCommand`,
+when it was skipped (`notSignedIn`, `registryUnreachable`, `noHarness`, `noTerminal`, `noClaudeCommand`,
 `readOnlyToken`, `noCluster`, `noCheckouts`) and `message`, what the step says without `--json`, in plain words. The
 `skills`, `agents`, `memory` and `clusterConfiguration` steps have the fields they have in [`sync`](#sync). The others add:
 
@@ -577,7 +576,7 @@ needs a person, so `--json` without either is refused (`invalid_usage`, exit `2`
 | `accessToken` | object | `name`, `readOnly` and `expiresAt`. The value is never printed. |
 
 A token the registry does not take, or a value that is no access token, is `invalid_token`; a registry that did not
-answer, or a URL that is no registry, `registry_unreachable`; one from before access tokens, `registry_incompatible`;
+answer, or a URL that is no registry, `registry_unreachable`; one that speaks another API major, `registry_incompatible`; one older than 0.14.0, `registry_outdated`;
 `PROTOSTAR_TOKEN` set, `access_token_in_use`; a sign-in that could not be saved, `credentials_unusable`. Nothing is
 saved in each case. With `--machine-name`, a rename that failed after the sign-in was saved is the error object
 with that failure's code, such as `read_only_token` or `registry_unreachable`: the sign-in stays.
@@ -669,7 +668,7 @@ machine's file as it is.
 | `description` | string | Agents only: the description. |
 | `content` | string | Agents only: the file's text. |
 | `files` | array | Skills only: one object per file, `SKILL.md` first by path order, with `path`, `size` in bytes, and `content` as text, or `binary: true` and no content for a file that is not text. |
-| `provenance` | object | Read from the registry: where this version came from, a [provenance](#provenance) object. Absent with `--local`, and from a registry older than `version-provenance`. |
+| `provenance` | object | Read from the registry: where this version came from, a [provenance](#provenance) object. Absent with `--local`, and when the registry has none. |
 
 ## `memories show`
 
@@ -681,7 +680,7 @@ machine's file as it is.
 | `machineId`, `machineName` | string | The machine that first sent this version. `machineName` is absent once it is no longer registered. |
 | `deletedEverywhere` | boolean | `true` when every machine that had the file deleted it, else absent. |
 | `content` | string | The file's text, with secrets redacted by the registry. |
-| `provenance` | object | Where this version came from, a [provenance](#provenance) object. Absent from a registry older than `version-provenance`. |
+| `provenance` | object | Where this version came from, a [provenance](#provenance) object. Absent when the registry has none. |
 | `writtenAt` | time | When this version was written on the machine that sent it (its file's modification time there), or when the registry received it when that machine did not say. A pull never moves it. Absent from a registry without `memory-written-at`. |
 
 ## `skills history` and `agents history` {#skills-history-and-agents-history}
@@ -737,7 +736,7 @@ older protostar has only the machine's name and system as the machine registered
 | `createdAt` | time | When it was created. |
 | `skills`, `agents` | array | The personal skills and personal agents in it: `id` and current `name` for each. |
 | `projects` | array | The projects in it, in the same form. Each brings its own skills, agents and memory, which are not listed here. |
-| `configurations` | array | The named configuration it carries, at most one, in the same form. `sync` applies it after a preview. Empty from a registry without `cluster-configurations`. |
+| `configurations` | array | The named configuration it carries, at most one, in the same form. `sync` applies it after a preview. |
 
 ## `machines`
 
@@ -755,7 +754,7 @@ One record per machine that registered with the registry, most recently seen fir
 | `memory` | object | `files`, the memory files it backed up (sent a version of) and still holds, `projects`, how many projects they are in, and `pulled`, the files it holds only because it pulled them. Before cli#309 `files` counted pulled files too. |
 
 A part the registry does not offer, or did not answer, is left out, so a missing `sessions` or `memory` means unknown,
-not none; a registry without `config-snapshots` leaves `snapshot` out on every machine.
+not none.
 
 ## `machines rename` {#machines-rename}
 
@@ -788,7 +787,7 @@ have none of (`rename`, `remove`) is `not_found`; a name taken or not allowed is
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string (UUID) | The snapshot's own id (registry ADR 0009), not the machine's; `--id` takes it. A delete ends it, and the next push starts a snapshot with a new one. Absent from a registry older than `snapshot-ids`. |
+| `id` | string (UUID) | The snapshot's own id (registry ADR 0009), not the machine's; `--id` takes it. A delete ends it, and the next push starts a snapshot with a new one. |
 | `machineId` | string (UUID) | The machine. |
 | `machineName`, `operatingSystem` | string | As the machine registered itself. |
 | `harness` | string | `claude-code`. |
@@ -797,7 +796,7 @@ have none of (`rename`, `remove`) is `not_found`; a name taken or not allowed is
 | `size` | number | Its size in bytes, files included. |
 | `documentHash` | string | SHA-256 of the canonical document, uppercase hex. The same entries always have the same hash. |
 | `pushedAt` | time | When the current version was pushed. |
-| `provenance` | object | Where the current version came from, a [provenance](#provenance) object. Absent from a registry older than `version-provenance`. |
+| `provenance` | object | Where the current version came from, a [provenance](#provenance) object. Absent when the registry has none. |
 | `thisMachine` | boolean | Whether it is this machine's. |
 
 `list` adds `"configurations": [...]`, one record per configuration:

@@ -3,10 +3,10 @@ Feature: Agents reach my history through an MCP server
   I want protostar's history and memory as MCP tools
   So that I can find and read past sessions and memory without parsing CLI output
 
-  `protostar mcp` speaks MCP over stdio, so standard output carries the protocol and nothing else. Against a registry
-  that lists mcp-endpoint it forwards to the registry's /mcp with this machine's sign-in, and resolves project "." to
-  this folder's project (registry ADR 0007). Against an older registry it serves its own read-only tools, and a call it
-  cannot answer is a tool error with the --json error codes, never a crash.
+  `protostar mcp` speaks MCP over stdio, so standard output carries the protocol and nothing else. It forwards to the
+  registry's /mcp with this machine's sign-in, and resolves project "." to this folder's project (registry ADR 0007).
+  While the registry is waking up, or when it cannot be reached or connected to, it serves its own read-only tools, and
+  a call it cannot answer is a tool error with the --json error codes, never a crash.
 
   Scenario: An agent lists the read-only tools, and a call while signed out is a tool error
     When an MCP client starts protostar with "mcp --registry https://not-signed-in.invalid"
