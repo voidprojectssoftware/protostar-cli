@@ -481,6 +481,26 @@ public sealed class McpServerTests
         Assert.True(SessionsJson.Serialize(alone).Length <= HistoryTools.MaxResultChars);
     }
 
+    [Fact]
+    public void Memory_says_when_each_file_was_written_where_the_registry_says_and_leaves_it_out_where_it_does_not()
+    {
+        var written = new DateTimeOffset(2026, 12, 1, 9, 30, 0, TimeSpan.Zero);
+        var content = new RemoteMemoryContent
+        {
+            ProjectId = ProjectId, ProjectName = "demo",
+            Files =
+            [
+                new RemoteMemoryFile { Path = "a.md", Version = 2, Content = "a"u8.ToArray(), WrittenAt = written },
+                new RemoteMemoryFile { Path = "b.md", Version = 1, Content = "b"u8.ToArray() },
+            ],
+        };
+
+        var files = HistoryTools.MemoryRecord(content, HistoryTools.MaxResultChars)["files"]!.AsArray();
+
+        Assert.Equal(written, files[0]!["writtenAt"]!.GetValue<DateTimeOffset>());
+        Assert.False(files[1]!.AsObject().ContainsKey("writtenAt"));
+    }
+
     // A registry answering the routes the tools use, recording every URL asked.
     private sealed class FakeRegistry : HttpMessageHandler
     {
