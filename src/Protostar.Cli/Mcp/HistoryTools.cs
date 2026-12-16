@@ -225,7 +225,9 @@ internal sealed class HistoryTools
 
     [McpServerTool(Name = "get_memory", Title = "Read memory", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Read the memory files the developer's agents keep about a project, as the registry has them now, with secrets redacted: each " +
-        "file's id, path, version, the machine that wrote it and its content. Without path, every file of the project; files that do not fit are " +
+        "file's id, path, version, the machine that wrote it, writtenAt and its content. writtenAt is when that version was written on the machine that " +
+        "sent it, as the registry answers it (or when the registry stored it, if that machine did not say); it is left out by a registry that does " +
+        "not list memory-written-at, and is never a local file's time, since this tool reads only the registry. Without path, every file of the project; files that do not fit are " +
         "listed under omitted, to read one at a time with path. With id, the one file that id names wherever it is filed now, without project or path.")]
     public async Task<CallToolResult> GetMemoryAsync(
         [Description("The project: its name or id, or text in its name or origin. search and list_sessions show projects. Not given with id.")] string? project = null,
@@ -389,6 +391,9 @@ internal sealed class HistoryTools
                 record["id"] = id;
             if (file.MachineName is { } machine)
                 record["machineName"] = machine;
+            // From the registry's answer: only a registry that lists memory-written-at says (registry#227).
+            if (file.WrittenAt is { } written)
+                record["writtenAt"] = written;
             if (file.DeletedEverywhere)
                 record["deletedEverywhere"] = true;
             record["content"] = Encoding.UTF8.GetString(file.Content);
