@@ -544,6 +544,46 @@ public sealed class SessionSyncServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Chunks_are_cut_to_the_served_limit_as_sent_and_the_whole_file_arrives()
+    {
+        // cli#385: a registry behind AWS Lambda takes about 4 MB a request, measured after compression. Random lines barely compress.
+        const long limit = 300_000;
+        _registry.Limits = new RegistryMetaLimits { TranscriptChunkBytes = limit };
+        var random = new Random(385);
+        var lines = Enumerable.Range(0, 1500).Select(_ => { var bytes = new byte[750]; random.NextBytes(bytes); return Convert.ToBase64String(bytes) + "\n"; });
+        var dir = Path.Combine(_root, "projects", "-random");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, SessionId + ".jsonl");
+        File.WriteAllText(path, string.Concat(lines));
+
+        var result = await Sync();
+
+        Assert.Equal(TranscriptSyncStatus.Uploaded, result.Transcripts.Single(t => t.Transcript.Key == SessionId).Status);
+        Assert.True(_registry.AppendedChunks.Count > 1, "Nothing was cut.");
+        Assert.All(_registry.AppendedChunks, chunk => Assert.InRange(RegistryApi.Zstd(chunk).Length, 1, limit));
+        Assert.Equal(File.ReadAllBytes(path), _registry.Content(SessionId));
+    }
+
+    [Fact]
+    public async Task A_line_too_large_for_the_served_limit_is_refused_and_not_sent()
+    {
+        const long limit = 100_000;
+        _registry.Limits = new RegistryMetaLimits { TranscriptChunkBytes = limit };
+        var random = new Random(385);
+        var big = new byte[200_000];
+        random.NextBytes(big);
+        WriteSession("""{"n":1}""", Convert.ToBase64String(big));
+
+        var result = await Sync();
+
+        var outcome = result.Transcripts.Single(t => t.Transcript.Key == SessionId);
+        Assert.Equal(TranscriptSyncStatus.Failed, outcome.Status);
+        Assert.Contains("is too large for this registry", outcome.Message);
+        // The short line before it went; the large one stays unsent, and the run ended rather than trying again.
+        Assert.Equal(["""{"n":1}""" + "\n"], _registry.AppendedChunks.Select(Encoding.UTF8.GetString));
+    }
+
+    [Fact]
     public async Task Progress_counts_bytes_within_a_large_transcript_and_adds_up_to_the_plan()
     {
         var size = new FileInfo(WriteSessionIn("-big", SessionId, DateTime.UtcNow, 20 * 1024 * 1024)).Length;
@@ -1550,6 +1590,12 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         public List<(string Key, int Revision, long Offset)> AppendRequests { get; } = [];
 
+        /// <summary>Each chunk appended, as the CLI read it, before compression.</summary>
+        public List<byte[]> AppendedChunks { get; } = [];
+
+        /// <summary>The limits /v1/meta serves; none by default.</summary>
+        public RegistryMetaLimits? Limits { get; set; }
+
         private static string NotRegistered(Guid machineId) => $"Machine {machineId} is not registered.";
 
         public Dictionary<string, LocalTranscript> Registered { get; } = [];
@@ -1596,7 +1642,7 @@ public sealed class SessionSyncServiceTests : IDisposable
         public Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken)
         {
             Calls++;
-            return Task.FromResult(Offline ? null : new RegistryMeta { ApiMajors = [1], Capabilities = Capabilities });
+            return Task.FromResult(Offline ? null : new RegistryMeta { ApiMajors = [1], Capabilities = Capabilities, Limits = Limits });
         }
 
         public Task<SkillPushOutcome> PushSkillAsync(
@@ -1660,6 +1706,7 @@ public sealed class SessionSyncServiceTests : IDisposable
         {
             Calls++;
             AppendRequests.Add((key, revision, offset));
+            AppendedChunks.Add(chunk.ToArray());
             AppendsAs.Add((key, sessionEnded));
             if (AppendAnswer is { } answer)
                 return Task.FromResult(answer);

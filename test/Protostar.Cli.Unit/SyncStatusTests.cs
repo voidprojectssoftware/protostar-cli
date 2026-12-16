@@ -248,23 +248,57 @@ public sealed class SyncStatusTests : IDisposable
     }
 
     [Fact]
-    public async Task A_registry_that_does_not_answer_is_given_up_on_after_the_probe_timeout()
+    public async Task A_registry_that_does_not_answer_is_asked_once_more_for_longer_then_given_up_on()
     {
         // The probe is timed by a clock the test moves, not the wall clock a loaded runner stretches (#282).
         var time = new FakeTimeProvider();
-        var sut = Service(signIn: new FakeSignIn { Hangs = true }, time: time);
+        var signIn = new FakeSignIn { Hangs = true };
+        var sut = Service(signIn: signIn, time: time);
 
         var checking = sut.CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
 
         time.Advance(SyncStatusService.ProbeTimeout - TimeSpan.FromMilliseconds(1));
         Assert.False(checking.IsCompleted, "It gave up on the registry before the probe timeout.");
 
+        // cli#385: a registry that does not answer may be waking up, so it is asked again, with longer to answer.
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.True(SpinWait.SpinUntil(() => signIn.Calls == 2, TimeSpan.FromSeconds(30)), "It did not ask the registry again.");
+        time.Advance(SyncStatusService.WakeTimeout - TimeSpan.FromMilliseconds(1));
+        Assert.False(checking.IsCompleted, "It gave up on a registry waking up before the longer wait.");
+
         time.Advance(TimeSpan.FromMilliseconds(1));
         // Bounded only so that a probe which never gives up fails the test rather than hanging it.
         var status = await checking.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(SignInState.Unreachable, status.SignIn);
+        Assert.Equal(2, signIn.Calls);
         Assert.Contains(SyncProblem.RegistryUnreachable, status.Problems);
+    }
+
+    [Fact]
+    public async Task A_registry_that_answers_once_awake_is_signed_in()
+    {
+        var time = new FakeTimeProvider();
+        var signIn = new FakeSignIn { HangsFor = 1 };
+        var sut = Service(signIn: signIn, time: time);
+
+        var checking = sut.CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+        time.Advance(SyncStatusService.ProbeTimeout);
+        var status = await checking.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(SignInState.SignedIn, status.SignIn);
+        Assert.Equal(2, signIn.Calls);
+    }
+
+    [Fact]
+    public async Task A_registry_that_answers_the_probe_is_asked_once()
+    {
+        var signIn = new FakeSignIn();
+
+        var status = await Service(signIn: signIn).CheckAsync(new SyncStatusRequest(Registry, null, false), CancellationToken.None);
+
+        Assert.Equal(SignInState.SignedIn, status.SignIn);
+        Assert.Equal(1, signIn.Calls);
     }
 
     [Fact]
@@ -660,13 +694,16 @@ public sealed class SyncStatusTests : IDisposable
 
         public bool Hangs { get; init; }
 
+        /// <summary>How many calls hang before one answers, as a registry waking up does.</summary>
+        public int HangsFor { get; init; }
+
         /// <summary>What to answer instead of a verified session.</summary>
         public SessionCheck? Check { get; init; }
 
         public async Task<SessionCheck> CheckAsync(Uri registry, CancellationToken cancellationToken)
         {
             Calls++;
-            if (Hangs)
+            if (Hangs || Calls <= HangsFor)
                 await Task.Delay(Timeout.Infinite, cancellationToken);
             return Check ?? new SessionCheck(registry, null, SessionVerification.Verified, "dev");
         }

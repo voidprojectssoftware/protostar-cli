@@ -25,16 +25,19 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RegistryLimits> _limits = new(StringComparer.OrdinalIgnoreCase);
 
     public RegistryApi()
-        : this(new HttpClientHandler())
+        : this(new RegistryWakeUp(new HttpClientHandler()))
     {
     }
 
     /// <summary>Creates a client over <paramref name="handler"/>; tests pass a stub handler and a short <paramref name="timeout"/>.</summary>
+    /// <remarks>
+    /// Every push says where it comes from (registry ADR 0012); a registry from before ignores the header. In production the
+    /// handler is a <see cref="RegistryWakeUp"/>, so a registry that is waking up (registry ADR 0015) is asked again once, with
+    /// the rest of the timeout; a test that wants it passes one itself.
+    /// </remarks>
     internal RegistryApi(HttpMessageHandler handler, TimeSpan? timeout = null)
     {
-        // Every push says where it comes from (registry ADR 0012); a registry from before ignores the header. A registry that
-        // is waking up (registry ADR 0015) is asked again once, with the rest of the timeout.
-        _http = new HttpClient(new ProvenanceHandler(new RegistryWakeUp(handler))) { Timeout = timeout ?? TimeSpan.FromSeconds(60) };
+        _http = new HttpClient(new ProvenanceHandler(handler)) { Timeout = timeout ?? TimeSpan.FromSeconds(60) };
     }
 
     /// <inheritdoc />

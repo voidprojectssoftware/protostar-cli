@@ -30,6 +30,9 @@ public sealed class StubRegistry : IDisposable
     private readonly List<(string Start, Func<string, StubAnswer> Answer)> _routes = [];
     private string _meta = "{}";
     private bool _started;
+    private TimeSpan _firstDelay;
+    private int _firstStatus;
+    private int _answered;
 
     /// <summary>The registry's base URL.</summary>
     public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
@@ -110,6 +113,20 @@ public sealed class StubRegistry : IDisposable
         StartAsIs(current.ToJsonString());
     }
 
+    /// <summary>Serves <paramref name="limits"/> as <c>/v1/meta</c>'s <c>limits</c>, as a deployment that lowered its upload limits does (registry#254).</summary>
+    public void ServeLimits(string limits)
+    {
+        var current = JsonNode.Parse(_meta)!.AsObject();
+        current["limits"] = JsonNode.Parse(limits);
+        _meta = current.ToJsonString();
+    }
+
+    /// <summary>Answers the first request only after <paramref name="delay"/>, as a registry resuming its database does (registry ADR 0015).</summary>
+    public void AnswerFirstAfter(TimeSpan delay) => _firstDelay = delay;
+
+    /// <summary>Answers the first request with <paramref name="status"/> and nothing else, as a front door to a registry still starting does.</summary>
+    public void AnswerFirstWith(int status) => _firstStatus = status;
+
     /// <summary>Starts answering <c>/v1/meta</c> with <paramref name="meta"/> exactly, for a registry this CLI may refuse.</summary>
     public void StartAsIs(string meta)
     {
@@ -180,6 +197,17 @@ public sealed class StubRegistry : IDisposable
                     _authorizations.Add(authorization);
                     _machines.Add(machine);
                     _bodies.Add(requestBody);
+                }
+
+                if (Interlocked.Increment(ref _answered) == 1)
+                {
+                    if (_firstDelay > TimeSpan.Zero)
+                        Thread.Sleep(_firstDelay);
+                    if (_firstStatus > 0)
+                    {
+                        stream.Write(Encoding.ASCII.GetBytes($"HTTP/1.1 {_firstStatus} Stub\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+                        return;
+                    }
                 }
 
                 Func<string, StubAnswer>? route;

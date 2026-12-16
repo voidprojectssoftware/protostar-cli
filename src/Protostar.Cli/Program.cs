@@ -83,7 +83,8 @@ services.AddSingleton<ICommandInterceptor>(sp => sp.GetRequiredService<UpdateNot
 services.AddSingleton(_ => ReleaseNotes.Embedded());
 services.AddSingleton<WhatsNewNotice>();
 services.AddSingleton<ICommandInterceptor>(sp => sp.GetRequiredService<WhatsNewNotice>());
-services.AddSingleton(sp => new RegistryApi(new RegistryTraffic(sp.GetRequiredService<UpdateNotice>())));
+// A registry that is waking up (registry ADR 0015) is asked again once, with the rest of the timeout.
+services.AddSingleton(sp => new RegistryApi(new RegistryWakeUp(new RegistryTraffic(sp.GetRequiredService<UpdateNotice>()))));
 services.AddSingleton<IRegistryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IAccessTokenApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ITranscriptApi>(sp => sp.GetRequiredService<RegistryApi>());
