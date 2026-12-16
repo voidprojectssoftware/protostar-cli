@@ -107,7 +107,7 @@ internal sealed class SessionReader : ISessionReader
     /// <summary>The most candidates an ambiguous prefix lists; past it, more of the id is needed anyway.</summary>
     internal const int MaxCandidates = 10;
 
-    /// <summary>The shortest prefix the registry looks up itself (<c>transcript-prefix-lookup</c>), for a registry without <c>meta-limits</c>; a shorter one is matched by paging.</summary>
+    /// <summary>The shortest prefix the registry looks up itself (<c>transcript-prefix-lookup</c>) when its <c>/v1/meta</c> does not say; a shorter one is matched by paging.</summary>
     internal const int MinLookupPrefix = 4;
 
     private const int PageSize = 200;

@@ -1,14 +1,14 @@
-Feature: The registry's secret patterns, used where it lists them, never holding back less than before
-  As a developer whose registry may be older or newer than this CLI
-  I want what my setup holds back before upload to follow the registry's own secret patterns when it serves them
-  So that the registry owns the rules, an older registry sees exactly what it always did, and no value the CLI always kept home is sent
+Feature: The registry's secret patterns, never holding back less than the CLI's own
+  As a developer whose setup holds secrets
+  I want what my setup holds back before upload to follow the registry's own secret patterns
+  So that the registry owns the rules, and no value the CLI always kept home is sent
 
   # protostar-cli#224, registry ADR 0007. The stub registry answers /v1/meta and the routes a scenario gives it.
 
   Background:
     Given a fake claude-code harness
 
-  Scenario: A written configuration holds back what the registry's patterns flag when it lists secret-patterns
+  Scenario: A written configuration holds back what the registry's patterns flag
     Given I am signed in to a registry whose capabilities are "config-snapshots,config-diff,configurations,secret-patterns"
     And the registry answers "GET /v1/secret-patterns" with '{"version":"v1","matchTimeoutMilliseconds":5000,"patterns":[{"type":"acme-key","regex":"acme_[0-9]+","options":["CultureInvariant"],"secretGroup":null}]}'
     And the registry answers "GET /v1/configurations" with '{"configurations":[],"removed":[]}'

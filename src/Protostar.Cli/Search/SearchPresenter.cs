@@ -80,7 +80,7 @@ internal static partial class SearchPresenter
     /// <summary>A hit as <c>search --json</c> prints it.</summary>
     /// <remarks>
     /// <c>id</c> is the registry's id for what matched (registry ADR 0009): a session's, which <c>sessions show</c> takes, a
-    /// memory file's or an agent's; it is left out by a registry older than that. A session also has its harness
+    /// memory file's or an agent's; it is left out when the registry gives none. A session also has its harness
     /// <c>key</c>, and a subagent its session's as <c>parentKey</c>. Memory is also named by <c>projectId</c> and
     /// <c>path</c>; an agent by <c>name</c> and <c>projectId</c>, with its <c>version</c> and <c>description</c>, and has
     /// no machine. Fields a hit does not have are left out. The snippet keeps the registry's « and » around each match.
@@ -155,7 +155,7 @@ internal static partial class SearchPresenter
     };
 
     /// <summary>The command that opens a hit: <c>protostar sessions show 27df036a</c>, or the memory file or agent by its id.</summary>
-    /// <remarks>By name and project where a registry older than ids (registry ADR 0009) gives none.</remarks>
+    /// <remarks>By name and project where the registry gives no id (registry ADR 0009).</remarks>
     internal static string Opens(SearchHit hit) => hit.Kind switch
     {
         "memory" => hit.Id is { } id

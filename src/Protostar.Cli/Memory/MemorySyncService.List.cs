@@ -67,7 +67,7 @@ internal sealed record MemoryListedFile(string Path, int? Versions, DateTimeOffs
     /// <summary>Whether every version was erased from the registry (<c>memories delete --all-versions</c>).</summary>
     public bool Erased { get; init; }
 
-    /// <summary>The file's id in the registry (registry ADR 0009); <c>null</c> for a file only on this machine, or from a registry without <c>memory-file-ids</c>.</summary>
+    /// <summary>The file's id in the registry (registry ADR 0009); <c>null</c> for a file only on this machine.</summary>
     public Guid? Id { get; init; }
 
     /// <summary>When its newest version was written, not when a machine pulled it; <c>null</c> as for <c>Versions</c>, or from a registry that does not say.</summary>
@@ -204,7 +204,7 @@ internal sealed partial class MemorySyncService
         if (connected.Session is not { } session)
             return (connected.Failure, connected.Detail, null);
 
-        // Resolved once by the registry when it lists project-lookup (registry#133). Without withMemory, so a project with no
+        // Resolved once by the registry's project lookup (registry#133). Without withMemory, so a project with no
         // memory lists nothing rather than "no match". Text several projects share stops with them, as the registry's MCP does.
         Guid? picked = null;
         if (here is null && ProjectLookup.Applies(filter))
@@ -314,7 +314,7 @@ internal sealed partial class MemorySyncService
             .Concat(plan.Conflicts.Select(p => (p, MemoryLocalState.ConflictCopy)))
             .Concat(plan.Moved.Select(m => (m.Path, MemoryLocalState.MovedAway)));
 
-    // The registry's rule for --project (registry ADR 0010), for a registry without project-lookup and for --local: an id matches exactly; when some project's whole name is the
+    // The registry's rule for --project (registry ADR 0010), for --local, where the registry is not asked: an id matches exactly; when some project's whole name is the
     // filter (whole), only that name matches; anything else is text in the name or origin, ignoring case.
     private static bool Matches(Guid? id, string name, string? origin, string? filter, bool whole) =>
         string.IsNullOrWhiteSpace(filter)

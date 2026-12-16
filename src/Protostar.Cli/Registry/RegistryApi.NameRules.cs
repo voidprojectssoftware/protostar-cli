@@ -114,7 +114,7 @@ internal sealed partial class RegistryApi
         Uri registry, string accessToken, string path, string newName, string staleType, Guid machineId, CancellationToken cancellationToken)
     {
         using var request = Request(HttpMethod.Post, registry, path, accessToken);
-        // machineId names the machine on the version the rename stores; a registry from before registry#215 ignores it.
+        // machineId names the machine on the version the rename stores (registry#215).
         request.Content = JsonContent.Create(
             new { newName, rewriteName = true, machineId = machineId == Guid.Empty ? (Guid?)null : machineId }, options: TranscriptJson.Options);
         try

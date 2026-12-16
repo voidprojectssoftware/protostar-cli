@@ -1,7 +1,7 @@
-Feature: The registry's project lookup, used only where it lists it
-  As a developer whose registry may be older or newer than this CLI
-  I want --project resolved by the registry's one rule when it can say
-  So that sessions, search and memory read a project argument as the registry's MCP tools do, and an older registry works as before
+Feature: The registry's project lookup resolves --project
+  As a developer who names a project by text
+  I want --project resolved by the registry's one rule
+  So that sessions, search and memory read a project argument as the registry's MCP tools do
 
   # protostar-cli#311, registry#133. The stub registry answers /v1/meta and the routes a scenario gives it.
 

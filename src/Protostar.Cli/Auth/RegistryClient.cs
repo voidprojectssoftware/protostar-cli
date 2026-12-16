@@ -63,10 +63,10 @@ internal sealed record RegistryMeta
     [JsonPropertyName("version")] public string? Version { get; init; }
     [JsonPropertyName("apiMajors")] public int[]? ApiMajors { get; init; }
 
-    /// <summary>The features this registry serves within its API major, by name; <c>null</c> from a registry too old to list them.</summary>
+    /// <summary>The features this registry serves within its API major, by name; <c>null</c> from a registry too old to list them, which this CLI refuses (cli#372).</summary>
     [JsonPropertyName("capabilities")] public string[]? Capabilities { get; init; }
 
-    /// <summary>The registry's own bounds (capability <c>meta-limits</c>); <c>null</c> from a registry that does not list them.</summary>
+    /// <summary>The registry's own bounds (capability <c>meta-limits</c>); a value it leaves out gets <see cref="Registry.RegistryLimits.Fallback"/>.</summary>
     [JsonPropertyName("limits")] public RegistryMetaLimits? Limits { get; init; }
 }
 

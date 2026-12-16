@@ -1,14 +1,14 @@
-Feature: The registry's memory answers and limits, used only where it lists them
-  As a developer whose registry may be older or newer than this CLI
-  I want memory commands to ask the registry what a new note starts from, and to size requests by its limits, when it can say
-  So that the CLI keeps no copy of rules the registry owns, and an older registry works exactly as before
+Feature: The registry's memory answers and limits
+  As a developer who writes memory notes and looks sessions up by prefix
+  I want commands to ask the registry what a new note starts from, and to size requests by the limits it says
+  So that the CLI keeps no copy of rules the registry owns
 
   # protostar-cli#311, registry#133. The stub registry answers /v1/meta and the routes a scenario gives it, so these show which route a command asks.
 
   Background:
     Given a fake claude-code harness
 
-  Scenario: memories create asks the registry for its template when it lists memory-template
+  Scenario: memories create asks the registry for its template
     Given I am signed in to a registry whose capabilities are "memory,memory-content,memory-write,memory-template"
     And the registry answers "PUT /v1/machines/" with "{}"
     And the registry answers "GET /v1/memory " with '[{"projectId":"6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b","projectName":"alpha","files":1}]'

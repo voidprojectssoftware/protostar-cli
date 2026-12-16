@@ -46,7 +46,7 @@ internal sealed class VersionHistoryService : IVersionHistoryService
             return new HistoryResult(find, null, null);
 
         var listed = await _versions.GetVersionsAsync(target.Registry, target.AccessToken, target.Kind, target.Name, target.ProjectId, cancellationToken);
-        return new HistoryResult(find, listed.Value?.PerVersion(), listed.Error);
+        return new HistoryResult(find, listed.Value, listed.Error);
     }
 
     /// <inheritdoc />

@@ -191,7 +191,7 @@ internal static class SessionsJson
     /// <summary>A <c>sessions list</c> row: the registry's record, and <c>pending</c> when not fully backed up.</summary>
     /// <remarks>
     /// <c>id</c> is the registry's id for the session (registry ADR 0009), first, and <c>key</c> the harness's key for it, as the
-    /// registry names them; <c>id</c> is left out for a session the registry does not hold, or one too old to give it.
+    /// registry names them; <c>id</c> is left out for a session the registry does not hold.
     /// </remarks>
     public static JsonNode ListRecord(ListedSession row)
     {
@@ -255,7 +255,7 @@ internal static class SessionsJson
     /// <remarks>
     /// <c>type</c> is <c>prompt</c>, <c>reply</c>, <c>toolCall</c>, <c>toolResult</c>, <c>subagentStart</c> or
     /// <c>subagentEnd</c>; <c>transcriptId</c> is the registry's id for the session, or a subagent's for what ran inside it
-    /// (left out by a registry older than <c>transcript-ids</c>), and <c>transcriptKey</c> that transcript's harness key. A tool call's
+    /// (left out when the registry gives none), and <c>transcriptKey</c> that transcript's harness key. A tool call's
     /// full <c>input</c> is included only with <paramref name="full"/>, as are tool results and subagents.
     /// </remarks>
     public static JsonNode ShowRecord(ShownEntry shown, string harness, bool full)
@@ -309,7 +309,7 @@ internal static class SessionsJson
         return record;
     }
 
-    // Absent values are left out, never null: a registry older than transcript-ids gives no id.
+    // Absent values are left out, never null: a session the registry does not hold has no id.
     private static void DropAbsentId(JsonObject record)
     {
         if (record["transcriptId"] is null)

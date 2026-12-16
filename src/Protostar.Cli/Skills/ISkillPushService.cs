@@ -155,7 +155,7 @@ internal sealed record SkillPushEntry(DiscoveredSkill Skill, SkillPushOutcome Ou
 /// <param name="Detail">The offending value or explanation for a failure; <c>null</c> otherwise.</param>
 /// <param name="Registry">The registry the run targeted; <c>null</c> when its URL was invalid.</param>
 /// <param name="Entries">One entry per discovered skill, in discovery order; empty on an early failure.</param>
-/// <param name="Warning">Something the run went ahead despite, such as a <c>--force</c> push to a registry without stale protection.</param>
+/// <param name="Warning">Something the run went ahead despite, such as a project skill whose checkout has no default branch to tell (cli#78).</param>
 internal sealed record SkillPushRunResult(
     SkillPushRunFailure Failure,
     string? Detail,

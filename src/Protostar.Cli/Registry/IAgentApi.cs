@@ -125,7 +125,7 @@ internal sealed record RemoteAgentContent
     /// <summary>The file's bytes (base64 in JSON).</summary>
     [JsonPropertyName("content")] public byte[] Content { get; init; } = [];
 
-    /// <summary>Where this version came from (registry ADR 0012); <c>null</c> from a registry without <c>version-provenance</c>.</summary>
+    /// <summary>Where this version came from (registry ADR 0012); <c>null</c> for a version stored before the registry recorded it.</summary>
     [JsonPropertyName("provenance")] public RegistryProvenance? Provenance { get; init; }
 }
 
@@ -139,9 +139,8 @@ internal sealed record RemoteAgentContent
 /// <param name="Description">The current version's description.</param>
 /// <param name="Path">The current version's file path relative to the agents folder, with <c>/</c> separators, as it was pushed.</param>
 /// <remarks>
-/// <c>Id</c> is the agent's own id (registry ADR 0009), which a rename or a move to another project keeps; <c>null</c> from a
-/// registry older than <c>agent-ids</c>. <c>Provenance</c> is where the current version came from (registry ADR 0012); <c>null</c>
-/// from a registry older than <c>version-provenance</c>.
+/// <c>Id</c> is the agent's own id (registry ADR 0009), which a rename or a move to another project keeps. <c>Provenance</c> is
+/// where the current version came from (registry ADR 0012); <c>null</c> for a version stored before the registry recorded it.
 /// </remarks>
 internal sealed record RegistryAgent(
     string Name, int Version, string ContentHash, Guid? ProjectId, string? ProjectName, int FirstVersion, string? Description = null, string? Path = null,

@@ -53,9 +53,8 @@ internal sealed record SearchResult(
 /// </para>
 /// <para>
 /// <c>--project .</c> is resolved with the resolver session backups use, so it names the project this folder's
-/// sessions are filed under, and is sent as that project's id. A registry that lists <c>project-lookup</c> resolves any other
-/// value first, and the id is sent, as <c>sessions list</c> does; an older one is passed the value as given, which it matches
-/// by substring. A folder whose project the registry has not made yet has nothing backed up, so it gives no hits.
+/// sessions are filed under, and is sent as that project's id. The registry's project lookup (<c>project-lookup</c>) resolves
+/// any other value first, and the id is sent, as <c>sessions list</c> does. A folder whose project the registry has not made yet has nothing backed up, so it gives no hits.
 /// </para>
 /// </remarks>
 internal sealed class SearchService : ISearchService
@@ -126,7 +125,7 @@ internal sealed class SearchService : ISearchService
 
         else if (ProjectLookup.Applies(project))
         {
-            // Resolved by the registry when it lists project-lookup (registry#133) and sent as the id: a whole short name wins,
+            // Resolved by the registry's project lookup (registry#133) and sent as the id: a whole short name wins,
             // and text several projects share stops with them, where the search itself would search every one.
             var found = await _projects.LookUpProjectAsync(registry, stored.AccessToken, project!, withMemory: false, cancellationToken);
             if (found.Outcome is NameLookupOutcome.Ambiguous or NameLookupOutcome.NotFound)
