@@ -537,6 +537,26 @@ public sealed class McpServerTests
         /// <summary>A subagent of the session, as its agent id and content lines.</summary>
         public (string AgentId, string[] Lines)? Subagent { get; set; }
 
+        private HttpResponseMessage LookUp(string body)
+        {
+            var project = JsonNode.Parse(body)!["project"]!.GetValue<string>();
+            var demo = new JsonObject { ["id"] = ProjectId, ["name"] = "github.com/example/demo", ["origin"] = "github.com/example/demo" };
+            var homelab = new JsonObject { ["id"] = Guid.NewGuid(), ["name"] = "github.com/example/homelab", ["origin"] = "github.com/example/homelab" };
+            return project switch
+            {
+                "demo" => Json(demo),
+                "example" => Json(new JsonObject
+                {
+                    ["type"] = "https://protostar.dev/problems/ambiguous-project", ["title"] = "'example' matches more than one project.", ["status"] = 409,
+                    ["candidates"] = new JsonArray(demo, homelab),
+                }, HttpStatusCode.Conflict, "application/problem+json"),
+                _ => Json(new JsonObject
+                {
+                    ["type"] = "https://protostar.dev/problems/unknown-project", ["title"] = "No project matches.", ["status"] = 404, ["candidates"] = new JsonArray(),
+                }, HttpStatusCode.NotFound, "application/problem+json"),
+            };
+        }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (Down)
@@ -620,6 +640,8 @@ public sealed class McpServerTests
                 var path when path.StartsWith("/v1/memories/", StringComparison.Ordinal) => Json(
                     new JsonObject { ["type"] = "https://protostar.dev/problems/unknown-memory-file", ["title"] = "You have no memory file by that id.", ["status"] = 404 },
                     HttpStatusCode.NotFound, "application/problem+json"),
+                // The registry's project lookup (project-lookup): "demo" is the one project, "example" is in both names.
+                "/v1/projects/lookup" => LookUp(request.Content!.ReadAsStringAsync(cancellationToken).Result),
                 "/v1/memory" => Json(new JsonArray(
                     new JsonObject { ["projectId"] = ProjectId, ["projectName"] = "github.com/example/demo", ["files"] = 1 },
                     new JsonObject { ["projectId"] = Guid.NewGuid(), ["projectName"] = "github.com/example/homelab", ["files"] = 2 })),

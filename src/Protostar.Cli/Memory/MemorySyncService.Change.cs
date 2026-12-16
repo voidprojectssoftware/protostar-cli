@@ -156,7 +156,7 @@ internal sealed partial class MemorySyncService
         {
             (project, stopped) = await MemoryProjects.FindAsync(
                 _api, _projectApi, _projects, session.MachineId, registry, session.AccessToken, request.Project, request.Directory,
-                ProjectLookup.Applies(await _capabilities.RequireAsync(registry, cancellationToken), request.Project), cancellationToken);
+                ProjectLookup.Applies(request.Project), cancellationToken);
         }
 
         if (stopped is not null)
@@ -187,9 +187,9 @@ internal sealed partial class MemorySyncService
                 return Stop(MemoryChangeResult.Fail(SessionSyncFailure.RegistryUnreachable, $"The download of {path} did not match its hash. Try again.", registry, path));
         }
 
-        // What a new note starts from is the registry's to say when it lists memory-template (registry#133); an older one gets an empty file.
+        // What a new note starts from is the registry's to say (memory-template, registry#133).
         byte[]? template = null;
-        if (request.Create && (await _capabilities.RequireAsync(registry, cancellationToken)).Supports(RegistryCapability.MemoryTemplate) == CapabilitySupport.Listed)
+        if (request.Create)
         {
             var started = await _api.GetMemoryTemplateAsync(registry, session.AccessToken, path, cancellationToken);
             if (!started.Ok)

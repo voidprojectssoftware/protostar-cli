@@ -207,7 +207,7 @@ internal sealed partial class MemorySyncService
         // Resolved once by the registry when it lists project-lookup (registry#133). Without withMemory, so a project with no
         // memory lists nothing rather than "no match". Text several projects share stops with them, as the registry's MCP does.
         Guid? picked = null;
-        if (here is null && ProjectLookup.Applies(await _capabilities.RequireAsync(registry, cancellationToken), filter))
+        if (here is null && ProjectLookup.Applies(filter))
         {
             var found = await _projectApi.LookUpProjectAsync(registry, session.AccessToken, filter!, withMemory: false, cancellationToken);
             if (found.Outcome is NameLookupOutcome.Ambiguous or NameLookupOutcome.NotFound)

@@ -187,20 +187,6 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
-    public async Task A_memory_folder_without_a_transcript_is_skipped_by_name_and_nothing_is_guessed()
-    {
-        var orphan = Project("/src/orphan", cwd: null);
-        Memory(orphan, "MEMORY.md", "orphan");
-
-        var result = await Push();
-
-        var skipped = Assert.Single(result.Skipped);
-        Assert.Equal(Path.GetFileName(orphan), skipped.Folder);
-        Assert.Empty(_registry.Pushes);
-        Assert.Empty(_projects.Asked);
-    }
-
-    [Fact]
     public async Task Two_memory_folders_of_one_checkout_are_uploaded_once_from_the_folder_named_after_it()
     {
         _projects.Worktree("/src/beta-wt", main: "/src/beta");
@@ -242,8 +228,10 @@ public sealed class MemorySyncTests : IDisposable
 
         var result = await Push();
 
-        Assert.Single(result.Skipped);
+        // It goes to its stand-in instead, which says the folder is not found.
+        Assert.Empty(result.Skipped);
         Assert.Empty(_registry.Pushes);
+        Assert.Single(_registry.HarnessFolderPushes);
     }
 
     [Fact]
@@ -380,16 +368,12 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
-    public async Task Pull_records_nothing_with_a_read_only_token_or_on_a_registry_that_does_not_list_the_feature()
+    public async Task Pull_records_nothing_with_a_read_only_token()
     {
         var here = Checkout("protostar");
         Project(here, here);
         _registry.RemoteProject("protostar", here, ("MEMORY.md", "index"));
 
-        _registry.Capabilities = null;
-        await Pull();
-        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent];
-        await Pull();
         _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryPulledCopies];
         _session = SessionLookups.ReadOnlyToken(Registry);
         var result = await Pull();
@@ -450,9 +434,11 @@ public sealed class MemorySyncTests : IDisposable
 
         var result = await Sut().PushAsync(new MemoryPushRequest(Registry, _root, Start: fromSubfolder ? sub : here), CancellationToken.None);
 
-        Assert.Equal(here, Assert.Single(result.Folders).Directory);
-        Assert.Equal(1, result.Folders[0].Uploaded);
-        Assert.Equal(_harness.ProjectFolderName("/src/lost"), Assert.Single(result.Skipped).Folder);
+        Assert.Equal(1, Assert.Single(result.Folders, f => f.Directory == here).Uploaded);
+        // The folder nobody can place goes to its stand-in, not under this checkout's project.
+        Assert.Empty(result.Skipped);
+        Assert.Single(_registry.Pushes);
+        Assert.Single(_registry.HarnessFolderPushes);
     }
 
     // ── a memory folder whose transcripts were cleaned up (cli#218) ──────────────────
@@ -469,32 +455,6 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Empty(result.Skipped);
         Assert.Equal((repo, 1), (Assert.Single(result.Folders).Directory, result.Folders[0].Uploaded));
         Assert.Equal(repo, Assert.Single(_registry.Pushes).Facts.WorkingDirectory);
-    }
-
-    [Fact]
-    public async Task A_memory_folder_whose_name_fits_two_directories_on_disk_is_skipped_naming_both()
-    {
-        var dashed = Checkout(Path.Combine("x", "my-repo"));
-        var nested = Checkout(Path.Combine("x", "my", "repo"));
-        Memory(Project(dashed, cwd: null), "MEMORY.md", "index");
-
-        var result = await Push();
-
-        Assert.Empty(_registry.Pushes);
-        var skipped = Assert.Single(result.Skipped);
-        Assert.False(skipped.Shared);
-        Assert.Equal($"Its name fits both {dashed} and {nested}, so its project is unknown.", skipped.Reason);
-    }
-
-    [Fact]
-    public async Task A_memory_folder_no_directory_on_disk_is_named_like_keeps_the_reason_it_had()
-    {
-        Memory(Project(Path.Combine(_root, "checkouts", "gone"), cwd: null), "MEMORY.md", "index");
-
-        var result = await Push();
-
-        Assert.Equal("No transcript records the folder it belongs to, so its project is unknown.", Assert.Single(result.Skipped).Reason);
-        Assert.Equal(1, _disk.Searches);
     }
 
     // ── memory nobody can place, under a stand-in (cli#219, registry ADR 0008) ─────────
@@ -548,19 +508,6 @@ public sealed class MemorySyncTests : IDisposable
 
         Assert.Empty(result.Skipped);
         Assert.Single(_registry.HarnessFolderPushes);
-    }
-
-    [Fact]
-    public async Task A_registry_that_lists_no_stand_in_capability_gets_no_push_and_the_folder_keeps_its_reason()
-    {
-        _registry.Capabilities = [RegistryCapability.Memory];
-        Memory(Project(Path.Combine(_root, "checkouts", "gone"), cwd: null), "MEMORY.md", "index");
-
-        var result = await Push();
-
-        Assert.Empty(_registry.HarnessFolderPushes);
-        Assert.Empty(result.Folders);
-        Assert.Equal("No transcript records the folder it belongs to, so its project is unknown.", Assert.Single(result.Skipped).Reason);
     }
 
     [Fact]
@@ -1919,16 +1866,13 @@ public sealed class MemorySyncTests : IDisposable
     /// <summary>An editor that replaces the file the way many do: writes a new file and renames it over the old one.</summary>
     // ── registry answers (cli#311) ──────────────────────────────────────────────
 
-    private void AnswersRelations(bool listed) => _registry.Capabilities = listed
-        ? [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryBaseRelations]
-        : [RegistryCapability.Memory, RegistryCapability.MemoryContent];
+    private void AnswersRelations() =>
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryBaseRelations];
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_registry_that_answers_relations_decides_how_a_copy_stands_and_an_older_one_leaves_it_to_the_cli(bool listed)
+    [Fact]
+    public async Task The_registry_decides_how_a_copy_stands()
     {
-        AnswersRelations(listed);
+        AnswersRelations();
         var here = Checkout("alpha");
         Project(here, here);
         var project = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
@@ -1940,28 +1884,19 @@ public sealed class MemorySyncTests : IDisposable
 
         var result = await Pull();
 
-        if (listed)
-        {
-            Assert.Equal("port 1234", File.ReadAllText(MemoryFile(here, "port.md")));
-            Assert.Equal("port 5678", File.ReadAllText(MemoryFile(here, "port.from-laptop.md")));
-            Assert.Equal(MemoryPullNoteKind.Conflicted, Assert.Single(Assert.Single(result.Folders).Notes).Kind);
-            // The first pull had no ledger, so it asked nothing; the second asks once, about the copy the first took.
-            var (asked, files) = Assert.Single(_registry.RelationsAsked);
-            Assert.Equal(project, asked);
-            Assert.Equal(new MemoryRelationQuestion("port.md", 1, _registry.IdOf(project, "port.md")), Assert.Single(files));
-        }
-        else
-        {
-            Assert.Equal("port 5678", File.ReadAllText(MemoryFile(here, "port.md")));
-            Assert.Equal(1, Assert.Single(result.Folders).Updated);
-            Assert.Empty(_registry.RelationsAsked);
-        }
+        Assert.Equal("port 1234", File.ReadAllText(MemoryFile(here, "port.md")));
+        Assert.Equal("port 5678", File.ReadAllText(MemoryFile(here, "port.from-laptop.md")));
+        Assert.Equal(MemoryPullNoteKind.Conflicted, Assert.Single(Assert.Single(result.Folders).Notes).Kind);
+        // The first pull had no ledger, so it asked nothing; the second asks once, about the copy the first took.
+        var (asked, files) = Assert.Single(_registry.RelationsAsked);
+        Assert.Equal(project, asked);
+        Assert.Equal(new MemoryRelationQuestion("port.md", 1, _registry.IdOf(project, "port.md")), Assert.Single(files));
     }
 
     [Fact]
     public async Task With_relations_answered_a_parallel_version_conflicts_and_a_newer_one_fast_forwards_as_before()
     {
-        AnswersRelations(listed: true);
+        AnswersRelations();
         var here = Checkout("alpha");
         Project(here, here);
         var project = _registry.RemoteProject("alpha", here, ("port.md", "mine, pushed"), ("deploy.md", "deploy v1"));
@@ -1982,7 +1917,7 @@ public sealed class MemorySyncTests : IDisposable
     public async Task With_relations_answered_a_pull_dates_what_came_down_and_a_pull_with_nothing_new_keeps_the_date()
     {
         // cli#326: status reads PulledAt to say what came down; the relations path (registry#133) must set it as the old one did.
-        AnswersRelations(listed: true);
+        AnswersRelations();
         var here = Checkout("alpha");
         Project(here, here);
         var project = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
@@ -2003,7 +1938,7 @@ public sealed class MemorySyncTests : IDisposable
     [Fact]
     public async Task A_relations_request_that_fails_leaves_the_decision_to_the_cli()
     {
-        AnswersRelations(listed: true);
+        AnswersRelations();
         var here = Checkout("alpha");
         Project(here, here);
         var project = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
@@ -2021,7 +1956,7 @@ public sealed class MemorySyncTests : IDisposable
     [Fact]
     public async Task An_answer_about_another_version_than_the_one_downloaded_is_not_used()
     {
-        AnswersRelations(listed: true);
+        AnswersRelations();
         var here = Checkout("alpha");
         Project(here, here);
         var project = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
@@ -2039,7 +1974,7 @@ public sealed class MemorySyncTests : IDisposable
     [Fact]
     public async Task A_copy_deleted_here_is_not_brought_back_when_the_registry_answers_it_deleted_everywhere()
     {
-        AnswersRelations(listed: true);
+        AnswersRelations();
         var here = Checkout("alpha");
         Project(here, here);
         var project = _registry.RemoteProject("alpha", here, ("port.md", "v1"));
@@ -2057,7 +1992,7 @@ public sealed class MemorySyncTests : IDisposable
     [Fact]
     public async Task A_ledger_of_more_than_a_thousand_copies_is_asked_about_in_requests_of_a_thousand()
     {
-        AnswersRelations(listed: true);
+        AnswersRelations();
         var here = Checkout("alpha");
         var folder = Project(here, here);
         _registry.RemoteProject("alpha", here, ("port.md", "v1"));
@@ -2073,14 +2008,10 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Equal([1000, 1], _registry.RelationsAsked.Select(r => r.Files.Count));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Create_starts_from_the_registrys_template_when_it_lists_one_and_from_an_empty_file_otherwise(bool listed)
+    [Fact]
+    public async Task Create_starts_from_the_registrys_template()
     {
-        _registry.Capabilities = listed
-            ? [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite, RegistryCapability.MemoryTemplate]
-            : [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite];
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite, RegistryCapability.MemoryTemplate];
         _registry.TemplateText = "# A new note\n";
         var here = Checkout("alpha");
         Project(here, here);
@@ -2095,8 +2026,8 @@ public sealed class MemorySyncTests : IDisposable
         }));
 
         Assert.Equal(MemoryChangeOutcome.Written, result.Outcome);
-        Assert.Equal(listed ? "# A new note\n" : "", started);
-        Assert.Equal(listed ? ["notes/deploy.md"] : [], _registry.TemplatesAsked);
+        Assert.Equal("# A new note\n", started);
+        Assert.Equal(["notes/deploy.md"], _registry.TemplatesAsked);
     }
 
     [Fact]
@@ -2116,12 +2047,10 @@ public sealed class MemorySyncTests : IDisposable
         Assert.Empty(_registry.Writes);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_push_sizes_its_requests_by_the_registrys_limits_when_it_lists_them(bool listed)
+    [Fact]
+    public async Task A_push_sizes_its_requests_by_the_registrys_limits()
     {
-        _registry.Capabilities = listed ? [RegistryCapability.Memory, RegistryCapability.MetaLimits] : [RegistryCapability.Memory];
+        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MetaLimits];
         _registry.Limits = new RegistryMetaLimits { MemoryFileBytes = 1024, MemoryFilesPerRequest = 2, MemoryRequestBytes = 36_001_109 };
         var alpha = Project("/src/alpha", "/src/alpha");
         Memory(alpha, "a.md", "a");
@@ -2132,28 +2061,20 @@ public sealed class MemorySyncTests : IDisposable
         var result = await Push();
 
         var folder = Assert.Single(result.Folders);
-        if (listed)
-        {
-            Assert.Equal([2, 1], _registry.Pushes.Select(p => p.Files.Count));
-            var oversized = Assert.Single(folder.Oversized);
-            Assert.Equal(("big.md", 1024), (oversized.Path, oversized.Limit));
-        }
-        else
-        {
-            Assert.Equal([4], _registry.Pushes.Select(p => p.Files.Count));
-            Assert.Empty(folder.Oversized);
-        }
+        Assert.Equal([2, 1], _registry.Pushes.Select(p => p.Files.Count));
+        var oversized = Assert.Single(folder.Oversized);
+        Assert.Equal(("big.md", 1024), (oversized.Path, oversized.Limit));
     }
 
     [Fact]
-    public void Limits_come_from_meta_only_when_it_lists_them_and_the_batch_budget_fits_the_registrys_largest_body()
+    public void Limits_come_from_meta_and_the_batch_budget_fits_the_registrys_largest_body()
     {
         var limits = new RegistryMetaLimits
         {
             MemoryFileBytes = 1024, MemoryFilesPerRequest = 7, MemoryRequestBytes = 4L * 1024 * 1024, TranscriptKeyPrefixMinLength = 6,
         };
 
-        Assert.Equal(RegistryLimits.Fallback, RegistryLimits.Of(new RegistryMeta { ApiMajors = [1], Capabilities = [], Limits = limits }));
+        Assert.Equal(RegistryLimits.Fallback, RegistryLimits.Of(null));
         Assert.Equal(RegistryLimits.Fallback, RegistryLimits.Of(new RegistryMeta { ApiMajors = [1], Capabilities = [RegistryCapability.MetaLimits] }));
         Assert.Equal(
             new RegistryLimits(1024, 7, 2L * 1024 * 1024, 6),

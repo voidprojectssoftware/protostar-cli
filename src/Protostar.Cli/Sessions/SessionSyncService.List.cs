@@ -55,7 +55,7 @@ internal sealed partial class SessionSyncService
         {
             // Resolved once by the registry when it lists project-lookup (registry#133), and then both the registry's page and this
             // machine's rows are filtered by that project's id: a whole short name wins, and text several projects share stops.
-            if (ProjectLookup.Applies(check, query.Project))
+            if (ProjectLookup.Applies(query.Project))
             {
                 var found = await _projectApi.LookUpProjectAsync(registry, stored.AccessToken, query.Project!, withMemory: false, cancellationToken);
                 if (found.Outcome is NameLookupOutcome.Ambiguous or NameLookupOutcome.NotFound)
