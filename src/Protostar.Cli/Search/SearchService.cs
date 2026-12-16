@@ -47,11 +47,9 @@ internal sealed record SearchResult(
 /// ranking and the redaction; nothing is read from disk but the git facts of the folder <c>--project .</c> names.
 /// </para>
 /// <para>
-/// The capability check (<see cref="IRegistryCapabilities.RequireAsync"/>): a registry that lists capabilities without
-/// <c>search</c> is refused without asking it to search. One that lists none predates the list, so it is asked anyway,
-/// and a bare 404 from it means the same thing (<see cref="ISearchApi.RegistryTooOldForSearch"/>). Searching agents
-/// needs <c>agent-search</c> listed, strictly: a registry from before it ignores <c>kind=agent</c>'s meaning or refuses
-/// it, so one that cannot say it has it is not asked.
+/// The registry check (<see cref="IRegistryCapabilities.RequireAsync"/>) refuses an unreachable or incompatible registry,
+/// and one older than <see cref="MinimumRegistry"/>, without asking it to search. A bare 404 from the search route still
+/// reads as a registry too old to search (<see cref="ISearchApi.RegistryTooOldForSearch"/>).
 /// </para>
 /// <para>
 /// <c>--project .</c> is resolved with the resolver session backups use, so it names the project this folder's
@@ -108,9 +106,7 @@ internal sealed class SearchService : ISearchService
             return new SearchResult(failure, lookup.Problem, registry, []);
         }
 
-        var check = await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Search);
-        if (check.Ok && request.Kind == AgentKind)
-            check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.AgentSearch);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return new SearchResult(SessionSyncService.CheckFailure(check), check.Detail, registry, []);
 

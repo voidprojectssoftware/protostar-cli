@@ -21,8 +21,8 @@ internal sealed record ConfigSide(string? Machine, string? Name)
 
 /// <summary>What <c>configs list</c> shows: every machine's snapshot, and the named configurations.</summary>
 /// <param name="Snapshots">Every machine's snapshot.</param>
-/// <param name="Configurations">The named configurations; <c>null</c> when the registry is too old to have them.</param>
-internal sealed record ConfigListing(IReadOnlyList<RemoteSnapshot> Snapshots, ConfigurationList? Configurations);
+/// <param name="Configurations">The named configurations.</param>
+internal sealed record ConfigListing(IReadOnlyList<RemoteSnapshot> Snapshots, ConfigurationList Configurations);
 
 /// <summary>What <c>configs create</c> or <c>configs edit</c> stored.</summary>
 /// <param name="Name">The configuration.</param>
@@ -58,18 +58,15 @@ internal sealed partial class ConfigurationService
         if (!snapshots.Ok)
             return new ConfigRun<ConfigListing>(default, false, snapshots.Failure, snapshots.Detail, snapshots.Registry, snapshots.Refusal);
 
-        // A registry from before named configurations still lists its snapshots; only the second group is missing.
-        if (!(await _capabilities.RequireListedAsync(snapshots.Registry!, cancellationToken, RegistryCapability.Configurations)).Ok)
-            return new ConfigRun<ConfigListing>(new ConfigListing(snapshots.Value!, null), true, SessionSyncFailure.None, null, snapshots.Registry, null);
-        var named = await RunAsync(registryOption, write: false, (url, token) => _api.ListConfigurationsAsync(url, token, cancellationToken), cancellationToken, RegistryCapability.Configurations);
+        var named = await RunAsync(registryOption, write: false, (url, token) => _api.ListConfigurationsAsync(url, token, cancellationToken), cancellationToken);
         if (!named.Ok)
             return new ConfigRun<ConfigListing>(default, false, named.Failure, named.Detail, named.Registry, named.Refusal);
-        return new ConfigRun<ConfigListing>(new ConfigListing(snapshots.Value!, named.Value), true, SessionSyncFailure.None, null, snapshots.Registry, null);
+        return new ConfigRun<ConfigListing>(new ConfigListing(snapshots.Value!, named.Value!), true, SessionSyncFailure.None, null, snapshots.Registry, null);
     }
 
     /// <inheritdoc />
     public Task<ConfigRun<ConfigurationContent>> ShowConfigurationAsync(string? registry, string name, int? version, CancellationToken cancellationToken) =>
-        RunAsync(registry, write: false, (url, token) => _api.GetConfigurationAsync(url, token, name, version, redacted: true, cancellationToken), cancellationToken, RegistryCapability.Configurations);
+        RunAsync(registry, write: false, (url, token) => _api.GetConfigurationAsync(url, token, name, version, redacted: true, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
     public Task<ConfigRun<RemoteConfiguration>> FindConfigurationAsync(string? registry, string name, CancellationToken cancellationToken, bool write = false) =>
@@ -81,7 +78,7 @@ internal sealed partial class ConfigurationService
             return listed.Value!.Configurations.FirstOrDefault(c => c.Name == name) is { } found
                 ? new ConfigReply<RemoteConfiguration>(found, null, true)
                 : new ConfigReply<RemoteConfiguration>(default, Missing(name, listed.Value), false);
-        }, cancellationToken, RegistryCapability.Configurations);
+        }, cancellationToken);
 
     /// <inheritdoc />
     public async Task<ConfigRun<ConfigSaved>> CreateAsync(string? registryOption, string name, string? fromMachine, byte[]? document, CancellationToken cancellationToken)
@@ -96,8 +93,8 @@ internal sealed partial class ConfigurationService
             built = normalised;
         }
 
-        // Asked first, so a registry too old for named configurations is refused by name before machines are looked up on it.
-        var ready = await RunAsync(registryOption, write: true, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken, RegistryCapability.Configurations);
+        // Asked first, so a read-only token is refused before machines are looked up.
+        var ready = await RunAsync(registryOption, write: true, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken);
         if (!ready.Ok)
             return new ConfigRun<ConfigSaved>(default, false, ready.Failure, ready.Detail, ready.Registry, ready.Refusal);
 
@@ -126,7 +123,7 @@ internal sealed partial class ConfigurationService
             return pushed.Ok
                 ? new ConfigReply<ConfigSaved>(new ConfigSaved(name, pushed.Value!.Status == "created", pushed.Value.Version, pushed.Value.Entries, sending?.HeldBack ?? [], fromMachine), null, true)
                 : new ConfigReply<ConfigSaved>(default, pushed.Refusal, false);
-        }, cancellationToken, RegistryCapability.Configurations);
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -141,7 +138,7 @@ internal sealed partial class ConfigurationService
             var bytes = Encoding.UTF8.GetBytes(stored.Value!.Document.ToJsonString(Indented) + "\n");
             var path = Draft.Create($"{SafeFileName(name)}.json", bytes);
             return new ConfigReply<ConfigurationDraft>(new ConfigurationDraft(name, path, bytes, stored.Value.Version), null, true);
-        }, cancellationToken, RegistryCapability.Configurations);
+        }, cancellationToken);
 
     /// <inheritdoc />
     public async Task<ConfigRun<ConfigSaved>> FinishEditAsync(string? registryOption, ConfigurationDraft draft, CancellationToken cancellationToken)
@@ -173,7 +170,7 @@ internal sealed partial class ConfigurationService
             return pushed.Ok
                 ? new ConfigReply<ConfigSaved>(new ConfigSaved(draft.Name, pushed.Value!.Status == "created", pushed.Value.Version, pushed.Value.Entries, sending.HeldBack), null, true)
                 : new ConfigReply<ConfigSaved>(default, pushed.Refusal, false);
-        }, cancellationToken, RegistryCapability.Configurations);
+        }, cancellationToken);
 
         // Kept when refused, so the work is never lost; the presenter prints where it is.
         if (run.Ok)
@@ -183,15 +180,11 @@ internal sealed partial class ConfigurationService
 
     /// <inheritdoc />
     public Task<ConfigRun<bool>> RenameAsync(string? registry, string name, string newName, CancellationToken cancellationToken) =>
-        RunAsync(registry, write: true, (url, token) => _api.RenameConfigurationAsync(url, token, name, newName, cancellationToken), cancellationToken, RegistryCapability.Configurations);
+        RunAsync(registry, write: true, (url, token) => _api.RenameConfigurationAsync(url, token, name, newName, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
     public Task<ConfigRun<bool>> DeleteConfigurationAsync(string? registry, string name, CancellationToken cancellationToken) =>
-        RunAsync(registry, write: true, (url, token) => _api.DeleteConfigurationAsync(url, token, name, cancellationToken), cancellationToken, RegistryCapability.Configurations);
-
-    // The capabilities a diff or pull of these sides needs: a named configuration needs the registry to have them.
-    private static string[] Capabilities(IEnumerable<ConfigSide> sides) =>
-        sides.Any(s => s.Name is not null) ? [RegistryCapability.ConfigDiff, RegistryCapability.Configurations] : [RegistryCapability.ConfigDiff];
+        RunAsync(registry, write: true, (url, token) => _api.DeleteConfigurationAsync(url, token, name, cancellationToken), cancellationToken);
 
     // A side as the registry's diff takes it, and as a pull names and records it. A machine is looked up by name or id; a
     // configuration by name, so a missing one is refused here with the names there are.

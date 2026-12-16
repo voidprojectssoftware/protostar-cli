@@ -234,35 +234,6 @@ public sealed class SessionReaderTests
     }
 
     [Fact]
-    public async Task A_registry_that_lists_capabilities_without_sessions_is_refused_before_anything_is_asked()
-    {
-        _meta.Meta = new RegistryMeta { ApiMajors = [1], Capabilities = ["skills"] };
-
-        var opened = await Open(SessionId);
-
-        Assert.Equal((SessionOpenOutcome.Failed, SessionSyncFailure.Incompatible), (opened.Outcome, opened.Failure));
-        Assert.Equal("This registry is too old for session backups. Update the registry.", opened.Detail);
-        Assert.Equal((0, 0), (_api.Lists, _api.Gets));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_registry_that_does_not_list_redacted_read_is_refused_before_anything_is_asked(bool listsCapabilities)
-    {
-        // Lenient for sessions, strict for redaction: a registry too old to list it might ignore redacted=true (#122).
-        _meta.Meta = listsCapabilities ? new RegistryMeta { ApiMajors = [1], Capabilities = [RegistryCapability.Sessions] } : BeforeCapabilities;
-        _api.Add(Session(SessionId), Conversation);
-
-        var opened = await Open(SessionId);
-
-        Assert.Equal((SessionOpenOutcome.Failed, SessionSyncFailure.Incompatible), (opened.Outcome, opened.Failure));
-        Assert.Equal("This registry is too old for serving sessions with secrets redacted. Update the registry.", opened.Detail);
-        Assert.Equal((0, 0), (_api.Lists, _api.Gets));
-        Assert.Empty(_api.Downloads);
-    }
-
-    [Fact]
     public async Task An_unambiguous_prefix_opens_its_session_ignoring_case()
     {
         _api.Add(Session(SessionId), Conversation);

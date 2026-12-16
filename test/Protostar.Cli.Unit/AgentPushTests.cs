@@ -253,19 +253,6 @@ public sealed class AgentPushTests : IDisposable
     }
 
     [Fact]
-    public async Task A_registry_without_agents_is_named_too_old_before_anything_is_sent()
-    {
-        Personal("reviewer.md", "reviewer");
-        _meta.Meta = MetaOnlyRegistry.Current with { Capabilities = MetaOnlyRegistry.Current.Capabilities!.Where(c => c != RegistryCapability.Agents).ToArray() };
-
-        var result = await Sut().PushAsync(Request(), CancellationToken.None);
-
-        Assert.Equal(AgentPushRunFailure.Incompatible, result.Failure);
-        Assert.Equal("This registry is too old for agent backups. Update the registry.", result.Detail);
-        Assert.Empty(_api.Pushed);
-    }
-
-    [Fact]
     public async Task Changed_lists_only_agents_whose_bytes_differ_from_the_ledger()
     {
         var reviewer = Personal("reviewer.md", "reviewer");

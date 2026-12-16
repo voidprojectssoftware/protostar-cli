@@ -208,13 +208,6 @@ internal static class VersionHistoryPresenter
     private static (string Code, string Message)? Failure(HistoryFind find, IHarnessCatalog catalog)
     {
         var kind = Kind(find);
-        if (find.TooOld)
-        {
-            return (SessionsJson.RegistryIncompatible,
-                $"{Authority(find.Registry)} does not keep version lists yet. Update the registry to list a {kind}'s versions. " +
-                $"Until then, `protostar {kind}s show NAME --version N` reads one version.");
-        }
-
         if (find.Target is not null)
             return null;
         if (find.SkillFind is { } skill)

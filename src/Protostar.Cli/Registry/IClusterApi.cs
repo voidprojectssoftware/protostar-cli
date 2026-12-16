@@ -13,7 +13,7 @@ internal interface IClusterApi
     Task<ClusterReply<RemoteCluster>> GetClusterAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/clusters/{name}/coverage</c>: every skill, agent and project the cluster covers, by id, and its configuration.</summary>
-    /// <remarks>Needs the <c>cluster-coverage</c> capability (registry#133); callers check it first.</remarks>
+    /// <remarks>The <c>cluster-coverage</c> capability (registry#133).</remarks>
     Task<ClusterReply<ClusterCoverage>> GetClusterCoverageAsync(Uri registry, string accessToken, string name, CancellationToken cancellationToken) =>
         throw new NotSupportedException("This cluster API does not answer coverage.");
 

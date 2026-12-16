@@ -39,19 +39,6 @@ public sealed class SearchTests
     }
 
     [Fact]
-    public async Task A_registry_that_lists_capabilities_without_search_is_refused_without_searching()
-    {
-        _meta = new() { ApiMajors = [1], Capabilities = ["sessions", "memory"] };
-
-        var result = await Sut().SearchAsync(Request(), CancellationToken.None);
-
-        Assert.Equal(SessionSyncFailure.Incompatible, result.Failure);
-        Assert.Equal(ISearchApi.RegistryTooOldForSearch, result.Detail);
-        Assert.Equal(SessionsJson.RegistryIncompatible, SessionsJson.Code(result.Failure));
-        Assert.Null(_search.Last);
-    }
-
-    [Fact]
     public async Task A_registry_that_lists_no_capabilities_is_asked_and_its_404_means_too_old()
     {
         _meta = new() { ApiMajors = [1] };

@@ -6,7 +6,6 @@ namespace Protostar.Cli.Registry;
 internal interface ISecretPatternApi
 {
     /// <summary>The patterns the registry holds values back with, in the order they run.</summary>
-    /// <remarks>Used only when <c>/v1/meta</c> lists <c>secret-patterns</c>; callers check that first.</remarks>
     Task<ApiResult<ServedSecretPatterns>> GetSecretPatternsAsync(Uri registry, string accessToken, CancellationToken cancellationToken);
 }
 

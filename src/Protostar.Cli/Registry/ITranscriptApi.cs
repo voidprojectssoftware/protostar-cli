@@ -38,7 +38,7 @@ internal interface ITranscriptApi
 
     /// <summary><c>POST /v1/transcripts/{harness}/{key}/ended</c>: says the transcript's session ended, when no chunk is left to carry it.</summary>
     /// <remarks>
-    /// Callers check the <c>session-ended-endpoint</c> capability first. The registry then compacts the transcript's storage,
+    /// The registry then compacts the transcript's storage,
     /// off the request; a repeat is harmless. A transcript it does not hold comes back with
     /// <see cref="ApiResult{T}.TranscriptUnknown"/> set.
     /// </remarks>
@@ -46,7 +46,7 @@ internal interface ITranscriptApi
 
     /// <summary><c>DELETE /v1/transcripts/{harness}/{key}</c>: deletes a session for good, with its subagents and their content.</summary>
     /// <remarks>
-    /// Callers check the <c>session-delete</c> capability first. A session the registry does not hold comes back with
+    /// A session the registry does not hold comes back with
     /// <see cref="ApiResult{T}.TranscriptUnknown"/> set, and a subagent's key as <see cref="ApiResult{T}.Refused"/>.
     /// </remarks>
     Task<ApiResult<bool>> DeleteAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken);
@@ -91,14 +91,14 @@ internal interface ITranscriptApi
 
     /// <summary><c>GET /v1/transcripts/{harness}/{key}/skills</c>: the skills the transcript (and, for a session, its subagents) used.</summary>
     /// <remarks>
-    /// Callers check the <c>session-skills</c> capability first (registry#14). A transcript the registry does not hold
+    /// The <c>session-skills</c> capability (registry#14). A transcript the registry does not hold
     /// comes back with <see cref="ApiResult{T}.TranscriptUnknown"/> set.
     /// </remarks>
     Task<ApiResult<IReadOnlyList<SessionSkill>>> GetSkillsAsync(Uri registry, string accessToken, string harness, string key, CancellationToken cancellationToken);
 
     /// <summary><c>GET /v1/transcripts/{harness}/{key}/agents</c>: the caller's custom agents the transcript (and, for a session, its subagents) delegated to.</summary>
     /// <remarks>
-    /// Callers check the <c>session-agents</c> capability first. Only the caller's own agents come back: the registry
+    /// Only the caller's own agents come back: the registry
     /// leaves out built-in and plugin agent types. A transcript the registry does not hold comes back with
     /// <see cref="ApiResult{T}.TranscriptUnknown"/> set.
     /// </remarks>

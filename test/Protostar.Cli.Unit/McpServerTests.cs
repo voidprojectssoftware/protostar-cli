@@ -130,17 +130,6 @@ public sealed class McpServerTests
     }
 
     [Fact]
-    public async Task get_session_on_a_registry_that_does_not_list_redacted_read_is_refused_before_anything_is_read()
-    {
-        _registry.Capabilities = ["sessions", "search"];
-
-        var result = await Sut().GetSessionAsync(SessionId);
-
-        Assert.Equal(SessionsJson.RegistryIncompatible, ErrorCode(result));
-        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.StartsWith("/v1/transcripts", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task search_with_kind_agent_asks_for_agents_and_returns_the_hits_name_version_and_description()
     {
         var result = await Sut().SearchAsync("flamingo", kind: "agent");
@@ -152,17 +141,6 @@ public sealed class McpServerTests
         Assert.Equal(("agent", "migrator", 2), (hit["kind"]!.GetValue<string>(), hit["name"]!.GetValue<string>(), hit["version"]!.GetValue<int>()));
         Assert.Equal("Plans migrations.", hit["description"]!.GetValue<string>());
         Assert.Null(hit["machineId"]);
-    }
-
-    [Theory]
-    [InlineData("sessions,search,agent-content")]
-    [InlineData(null)]
-    public async Task search_with_kind_agent_on_a_registry_that_does_not_list_agent_search_is_refused_before_searching(string? capabilities)
-    {
-        _registry.Capabilities = capabilities?.Split(',');
-
-        Assert.Equal(SessionsJson.RegistryIncompatible, ErrorCode(await Sut().SearchAsync("flamingo", kind: "agent")));
-        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath == "/v1/search");
     }
 
     [Fact]
@@ -262,17 +240,6 @@ public sealed class McpServerTests
         Assert.Equal(SessionsJson.NotFound, ErrorCode(await Sut().GetAgentAsync("migrator", version: 9)));
     }
 
-    [Theory]
-    [InlineData("sessions,search,agents,agent-search")]
-    [InlineData(null)]
-    public async Task get_agent_on_a_registry_that_does_not_list_agent_content_is_refused_before_anything_is_read(string? capabilities)
-    {
-        _registry.Capabilities = capabilities?.Split(',');
-
-        Assert.Equal(SessionsJson.RegistryIncompatible, ErrorCode(await Sut().GetAgentAsync("migrator")));
-        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.StartsWith("/v1/agents", StringComparison.Ordinal));
-    }
-
     [Fact]
     public void A_long_agent_file_is_cut_to_fit_and_marked_truncated()
     {
@@ -282,15 +249,6 @@ public sealed class McpServerTests
 
         Assert.True(record["truncated"]!.GetValue<bool>());
         Assert.True(SessionsJson.Serialize(record).Length <= HistoryTools.MaxResultChars);
-    }
-
-    [Fact]
-    public async Task get_memory_on_a_registry_too_old_to_list_capabilities_is_refused()
-    {
-        _registry.Capabilities = null;
-
-        Assert.Equal(SessionsJson.RegistryIncompatible, ErrorCode(await Sut().GetMemoryAsync("demo")));
-        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.StartsWith("/v1/memory", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -333,18 +291,6 @@ public sealed class McpServerTests
     }
 
     [Fact]
-    public async Task get_session_skills_on_a_registry_without_session_skills_says_to_update_it()
-    {
-        _registry.Capabilities = ["sessions", "redacted-read", "search"];
-
-        var result = await Sut().GetSessionSkillsAsync(SessionId);
-
-        Assert.Equal(SessionsJson.RegistryIncompatible, ErrorCode(result));
-        Assert.Contains("Update the registry", Body(result)["error"]!["message"]!.GetValue<string>());
-        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.StartsWith("/v1/transcripts", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public async Task get_session_agents_lists_the_registrys_agents_with_their_current_names()
     {
         var result = await Sut().GetSessionAgentsAsync(SessionId[..8]);
@@ -358,17 +304,6 @@ public sealed class McpServerTests
         Assert.Equal(ProjectId, agents[0]!["projectId"]!.GetValue<Guid>());
         Assert.True(agents[1]!["deleted"]!.GetValue<bool>());
         Assert.Null(agents[1]!["currentName"]);
-    }
-
-    [Theory]
-    [InlineData("sessions,redacted-read,search,agents,agent-content")]
-    [InlineData(null)]
-    public async Task get_session_agents_on_a_registry_without_session_agents_is_refused_before_anything_is_read(string? capabilities)
-    {
-        _registry.Capabilities = capabilities?.Split(',');
-
-        Assert.Equal(SessionsJson.RegistryIncompatible, ErrorCode(await Sut().GetSessionAgentsAsync(SessionId)));
-        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.StartsWith("/v1/transcripts", StringComparison.Ordinal));
     }
 
     [Fact]

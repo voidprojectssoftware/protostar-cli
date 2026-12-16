@@ -50,7 +50,7 @@ internal sealed partial class MemorySyncService
         if (!TryResolveRegistry(request.Registry, out var registry, out var detail))
             return new MemoryMoveResult(MemoryMoveOutcome.Failed, SessionSyncFailure.InvalidRegistry, detail, null, request);
 
-        var connected = await ConnectAsync(registry, push: true, cancellationToken, RegistryCapability.MemoryMove);
+        var connected = await ConnectAsync(registry, push: true, cancellationToken);
         if (connected.Failure != SessionSyncFailure.None)
             return new MemoryMoveResult(MemoryMoveOutcome.Failed, connected.Failure, connected.Detail, registry, request);
 

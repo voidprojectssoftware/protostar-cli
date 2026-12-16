@@ -105,9 +105,6 @@ internal enum AgentPullRunFailure
     /// <summary>The registry does not speak this CLI's API major.</summary>
     Incompatible,
 
-    /// <summary>The registry lists its capabilities and lacks one the run needs (<c>agents</c>, <c>agent-content</c>); the detail says which.</summary>
-    RegistryTooOld,
-
     /// <summary>The registry answered but would not list the agents; see the detail.</summary>
     ListFailed,
 

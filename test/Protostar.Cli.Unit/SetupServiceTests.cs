@@ -527,17 +527,6 @@ public sealed class SetupServiceTests
     }
 
     [Fact]
-    public async Task A_registry_without_agent_downloads_skips_the_agents_step_and_does_not_fail_setup()
-    {
-        _agentPull.Failure = AgentPullRunFailure.RegistryTooOld;
-
-        var result = await Run(yes: true);
-
-        Assert.Equal((SetupOutcome.Skipped, SetupSkip.RegistryTooOld), (result.Steps[3].Outcome, result.Steps[3].Skip));
-        Assert.True(result.Succeeded);
-    }
-
-    [Fact]
     public async Task An_agent_that_failed_to_pull_fails_the_agents_step()
     {
         _agentPull.Status = AgentPullStatus.Failed;
@@ -1248,17 +1237,6 @@ public sealed class SetupServiceTests
         Assert.Contains("protostar configs pull global", text);
         Assert.DoesNotContain("--machine", text);
         Assert.Contains("1 configuration, 1 other machine's setup in the registry", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
-    }
-
-    [Fact]
-    public async Task A_registry_from_before_named_configurations_still_names_the_other_machines()
-    {
-        _configuration.Others.Add(new RemoteSnapshot(Guid.NewGuid(), "vm-dev-01", "linux", "claude-code", 4, "h", 13, 100, DateTimeOffset.UtcNow));
-        _configuration.Named = null;
-
-        await Run(yes: true);
-
-        Assert.Contains("protostar configs pull --machine vm-dev-01", StepText(SetupStep.Configuration, summaryFollows: false));
     }
 
     // cli#307, cli#346: setup offers the old machine's settings on a terminal, as a line of its plan that is off, and its one
@@ -2330,12 +2308,12 @@ public sealed class SetupServiceTests
         }
 
         /// <summary>The named configurations; <c>null</c> for a registry from before them.</summary>
-        public List<RemoteConfiguration>? Named { get; set; } = [];
+        public List<RemoteConfiguration> Named { get; set; } = [];
 
         public Task<ConfigRun<ConfigListing>> OtherSetupsAsync(string? registry, CancellationToken cancellationToken)
         {
             Calls.Add("configs others");
-            var listing = new ConfigListing(Others, Named is null ? null : new ConfigurationList(Named, []));
+            var listing = new ConfigListing(Others, new ConfigurationList(Named, []));
             return Task.FromResult(new ConfigRun<ConfigListing>(listing, true, SessionSyncFailure.None, null, new Uri(Registry), null));
         }
 

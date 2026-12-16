@@ -859,10 +859,7 @@ internal sealed class SkillPullService : ISkillPullService
         if (lookup is not { State: SessionState.Current, Session: { } session })
             return Context.Fail(SkillPullService.Failure(lookup.State), lookup.Problem, registry);
 
-        // Project skills are only looked for from a folder; without one a registry without them is fine.
-        var check = projectStart is null
-            ? await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Skills)
-            : await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Skills, RegistryCapability.ProjectSkills, RegistryCapability.Projects);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return Context.Fail(Failure(check), check.Detail, registry);
 

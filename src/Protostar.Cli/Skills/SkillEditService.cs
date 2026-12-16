@@ -122,7 +122,7 @@ internal sealed class SkillEditService : ISkillEditService
     /// <inheritdoc />
     public async Task<SkillShowResult> ShowAsync(SkillTargetRequest request, int? version, CancellationToken cancellationToken)
     {
-        var found = await _changes.FindAsync(request with { Needs = RegistryCapability.SkillRedactedRead }, cancellationToken);
+        var found = await _changes.FindAsync(request, cancellationToken);
         if (found.Target is not { } target)
             return new SkillShowResult(found, null, null);
 
@@ -155,7 +155,7 @@ internal sealed class SkillEditService : ISkillEditService
     /// <inheritdoc />
     public async Task<SkillEditStart> StartEditAsync(SkillTargetRequest request, CancellationToken cancellationToken)
     {
-        var found = await _changes.FindAsync(request with { Needs = RegistryCapability.StaleSkillPush, Changes = true }, cancellationToken);
+        var found = await _changes.FindAsync(request with { Changes = true, PushesAgain = true }, cancellationToken);
         if (found.Target is not { } target)
             return new SkillEditStart(found, null, [], null);
 
@@ -269,9 +269,7 @@ internal sealed class SkillEditService : ISkillEditService
         if (lookup is not { State: SessionState.Current, Session: { } session })
             return Fail(SkillPullService.Failure(lookup.State), lookup.Problem, registry);
 
-        var check = facts is null
-            ? await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Skills)
-            : await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Skills, RegistryCapability.ProjectSkills, RegistryCapability.Projects);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return Fail(SkillPullService.Failure(check), check.Detail, registry);
 

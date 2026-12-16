@@ -116,7 +116,7 @@ public sealed class VersionHistoryPresenterTests
         });
         console.Profile.Width = 200;
         var target = new HistoryTarget(new Uri("https://registry.test"), "token", HistoryKind.Agent, history.Name, null, null);
-        var result = new HistoryResult(new HistoryFind(target, null, null, false, target.Registry), history, null);
+        var result = new HistoryResult(new HistoryFind(target, null, null, target.Registry), history, null);
         using (FlowConsole.Capture(console))
             Assert.Equal(0, VersionHistoryPresenter.RenderHistory(result, new HarnessCatalog([]), json: false));
         return output.ToString().Replace("\r", "");

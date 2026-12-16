@@ -74,8 +74,7 @@ internal static partial class ConfigurationPresenter
             {
                 ["snapshots"] = new JsonArray([.. snapshots.Select(s => Record(s, s.MachineId == thisMachine))]),
             };
-            if (named is not null)
-                listed["configurations"] = new JsonArray([.. named.Configurations.Select(Record)]);
+            listed["configurations"] = new JsonArray([.. named.Configurations.Select(Record)]);
             SessionsJson.WriteObject(listed);
             return 0;
         }
@@ -85,8 +84,6 @@ internal static partial class ConfigurationPresenter
         else
             SnapshotTable(snapshots, thisMachine).Write();
 
-        if (named is null)
-            return 0;
         AnsiConsole.WriteLine();
         if (named.Configurations.Count == 0)
         {

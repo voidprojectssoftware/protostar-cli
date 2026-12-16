@@ -98,8 +98,8 @@ public sealed class MinimumRegistryTests
         var api = new MetaOnlyRegistry { Meta = Meta("0.13.0") };
         var gate = new CurrentRegistryCapabilities(new RegistryCapabilities(api));
 
-        var refused = await Assert.ThrowsAsync<RegistryOutdatedException>(() => gate.RequireAsync(Registry, CancellationToken.None, RegistryCapability.Skills));
-        await Assert.ThrowsAsync<RegistryOutdatedException>(() => gate.RequireListedAsync(Registry, CancellationToken.None));
+        var refused = await Assert.ThrowsAsync<RegistryOutdatedException>(() => gate.RequireAsync(Registry, CancellationToken.None));
+        await Assert.ThrowsAsync<RegistryOutdatedException>(() => gate.RequireAsync(Registry, CancellationToken.None));
 
         Assert.Equal(Registry, refused.Registry);
         Assert.Equal(1, api.MetaCalls);
@@ -112,7 +112,7 @@ public sealed class MinimumRegistryTests
         var unreachable = new CurrentRegistryCapabilities(new RegistryCapabilities(new MetaOnlyRegistry { Meta = null }));
         var otherMajor = new CurrentRegistryCapabilities(new RegistryCapabilities(new MetaOnlyRegistry { Meta = Meta("0.9.0") with { ApiMajors = [2] } }));
 
-        Assert.True((await current.RequireAsync(Registry, CancellationToken.None, RegistryCapability.Skills)).Ok);
+        Assert.True((await current.RequireAsync(Registry, CancellationToken.None)).Ok);
         Assert.Equal(RegistryCheckFailure.Unreachable, (await unreachable.RequireAsync(Registry, CancellationToken.None)).Failure);
         Assert.Equal(RegistryCheckFailure.Incompatible, (await otherMajor.RequireAsync(Registry, CancellationToken.None)).Failure);
     }

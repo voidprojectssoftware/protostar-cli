@@ -134,9 +134,7 @@ internal sealed partial class MemorySyncService
         if (MemoryIndex.IsConflictCopy(path))
             return Stop(MemoryChangeResult.Fail(SessionSyncFailure.None, $"{path} is a conflict copy a pull wrote beside a file; it is never backed up. Edit the file it sits beside.", registry, path));
 
-        var connected = await ConnectAsync(
-            registry, push: true, cancellationToken,
-            request.Id is null ? [RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite] : [RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite, RegistryCapability.MemoryFileIds]);
+        var connected = await ConnectAsync(registry, push: true, cancellationToken);
         if (connected.Failure != SessionSyncFailure.None)
             return Stop(MemoryChangeResult.Fail(connected.Failure, connected.Detail, registry, path));
         var session = connected.Session!;

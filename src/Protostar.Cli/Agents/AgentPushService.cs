@@ -392,11 +392,7 @@ internal sealed class AgentPushService : IAgentPushService
         if (lookup.ReadOnly)
             return AgentPushRunResult.Fail(AgentPushRunFailure.ReadOnlyToken, AccessTokenPresenter.ReadOnlyRefused, registry);
 
-        // An older registry has no /v1/agents: say so before anything is sent, rather than failing on a 404.
-        var projectAgents = pending.Concat(unconfirmed).Concat(renamedHere).Any(p => selected[p.Index].Scope == AgentScope.Project);
-        var check = projectAgents
-            ? await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents, RegistryCapability.Projects)
-            : await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
         {
             return AgentPushRunResult.Fail(

@@ -204,7 +204,7 @@ internal static class DiffArguments
     // The skill change options' scope (SkillChangeSettings.Target) as a history request.
     public static HistoryRequest Skill(SkillChangeSettings settings, string name)
     {
-        var target = settings.Target(name, "");
+        var target = settings.Target(name);
         return new HistoryRequest(HistoryKind.Skill, target.Name, target.Registry, target.ProjectStart, Id: target.Id);
     }
 

@@ -20,9 +20,8 @@ reach the agent or the registry.
 
 - Protostar is set up on each machine (`protostar setup`), signed in to the same
   registry.
-- The registry lists `config-snapshots`, `configurations`, `config-diff`, `clusters`
-  and `cluster-configurations` in its capabilities, and `mcp-endpoint` for the
-  agent's tools. A command or tool that needs one the registry lacks says so by name.
+- The registry is 0.14.0 or newer. An older one is refused, with a message naming
+  both versions (see [Troubleshooting](../reference/troubleshooting.md#registry-outdated)).
 - Your agent has the registry's MCP tools. In Claude Code:
 
   ```console

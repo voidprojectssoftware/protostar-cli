@@ -744,11 +744,10 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         return await _api.PushMemoryAsync(registry, session.AccessToken, session.MachineId, facts, files, deleted, harnessFolder, cancellationToken);
     }
 
-    // Push needs memory backups; pull also names memory-content. Base versions are optional: pull without history falls back to version numbers.
     private async Task<(SessionSyncFailure Failure, string? Detail, Session? Session)> ConnectAsync(
-        Uri registry, bool push, CancellationToken cancellationToken, params string[] also)
+        Uri registry, bool push, CancellationToken cancellationToken)
     {
-        var connected = await ConnectReadOnlyAsync(registry, cancellationToken, also);
+        var connected = await ConnectReadOnlyAsync(registry, cancellationToken);
         if (connected.Session is not { } session)
             return connected;
         if (push && session.ReadOnlyToken)
@@ -765,9 +764,9 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         return connected;
     }
 
-    // The sign-in and capability checks alone, without registering this machine, for a command that changes nothing.
+    // The sign-in and registry checks alone, without registering this machine, for a command that changes nothing.
     private async Task<(SessionSyncFailure Failure, string? Detail, Session? Session)> ConnectReadOnlyAsync(
-        Uri registry, CancellationToken cancellationToken, params string[] also)
+        Uri registry, CancellationToken cancellationToken)
     {
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } stored })
@@ -780,7 +779,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
             }, lookup.Problem, null);
         }
 
-        var check = await _capabilities.RequireAsync(registry, cancellationToken, [RegistryCapability.Memory, .. also]);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return (SessionSyncService.CheckFailure(check), check.Detail, null);
 

@@ -60,7 +60,7 @@ internal sealed class SkillsShowCommand : AsyncCommand<SkillsShowCommand.Setting
         }
 
         var result = await Waiting.ForAsync($"Reading the skill from {Waiting.Registry(settings.Registry)}",
-            () => _edits.ShowAsync(settings.Target(settings.Name, RegistryCapability.SkillRedactedRead), settings.Version, cancellation));
+            () => _edits.ShowAsync(settings.Target(settings.Name), settings.Version, cancellation));
         return SkillEditPresenter.RenderShow(result, _catalog, settings.Json);
     }
 }
@@ -179,7 +179,7 @@ internal sealed class SkillsEditCommand : AsyncCommand<SkillsEditCommand.Setting
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var start = await Waiting.ForAsync($"Downloading the skill from {Waiting.Registry(settings.Registry)}",
-            () => _edits.StartEditAsync(settings.Target(settings.Name, RegistryCapability.StaleSkillPush), cancellation));
+            () => _edits.StartEditAsync(settings.Target(settings.Name), cancellation));
         if ((settings.Json ? SkillChangeJson.EditStart(start, _catalog) : SkillEditPresenter.RenderEditStart(start, _catalog)) is { } stopped)
             return stopped;
 

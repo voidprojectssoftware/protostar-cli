@@ -59,9 +59,8 @@ internal sealed record HistoryTarget(Uri Registry, string AccessToken, HistoryKi
 /// <param name="Target">The skill or agent; <c>null</c> when it was not found or could not be looked up.</param>
 /// <param name="SkillFind">For a skill that was not found, the lookup, which says why.</param>
 /// <param name="AgentFind">For an agent that was not found, the lookup, which says why.</param>
-/// <param name="TooOld">True when the registry does not list versions (before registry#167).</param>
 /// <param name="Registry">The registry, when it could be resolved.</param>
-internal sealed record HistoryFind(HistoryTarget? Target, SkillTargetResult? SkillFind, AgentTargetResult? AgentFind, bool TooOld, Uri? Registry);
+internal sealed record HistoryFind(HistoryTarget? Target, SkillTargetResult? SkillFind, AgentTargetResult? AgentFind, Uri? Registry);
 
 /// <summary>A history, or why there is none.</summary>
 /// <param name="History">The registry's entries; <c>null</c> on failure.</param>

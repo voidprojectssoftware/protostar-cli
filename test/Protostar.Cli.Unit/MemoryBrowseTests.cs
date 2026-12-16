@@ -231,19 +231,6 @@ public sealed class MemoryBrowseTests : IDisposable
         Assert.Contains($"GET /v1/memory/{Alpha}/content?redacted=true&path=dns.md&version=2", _registry.Asked);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Show_refuses_a_registry_that_does_not_say_it_redacts_and_asks_it_for_no_memory(bool listsCapabilities)
-    {
-        _registry.Capabilities = listsCapabilities ? ["memory", "memory-content"] : null;
-
-        var result = await Show("dns.md", "alpha");
-
-        Assert.Equal(SessionSyncFailure.Incompatible, result.Failure);
-        Assert.Equal(["GET /v1/meta"], _registry.Asked);
-    }
-
     [Fact]
     public async Task Each_listed_file_carries_its_registry_id_into_the_json_record()
     {
@@ -279,16 +266,6 @@ public sealed class MemoryBrowseTests : IDisposable
 
         Assert.Equal(MemoryReadOutcome.NotFound, result.Outcome);
         Assert.StartsWith("No memory file has the id", result.Detail, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Show_by_id_refuses_a_registry_without_ids_and_asks_it_for_no_memory()
-    {
-        var result = await Show("", id: Guid.NewGuid());
-
-        Assert.Equal(SessionSyncFailure.Incompatible, result.Failure);
-        Assert.Contains("naming memory files by id", result.Detail, StringComparison.Ordinal);
-        Assert.Equal(["GET /v1/meta"], _registry.Asked);
     }
 
     [Fact]

@@ -149,7 +149,7 @@ the session, `id` first.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string (UUID) | The registry's [id](#ids) for the session. Absent for a session the registry does not hold, and from an older registry. |
+| `id` | string (UUID) | The registry's [id](#ids) for the session. Absent for a session the registry does not hold. |
 | `harness` | string | The harness that wrote it, for example `claude-code`. |
 | `key` | string | The harness's [key](#ids) for the session. |
 | `kind` | string | `session`. |
@@ -266,8 +266,8 @@ with `head -n 1`, or skip it with `select(.type != "session")`.
 | `type` | string | `session`. |
 | `transcriptId`, `transcriptKey`, `harness` | string | As in the message records. |
 | `session` | object | The [`sessions list` record](#sessions-list) of the session. |
-| `skills` | array | The skills it used, its subagents' included, earliest first used first. Absent when the registry cannot list them: it does not list `session-skills`, or the request failed. Empty when it used none. |
-| `agents` | array | Your custom agents it delegated to, its subagents' included, earliest first used first. Never a built-in or plugin agent type. Absent when the registry cannot list them: it does not list `session-agents`, or the request failed. Empty when it used none of yours. |
+| `skills` | array | The skills it used, its subagents' included, earliest first used first. Absent when the request for them failed. Empty when it used none. |
+| `agents` | array | Your custom agents it delegated to, its subagents' included, earliest first used first. Never a built-in or plugin agent type. Absent when the request for them failed. Empty when it used none of yours. |
 
 Each skill has the fields `get_session_skills` gives (see [The MCP tools](#the-mcp-tools)):
 `name` (a plugin's skill as `plugin:skill`), `uses`, `firstUsedAt`, `lastUsedAt`,
@@ -275,7 +275,7 @@ Each skill has the fields `get_session_skills` gives (see [The MCP tools](#the-m
 `versionInferred` (`true` when `version` is present: it is inferred from when
 versions were pushed), `deleted` (since deleted from the registry) and
 `currentName` (the skill's name now, which differs from `name` once it was
-renamed; absent when it matched none, or from a registry too old to say). It adds:
+renamed; absent when it matched none). It adds:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -286,7 +286,7 @@ Each agent has the registry's fields: `name`, `uses`, `firstUsedAt`,
 personal agent), `version` with `versionInferred: true` (the newest version
 pushed by the time the session ended; absent when none was), `deleted` and
 `currentName` (the agent's name now, which differs from `name` once it was
-renamed; absent once deleted, or from a registry too old to say). A name another
+renamed; absent once deleted). A name another
 agent took over after the session reads as `deleted: true`, never as that agent.
 
 ## `memories list`
@@ -800,9 +800,8 @@ have none of (`rename`, `remove`) is `not_found`; a name taken or not allowed is
 | `provenance` | object | Where the current version came from, a [provenance](#provenance) object. Absent from a registry older than `version-provenance`. |
 | `thisMachine` | boolean | Whether it is this machine's. |
 
-With a registry that has named configurations, `list` adds `"configurations": [...]`, one record per configuration:
-`id`, `name`, `harness`, `version`, `entries`, `size`, `documentHash` and `pushedAt`, as for a snapshot. The key
-is missing when the registry has none to list because it is too old for them.
+`list` adds `"configurations": [...]`, one record per configuration:
+`id`, `name`, `harness`, `version`, `entries`, `size`, `documentHash` and `pushedAt`, as for a snapshot.
 
 `show` prints one version: `id` (the snapshot's), `machineId`, `machineName`, `operatingSystem`, `harness`, `version`, `documentHash`,
 `pushedAt`, `provenance` (where this version came from, a [provenance](#provenance) object; absent from a registry that does not say), `redacted` (always `true`) and `document`. The document is the registry's format 1:
@@ -928,7 +927,7 @@ registry's own records, and the title and snippet are redacted by the registry.
 | Field | Type | Meaning |
 |---|---|---|
 | `kind` | string | `session` (a session or a subagent), `memory` or `agent`, as `--kind` takes them. |
-| `id` | string (UUID) | The registry's [id](#ids) for what matched: a session's or subagent's, which `sessions show` takes, a memory file's, or an agent's. Absent from an older registry that does not send it. |
+| `id` | string (UUID) | The registry's [id](#ids) for what matched: a session's or subagent's, which `sessions show` takes, a memory file's, or an agent's. |
 | `key` | string | For a session, its [key](#ids). |
 | `harness` | string | For a session, the harness. |
 | `parentKey` | string | For a subagent, the key of its session. |
@@ -944,9 +943,8 @@ registry's own records, and the title and snippet are redacted by the registry.
 | `date` | time | For a session, its latest activity; for memory, when the version matched was written (on the machine that sent it, from a registry with `memory-written-at`, else when the registry received it), never when a machine pulled it; for an agent, when its current version was pushed. |
 | `snippet` | string | The text around the match, with each matched word between `«` and `»`. It can hold line breaks. |
 
-No match is an empty array, `[]`, with exit code `0`. A registry that does not
-offer search (it does not list `search` in its `/v1/meta` capabilities, or answers
-`404`) is `registry_incompatible`.
+No match is an empty array, `[]`, with exit code `0`. A registry that answers `404`
+for search is `registry_incompatible`.
 
 ## `changelog`
 
@@ -1042,7 +1040,7 @@ codes add fields of their own, listed below.
 | `session_expired` | The browser sign-in expired and could not be refreshed. Run `protostar auth login`. Also when the credentials file could not be read; the message says why. | as above |
 | `invalid_token` | The access token in use cannot be used: the registry refused it (expired, revoked, unknown, which it does not tell apart), or `PROTOSTAR_TOKEN` holds something that is not a protostar access token at all (one starts with `protostar_pat_`), such as a truncated or mistyped value. For a token in `PROTOSTAR_TOKEN` or one stored by `auth login --token`. The message says how to get a new one. Until cli#326 a token the registry refused was `session_expired`. | every command that has `session_expired` |
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
-| `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memories list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memories show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
+| `registry_incompatible` | The registry speaks an API major this protostar does not, or answered `404` on a route it should have (the message reads "This registry is too old for …"). See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
 | `registry_outdated` | The registry is older than 0.14.0, the oldest this protostar uses (cli#372): a release before 0.14.0, or any registry that does not list a capability every 0.14.0 registry lists. Nothing was written. The message names both versions and how to update the registry. See [Troubleshooting](troubleshooting.md#registry-outdated). | every command that asks the registry, and the MCP tools |
 | `read_only_token` | The access token in use is read-only, so there is no push. The message names the fix: create one with write access where you are signed in through the browser, `protostar auth token create --name NAME`. | `sessions push`, `skills push`, `agents push`, `memories push`, `projects rename` |
 | `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. For `setup`, `--token` or `--token-stdin` was given while `PROTOSTAR_TOKEN` is set, which would still be used; for `auth login`, `PROTOSTAR_TOKEN` is set, so a sign-in would not be used. | `auth token list`, `create`, `revoke`, `auth login`, `setup` |

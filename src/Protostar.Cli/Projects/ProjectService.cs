@@ -155,7 +155,7 @@ internal sealed class ProjectService : IProjectService
     /// <inheritdoc />
     public async Task<ProjectListResult> ListAsync(string? registry, CancellationToken cancellationToken)
     {
-        var (uri, token, failure, detail) = await ConnectAsync(registry, cancellationToken, RegistryCapability.ProjectNames);
+        var (uri, token, failure, detail) = await ConnectAsync(registry, cancellationToken);
         if (failure != ProjectFailure.None)
             return new ProjectListResult(uri, null, failure, detail);
 
@@ -168,7 +168,7 @@ internal sealed class ProjectService : IProjectService
     /// <inheritdoc />
     public async Task<ProjectRenameResult> RenameAsync(string? registry, string project, string name, CancellationToken cancellationToken)
     {
-        var (uri, token, failure, detail) = await ConnectAsync(registry, cancellationToken, writes: true, RegistryCapability.ProjectNames);
+        var (uri, token, failure, detail) = await ConnectAsync(registry, cancellationToken, writes: true);
         if (failure != ProjectFailure.None)
             return new ProjectRenameResult(uri, null, failure, detail);
 
@@ -325,18 +325,17 @@ internal sealed class ProjectService : IProjectService
         }
     }
 
-    // needed: the capabilities beyond projects the command relies on; a registry without one is refused before it is asked.
     // A failure the registry never answered, as RegistryApi words it; any other is the registry's own refusal.
     private static bool Unreached(string? error) =>
         error is null || error.StartsWith("Could not reach the registry", StringComparison.Ordinal) || error.StartsWith("The registry returned 5", StringComparison.Ordinal);
 
     private Task<(Uri? Registry, string? Token, ProjectFailure Failure, string? Detail)> ConnectAsync(
-        string? registry, CancellationToken cancellationToken, params string[] needed) =>
-        ConnectAsync(registry, cancellationToken, writes: false, needed);
+        string? registry, CancellationToken cancellationToken) =>
+        ConnectAsync(registry, cancellationToken, writes: false);
 
     // writes: the command changes something, so a read-only access token is refused before the registry is asked.
     private async Task<(Uri? Registry, string? Token, ProjectFailure Failure, string? Detail)> ConnectAsync(
-        string? registry, CancellationToken cancellationToken, bool writes, params string[] needed)
+        string? registry, CancellationToken cancellationToken, bool writes)
     {
         Uri uri;
         try
@@ -363,7 +362,7 @@ internal sealed class ProjectService : IProjectService
         if (writes && lookup.ReadOnly)
             return (uri, null, ProjectFailure.ReadOnlyToken, null);
 
-        var check = await _capabilities.RequireAsync(uri, cancellationToken, [RegistryCapability.Projects, .. needed]);
+        var check = await _capabilities.RequireAsync(uri, cancellationToken);
         return check.Failure switch
         {
             RegistryCheckFailure.None => (uri, stored.AccessToken, ProjectFailure.None, null),

@@ -402,19 +402,6 @@ public sealed class AgentPullTests : IDisposable
     }
 
     [Fact]
-    public async Task A_registry_without_agent_downloads_is_named_too_old_before_anything_is_written()
-    {
-        _api.Publish(null, "reviewer.md", "reviewer", "v1");
-        _meta.Meta = MetaOnlyRegistry.Current with { Capabilities = MetaOnlyRegistry.Current.Capabilities!.Where(c => c != RegistryCapability.AgentContent).ToArray() };
-
-        var result = await Pull();
-
-        Assert.Equal(AgentPullRunFailure.RegistryTooOld, result.Failure);
-        Assert.Equal("This registry is too old for reading agents. Update the registry.", result.Detail);
-        Assert.False(Directory.Exists(Agents));
-    }
-
-    [Fact]
     public async Task Version_installs_an_earlier_version_and_says_how_to_make_it_current()
     {
         _api.Publish(null, "reviewer.md", "reviewer", "v1");

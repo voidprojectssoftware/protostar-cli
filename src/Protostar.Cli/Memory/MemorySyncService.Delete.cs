@@ -85,9 +85,7 @@ internal sealed partial class MemorySyncService
         if (!TryResolveRegistry(request.Registry, out var registry, out var detail))
             return Stop(new MemoryDeleteResult(MemoryDeleteOutcome.Failed, SessionSyncFailure.InvalidRegistry, detail, null) { Path = path });
 
-        var connected = await ConnectAsync(
-            registry, push: true, cancellationToken,
-            request.Id is null ? [RegistryCapability.MemoryDelete] : [RegistryCapability.MemoryDelete, RegistryCapability.MemoryFileIds]);
+        var connected = await ConnectAsync(registry, push: true, cancellationToken);
         if (connected.Failure != SessionSyncFailure.None)
             return Stop(new MemoryDeleteResult(MemoryDeleteOutcome.Failed, connected.Failure, connected.Detail, registry) { Path = path });
         var session = connected.Session!;

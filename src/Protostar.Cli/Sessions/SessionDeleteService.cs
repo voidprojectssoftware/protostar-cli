@@ -62,18 +62,16 @@ internal sealed class SessionDeleteService : ISessionDeleteService
 {
     private readonly ISessionReader _reader;
     private readonly IAccessTokenProvider _tokens;
-    private readonly IRegistryCapabilities _capabilities;
     private readonly ITranscriptApi _api;
     private readonly ISessionLedger _ledger;
     private readonly IHarnessCatalog _catalog;
 
     public SessionDeleteService(
-        ISessionReader reader, IAccessTokenProvider tokens, IRegistryCapabilities capabilities, ITranscriptApi api, ISessionLedger ledger,
+        ISessionReader reader, IAccessTokenProvider tokens, ITranscriptApi api, ISessionLedger ledger,
         IHarnessCatalog catalog)
     {
         _reader = reader;
         _tokens = tokens;
-        _capabilities = capabilities;
         _api = api;
         _ledger = ledger;
         _catalog = catalog;
@@ -93,10 +91,6 @@ internal sealed class SessionDeleteService : ISessionDeleteService
 
         if ((await _tokens.GetSessionAsync(found.Registry, cancellationToken)).ReadOnly)
             return new SessionDeleteTarget(opened, SessionDeleteRefusal.ReadOnlyToken, []);
-
-        var check = await _capabilities.RequireListedAsync(found.Registry, cancellationToken, RegistryCapability.SessionDelete);
-        if (!check.Ok)
-            return new SessionDeleteTarget(SessionOpenResult.Fail(SessionSyncService.CheckFailure(check), check.Detail, found.Registry), SessionDeleteRefusal.None, []);
 
         return new SessionDeleteTarget(opened, SessionDeleteRefusal.None, Local(found.Detail.Transcript, harnessHome));
     }

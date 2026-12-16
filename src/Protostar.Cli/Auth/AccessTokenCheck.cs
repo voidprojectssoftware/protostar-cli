@@ -31,7 +31,7 @@ internal enum TokenCheckFailure
     /// <summary>The registry URL is plain HTTP to another machine, so it was not sent.</summary>
     PlainHttp,
 
-    /// <summary>The registry is too old for access tokens, or speaks another API.</summary>
+    /// <summary>The registry speaks another API major.</summary>
     Incompatible,
 
     /// <summary>The registry refused it: revoked, expired or unknown, which it does not tell apart.</summary>
@@ -93,8 +93,7 @@ internal sealed class AccessTokenCheck : IAccessTokenCheck
         if (_known.TryGetValue((authority, value), out var known))
             return Remember(known);
 
-        // Strict: a registry from before access tokens answers a bare 401, which would read as a revoked token.
-        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.AccessTokens);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (check.Failure == RegistryCheckFailure.Unreachable)
             return Fail(TokenCheckFailure.Unreachable, $"Could not reach the registry at {authority}.");
         if (!check.Ok)

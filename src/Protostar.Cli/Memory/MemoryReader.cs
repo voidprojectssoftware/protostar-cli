@@ -10,9 +10,7 @@ internal interface IMemoryReader
 {
     /// <summary>The memory files <paramref name="request"/> names, or why there are none to give.</summary>
     /// <remarks>
-    /// Read-only, and nothing on this machine is read but the git facts of the folder <c>.</c> stands for. A registry
-    /// that does not list the <c>memory-redacted-read</c> capability is refused before any memory is asked for: it
-    /// would ignore <c>redacted=true</c> and serve the stored bytes, secrets included.
+    /// Read-only, and nothing on this machine is read but the git facts of the folder <c>.</c> stands for.
     /// </remarks>
     Task<MemoryReadResult> ReadAsync(MemoryReadRequest request, CancellationToken cancellationToken);
 }
@@ -93,9 +91,7 @@ internal sealed class MemoryReader : IMemoryReader
         if (lookup is not { State: SessionState.Current, Session: { } stored })
             return MemoryReadResult.Fail(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry);
 
-        // Strict: a registry too old to list capabilities is refused too, since it cannot say that it redacts.
-        var check = await _capabilities.RequireListedAsync(
-            registry, cancellationToken, request.Id is null ? [RegistryCapability.MemoryRedactedRead] : [RegistryCapability.MemoryRedactedRead, RegistryCapability.MemoryFileIds]);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return MemoryReadResult.Fail(SessionSyncService.CheckFailure(check), check.Detail, registry);
 

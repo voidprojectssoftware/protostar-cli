@@ -124,13 +124,6 @@ internal sealed class ClusterService : IClusterService
         RunAsync(registry, name, async (url, token) =>
         {
             var parsed = items.Select(ClusterItemSyntax.Parse).ToList();
-            if (parsed.Any(i => i.Kind == ClusterItemKind.Configuration))
-            {
-                // An older registry would answer that it has no such item, which reads as a typo rather than its age.
-                var check = await _capabilities.RequireListedAsync(url, cancellationToken, RegistryCapability.ClusterConfigurations);
-                if (!check.Ok)
-                    return Refused<ClusterChange>(check.Detail ?? "The registry is too old to keep a configuration in a cluster.");
-            }
 
             var here = new ClusterItem(ClusterItemKind.Project, ClusterItemSyntax.ThisFolder);
             if (parsed.Contains(here))
@@ -171,8 +164,7 @@ internal sealed class ClusterService : IClusterService
         if (lookup is not { State: SessionState.Current, Session: { } session })
             return new ClusterRun<T>(default, false, SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry, null);
 
-        // Strict: a registry that lists no capabilities is older than clusters.
-        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.Clusters);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return new ClusterRun<T>(default, false, SessionSyncService.CheckFailure(check), check.Detail, registry, null);
 

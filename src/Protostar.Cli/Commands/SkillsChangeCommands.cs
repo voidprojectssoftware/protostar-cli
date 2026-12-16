@@ -27,8 +27,8 @@ internal class SkillChangeSettings : CommandSettings
     [Description("The skill's id, instead of its name.")]
     public string? Id { get; init; }
 
-    public SkillTargetRequest Target(string name, string needs) =>
-        new(Id is null ? name : "", Registry, GlobalOnly ? null : Project ?? Directory.GetCurrentDirectory(), needs, ResourceId.Parse(Id));
+    public SkillTargetRequest Target(string name) =>
+        new(Id is null ? name : "", Registry, GlobalOnly ? null : Project ?? Directory.GetCurrentDirectory(), ResourceId.Parse(Id));
 
     /// <summary>Checks that the skill is named once: by <paramref name="name"/>, or by <c>--id</c> alone.</summary>
     protected ValidationResult ValidateNamed(string name) => ResourceId.Validate(Id, name, "skill", "protostar skills list --json");
@@ -84,7 +84,7 @@ internal sealed class SkillsDeleteCommand : AsyncCommand<SkillsDeleteCommand.Set
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name, RegistryCapability.SkillDelete) with { Changes = true }, cancellation));
+        var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.Name) with { Changes = true }, cancellation));
         found = found with { Target = found.Target?.Within(settings.HarnessHome) };
         if (settings.Json)
             return await DeleteJsonAsync(found, settings.Local, cancellation);
@@ -152,7 +152,7 @@ internal sealed class SkillsRenameCommand : AsyncCommand<SkillsRenameCommand.Set
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
-        var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.OldName, RegistryCapability.SkillRename) with { Changes = true }, cancellation));
+        var found = await Waiting.ForAsync($"Looking for the skill on {Waiting.Registry(settings.Registry)}", () => _changes.FindAsync(settings.Target(settings.OldName) with { Changes = true, PushesAgain = true }, cancellation));
         if ((settings.Json ? SkillChangePresenter.FindFailureJson(found, _catalog) : SkillChangePresenter.RenderFindFailure(found, _catalog)) is { } failed)
             return failed;
         var renamed = await Waiting.ForAsync($"Renaming the skill on {Waiting.Registry(settings.Registry)}", () => _changes.RenameAsync(found.Target!, settings.Renamed, cancellation));

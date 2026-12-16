@@ -12,7 +12,7 @@ internal static class AgentPullPresenter
     /// <summary>Whether <paramref name="failure"/> means the registry could not be asked, so <c>agents list</c> lists this machine instead.</summary>
     public static bool RegistryNotAsked(AgentPullRunFailure failure) => failure is
         AgentPullRunFailure.NotLoggedIn or AgentPullRunFailure.SessionExpired or AgentPullRunFailure.RegistryUnreachable
-        or AgentPullRunFailure.Incompatible or AgentPullRunFailure.RegistryTooOld or AgentPullRunFailure.ListFailed
+        or AgentPullRunFailure.Incompatible or AgentPullRunFailure.ListFailed
         or AgentPullRunFailure.SyncStateFailed;
 
     /// <summary>
