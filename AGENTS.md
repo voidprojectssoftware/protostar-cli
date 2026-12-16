@@ -81,8 +81,11 @@ Every action is one trace, from the CLI through the registry (ADR 0006; the shar
 The rules:
 
 - **Off costs nothing.** Telemetry is on only when an OTLP endpoint is configured (`OTEL_EXPORTER_OTLP_ENDPOINT`, or
-  `telemetry.endpoint` in protostar's config) and `OTEL_SDK_DISABLED` is not `true`. Never touch an OpenTelemetry type
-  outside `CliTelemetry`'s on path, and never add work that runs for telemetry when it is off.
+  `telemetry.endpoint` in protostar's config) or, with neither, the signed-in registry is known to relay
+  (`otlp-relay`, kept in `telemetry-relay.json`; cli#267), and neither `OTEL_SDK_DISABLED=true` nor `telemetry.off`
+  says otherwise. Never touch an OpenTelemetry type outside `CliTelemetry`'s on path, and never add work that runs for
+  telemetry when it is off. Starting telemetry never asks the network whether the registry relays (`TelemetryRelay`); the
+  relay's token goes only into the exporters' headers in code, never into a log, a span, output or a child's environment.
 - **One root span per process,** `protostar {command path}`, made in `Program`; commands do not make their own. `mcp`
   has none: each MCP request is its own trace. Add a span of your own only for a unit of work a person would recognise
   (one resource pushed), named `{Service}.{Operation}`, and record counts instead of a span per item in long loops.

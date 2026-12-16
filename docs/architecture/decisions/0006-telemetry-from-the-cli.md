@@ -307,6 +307,13 @@ table for the epic. The CLI's are 11.6 to 11.9, 11.11 and 11.12:
    would turn telemetry on for every signed-in machine. Recommend no: the relay is one more endpoint the user
    configures (`protostar telemetry endpoint registry`), which keeps answer 1's rule (on when configured) and keeps a
    self-hosted registry's users from sending by surprise.
+
+   **Answered 2026-12-16 (#252): automatic.** A signed-in CLI with no endpoint of its own sends through
+   `{registry}/v1/telemetry` whenever the registry lists `otlp-relay` (cli#267). An endpoint of its own,
+   `protostar telemetry off` (a saved `telemetry.off`, added for this) and `OTEL_SDK_DISABLED=true` win over it. Whether
+   the registry relays is kept from the last `/v1/meta` read (`telemetry-relay.json`), so no process, a hook least of
+   all, asks before it starts; the token is the stored one, never refreshed for telemetry. There is no
+   `telemetry endpoint registry`.
 5. **Should `e2e (ubuntu-latest)` be a required check?** It runs a registry image, so a registry regression could block
    a CLI merge. Recommend required, with the registry image pinned by digest and bumped by a deliberate PR, so the
    check fails only on what the PR changed or what the bump brought in.

@@ -24,7 +24,7 @@ behavior.
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` or `grpc`, for the endpoint above | `http/protobuf` (not .NET's own default of `grpc`) |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers sent with every export to `OTEL_EXPORTER_OTLP_ENDPOINT`, such as an API key: `key1=value1,key2=value2`. Not sent to the endpoint saved in `config.json`, which has its own | none |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | How long, in milliseconds, a command, a background push or the MCP server waits at exit to send its telemetry. A positive whole number; anything else is ignored. A hook ignores it and keeps its 300 ms | 2000 for a command, 5000 for a background push and the MCP server |
-| `OTEL_SDK_DISABLED` | `true` turns telemetry off, whatever endpoint is configured | off |
+| `OTEL_SDK_DISABLED` | `true` turns telemetry off, whatever endpoint or registry relay is configured | off |
 | `TRACEPARENT`, `TRACESTATE` | A W3C trace context the command's trace continues, as a CI step or a harness may set it. An invalid value is ignored | none |
 
 A `--flag` always wins over the matching environment variable. For example,
@@ -62,8 +62,8 @@ Registry from /home/alice/.protostar/config.json (saved by setup or auth login).
 
 ### Telemetry
 
-protostar sends OpenTelemetry traces and log records when an OTLP endpoint is configured, and nothing at all when none
-is. Each command is one trace: a root span named for the command (`protostar skills push`), a client span for each
+protostar sends OpenTelemetry traces and log records when an OTLP endpoint is configured, or when you are signed in to
+a registry that relays them, and nothing at all otherwise. Each command is one trace: a root span named for the command (`protostar skills push`), a client span for each
 request to the registry, and the registry's own spans under those, because each request carries a `traceparent`
 header. A command that exits with a code other than 0 is marked as an error, with its exit code.
 
@@ -85,9 +85,15 @@ Telemetry is on when, in order:
 2. otherwise, `config.json` in the [protostar folder](#the-protostar-folder) has one under `telemetry.endpoint`,
    saved by [`protostar telemetry endpoint`](commands.md#protostar-telemetry):
    `{ "telemetry": { "endpoint": "http://localhost:4318", "headers": { "x-api-key": "..." } } }`. It is there for
-   hooks, which run with your harness's environment rather than your shell's.
+   hooks, which run with your harness's environment rather than your shell's;
+3. otherwise, when you are signed in (a browser sign-in, an access token stored by `auth login --token`, or
+   `PROTOSTAR_TOKEN`) to a registry that relays telemetry (it lists `otlp-relay` in `/v1/meta`), protostar sends
+   through it: traces to `{registry}/v1/telemetry/v1/traces` and log records to `{registry}/v1/telemetry/v1/logs`. See
+   [The registry's relay](#the-registrys-relay).
 
-`OTEL_SDK_DISABLED=true` turns it off whatever is configured. A value that is not a URL turns nothing on and never fails
+`OTEL_SDK_DISABLED=true` turns it off whatever is configured, and so does `telemetry.off`, saved by
+[`protostar telemetry off`](commands.md#protostar-telemetry-off--on) for every command and hook on the machine (`protostar
+telemetry on` removes it). A value that is not a URL turns nothing on and never fails
 a command, and a variable that is set but invalid is not overridden by the file. [`protostar telemetry`](commands.md#protostar-telemetry)
 says which of these applies and why, and `protostar status` has a line for it.
 
@@ -96,10 +102,35 @@ says which of these applies and why, and `protostar status` has a line for it.
   to the collector your hooks use, or the other way round. Header values are never printed, only their names, and
   `config.json` is readable by you alone (0600 on Linux and macOS) because it may hold one.
 
+#### The registry's relay
+
+A machine that cannot reach a collector, such as a laptop away from home or a container, sends through the registry it
+is signed in to, which forwards to the registry's own collector. Nothing has to be configured: it is used whenever
+nothing above names an endpoint and the registry offers it. An endpoint of your own, `protostar telemetry off` and
+`OTEL_SDK_DISABLED=true` all win over it, and a registry that does not list `otlp-relay` (every registry before
+v0.16.0) is never sent anything.
+
+- **Credentials.** Each export carries your sign-in's access token as `Authorization: Bearer`, as every request to the
+  registry does; a read-only token is enough. A browser sign-in also names this machine in `Protostar-Machine` once the
+  machine is registered with the registry, as `protostar mcp` does; with an access token the registry stamps the
+  token's own machine. The token is never printed (`protostar telemetry` shows the header names only), never written to
+  a span, a log record or an environment variable, and never refreshed for telemetry: a browser sign-in whose token has
+  expired sends nothing until a command renews it.
+- **Hooks never ask.** Whether the registry relays is learned whenever a command or hook reads the registry's
+  `/v1/meta` anyway, and kept in `telemetry-relay.json` in the [protostar folder](#the-protostar-folder), which lists
+  only registries that relay. A hook uses what is kept and sends nothing through a registry not yet known to relay.
+  `protostar telemetry` asks the registry when the relay is what would be used.
+- **Refusals are dropped.** The relay answers `401` to a sign-in it does not accept, `404` when it has been turned off,
+  `413` past 1 MiB a request, `429` past its rate (600 requests a minute per token) and `503` when its queue is full.
+  Each drops that batch at once, quietly: never retried, never printed, and never a failed command.
+- **Protocol.** Always `http/protobuf`, whatever `OTEL_EXPORTER_OTLP_PROTOCOL` says, since the relay takes no gRPC.
+
+#### What is sent, and what it costs
+
 - **What is sent:** command names, exit codes, request methods, status codes and timings, the registry's host, and the
   version of protostar (`service.name` is `protostar`). Never command-line arguments, file contents, transcripts,
   memory, search text, tokens, your user name or host name, or paths under your home folder.
-- **What it costs:** with no endpoint, nothing: no OpenTelemetry code is loaded. With one, each command waits at most
+- **What it costs:** with no endpoint and no relay, nothing: no OpenTelemetry code is loaded. With one, each command waits at most
   2 seconds at exit to send what is left (a hook, 300 ms; a background push and the MCP server, 5 seconds), and what does not make it in time is dropped, never retried
   and never printed. `OTEL_EXPORTER_OTLP_TIMEOUT` changes the wait for a command, a background push and the MCP server
   (milliseconds, as the OpenTelemetry specification defines it), but never a hook's 300 ms, which is a promise about

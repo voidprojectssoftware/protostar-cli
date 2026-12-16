@@ -6,8 +6,22 @@ title: Send telemetry to your collector
 # Send telemetry to your collector
 
 protostar can send a trace of every command, hook and background backup to an OpenTelemetry collector, so you can see
-where a slow or failing backup spent its time, down into the registry. It sends nothing until you give it an endpoint.
-What is sent, and what never is, is in [Configuration](../reference/configuration.md#telemetry).
+where a slow or failing backup spent its time, down into the registry. What is sent, and what never is, is in
+[Configuration](../reference/configuration.md#telemetry).
+
+## Through your registry, with nothing to set up
+
+Signed in to a registry that relays telemetry (registry v0.16.0 or later, run with a collector of its own), protostar
+sends its traces and logs through the registry, using the sign-in you already have. Nothing to configure, and no
+collector has to be reachable from your laptop or container:
+
+```console
+$ protostar telemetry
+Telemetry  on
+Endpoint   https://registry.example/v1/telemetry (from the relay of https://registry.example, the registry you are signed in to)
+```
+
+An endpoint of your own (below) wins over the relay. Without either, nothing is sent.
 
 ## Save an endpoint
 
@@ -49,6 +63,16 @@ when something else wins over what you saved:
 - **`OTEL_SDK_DISABLED=true`** turns telemetry off everywhere it is set.
 
 ## Stop sending
+
+To send nothing from this machine, whatever is configured, the relay included:
+
+```console
+$ protostar telemetry off
+Telemetry is off: no command or hook on this machine sends any, whatever endpoint or relay is configured. (~/.protostar/config.json)
+```
+
+`protostar telemetry on` undoes it. To stop sending to your own collector only (and go back to the registry's relay,
+where there is one):
 
 ```console
 $ protostar telemetry endpoint --clear
