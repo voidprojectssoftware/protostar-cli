@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.16.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.15.0...v0.16.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** the registry alone decides sync state ([#372](https://github.com/voidprojectssoftware/protostar-cli/issues/372)) (#390)
+* **cli:** protostar now refuses a registry older than 0.14.0 (a release before 0.14.0, or any registry missing a capability every 0.14.0 registry lists), before anything is written, with the code `registry_outdated` under --json. Update the registry. Hooks against such a registry do nothing and stay quiet.
+
+### Features
+
+* **cli:** honour served upload limits and ride out a registry waking up ([#385](https://github.com/voidprojectssoftware/protostar-cli/issues/385)) ([#391](https://github.com/voidprojectssoftware/protostar-cli/issues/391)) ([45b484d](https://github.com/voidprojectssoftware/protostar-cli/commit/45b484df54724f00d8e669e1081c0e215c37f313))
+* **cli:** refuse a registry older than 0.14.0 before anything is written ([#372](https://github.com/voidprojectssoftware/protostar-cli/issues/372)) ([#384](https://github.com/voidprojectssoftware/protostar-cli/issues/384)) ([f64c95b](https://github.com/voidprojectssoftware/protostar-cli/commit/f64c95b30649b030f489f7470d4157e680c2c89a))
+* **telemetry:** send through the registry's OTLP relay when nothing else is configured; telemetry off and on ([#267](https://github.com/voidprojectssoftware/protostar-cli/issues/267)) ([#383](https://github.com/voidprojectssoftware/protostar-cli/issues/383)) ([d373b74](https://github.com/voidprojectssoftware/protostar-cli/commit/d373b7465653b327ceae310046cab1f197da84cb))
+
+
+### Code Refactoring
+
+* **cli:** the registry alone decides sync state ([#372](https://github.com/voidprojectssoftware/protostar-cli/issues/372)) ([#390](https://github.com/voidprojectssoftware/protostar-cli/issues/390)) ([46d7e12](https://github.com/voidprojectssoftware/protostar-cli/commit/46d7e120d35adc527fa7dd98fe331c43e8aea54e))
+
 ## [0.15.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.14.0...v0.15.0) (2026-12-16)
 
 
