@@ -39,14 +39,14 @@ internal sealed partial class ClaudeCodeHarness
     private static readonly JsonSerializerOptions CompactJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <inheritdoc />
-    public IReadOnlyList<ConfigurationWriteOutcome> WriteConfiguration(HarnessLocation location, IReadOnlyList<ConfigurationWrite> writes)
+    public IReadOnlyList<ConfigurationWriteOutcome> WriteConfiguration(HarnessLocation location, IReadOnlyList<ConfigurationWrite> writes, Configurations.SecretMatcher? secrets = null)
     {
         var outcomes = new List<ConfigurationWriteOutcome>();
         outcomes.AddRange(WriteSettings(location, writes.Where(w => w.Kind is "setting" or "hook" or "env").ToList()));
         foreach (var write in writes.Where(w => w.Kind == "file"))
             outcomes.Add(WriteFile(location, write));
         foreach (var write in writes.Where(w => w.Kind == "mcp-server"))
-            outcomes.Add(WriteMcpServer(location, write));
+            outcomes.Add(WriteMcpServer(location, write, secrets ?? Configurations.SecretMatcher.BuiltIn));
         outcomes.AddRange(WritePlugins(location, writes));
         return outcomes;
     }
@@ -249,7 +249,7 @@ internal sealed partial class ClaudeCodeHarness
         }
     }
 
-    private ConfigurationWriteOutcome WriteMcpServer(HarnessLocation location, ConfigurationWrite write)
+    private ConfigurationWriteOutcome WriteMcpServer(HarnessLocation location, ConfigurationWrite write, Configurations.SecretMatcher secrets)
     {
         var name = write.Key.Split('/')[^1];
         var scope = write.Folder is null ? "user" : "local";
@@ -295,7 +295,7 @@ internal sealed partial class ClaudeCodeHarness
         {
             var json = server.ToJsonString(CompactJson);
             var (exit, said) = _claude.Run(claude, Add("-"), configDir, write.Folder, input: json);
-            if (exit == 0 || HoldsSecret(server))
+            if (exit == 0 || HoldsSecret(server, secrets))
                 return (exit, said, Printed(Add("-"), configDir, write.Folder) + "  (the JSON on standard input)");
             var (retried, again) = _claude.Run(claude, Add(json), configDir, write.Folder);
             return (retried, retried == 0 ? again : said, Printed(Add(json), configDir, write.Folder));
@@ -309,9 +309,14 @@ internal sealed partial class ClaudeCodeHarness
         new(key, false, commands, "no claude command was found") { Optional = true };
 
     /// <summary>Whether an MCP server's definition holds a secret value: any <c>env</c> or <c>headers</c> value, or a string the secret patterns match.</summary>
-    internal static bool HoldsSecret(JsonObject server) =>
+    /// <param name="server">The server's definition, with this machine's values in it.</param>
+    /// <param name="secrets">
+    /// The patterns a push to the registry the server came from holds values back with (protostar-cli#363), never fewer than the
+    /// built-in ones; <see cref="Configurations.SecretMatcher.BuiltIn"/> when <c>null</c>.
+    /// </param>
+    internal static bool HoldsSecret(JsonObject server, Configurations.SecretMatcher? secrets = null) =>
         server["env"] is JsonObject { Count: > 0 } || server["headers"] is JsonObject { Count: > 0 }
-        || Configurations.SecretPatterns.Find(server.ToJsonString(CompactJson)).Count > 0;
+        || (secrets ?? Configurations.SecretMatcher.BuiltIn).Find(server.ToJsonString(CompactJson)).Count > 0;
 
     // A command as the person would run it: in the checkout for a local-scope server, with the config folder when it moved.
     private static string Printed(string[] arguments, string? configDir, string? folder)

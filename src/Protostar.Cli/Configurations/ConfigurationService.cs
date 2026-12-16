@@ -24,7 +24,8 @@ internal interface IConfigurationService
     /// <remarks>
     /// The same test as the <c>SessionEnd</c> hook's (<see cref="Changed"/>: the fingerprint in the ledger), then the same push
     /// (<see cref="PushAsync"/>). Unchanged, it answers <see cref="ConfigPush.Unchanged"/> with the version last backed up, and
-    /// makes no request. Never filtered by a cluster: a snapshot is this machine's own record (registry ADR 0004).
+    /// makes no request, except to read the registry's secret patterns when the last backup was built with them, so a change only they
+    /// see is not missed (protostar-cli#363). Never filtered by a cluster: a snapshot is this machine's own record (registry ADR 0004).
     /// </remarks>
     Task<ConfigRun<ConfigPush>> BackUpAsync(string? registry, string? harnessHome, CancellationToken cancellationToken) =>
         PushAsync(registry, harnessHome, cancellationToken);
@@ -37,7 +38,8 @@ internal interface IConfigurationService
     /// on this machine. <c>true</c> when the setup was never backed up here, or was last backed up by a CLI that kept no fingerprint.
     /// The fingerprint is <see cref="ConfigurationDocument"/>'s hash with local-scope MCP servers keyed by folder rather than by
     /// project, since only the registry can place them; so a folder the registry gains a project for later is noticed by the
-    /// next <c>configs push</c> or <c>sync</c>, not by the hook.
+    /// next <c>configs push</c> or <c>sync</c>, not by the hook. A registry's own secret patterns (protostar-cli#363) are compared too
+    /// only when this process already holds them; otherwise the built-in patterns' fingerprint decides.
     /// </remarks>
     /// <exception cref="FormatException">The registry URL is not valid.</exception>
     bool Changed(string? registry, string? harnessHome);
@@ -237,12 +239,12 @@ internal sealed partial class ConfigurationService : IConfigurationService
             var built = await BuildAsync(registry, token, machine.Id, read, cancellationToken);
             if (built.Refusal is not null)
                 return new ConfigReply<ConfigPush>(default, built.Refusal, false);
-            var (document, local) = built.Value!;
+            var (document, local, secrets) = built.Value!;
 
             IReadOnlyList<ConfigDiffEntry>? changes = null;
             ConfigPush Pushed(bool sent, bool created, int version)
             {
-                _ledger.RecordPushed(registry, location.ConfigDir, Fingerprint(read), version);
+                _ledger.RecordPushed(registry, location.ConfigDir, Fingerprint(read), version, Served(read, secrets));
                 return new(sent, created, version, document.EntryCount, document.HeldBack, [.. read.Notes, .. local.Notes], machine, local.Skipped) { Changes = changes };
             }
 
@@ -283,15 +285,32 @@ internal sealed partial class ConfigurationService : IConfigurationService
     {
         if (_catalog.ById(Harness) is not { } harness || harness is not IConfigurationCapability configuration || !harness.TryLocate(harnessHome, out var location))
             return false;
-        return _ledger.Pushed(RegistryEndpoint.Resolve(registry), location.ConfigDir) != Fingerprint(configuration.ReadConfiguration(location));
+        var url = RegistryEndpoint.Resolve(registry);
+        var record = _ledger.Get(url, location.ConfigDir, ConfigLedger.PushSource);
+        var read = configuration.ReadConfiguration(location);
+        if (record is null || record.Fingerprint != Fingerprint(read))
+            return true;
+
+        // No request here: this runs in the SessionEnd hook. The registry's patterns are compared only when this process
+        // already holds them; otherwise the built-in fingerprint above decides, as before (protostar-cli#363).
+        return record.Served is { } served && _secrets.Cached(url) is { } secrets && !SameServed(read, secrets, served);
     }
+
+    // Whether the setup, fingerprinted with a registry's patterns, is the one last backed up with them. Patterns of another
+    // version than the backup's may hold back otherwise, so the setup is taken as changed.
+    private static bool SameServed(HarnessConfiguration read, SecretMatcher secrets, ServedFingerprint served) =>
+        (secrets.Version ?? "") == served.Patterns && FingerprintDocument(read, secrets).Hash == served.Fingerprint;
+
+    // The fingerprint with the registry's own patterns, recorded beside the built-in one when the push used them.
+    private static ServedFingerprint? Served(HarnessConfiguration read, SecretMatcher secrets) =>
+        ReferenceEquals(secrets, SecretMatcher.BuiltIn) ? null : new ServedFingerprint(FingerprintDocument(read, secrets).Hash, secrets.Version ?? "");
 
     /// <inheritdoc />
     public async Task<ConfigRun<ConfigPush>> BackUpAsync(string? registryOption, string? harnessHome, CancellationToken cancellationToken)
     {
         using var span = CliActivity.Source.StartActivity("ConfigurationService.BackUp");
         span?.SetTag(CliAttributes.ResourceKind, "snapshot");
-        var run = Unchanged(registryOption, harnessHome) ?? await PushAsync(registryOption, harnessHome, describe: true, cancellationToken);
+        var run = await UnchangedAsync(registryOption, harnessHome, cancellationToken) ?? await PushAsync(registryOption, harnessHome, describe: true, cancellationToken);
         if (span is null)
             return run;
 
@@ -313,8 +332,10 @@ internal sealed partial class ConfigurationService : IConfigurationService
         return run;
     }
 
-    // The fingerprint of the last backup is this setup's own: the push is skipped, and nothing is asked of the registry.
-    private ConfigRun<ConfigPush>? Unchanged(string? registryOption, string? harnessHome)
+    // The fingerprint of the last backup is this setup's own: the push is skipped. Nothing is asked of the registry unless the
+    // last backup used the registry's own secret patterns: then they are read (once per process, as /v1/meta is) so a change
+    // only they see is not missed (protostar-cli#363). Without them (signed out, offline) the built-in fingerprint decides.
+    private async Task<ConfigRun<ConfigPush>?> UnchangedAsync(string? registryOption, string? harnessHome, CancellationToken cancellationToken)
     {
         Uri registry;
         try
@@ -336,19 +357,39 @@ internal sealed partial class ConfigurationService : IConfigurationService
         if (document.Hash != last)
             return null;
 
+        if (record.Served is { } served && await ServedPatternsAsync(registry, cancellationToken) is { } secrets)
+        {
+            if (!SameServed(read, secrets, served))
+                return null;
+            document = FingerprintDocument(read, secrets);
+        }
+
         var unchanged = new ConfigPush(false, false, record.Version, document.EntryCount, document.HeldBack, read.Notes, _machine.Get(), []) { Unchanged = true };
         return new ConfigRun<ConfigPush>(unchanged, true, SessionSyncFailure.None, null, registry, null);
     }
 
     /// <summary>What <see cref="Changed"/> compares: the document's hash, built by a push's rules, with each local-scope MCP server under its folder.</summary>
-    /// <remarks>Kept on this machine only, so the folder may be in it.</remarks>
-    internal static string Fingerprint(HarnessConfiguration read) => FingerprintDocument(read).Hash;
+    /// <remarks>Kept on this machine only, so the folder may be in it. With the built-in secret patterns unless <paramref name="secrets"/> are given.</remarks>
+    internal static string Fingerprint(HarnessConfiguration read, SecretMatcher? secrets = null) => FingerprintDocument(read, secrets).Hash;
 
-    private static ConfigurationDocument FingerprintDocument(HarnessConfiguration read) =>
+    // The built-in patterns unless a registry's are given.
+    private static ConfigurationDocument FingerprintDocument(HarnessConfiguration read, SecretMatcher? secrets = null) =>
         ConfigurationDocument.Build(Harness, read with
         {
             Entries = [.. read.Entries, .. read.LocalMcpServers.Select(s => new HarnessConfigurationEntry($"local/{s.Folder}/{s.Name}", LocalMcpServers.Kind, s.Definition))],
-        }, ignoreCase: OperatingSystem.IsWindows());
+        }, ignoreCase: OperatingSystem.IsWindows(), secrets: secrets);
+
+    // The registry's own patterns, already held or read now; null when it serves none or cannot be asked (signed out, offline).
+    private async Task<SecretMatcher?> ServedPatternsAsync(Uri registry, CancellationToken cancellationToken)
+    {
+        if (_secrets.Cached(registry) is { } cached)
+            return cached;
+        var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
+        if (lookup is not { State: SessionState.Current, Session: { } session })
+            return null;
+        var secrets = await _secrets.ForAsync(registry, session.AccessToken, cancellationToken);
+        return ReferenceEquals(secrets, SecretMatcher.BuiltIn) ? null : secrets;
+    }
 
     /// <inheritdoc />
     public Task<ConfigRun<IReadOnlyList<RemoteSnapshot>>> ListAsync(string? registry, CancellationToken cancellationToken) =>
@@ -433,10 +474,10 @@ internal sealed partial class ConfigurationService : IConfigurationService
         var local = LocalMcpServers.Place(read.LocalMcpServers, places.Value!);
         var secrets = await _secrets.ForAsync(registry, token, cancellationToken);
         var document = ConfigurationDocument.Build(Harness, read with { Entries = [.. read.Entries, .. local.Entries] }, ignoreCase: OperatingSystem.IsWindows(), secrets: secrets);
-        return new ConfigReply<BuiltDocument>(new BuiltDocument(document, local), null, true);
+        return new ConfigReply<BuiltDocument>(new BuiltDocument(document, local, secrets), null, true);
     }
 
-    private sealed record BuiltDocument(ConfigurationDocument Document, PlacedServers Local);
+    private sealed record BuiltDocument(ConfigurationDocument Document, PlacedServers Local, SecretMatcher Secrets);
 
     /// <inheritdoc />
     public async Task<ConfigRun<RemoteSnapshot>> FindAsync(string? registry, string machine, CancellationToken cancellationToken)

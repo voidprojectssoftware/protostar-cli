@@ -29,6 +29,9 @@ internal sealed record PullPlan(
 
     internal ConfigLedgerSource? Ledger { get; init; }
 
+    /// <summary>The patterns this machine's document was built with for this registry, so what the pull writes hashes and is checked as a push would (protostar-cli#363).</summary>
+    internal SecretMatcher Secrets { get; init; } = SecretMatcher.BuiltIn;
+
     /// <summary>The items <c>configs pull</c> would write with these answers.</summary>
     public IReadOnlyList<ApplyItem> Chosen(bool force, bool flagged) => Items
         .Where(i => i.Write is not null && (i.Step is ApplyStep.Add or ApplyStep.Change or ApplyStep.Remove || (force && i.Step == ApplyStep.Conflict)))
@@ -88,7 +91,7 @@ internal sealed partial class ConfigurationService
             var built = await BuildAsync(registry, token, self.Id, read, cancellationToken);
             if (built.Refusal is not null)
                 return new ConfigReply<PullPlan>(default, built.Refusal, false);
-            var (document, local) = built.Value!;
+            var (document, local, secrets) = built.Value!;
 
             // The registry says what differs: this machine as it is now on the left, the source on the right.
             var now = new JsonObject { ["machineId"] = self.Id, ["operatingSystem"] = self.OperatingSystem, ["document"] = document.ToPush() };
@@ -117,7 +120,7 @@ internal sealed partial class ConfigurationService
             var here = ConfigApply.Entries(JsonNode.Parse(document.Json)!.AsObject());
             var raw = read.Entries.Concat(local.Entries).GroupBy(e => e.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             var ledger = _ledger.Get(registry, location.ConfigDir, source.LedgerKey);
-            var planned = ConfigApply.Plan(diff.Value, entries, here, raw, ledger, read.Home, source.Name);
+            var planned = ConfigApply.Plan(diff.Value, entries, here, raw, ledger, read.Home, source.Name, secrets);
 
             var placed = await PlaceLocalServersAsync(registry, token, self.Id, read, planned.Items, cancellationToken);
             if (placed.Refusal is not null)
@@ -132,6 +135,7 @@ internal sealed partial class ConfigurationService
                 SourceEntries = entries,
                 HereEntries = here,
                 Ledger = ledger,
+                Secrets = secrets,
             };
             return new ConfigReply<PullPlan>(plan, null, true);
         }, cancellationToken, capabilities);
@@ -141,10 +145,10 @@ internal sealed partial class ConfigurationService
     public ConfigPulled ApplyPull(PullPlan plan, bool force, bool flagged)
     {
         var chosen = plan.Chosen(force, flagged);
-        var outcomes = chosen.Count == 0 ? [] : plan.Harness.WriteConfiguration(plan.Location, [.. chosen.Select(i => i.Write!)]);
+        var outcomes = chosen.Count == 0 ? [] : plan.Harness.WriteConfiguration(plan.Location, [.. chosen.Select(i => i.Write!)], plan.Secrets);
 
         var done = outcomes.Where(o => o.Done).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
-        var written = ConfigApply.WrittenHashes(Harness, plan.Home, chosen.Where(i => done.Contains(i.Key)).Select(i => i.Write!), OperatingSystem.IsWindows());
+        var written = ConfigApply.WrittenHashes(Harness, plan.Home, chosen.Where(i => done.Contains(i.Key)).Select(i => i.Write!), OperatingSystem.IsWindows(), plan.Secrets);
         var record = ConfigApply.Ledger(plan.Source.Name, plan.Version, DateTimeOffset.UtcNow, plan.SourceEntries, plan.HereEntries, written, plan.Ledger) with
         {
             HeldBack = ConfigSecrets.HeldBackIn(plan.SourceEntries, key =>

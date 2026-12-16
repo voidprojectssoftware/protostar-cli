@@ -17,7 +17,13 @@ internal interface IConfigurationCapability
 
     /// <summary>Writes <paramref name="writes"/> into the setup at <paramref name="location"/>, each on its own: one that fails does not stop the rest.</summary>
     /// <remarks>Never throws for a file it cannot read or write: that write's outcome says so.</remarks>
-    IReadOnlyList<ConfigurationWriteOutcome> WriteConfiguration(HarnessLocation location, IReadOnlyList<ConfigurationWrite> writes);
+    /// <param name="location">The harness setup to write into.</param>
+    /// <param name="writes">The entries to write or remove.</param>
+    /// <param name="secrets">
+    /// The patterns the push to the registry the writes came from holds values back with, which decide whether an MCP server holds
+    /// a secret (protostar-cli#363); <see cref="Configurations.SecretMatcher.BuiltIn"/> when <c>null</c>, as with no registry.
+    /// </param>
+    IReadOnlyList<ConfigurationWriteOutcome> WriteConfiguration(HarnessLocation location, IReadOnlyList<ConfigurationWrite> writes, Configurations.SecretMatcher? secrets = null);
 }
 
 /// <summary>One entry to write into a harness setup, or to remove from it.</summary>

@@ -95,6 +95,14 @@ internal interface ISecretPatternSource
     /// <param name="accessToken">The caller's token; a read-only one may ask.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     Task<SecretMatcher> ForAsync(Uri registry, string accessToken, CancellationToken cancellationToken);
+
+    /// <summary>The registry's own patterns when this process has already read them; <c>null</c> otherwise. Never asks the registry.</summary>
+    /// <remarks>
+    /// For the checks that run without a request (the <c>SessionEnd</c> hook's, <c>status</c>, the unchanged-setup shortcut): they
+    /// use the registry's patterns only when they are already in hand, and the built-in ones otherwise (protostar-cli#363).
+    /// </remarks>
+    /// <param name="registry">The registry the setup is backed up to.</param>
+    SecretMatcher? Cached(Uri registry);
 }
 
 /// <summary>Production <see cref="ISecretPatternSource"/>.</summary>
@@ -133,6 +141,9 @@ internal sealed class RegistrySecretPatterns : ISecretPatternSource
         _served[registry] = matcher;
         return matcher;
     }
+
+    /// <inheritdoc />
+    public SecretMatcher? Cached(Uri registry) => _served.TryGetValue(registry, out var known) ? known : null;
 }
 
 /// <summary>An <see cref="ISecretPatternSource"/> that never asks a registry: the built-in patterns alone.</summary>
@@ -147,4 +158,7 @@ internal sealed class BuiltInSecretPatterns : ISecretPatternSource
 
     /// <inheritdoc />
     public Task<SecretMatcher> ForAsync(Uri registry, string accessToken, CancellationToken cancellationToken) => Task.FromResult(SecretMatcher.BuiltIn);
+
+    /// <inheritdoc />
+    public SecretMatcher? Cached(Uri registry) => null;
 }

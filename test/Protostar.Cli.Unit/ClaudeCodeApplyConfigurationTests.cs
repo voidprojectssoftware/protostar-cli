@@ -173,6 +173,41 @@ public sealed class ClaudeCodeApplyConfigurationTests : IDisposable
     }
 
     [Fact]
+    public void A_value_only_the_registrys_patterns_flag_is_never_an_argument_when_the_pull_came_from_a_registry_that_serves_them()
+    {
+        // protostar-cli#363: the registry lists secret-patterns and serves one the built-in set lacks.
+        var served = Protostar.Cli.Configurations.SecretMatcher.FromServed(new Protostar.Cli.Registry.ServedSecretPatterns
+        {
+            Version = "v1",
+            Patterns = [new Protostar.Cli.Registry.ServedSecretPattern { Type = "acme-key", Regex = "acme_[0-9]{6,}", Options = ["CultureInvariant"] }],
+        });
+        var server = new JsonObject { ["command"] = "db", ["args"] = new JsonArray("--key", "acme_1234567") };
+        _claude.RefuseStdin = true;
+
+        var outcome = Assert.Single(new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), _claude, _home)
+            .WriteConfiguration(Location, [new ConfigurationWrite("mcp/db", "mcp-server", server)], served));
+
+        Assert.True(ClaudeCodeHarness.HoldsSecret(server, served));
+        Assert.False(outcome.Done);
+        Assert.Equal(["mcp add-json --scope user db -"], _claude.Calls.Select(c => c.Arguments));
+    }
+
+    [Fact]
+    public void Without_the_registrys_patterns_a_value_only_they_flag_is_no_secret_as_before()
+    {
+        // A registry without secret-patterns, or configs secrets, which asks none: the built-in set alone, as before cli#363.
+        var server = new JsonObject { ["command"] = "db", ["args"] = new JsonArray("--key", "acme_1234567") };
+        _claude.RefuseStdin = true;
+
+        var outcome = Assert.Single(Write(new ConfigurationWrite("mcp/db", "mcp-server", server)));
+
+        Assert.False(ClaudeCodeHarness.HoldsSecret(server));
+        Assert.False(ClaudeCodeHarness.HoldsSecret(server, Protostar.Cli.Configurations.SecretMatcher.BuiltIn));
+        Assert.True(outcome.Done);
+        Assert.Equal(2, _claude.Calls.Count);
+    }
+
+    [Fact]
     public void A_local_scope_server_runs_claude_in_the_projects_checkout()
     {
         Write(new ConfigurationWrite("mcp/0b6f0c54-6a59-4c3e-9b0e-4c43cb6b9a43/db", "mcp-server", new JsonObject { ["command"] = "db" }, Folder: "/src/app"));
