@@ -107,7 +107,7 @@ internal sealed class SetupPlanner : ISetupPlanner
         // included (cli#344): every folder once.
         var starts = new List<(string? Start, FoundCheckout? Checkout)> { (scope.ProjectStart, null) };
         starts.AddRange(Checkouts(scope).Select(c => ((string?)c.Directory, (FoundCheckout?)c)));
-        var held = scope.HoldNew ? scope.New.Select(i => (i.Kind, i.Name, i.ProjectId)).ToHashSet() : [];
+        var held = scope.New.Where(i => i.Declined).Select(i => (i.Kind, i.Name, i.ProjectId)).ToHashSet();
 
         foreach (var (start, checkout) in starts)
         {

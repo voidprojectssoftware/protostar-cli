@@ -1427,10 +1427,11 @@ public sealed class SetupServiceTests
         Assert.Equal(2, Assert.Single(asked).Count);
         Assert.Equal([("sofia-sql-style", (Guid?)null)], _skills.Requests.Single().Held);
         Assert.Equal([("sofia-sql-reviewer", (Guid?)null)], _agentPull.Requests.Single().Held);
-        Assert.True(result.HeldNew);
+        Assert.All(result.New, i => Assert.True(i.Declined));
+        Assert.Equal(["sofia-sql-style", "sofia-sql-reviewer"], _newItems.Declined.Select(i => i.Name));
         var summary = Spectre.Console.Markup.Remove(string.Join('\n', SyncPresenter.Summary(result)));
-        Assert.Contains("sofia-sql-style: not installed, as you chose (new, from council-5). `protostar skills pull sofia-sql-style` installs it.", summary);
-        Assert.Contains("sofia-sql-reviewer: not installed, as you chose (new, from council-5). `protostar agents pull sofia-sql-reviewer` installs it.", summary);
+        Assert.Contains("sofia-sql-style: not installed, as you chose (new, from council-5); not asked again until it changes. `protostar skills pull sofia-sql-style` installs it.", summary);
+        Assert.Contains("sofia-sql-reviewer: not installed, as you chose (new, from council-5); not asked again until it changes. `protostar agents pull sofia-sql-reviewer` installs it.", summary);
         Assert.All(SyncJson.Object(result, new HarnessCatalog([]))["new"]!.AsArray(), i => Assert.True(i!["declined"]!.GetValue<bool>()));
     }
 
@@ -1445,11 +1446,66 @@ public sealed class SetupServiceTests
         var result = await Sync();
 
         Assert.Empty(_skills.Requests.Single().Held);
-        Assert.False(result.HeldNew);
+        Assert.DoesNotContain(result.New, i => i.Declined);
+        Assert.Empty(_newItems.Declined);
         Assert.Contains("other0: installed v1 (new, from council-5)", Spectre.Console.Markup.Remove(StepText(SetupStep.Skills, summaryFollows: true)));
         var item = Assert.Single(SyncJson.Object(result, new HarnessCatalog([]))["new"]!.AsArray())!;
         Assert.Equal(("skill", "other0", "council-5", false),
             (item["type"]!.GetValue<string>(), item["name"]!.GetValue<string>(), item["machine"]!.GetValue<string>(), item["declined"]!.GetValue<bool>()));
+    }
+
+    // cli#316: a no is remembered, so the next sync leaves the same version out without asking again.
+
+    [Fact]
+    public async Task Sync_does_not_ask_again_about_what_was_declined_before_and_still_leaves_it_out()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _newItems.Items.Add(new NewItem(ClusterItemKind.Skill, "py-style", null, null, "old-laptop", 1) { Declined = true, DeclinedBefore = true });
+        _newItems.Items.Add(new NewItem(ClusterItemKind.Agent, "sql-reviewer", null, null, "old-laptop", 2));
+        var asked = new List<IReadOnlyList<NewItem>>();
+
+        var result = await Sync(confirmNew: items =>
+        {
+            asked.Add(items);
+            return true;
+        });
+
+        Assert.Equal(["sql-reviewer"], Assert.Single(asked).Select(i => i.Name));
+        Assert.Equal([("py-style", (Guid?)null)], _skills.Requests.Single().Held);
+        Assert.Empty(_agentPull.Requests.Single().Held);
+        Assert.Empty(_newItems.Declined);
+        var summary = Spectre.Console.Markup.Remove(string.Join('\n', SyncPresenter.Summary(result)));
+        Assert.Contains("Left out:", summary);
+        Assert.Contains("py-style: not installed, as you chose before (from old-laptop); not asked again until it changes. `protostar skills pull py-style` installs it.", summary);
+        var json = SyncJson.Object(result, new HarnessCatalog([]))["new"]!.AsArray();
+        var skill = json.Single(i => i!["name"]!.GetValue<string>() == "py-style")!;
+        Assert.Equal((true, true, 1), (skill["declined"]!.GetValue<bool>(), skill["declinedBefore"]!.GetValue<bool>(), skill["version"]!.GetValue<int>()));
+        var agent = json.Single(i => i!["name"]!.GetValue<string>() == "sql-reviewer")!;
+        Assert.Equal((false, false), (agent["declined"]!.GetValue<bool>(), agent["declinedBefore"]!.GetValue<bool>()));
+    }
+
+    [Fact]
+    public async Task Sync_with_only_items_declined_before_asks_nothing_even_on_a_terminal()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _newItems.Items.Add(new NewItem(ClusterItemKind.Skill, "py-style", null, null, "old-laptop", 1) { Declined = true, DeclinedBefore = true });
+
+        var result = await Sync(confirmNew: _ => throw new InvalidOperationException("Asked about an item declined before."));
+
+        Assert.Equal([("py-style", (Guid?)null)], _skills.Requests.Single().Held);
+        Assert.Contains("as you chose before", Spectre.Console.Markup.Remove(string.Join('\n', SyncPresenter.Summary(result))));
+    }
+
+    [Fact]
+    public async Task Setup_leaves_out_what_was_declined_before_and_does_not_put_it_in_its_plan()
+    {
+        _signIn.Verification = SessionVerification.Verified;
+        _newItems.Items.Add(new NewItem(ClusterItemKind.Skill, "py-style", null, null, "old-laptop", 1) { Declined = true, DeclinedBefore = true });
+
+        var result = await Run(yes: true, canAsk: false);
+
+        Assert.Equal([("py-style", (Guid?)null)], _skills.Requests.Single().Held);
+        Assert.Contains("1 new item from other machines, as you chose", Spectre.Console.Markup.Remove(SetupPresenter.NowAndLeft(result)));
     }
 
     [Fact]
@@ -1947,7 +2003,11 @@ public sealed class SetupServiceTests
     {
         public List<NewItem> Items { get; } = [];
 
+        public List<NewItem> Declined { get; } = [];
+
         public Task<IReadOnlyList<NewItem>> FindAsync(SyncScope scope, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<NewItem>>([.. Items]);
+
+        public void Decline(SyncScope scope, IReadOnlyList<NewItem> items) => Declined.AddRange(items);
     }
 
     // ── fakes ─────────────────────────────────────────────────────────────────────

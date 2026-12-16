@@ -38,12 +38,9 @@ internal sealed record SyncScope(string? Registry, string? HarnessHome, string? 
     /// <summary>What another machine added since this machine last synced (<see cref="INewItemFinder"/>), which the steps report.</summary>
     public IReadOnlyList<NewItem> New { get; init; } = [];
 
-    /// <summary>Whether to leave <see cref="New"/> in the registry: the person answered no to installing them here.</summary>
-    public bool HoldNew { get; init; }
-
-    /// <summary>The items of <paramref name="kind"/> a pull leaves alone, as the pull requests take them.</summary>
+    /// <summary>The items of <paramref name="kind"/> a pull leaves alone, as the pull requests take them: those of <see cref="New"/> the person declined, now or before.</summary>
     internal IReadOnlyList<(string Name, Guid? ProjectId)> Held(ClusterItemKind kind) =>
-        HoldNew ? [.. New.Where(i => i.Kind == kind).Select(i => (i.Name, i.ProjectId))] : [];
+        [.. New.Where(i => i.Kind == kind && i.Declined).Select(i => (i.Name, i.ProjectId))];
 }
 
 /// <summary>Pushes then pulls skills, agents and memory, one module at a time, for <c>setup</c> and <c>sync</c>.</summary>
@@ -185,7 +182,6 @@ internal sealed class SyncSteps : ISyncSteps
             SkillPush = push,
             Skills = pull,
             New = [.. scope.New.Where(i => i.Kind == ClusterItemKind.Skill)],
-            HeldNew = scope.HoldNew,
         };
         return WithDecisions(step);
     }
@@ -229,7 +225,6 @@ internal sealed class SyncSteps : ISyncSteps
             AgentPush = push,
             AgentPull = pull,
             New = [.. scope.New.Where(i => i.Kind == ClusterItemKind.Agent)],
-            HeldNew = scope.HoldNew,
         });
     }
 

@@ -139,6 +139,7 @@ services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();
 services.AddSingleton<ISyncSteps, SyncSteps>();
+services.AddSingleton<IDeclineLedger, DeclineLedger>();
 services.AddSingleton<INewItemFinder, NewItemFinder>();
 services.AddSingleton<ISetupPlanner, SetupPlanner>();
 services.AddSingleton<IClaudeCommand, ClaudeCommand>();

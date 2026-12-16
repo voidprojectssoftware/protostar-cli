@@ -56,18 +56,20 @@ internal static class SyncJson
         json["decisions"] = new JsonArray([.. result.Steps.SelectMany(Decisions)]);
         json["kept"] = new JsonArray([.. result.Steps.SelectMany(Kept)]);
         json["notBackedUp"] = new JsonArray([.. result.NotBackedUp.Select(n => (JsonNode)JsonValue.Create(n))]);
-        json["new"] = New(result.New, result.HeldNew);
+        json["new"] = New(result.New);
         return json;
     }
 
-    /// <summary>What another machine added since this machine last synced, each with its machine and whether the person declined it (cli#307).</summary>
-    internal static JsonArray New(IReadOnlyList<NewItem> items, bool held) => new([.. items.Select(i => (JsonNode)new JsonObject
+    /// <summary>What another machine added since this machine last synced, each with its machine and whether the person declined it (cli#307, cli#316).</summary>
+    internal static JsonArray New(IReadOnlyList<NewItem> items) => new([.. items.Select(i => (JsonNode)new JsonObject
     {
         ["type"] = i.Kind == ClusterItemKind.Agent ? "agent" : "skill",
         ["name"] = i.Name,
         ["project"] = i.Project,
         ["machine"] = i.Machine,
-        ["declined"] = held,
+        ["version"] = i.Version,
+        ["declined"] = i.Declined,
+        ["declinedBefore"] = i.DeclinedBefore,
     })]);
 
     internal static JsonObject Step(SetupStepResult step, IHarnessCatalog catalog)

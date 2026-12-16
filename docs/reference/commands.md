@@ -176,9 +176,14 @@ read-only token and one local edit still exits `0`. One changed here and in the 
 machine added since this machine last synced: ones no record of this machine's syncs names, whose newest version
 another machine pushed. On a terminal it lists them, each with the machine that added it, and asks once,
 "Install these 2 here?", yes by default. A no leaves them in the registry, and the summary names each under "Left out"
-with the `skills pull` or `agents pull` command that installs it; the next sync asks again. With `--yes`, with no
-terminal, or with `--json`, they are installed, and each is named with its machine (`new, from old-laptop`, and
-`new` in the JSON). On a machine's first sync, everything is new and nothing is asked.
+with the `skills pull` or `agents pull` command that installs it. The no is remembered on this machine
+(`~/.protostar/declined.json`, by registry, with the version declined): the next sync, setup included, asks nothing about
+that item, leaves it out again and lists it under "Left out" as "not installed, as you chose before". It is asked about
+again when another machine pushes a new version of it. The way back in is the command the summary names:
+`protostar skills pull NAME` (or `agents pull NAME`) installs it, and from then on it syncs like any other. With
+`--yes`, with no terminal, or with `--json`, what was not declined is installed, and each is named with its machine
+(`new, from old-laptop`, and `new` in the JSON); what was declined stays out. On a machine's first sync, everything is
+new and nothing is asked.
 
 `sync` does not sign in, install hooks, register the MCP server or back up
 sessions: run [`protostar setup`](#protostar-setup) once on a new machine for
