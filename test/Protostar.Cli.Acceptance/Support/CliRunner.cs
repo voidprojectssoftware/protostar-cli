@@ -59,7 +59,8 @@ public static partial class CliRunner
         TelemetryVariables.ToDictionary(v => v, v => Telemetry.Value?.GetValueOrDefault(v));
 
     private static readonly string[] TelemetryVariables =
-        ["OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TIMEOUT", "OTEL_SDK_DISABLED", "TRACEPARENT", "TRACESTATE"];
+        ["OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TIMEOUT", "OTEL_SDK_DISABLED", "TRACEPARENT", "TRACESTATE",
+         "OTEL_DOTNET_EXPERIMENTAL_OTLP_RETRY"];
 
     /// <summary>Absolute path to the protostar binary under test.</summary>
     public static string BinaryPath => LazyBinary.Value;

@@ -131,9 +131,10 @@ public sealed partial class CliSteps
 
     private static string ConfigFile => Path.Combine(CliRunner.ConfigDirOverride.Value ?? CliRunner.ConfigDir, "config.json");
 
-    // {otlp} is the receiver; {closed} is a loopback port that nothing listens on.
+    // {otlp} is the receiver; {registry} the stub registry; {closed} is a loopback port that nothing listens on.
     private string SubstituteText(string text) => text
         .Replace("{otlp}", _otlp.Url, StringComparison.Ordinal)
+        .Replace("{registry}", _registry.Url, StringComparison.Ordinal)
         .Replace("{closed}", ClosedUrl.Value, StringComparison.Ordinal);
 
     // A port the system gave out and took back at once, so a connection to it is refused.

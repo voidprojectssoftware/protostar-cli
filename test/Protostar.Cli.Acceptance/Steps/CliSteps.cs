@@ -415,7 +415,7 @@ public sealed partial class CliSteps : IDisposable
         foreach (var name in path.Split('.'))
             node = node is JsonArray array && int.TryParse(name, out var index) ? (index < array.Count ? array[index] : null) : node?[name];
         Assert.True(node is not null, $"Standard output has no {path}: {Result.StandardOutput}");
-        Assert.Equal(expected, node is JsonValue value && value.TryGetValue<string>(out var text) ? text : node.ToJsonString());
+        Assert.Equal(SubstituteText(expected), node is JsonValue value && value.TryGetValue<string>(out var text) ? text : node.ToJsonString());
     }
 
     // The "step" of each record in the object's "steps", joined with ", ".
