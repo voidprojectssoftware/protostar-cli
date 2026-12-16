@@ -51,6 +51,9 @@ internal static class TelemetryPipeline
     /// <summary>As <see cref="Start(TelemetryEndpoint, TimeSpan, bool, bool)"/>, with the protocol and the shared connections given (a test's stand-in).</summary>
     internal static ITelemetrySession Start(TelemetryEndpoint endpoint, TimeSpan deadline, bool hasRoot, bool isHook, OtlpExportProtocol protocol, OtlpConnections? connections)
     {
+        // Before the probe and the exporters send anything: their requests and every other UntracedHttp request then
+        // make no span and carry no traceparent (cli#320).
+        UntracedHttp.LeaveOutOfTracesWith(static () => SuppressInstrumentationScope.Begin());
         var asked = Stopwatch.GetTimestamp();
         var probe = isHook && connections is not null ? Ask(connections, endpoint) : null;
 
