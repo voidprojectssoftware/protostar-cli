@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Registry;
@@ -66,19 +67,33 @@ internal static class ClusterPresenter
         return 0;
     }
 
-    public static int RenderCreated(ClusterRun<RemoteCluster> run, IHarnessCatalog catalog)
+    /// <summary>Says the cluster was made, or with <paramref name="json"/> prints its record as <c>clusters show --json</c> does, and returns the exit code.</summary>
+    public static int RenderCreated(ClusterRun<RemoteCluster> run, IHarnessCatalog catalog, bool json = false)
     {
-        if (Failed(run, catalog) is { } failed)
+        if (Failed(run, catalog, json) is { } failed)
             return failed;
+        if (json)
+        {
+            SessionsJson.WriteObject(Record(run.Value!));
+            return 0;
+        }
+
         AnsiConsole.MarkupLine($"{Theme.Done}Created the cluster {Name(run.Value!.Name)}. It is empty.");
         AddHint(run.Value);
         return 0;
     }
 
-    public static int RenderRenamed(string name, ClusterRun<RemoteCluster> run, IHarnessCatalog catalog)
+    /// <summary>Says the cluster was renamed, or with <paramref name="json"/> prints its record and <c>previousName</c>, and returns the exit code.</summary>
+    public static int RenderRenamed(string name, ClusterRun<RemoteCluster> run, IHarnessCatalog catalog, bool json = false)
     {
-        if (Failed(run, catalog) is { } failed)
+        if (Failed(run, catalog, json) is { } failed)
             return failed;
+        if (json)
+        {
+            SessionsJson.WriteObject(RenamedRecord(name, run.Value!));
+            return 0;
+        }
+
         AnsiConsole.MarkupLine($"{Theme.Done}Renamed the cluster {Name(name)} to {Name(run.Value!.Name)}. It holds {Contents(run.Value)}.");
         return 0;
     }
@@ -117,18 +132,74 @@ internal static class ClusterPresenter
         return 0;
     }
 
-    public static int RenderAdded(ClusterRun<ClusterChange> run, ClusterMembersCommandLine typed, IHarnessCatalog catalog) =>
-        RenderChange(run, typed, "Added", "Already in it", catalog);
+    public static int RenderAdded(ClusterRun<ClusterChange> run, ClusterMembersCommandLine typed, IHarnessCatalog catalog, bool json = false) =>
+        RenderChange(run, typed, "Added", "Already in it", catalog, json);
 
-    public static int RenderRemoved(ClusterRun<ClusterChange> run, ClusterMembersCommandLine typed, IHarnessCatalog catalog) =>
-        RenderChange(run, typed, "Removed", "Not in it", catalog);
+    public static int RenderRemoved(ClusterRun<ClusterChange> run, ClusterMembersCommandLine typed, IHarnessCatalog catalog, bool json = false) =>
+        RenderChange(run, typed, "Removed", "Not in it", catalog, json);
 
-    private static int RenderChange(ClusterRun<ClusterChange> run, ClusterMembersCommandLine typed, string changed, string unchanged, IHarnessCatalog catalog)
+    /// <summary>A cluster as <c>clusters show --json</c> prints it.</summary>
+    internal static JsonObject Record(RemoteCluster cluster) => JsonSerializer.SerializeToNode(cluster, TranscriptJson.Options)!.AsObject();
+
+    /// <summary>What <c>clusters rename --json</c> prints: the cluster's <see cref="Record"/> under its new name, then <c>previousName</c>.</summary>
+    internal static JsonObject RenamedRecord(string previousName, RemoteCluster cluster)
+    {
+        var record = Record(cluster);
+        record["previousName"] = previousName;
+        return record;
+    }
+
+    /// <summary>What <c>clusters add --json</c> and <c>clusters remove --json</c> print.</summary>
+    /// <remarks>
+    /// <c>cluster</c> is the cluster afterwards, as <see cref="Record"/>; <c>changed</c> the items added or removed and
+    /// <c>unchanged</c> those already in it, or not in it to remove, each <c>kind</c> (when known) and <c>name</c>; <c>created</c>
+    /// is <c>true</c> when <c>add</c> made the cluster first.
+    /// </remarks>
+    internal static JsonObject ChangeRecord(ClusterChange change)
+    {
+        var record = new JsonObject
+        {
+            ["cluster"] = Record(change.Cluster),
+            ["changed"] = JsonSerializer.SerializeToNode(change.Changed, TranscriptJson.Options),
+            ["unchanged"] = JsonSerializer.SerializeToNode(change.Unchanged, TranscriptJson.Options),
+        };
+        if (change.Created)
+            record["created"] = true;
+        return record;
+    }
+
+    /// <summary>The error object of an item the registry refused, with <c>item</c>, and <c>candidates</c> or <c>configuration</c> when it gave them.</summary>
+    /// <remarks>A name that could mean several items is <c>ambiguous</c>; anything else, <c>refused</c>.</remarks>
+    internal static (string Code, JsonObject Extra) RefusedItem(ClusterRefusal refusal)
+    {
+        var extra = new JsonObject { ["item"] = JsonSerializer.SerializeToNode(refusal.Item, TranscriptJson.Options) };
+        if (refusal.Candidates is { Count: > 0 } candidates)
+            extra["candidates"] = JsonSerializer.SerializeToNode(candidates.Select(c => new { c.Kind, c.Id, c.Name }), TranscriptJson.Options);
+        if (refusal.Configuration is { } carried)
+            extra["configuration"] = JsonSerializer.SerializeToNode(carried, TranscriptJson.Options);
+        return (refusal.Type == ClusterRefusal.ItemAmbiguous ? Ambiguous : Refused, extra);
+    }
+
+    /// <summary>The <c>--json</c> error code of an item name that could mean several.</summary>
+    private const string Ambiguous = "ambiguous";
+
+    private static int RenderChange(ClusterRun<ClusterChange> run, ClusterMembersCommandLine typed, string changed, string unchanged, IHarnessCatalog catalog, bool json)
     {
         if (run.Refusal is { Item: not null } refusal)
-            return RenderRefusedItem(refusal, typed);
-        if (Failed(run, catalog) is { } failed)
+        {
+            if (!json)
+                return RenderRefusedItem(refusal, typed);
+            var (code, extra) = RefusedItem(refusal);
+            return SessionsJson.Error(code, $"{refusal.Title} Nothing changed.", extra: extra);
+        }
+
+        if (Failed(run, catalog, json) is { } failed)
             return failed;
+        if (json)
+        {
+            SessionsJson.WriteObject(ChangeRecord(run.Value!));
+            return 0;
+        }
 
         var change = run.Value!;
         if (change.Created)

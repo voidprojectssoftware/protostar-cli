@@ -1905,6 +1905,7 @@ machine, and this machine keeps the name for the token. Name a machine as you si
 |---|---|
 | `--machine <ID>` | Rename another machine: its id, the start of it (four characters or more), or its name, ignoring case. A name two machines share is refused, with their ids. |
 | `--registry <URL>` | Registry base URL. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then the built-in dev default. |
+| `--json` | Print [the rename](json-output.md#machines-rename) as one JSON object. |
 
 It needs a token that may write; a read-only access token is refused before anything is sent.
 
@@ -1946,7 +1947,8 @@ laptop holds 2 skills, 1 project.
 ### `protostar clusters create <NAME>`
 
 Create an empty cluster. A name is up to 64 letters, digits, `.`, `_` and `-`, starting with a letter or digit. `all` is
-not allowed, since it would be confused with everything you have.
+not allowed, since it would be confused with everything you have. `--json` prints the cluster as
+[JSON](json-output.md#cluster-changes).
 
 ### `protostar clusters add <NAME> <ITEM...>`
 
@@ -1974,6 +1976,8 @@ Run the one you mean:
 
 A project brings its own skills, agents and memory, so one of its skills or agents cannot be added by itself. The command
 says which project to add. Either every item is added or none is. Adding one that is already in the cluster is not an error.
+`--json` prints what changed as [JSON](json-output.md#cluster-changes); a name that fits more than one item is the error
+`ambiguous`, with the candidates.
 
 A cluster carries one configuration. Adding a second is refused, naming the one it has, with the two commands that
 replace it:
@@ -1992,11 +1996,13 @@ is sent.
 ### `protostar clusters remove <NAME> <ITEM...>`
 
 Take items out of a cluster, named as for `add`. The items are not deleted. A name is looked up among the cluster's members
-only, and one that is not a member is reported but is not an error.
+only, and one that is not a member is reported but is not an error. `--json` prints what changed as
+[JSON](json-output.md#cluster-changes).
 
 ### `protostar clusters rename <OLD> <NEW>`
 
-Rename a cluster. What is in it stays.
+Rename a cluster. What is in it stays. `--json` prints the cluster under its new name, with `previousName`, as
+[JSON](json-output.md#cluster-changes).
 
 ### `protostar clusters delete <NAME>`
 
@@ -2928,7 +2934,8 @@ MEMORY.md.
   MEMORY.md  f4948280-30a0-4716-a614-bcb2140cbdea
 ```
 
-A project the registry does not know is an error (exit `1`).
+A project the registry does not know is an error (exit `1`). `--json` prints the link as one
+[JSON object](json-output.md#projects-link-and-projects-unlink).
 
 ### `protostar projects list`
 
@@ -3039,6 +3046,8 @@ named exactly, so only an agent of exactly that name in this folder's project
 counts as its own. When the capture hook later backs such a copy up
 into this folder's project, its line names the project, and the line is also
 written to `~/.protostar/capture.log` and shown as a note by `protostar status`.
+
+`--json` prints the unlink as one [JSON object](json-output.md#projects-link-and-projects-unlink).
 
 ## `protostar auth`
 

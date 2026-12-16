@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
@@ -104,12 +105,21 @@ internal static class ProjectPresenter
     }
 
     /// <summary>Renders a link or unlink and returns the exit code: 0 when it was done, 1 when it failed.</summary>
-    public static int RenderChange(ProjectLinkResult result)
+    /// <param name="json"><c>--json</c>: the <see cref="ChangeRecord"/>, or the error object.</param>
+    public static int RenderChange(ProjectLinkResult result, bool json = false)
     {
         if (result.Change is not { } change)
         {
+            if (json)
+                return SessionsJson.Error(Code(result.Failure), Sentence(Problem(result.Failure, result.Detail, result.Registry)));
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(Sentence(Problem(result.Failure, result.Detail, result.Registry)))}[/]");
             return 1;
+        }
+
+        if (json)
+        {
+            SessionsJson.WriteObject(ChangeRecord(result, change));
+            return 0;
         }
 
         AnsiConsole.MarkupLine(change.Outcome switch
@@ -151,6 +161,29 @@ internal static class ProjectPresenter
         if (result.LeftAgents is { } leftAgents)
             RenderLeftAgents(leftAgents, result.LeftFrom ?? "the earlier project", change.Project.Name);
         return 0;
+    }
+
+    /// <summary>A link or unlink as <c>--json</c> prints it: the registry's change, then <c>folder</c> and <c>leftBehind</c>.</summary>
+    /// <remarks>
+    /// The change is <c>outcome</c>, <c>project</c> (as <c>projects --json</c> prints it), <c>movedSkills</c>, <c>movedAgents</c>,
+    /// <c>movedMemory</c> and <c>mergedMemory</c>. <c>leftBehind</c>, when the folder holds copies that stay the earlier project's,
+    /// is <c>from</c>, <c>skills</c> and <c>agents</c>, each <c>name</c> and <c>fate</c>.
+    /// </remarks>
+    internal static JsonObject ChangeRecord(ProjectLinkResult result, ProjectLinkChange change)
+    {
+        var record = JsonSerializer.SerializeToNode(change, TranscriptJson.Options)!.AsObject();
+        record["folder"] = result.Facts.WorkingDirectory;
+        if (result.LeftSkills is not null || result.LeftAgents is not null)
+        {
+            var left = new JsonObject();
+            if (result.LeftFrom is { } from)
+                left["from"] = from;
+            left["skills"] = JsonSerializer.SerializeToNode(result.LeftSkills ?? [], TranscriptJson.Options);
+            left["agents"] = JsonSerializer.SerializeToNode(result.LeftAgents ?? [], TranscriptJson.Options);
+            record["leftBehind"] = left;
+        }
+
+        return record;
     }
 
     // Memory files at a path the project already had: their versions are kept in its file, but only one content is live (registry#160).

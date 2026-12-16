@@ -48,21 +48,32 @@ internal sealed class ProjectLinkCommand : AsyncCommand<ProjectLinkCommand.Setti
         [CommandArgument(0, "<PROJECT>")]
         [Description("The project's name, id or origin.")]
         public string Project { get; init; } = "";
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        ProjectPresenter.RenderChange(await Waiting.ForAsync($"Linking this folder on {Waiting.Registry(settings.Registry)}", () => _projects.LinkAsync(settings.Registry, settings.Folder, settings.Project, cancellation)));
+        ProjectPresenter.RenderChange(await Waiting.ForAsync($"Linking this folder on {Waiting.Registry(settings.Registry)}", () => _projects.LinkAsync(settings.Registry, settings.Folder, settings.Project, cancellation)), settings.Json);
 }
 
 /// <summary><c>protostar projects unlink</c>: removes this folder's link, or gives a fork's folder a project of its own.</summary>
-internal sealed class ProjectUnlinkCommand : AsyncCommand<ProjectSettings>
+internal sealed class ProjectUnlinkCommand : AsyncCommand<ProjectUnlinkCommand.Settings>
 {
     private readonly IProjectService _projects;
 
     public ProjectUnlinkCommand(IProjectService projects) => _projects = projects;
 
-    protected override async Task<int> ExecuteAsync(CommandContext context, ProjectSettings settings, CancellationToken cancellation) =>
-        ProjectPresenter.RenderChange(await Waiting.ForAsync($"Unlinking this folder on {Waiting.Registry(settings.Registry)}", () => _projects.UnlinkAsync(settings.Registry, settings.Folder, cancellation)));
+    public sealed class Settings : ProjectSettings
+    {
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
+    }
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
+        ProjectPresenter.RenderChange(await Waiting.ForAsync($"Unlinking this folder on {Waiting.Registry(settings.Registry)}", () => _projects.UnlinkAsync(settings.Registry, settings.Folder, cancellation)), settings.Json);
 }
 
 /// <summary><c>protostar projects list</c>: every project of yours, short name first and origin second.</summary>
