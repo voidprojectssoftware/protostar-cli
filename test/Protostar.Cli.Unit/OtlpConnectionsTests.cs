@@ -111,6 +111,38 @@ public sealed class OtlpConnectionsTests
         Assert.True(await asking.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
+    [Fact]
+    public async Task With_telemetry_on_an_untraced_request_carries_no_traceparent_and_a_registry_request_does()
+    {
+        // cli#320: the HttpClient instrumentation injected traceparent itself, before its filter ran, so the no-output
+        // propagator on UntracedHttp's connections did not stop it, and requests sent through UntracedHttp (sign-in,
+        // GitHub, the exporters' and probe's own) carried the trace of whatever span was current.
+        await using var receiver = await Receiver.Start();
+        var deadline = TimeSpan.FromSeconds(2);
+        var connections = new OtlpConnections(deadline);
+        using var session = TelemetryPipeline.Start(new TelemetryEndpoint(receiver.Url, false), deadline, hasRoot: true, isHook: false,
+            OtlpExportProtocol.HttpProtobuf, connections);
+        session.Begin();
+        var root = Activity.Current;
+        Assert.NotNull(root);
+
+        using (var untraced = connections.Client())
+            (await untraced.GetAsync(new Uri(receiver.Url, "/untraced"))).Dispose();
+        using (var own = new HttpClient(UntracedHttp.Handler()))
+            (await own.GetAsync(new Uri(receiver.Url, "/untraced-own"))).Dispose();
+
+        // RegistryApi's client: no UntracedHttp, so it carries the current trace.
+        using (var registry = new HttpClient(new HttpClientHandler()))
+            (await registry.GetAsync(new Uri(receiver.Url, "/registry"))).Dispose();
+        session.Ended(0);
+
+        Assert.Null(Assert.Single(receiver.Requests, r => r.Path == "/untraced").Traceparent);
+        Assert.Null(Assert.Single(receiver.Requests, r => r.Path == "/untraced-own").Traceparent);
+        var traced = Assert.Single(receiver.Requests, r => r.Path == "/registry").Traceparent;
+        Assert.NotNull(traced);
+        Assert.Equal(root.TraceId.ToHexString(), traced.Split('-')[1]);
+    }
+
     // Counts how many times it is disposed, passing requests on to a real pool when it has one.
     private sealed class CountingHandler : DelegatingHandler
     {
@@ -131,13 +163,14 @@ public sealed class OtlpConnectionsTests
         }
     }
 
-    // A collector that answers every request 200 and keeps each connection open, recording what came over which. It runs
+    // A collector that answers every request 200 and keeps each connection open, recording what came over which (and
+    // each request's traceparent). It runs
     // on threads of its own, with blocking reads, so a test host whose thread pool is busy (a loaded Windows runner, other
     // tests in parallel) cannot keep it from answering: the exporter's flush would then wait out its deadline for it.
     private sealed class Receiver : IAsyncDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
-        private readonly ConcurrentQueue<(string Path, int Bytes)> _requests = new();
+        private readonly ConcurrentQueue<(string Path, int Bytes, string? Traceparent)> _requests = new();
         private readonly ConcurrentBag<TcpClient> _clients = [];
         private readonly ManualResetEventSlim _probeAnswered = new();
         private bool _holdTheProbe;
@@ -147,7 +180,7 @@ public sealed class OtlpConnectionsTests
 
         public int Connections => Volatile.Read(ref _connections);
 
-        public IReadOnlyCollection<(string Path, int Bytes)> Requests => _requests.ToArray();
+        public IReadOnlyCollection<(string Path, int Bytes, string? Traceparent)> Requests => _requests.ToArray();
 
         /// <param name="holdTheProbe">Whether the answer to an empty export (the probe) waits for <see cref="AnswerTheProbe"/>.</param>
         public static Task<Receiver> Start(bool holdTheProbe = false)
@@ -160,7 +193,7 @@ public sealed class OtlpConnectionsTests
 
         public void AnswerTheProbe() => _probeAnswered.Set();
 
-        public async Task WaitFor(Func<(string Path, int Bytes), bool> request)
+        public async Task WaitFor(Func<(string Path, int Bytes, string? Traceparent), bool> request)
         {
             var waited = Stopwatch.StartNew();
             while (!_requests.Any(request))
@@ -223,6 +256,11 @@ public sealed class OtlpConnectionsTests
                         .Where(p => p.Length == 2 && p[0].Trim().Equals("content-length", StringComparison.OrdinalIgnoreCase))
                         .Select(p => int.Parse(p[1].Trim(), System.Globalization.CultureInfo.InvariantCulture))
                         .FirstOrDefault();
+                    var traceparent = lines.Skip(1)
+                        .Select(l => l.Split(':', 2))
+                        .Where(p => p.Length == 2 && p[0].Trim().Equals("traceparent", StringComparison.OrdinalIgnoreCase))
+                        .Select(p => p[1].Trim())
+                        .FirstOrDefault();
                     buffer.RemoveRange(0, end + 4);
                     while (buffer.Count < length)
                     {
@@ -235,7 +273,7 @@ public sealed class OtlpConnectionsTests
                     buffer.RemoveRange(0, length);
                     if (length == 0 && _holdTheProbe)
                         _probeAnswered.Wait();
-                    _requests.Enqueue((path, length));
+                    _requests.Enqueue((path, length, traceparent));
                     stream.Write("HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n"u8);
                 }
             }

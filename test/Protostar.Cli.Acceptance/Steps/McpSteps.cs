@@ -317,8 +317,9 @@ public sealed class McpSteps : IDisposable
         Assert.DoesNotContain(OtlpSpans.Read(_otlp.Exports), s => s.Name.StartsWith("protostar", StringComparison.Ordinal));
 
         // The first request is the start-up GET /v1/meta that decides whether to forward to /mcp (cli#226). It belongs to no call, and
-        // goes through the untraced client; it is left out here because that client still sends a traceparent while telemetry is on.
+        // goes through the untraced client, so it carries no traceparent (cli#320).
         Assert.StartsWith("GET /v1/meta ", _registry.Requests[0], StringComparison.Ordinal);
+        Assert.Null(_registry.Traceparents[0]);
         var traces = _registry.Traceparents.Skip(1).Select(t => Assert.IsType<string>(t).Split('-')[1]).ToList();
         Assert.NotEmpty(traces);
         Assert.All(traces, t => Assert.Contains(t, calls.Select(c => c.TraceId)));
