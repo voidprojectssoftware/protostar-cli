@@ -5,6 +5,11 @@ namespace Protostar.Cli.Configurations;
 /// <summary>The registry's secret patterns, copied: recognises secrets by shape so a configuration value can be held back before it is sent.</summary>
 /// <remarks>
 /// <para>
+/// The built-in set. A registry that lists <c>secret-patterns</c> serves its own (protostar-cli#224, registry ADR 0007), and a push
+/// to it runs those first (<see cref="SecretMatcher"/>); these still run after, so nothing these hold back is ever sent. A registry
+/// without the capability gets exactly what it always got.
+/// </para>
+/// <para>
 /// A copy of the registry's <c>SecretRedactor</c> pattern list (registry ADR 0004), regex for regex and in the same order,
 /// without its prefilters, which only make it faster on transcripts. The registry checks every configuration it receives
 /// with its own copy and refuses what these miss, so a pattern added there and not here shows up as a refused push, never as
@@ -44,7 +49,11 @@ internal static partial class SecretPatterns
 
     /// <summary>The types of secret found in <paramref name="text"/>, each once; empty when it holds none.</summary>
     /// <remarks>Text a pattern cannot finish scanning in time counts as holding a secret of type <c>unscannable</c>, as the registry treats it.</remarks>
-    public static IReadOnlyList<string> Find(string text)
+    public static IReadOnlyList<string> Find(string text) => Run(All, text);
+
+    /// <summary>The types <paramref name="patterns"/> find in <paramref name="text"/>, run in order as the registry runs its own.</summary>
+    /// <remarks>Each pattern replaces what it matches (or only its secret group) with its marker before the next runs.</remarks>
+    internal static IReadOnlyList<string> Run(IEnumerable<(string Type, Regex Regex, string? Group)> patterns, string text)
     {
         if (string.IsNullOrEmpty(text))
             return [];
@@ -52,7 +61,7 @@ internal static partial class SecretPatterns
         var found = new List<string>();
         try
         {
-            foreach (var (type, regex, group) in All)
+            foreach (var (type, regex, group) in patterns)
             {
                 var marker = $"[redacted:{type}]";
                 var replaced = group is null

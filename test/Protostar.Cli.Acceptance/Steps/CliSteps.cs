@@ -246,6 +246,24 @@ public sealed partial class CliSteps : IDisposable
     public void ThenTheRegistryWasAskedForTimes(string request, int times) =>
         Assert.Equal(times, _registry.Requests.Count(r => r.StartsWith(request, StringComparison.Ordinal)));
 
+    // The body of the first request whose line starts with the given text, to show what was and was not sent.
+    [Then("the registry's {string} request contains {string}")]
+    public void ThenTheRegistrysRequestContains(string request, string text) =>
+        Assert.Contains(text, BodyOf(request), StringComparison.Ordinal);
+
+    [Then("the registry's {string} request does not contain {string}")]
+    public void ThenTheRegistrysRequestDoesNotContain(string request, string text) =>
+        Assert.DoesNotContain(text, BodyOf(request), StringComparison.Ordinal);
+
+    private string BodyOf(string request)
+    {
+        var requests = _registry.Requests;
+        var bodies = _registry.Bodies;
+        var at = requests.ToList().FindIndex(r => r.StartsWith(request, StringComparison.Ordinal));
+        Assert.True(at >= 0, $"The registry was not asked for {request}.");
+        return bodies[at];
+    }
+
     [Then("the registry was not asked for {string}")]
     public void ThenTheRegistryWasNotAskedFor(string request) =>
         Assert.DoesNotContain(_registry.Requests, r => r.StartsWith(request, StringComparison.Ordinal));

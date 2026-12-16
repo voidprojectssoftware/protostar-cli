@@ -145,6 +145,9 @@ internal static class RegistryCapability
     /// <summary>A transcript can be said to have ended with no chunk to carry it, and the registry compacts it (registry#221).</summary>
     public const string SessionEndedEndpoint = "session-ended-endpoint";
 
+    /// <summary>The registry serves the secret patterns a push holds values back with (protostar-cli#224, registry ADR 0007).</summary>
+    public const string SecretPatterns = "secret-patterns";
+
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
     {
@@ -204,6 +207,7 @@ internal static class RegistryCapability
         TranscriptStoredBytes => "saying how much a session takes in its store",
         SessionEndedSignal => "compacting a session when it ends",
         SessionEndedEndpoint => "compacting a session that ends with nothing new to send",
+        SecretPatterns => "serving its secret patterns",
         _ => capability,
     };
 }

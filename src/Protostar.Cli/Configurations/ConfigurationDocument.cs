@@ -14,7 +14,7 @@ namespace Protostar.Cli.Configurations;
 /// <para>
 /// Built from what a harness read (<see cref="IConfigurationCapability"/>), by the rules of registry ADR 0004. Held back
 /// always: every <c>env</c> value (the harness never reads them), and every <c>env</c> and <c>headers</c> value of an MCP
-/// server or of a marketplace's source. Held back when <see cref="SecretPatterns"/> flags it: any other string, replaced in place by
+/// server or of a marketplace's source. Held back when the secret patterns flag it (<see cref="SecretMatcher"/>: the registry's where it serves them, never fewer than the built-in <see cref="SecretPatterns"/>): any other string, replaced in place by
 /// <c>{"heldBack": true, "secretType": TYPE}</c>, and any file, which is then sent by name alone. Cutting the secret out of a
 /// script would leave one that runs and does the wrong thing, so a flagged file is held back whole.
 /// </para>
@@ -67,10 +67,12 @@ internal sealed class ConfigurationDocument
     /// <param name="configuration">The setup as read from disk.</param>
     /// <param name="ignoreCase">Match the home folder ignoring case, as on Windows.</param>
     /// <param name="heldBackFiles">File entries already held back where they were written, by key, with the pattern type when one was named.</param>
+    /// <param name="secrets">The patterns that flag a value to hold back; <see cref="SecretMatcher.BuiltIn"/> when <c>null</c>.</param>
     public static ConfigurationDocument Build(
-        string harness, HarnessConfiguration configuration, bool ignoreCase, IReadOnlyDictionary<string, string?>? heldBackFiles = null)
+        string harness, HarnessConfiguration configuration, bool ignoreCase, IReadOnlyDictionary<string, string?>? heldBackFiles = null, SecretMatcher? secrets = null)
     {
         var home = HomePattern(configuration.Home, ignoreCase);
+        secrets ??= SecretMatcher.BuiltIn;
         var entries = new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
         var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var heldBack = new List<HeldBackValue>();
@@ -94,7 +96,7 @@ internal sealed class ConfigurationDocument
 
                 case "file":
                     var bytes = Rewritten(entry.Content ?? [], home);
-                    if (SecretPatterns.Find(Encoding.UTF8.GetString(bytes)) is [var type, ..])
+                    if (secrets.Find(Encoding.UTF8.GetString(bytes)) is [var type, ..])
                     {
                         built["heldBack"] = true;
                         built["secretType"] = type;
@@ -110,7 +112,7 @@ internal sealed class ConfigurationDocument
                     break;
 
                 default:
-                    built["value"] = Normalised(entry.Key, entry.Value, home, entry.Kind is "mcp-server" or PluginEntries.MarketplaceKind ? 0 : -1, heldBack);
+                    built["value"] = Normalised(entry.Key, entry.Value, home, entry.Kind is "mcp-server" or PluginEntries.MarketplaceKind ? 0 : -1, heldBack, secrets);
                     break;
             }
 
@@ -140,7 +142,7 @@ internal sealed class ConfigurationDocument
     /// </para>
     /// <para>A file entry carries its bytes as base64 <c>content</c>, or <c>heldBack: true</c> for one kept on each machine.</para>
     /// </remarks>
-    public static (ConfigurationDocument? Document, string? Problem) FromSent(JsonNode? sent, string home, bool ignoreCase)
+    public static (ConfigurationDocument? Document, string? Problem) FromSent(JsonNode? sent, string home, bool ignoreCase, SecretMatcher? secrets = null)
     {
         if (sent is not JsonObject root)
             return (null, "The document is not a JSON object.");
@@ -201,7 +203,7 @@ internal sealed class ConfigurationDocument
 
         if (entries.Select(e => e.Key).Distinct(StringComparer.Ordinal).Count() != entries.Count)
             return (null, "Two entries have the same key.");
-        return (Build(harness, new HarnessConfiguration(home, entries, []), ignoreCase, heldBackFiles), null);
+        return (Build(harness, new HarnessConfiguration(home, entries, []), ignoreCase, heldBackFiles, secrets), null);
     }
 
     private static bool IsHeldBack(JsonObject node) => node["heldBack"] is JsonValue held && held.TryGetValue<bool>(out var isHeld) && isHeld;
@@ -267,7 +269,7 @@ internal sealed class ConfigurationDocument
     }
 
     // Depth counts from an MCP server's or a marketplace's value (0), whose env and headers are always held back; -1 is any other entry.
-    private static JsonNode? Normalised(string key, JsonNode? node, Regex home, int depth, List<HeldBackValue> heldBack)
+    private static JsonNode? Normalised(string key, JsonNode? node, Regex home, int depth, List<HeldBackValue> heldBack, SecretMatcher secrets)
     {
         switch (node)
         {
@@ -288,16 +290,16 @@ internal sealed class ConfigurationDocument
                         continue;
                     }
 
-                    copy[name] = Normalised(key, child, home, depth < 0 ? -1 : depth + 1, heldBack);
+                    copy[name] = Normalised(key, child, home, depth < 0 ? -1 : depth + 1, heldBack, secrets);
                 }
 
                 return copy;
 
             case JsonArray array:
-                return new JsonArray(array.Select(n => Normalised(key, n, home, depth < 0 ? -1 : depth + 1, heldBack)).ToArray());
+                return new JsonArray(array.Select(n => Normalised(key, n, home, depth < 0 ? -1 : depth + 1, heldBack, secrets)).ToArray());
 
             case JsonValue value when value.TryGetValue<string>(out var text):
-                if (SecretPatterns.Find(text) is [var type, ..])
+                if (secrets.Find(text) is [var type, ..])
                 {
                     heldBack.Add(new HeldBackValue(key, type));
                     return new JsonObject { ["heldBack"] = true, ["secretType"] = type };
