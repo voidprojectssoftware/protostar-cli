@@ -23,7 +23,7 @@ internal sealed record StoredToken
     /// <remarks>
     /// The registry's HTTP API refuses a token issued for a resource, and <c>/mcp</c> accepts only one issued for it (registry ADR 0007),
     /// so one browser visit signs in twice: once for the API (<see cref="AccessToken"/>) and once with <c>resource=&lt;registry&gt;/mcp</c>.
-    /// A session from before that, or from a registry that does not list <c>mcp-browser-sign-in</c>, has none. Never set for an access token,
+    /// A session signed in before that has none. Never set for an access token,
     /// which the registry accepts in both places.
     /// </remarks>
     public McpSignIn? Mcp { get; init; }

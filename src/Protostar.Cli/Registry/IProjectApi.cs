@@ -40,7 +40,7 @@ internal sealed record RemoteProject
     /// <summary>Its short name, unique among the owner's projects (registry ADR 0010), or the name it would get.</summary>
     [JsonPropertyName("name")] public string Name { get; init; } = "";
 
-    /// <summary>The remote or folder it was seen from, display only; <c>null</c> from a registry without project names.</summary>
+    /// <summary>The remote or folder it was seen from, display only.</summary>
     [JsonPropertyName("origin")] public string? Origin { get; init; }
 
     /// <summary><c>link</c>, <c>rootCommit</c>, <c>previousRootCommit</c>, <c>remote</c>, <c>folder</c> or <c>new</c>.</summary>
@@ -71,13 +71,13 @@ internal sealed record ProjectLinkChange
 
     [JsonPropertyName("project")] public RemoteProject Project { get; init; } = new();
 
-    /// <summary>The names of the project skills that moved with the folder, sorted; empty when none did, or from a registry too old to say.</summary>
+    /// <summary>The names of the project skills that moved with the folder, sorted; empty when none did.</summary>
     [JsonPropertyName("movedSkills")] public IReadOnlyList<string> MovedSkills { get; init; } = [];
 
-    /// <summary>The names of the project agents that moved with the folder, sorted; empty when none did, or from a registry without agents.</summary>
+    /// <summary>The names of the project agents that moved with the folder, sorted; empty when none did.</summary>
     [JsonPropertyName("movedAgents")] public IReadOnlyList<string> MovedAgents { get; init; } = [];
 
-    /// <summary>The memory files that moved with the folder, keeping their ids; empty when none did, and from a registry without <c>memory-follows-link</c>.</summary>
+    /// <summary>The memory files that moved with the folder, keeping their ids; empty when none did.</summary>
     [JsonPropertyName("movedMemory")] public IReadOnlyList<LinkedMemoryFile> MovedMemory { get; init; } = [];
 
     /// <summary>The memory files merged into the project's file at the same path, each with that file's id; empty when none were.</summary>

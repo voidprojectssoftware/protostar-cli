@@ -165,7 +165,7 @@ internal sealed class ClusterChoice : IClusterChoice
             return reconciled;
 
         var chosen = reconciled.Saved!.Value.Chosen;
-        // Asked once, beside the cluster, when the registry lists cluster-coverage (registry#133); a failed answer leaves the record to decide.
+        // Asked once, beside the cluster (cluster-coverage, registry#133); a failed answer leaves the record to decide.
         var coverage = (await _clusters.CoverageAsync(registry.ToString(), cluster.Name, cancellationToken)).Value;
         var filter = new ClusterFilter(
             chosen, here, _ => Task.FromResult<(RemoteCluster?, ClusterProblem?)>((cluster, null)), Resolver(registry), _facts.Resolve,

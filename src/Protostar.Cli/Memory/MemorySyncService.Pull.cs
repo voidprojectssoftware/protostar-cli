@@ -290,7 +290,7 @@ internal sealed partial class MemorySyncService
     /// <c>GET /v1/memories/{id}</c>, which says where it is now. Filed under another project, it moved, it was not deleted:
     /// a copy unchanged since it was synced is removed, as that project's checkouts get it; one changed here is kept, marked
     /// <see cref="MemoryLedgerEntry.MovedTo"/>, and no push sends it, which would file it back under this project. A file the
-    /// registry cannot place (an older registry, an erased file) is left as it was. Nothing is asked when every id is present.
+    /// registry cannot place (one erased, or a request that failed) is left as it was. Nothing is asked when every id is present.
     /// </remarks>
     private async Task<IReadOnlyList<MemoryPullNote>> LetGoOfMovedAsync(
         Uri registry, string accessToken, Guid projectId, HashSet<Guid> present, string root, CancellationToken cancellationToken)
@@ -694,7 +694,7 @@ internal sealed partial class MemorySyncService
             Answer(file, entry)?.DeletedEverywhere ?? file.DeletedEverywhere;
 
         // How the registry's version stands against the copy's base: the registry's answer when it gave one (memory-base-relations),
-        // else the CLI's own copy of the rule, for an older registry.
+        // else the CLI's own copy of the rule: when the request failed, or the answer no longer fits the ledger or the download.
         private Remote Since(RemoteMemoryFile file, MemoryLedgerEntry? entry) => Answer(file, entry)?.Relation switch
         {
             MemoryRelation.Unchanged => Remote.Unchanged,
@@ -705,8 +705,7 @@ internal sealed partial class MemorySyncService
         };
 
         // Follows each version's base back from the registry's version, and from the base. The number alone would take
-        // a parallel edit for a newer one: a machine that never saw version 1 still sends version 2. A registry from
-        // before protostar-cli#47 sends no history, so then a higher number is all there is to go on. A base recorded for another
+        // a parallel edit for a newer one: a machine that never saw version 1 still sends version 2. A base recorded for another
         // file (one merged into this since, or the path's file in the project the folder was in before a link, registry#160) numbers
         // nothing here, so it is no base.
         private static Remote LocalSince(RemoteMemoryFile file, MemoryLedgerEntry? entry)
@@ -715,8 +714,6 @@ internal sealed partial class MemorySyncService
                 return Remote.Parallel;
             if (file.Version == entry.Version)
                 return Remote.Unchanged;
-            if (file.History.Count == 0)
-                return file.Version > entry.Version ? Remote.BuildsOnIt : Remote.Older;
 
             var bases = file.History.ToDictionary(h => h.Version, h => h.Base);
             if (Ancestors(file.Version).Contains(entry.Version))

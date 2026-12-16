@@ -4,14 +4,16 @@ using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Registry;
 
-/// <summary>The bounds the CLI sizes its registry requests by: the registry's own when it lists <c>meta-limits</c>, else the CLI's copies.</summary>
+/// <summary>The bounds the CLI sizes its registry requests by: the registry's own, from <c>/v1/meta</c>, else the CLI's copies.</summary>
 /// <param name="MemoryFileBytes">The largest memory file the registry takes.</param>
 /// <param name="MemoryFilesPerRequest">The most memory files, sent and deleted together, in one push.</param>
 /// <param name="MemoryBytesPerRequest">The most memory content bytes, before base64, the CLI puts in one push.</param>
 /// <param name="TranscriptKeyPrefixMinLength">The shortest session key prefix the registry looks up itself.</param>
 /// <remarks>
-/// The registry says what its limits are (<c>meta-limits</c>, registry#133), so the CLI keeps no copy of them to drift. A value
-/// it leaves out, or no answer at all, gets the constants the CLI always had (<see cref="Fallback"/>).
+/// The registry says what its limits are (<c>meta-limits</c>, registry#133, listed by every registry this CLI uses), so the CLI keeps
+/// no copy of them to drift. <see cref="Fallback"/> plans a memory push offline, before the registry is asked, and fills a value the
+/// registry leaves out. The upload limits (<see cref="TranscriptChunkBytes"/>, <see cref="SkillRequestBytes"/>,
+/// <see cref="ConfigurationRequestBytes"/>) came after 0.14.0 (registry#254), so a 0.14.0 registry leaves them out and gets its old bounds.
 /// <see cref="MemoryBytesPerRequest"/> stays the CLI's own batch budget, 8 MiB, capped so that base64 of it and the JSON around it
 /// fit the registry's largest push body.
 /// </remarks>
@@ -42,11 +44,11 @@ internal sealed record RegistryLimits(int MemoryFileBytes, int MemoryFilesPerReq
     /// <summary>The largest configuration, snapshot or diff request body the registry takes (<c>configurationRequestBytes</c>, registry#254).</summary>
     public long ConfigurationRequestBytes { get; init; } = DefaultConfigurationRequestBytes;
 
-    /// <summary>The limits for a registry that does not list them: the values the CLI always used.</summary>
+    /// <summary>The limits the CLI plans by before it has asked the registry: the values the CLI always used.</summary>
     public static RegistryLimits Fallback { get; } = new(
         MemorySyncService.MaxFileBytes, MemorySyncService.MaxFilesPerRequest, MemorySyncService.MaxBytesPerRequest, SessionReader.MinLookupPrefix);
 
-    /// <summary>The limits of the registry <paramref name="meta"/> describes; <see cref="Fallback"/> for any it does not give.</summary>
+    /// <summary>The limits of the registry <paramref name="meta"/> describes; <see cref="Fallback"/> for any it does not give, or with no answer.</summary>
     /// <remarks>An upload limit left out means the registry's old bound, which is what a registry from before registry#254 enforces.</remarks>
     public static RegistryLimits Of(RegistryMeta? meta)
     {

@@ -20,8 +20,8 @@ namespace Protostar.Cli.Skills;
 /// </para>
 /// <para>
 /// A skill is found as rename and delete find it (<see cref="ISkillChangeService.FindAsync"/>). <c>show</c> needs the
-/// registry's redacted read (<c>skill-redacted-read</c>) and refuses an older registry by name. <c>edit</c> needs the stale
-/// check (<c>stale-skill-push</c>), without which a change made elsewhere meanwhile would be overwritten.
+/// registry's redacted read (<c>skill-redacted-read</c>). <c>edit</c> relies on the stale check (<c>stale-skill-push</c>), without
+/// which a change made elsewhere meanwhile would be overwritten.
 /// </para>
 /// </remarks>
 internal interface ISkillEditService

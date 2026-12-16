@@ -170,7 +170,7 @@ internal sealed record MemoryPushResult(
 /// started in, then the checkout a pull or push recorded in the ledger (cli#180, cli#218), and last the disk: an
 /// <see cref="IEncodedDirectorySearch"/> for directories that encode forward to the name, used only when exactly one
 /// exists. A memory folder none of these places is never guessed: it is backed up under a stand-in project for its folder name
-/// on this machine (registry ADR 0008), or, from a registry without <c>memory-stand-in</c>, skipped and reported. Once a later
+/// on this machine (registry ADR 0008). Once a later
 /// run places it, the next push sends every file with the facts and the folder name, and the registry moves the stand-in's
 /// memory to the checkout's project. A folder whose recorded checkout is no longer there is still skipped: the record says
 /// whose it was, and a stand-in would file it apart from that project.
@@ -189,11 +189,14 @@ internal sealed record MemoryPushResult(
 /// </remarks>
 internal sealed partial class MemorySyncService : IMemorySyncService
 {
-    /// <summary>The largest memory file backed up, the registry's own limit, for a registry that does not list <c>meta-limits</c>.</summary>
-    /// <remarks>Memory is short markdown notes; see the registry's <c>MemoryFileSizePolicy</c> for why 256 KiB. A registry that lists <c>meta-limits</c> says its own (<see cref="RegistryLimits"/>).</remarks>
+    /// <summary>The largest memory file backed up, as the CLI plans a push offline, before the registry is asked.</summary>
+    /// <remarks>
+    /// Memory is short markdown notes; see the registry's <c>MemoryFileSizePolicy</c> for why 256 KiB. Once the registry is asked, the limit it
+    /// says in <c>/v1/meta</c> (<see cref="RegistryLimits"/>) is the one used.
+    /// </remarks>
     internal const int MaxFileBytes = 256 * 1024;
 
-    /// <summary>The most files, sent and deleted together, in one request (the registry's limit), for a registry that does not list <c>meta-limits</c>.</summary>
+    /// <summary>The most files, sent and deleted together, in one request, when the registry's own limit is not known.</summary>
     internal const int MaxFilesPerRequest = 100;
 
     /// <summary>The most content bytes in one request, before base64; keeps a request well under the registry's size limit.</summary>
@@ -576,7 +579,7 @@ internal sealed partial class MemorySyncService : IMemorySyncService
         UpToDate = [],
     };
 
-    // The registry's limits when it lists them, else the CLI's own; /v1/meta is read once per process.
+    // The registry's limits from /v1/meta, read once per process; the CLI's own only for a value it leaves out.
     private async Task<RegistryLimits> LimitsAsync(Uri registry, CancellationToken cancellationToken) =>
         RegistryLimits.Of((await _capabilities.RequireAsync(registry, cancellationToken)).Meta);
 
@@ -680,9 +683,8 @@ internal sealed partial class MemorySyncService : IMemorySyncService
                 }
                 else if (entries.TryGetValue(file.Path, out var entry))
                 {
-                    // Also for "unknown" (a registry from before protostar-cli#47 has no copy to mark for a file this
-                    // machine only pulled): the ledger must still remember the deletion, or the next pull would
-                    // bring the file back.
+                    // Also for "unknown" (the registry has no file at that path to mark deleted): the ledger must still
+                    // remember the deletion, or the next pull would bring the file back.
                     entries[file.Path] = entry with { Deleted = true };
                     deleted++;
                 }

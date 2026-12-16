@@ -68,7 +68,7 @@ internal sealed record MachineListResult(
 /// snapshots (<c>configs list</c>), and each project's memory files with the machines that hold a copy (<c>memories list</c>).
 /// </para>
 /// <para>
-/// Only the machine list is required. A registry without snapshots or memory, or a request for either that fails, leaves
+/// Only the machine list is required. A request for snapshots or memory that fails leaves
 /// that column unknown rather than failing the command, since a person asking "which machines do I have" still gets the
 /// answer. Requests for the parts run at the same time.
 /// </para>

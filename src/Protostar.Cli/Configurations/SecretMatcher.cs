@@ -13,8 +13,8 @@ namespace Protostar.Cli.Configurations;
 /// registry's finds nothing, so nothing the CLI always held back is ever sent, whatever a registry serves.
 /// </para>
 /// <para>
-/// <see cref="BuiltIn"/> is exactly <see cref="SecretPatterns.Find"/>, so a registry without the capability sees the same requests
-/// as before. A served pattern that does not compile, or names an option this CLI does not know, is left out, not trusted.
+/// <see cref="BuiltIn"/> is exactly <see cref="SecretPatterns.Find"/>: the floor, used alone when the registry's patterns cannot be
+/// read. A served pattern that does not compile, or names an option this CLI does not know, is left out, not trusted.
 /// </para>
 /// </remarks>
 internal sealed class SecretMatcher
