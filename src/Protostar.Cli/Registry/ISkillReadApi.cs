@@ -12,8 +12,7 @@ internal interface ISkillReadApi
     /// <param name="version">The version to read; <c>null</c> for the current one.</param>
     /// <param name="cancellationToken">Cancels the download.</param>
     /// <remarks>
-    /// Callers check the <c>skill-redacted-read</c> capability first: an older registry ignores <c>redacted</c> and sends the
-    /// stored bytes. A file that is not UTF-8 text comes back empty, marked <see cref="RegistrySkillFile.Binary"/>.
+    /// A file that is not UTF-8 text comes back empty, marked <see cref="RegistrySkillFile.Binary"/>.
     /// </remarks>
     Task<RegistrySkillDownload> GetRedactedSkillFilesAsync(
         Uri registry, string accessToken, string name, Guid? projectId, int? version, CancellationToken cancellationToken);

@@ -99,7 +99,7 @@ internal sealed class AccessTokenManager : IAccessTokenManager
                 return Fail("session_expired", lookup.Problem!);
         }
 
-        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.AccessTokens);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (check.Failure == RegistryCheckFailure.Unreachable)
             return Fail("registry_unreachable", $"Could not reach the registry at {authority}.");
         if (!check.Ok)

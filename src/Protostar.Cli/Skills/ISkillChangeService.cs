@@ -66,18 +66,17 @@ internal interface ISkillChangeService
 /// <param name="Name">The registry skill's exact name.</param>
 /// <param name="Registry">The <c>--registry</c> option; <c>null</c> falls back to the environment, the saved default, then the built-in one.</param>
 /// <param name="ProjectStart">The folder whose project's skill is meant; <c>null</c> means the global skill only.</param>
-/// <param name="Needs">
-/// The capability the change will use (<see cref="Auth.RegistryCapability.SkillRename"/> or <see cref="Auth.RegistryCapability.SkillDelete"/>),
-/// checked before anything is looked up so an old registry is refused before the user is asked to confirm.
-/// </param>
 /// <param name="Id">
 /// The skill's id (<c>--id</c>, registry ADR 0009), which names it on its own, wherever it is filed; <c>Name</c> is then empty.
-/// Needs <c>skill-ids</c>.
 /// </param>
-internal sealed record SkillTargetRequest(string Name, string? Registry, string? ProjectStart, string Needs, Guid? Id = null)
+internal sealed record SkillTargetRequest(string Name, string? Registry, string? ProjectStart, Guid? Id = null)
 {
     /// <summary>The command changes the skill in the registry, so a read-only access token is refused before anything is looked up.</summary>
     public bool Changes { get; init; }
+
+    /// <summary>The change pushes the skill again (rename, edit), so a project skill found by <c>--id</c> needs a checkout of its project here.</summary>
+    /// <remarks>A push files a project skill by its folder's facts, which only a checkout of that project has; a delete or a read needs none.</remarks>
+    public bool PushesAgain { get; init; }
 }
 
 /// <summary>A registry skill to rename or delete, with what is needed to change it.</summary>

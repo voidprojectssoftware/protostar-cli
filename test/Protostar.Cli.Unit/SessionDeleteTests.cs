@@ -20,13 +20,12 @@ public sealed class SessionDeleteTests : IDisposable
     private readonly Transcripts _api = new();
     private readonly Ledger _ledger = new();
     private SessionLookup _session = SessionLookups.Of(new StoredToken { Registry = Registry, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) });
-    private RegistryMeta _meta = MetaOnlyRegistry.Current with { Capabilities = [.. MetaOnlyRegistry.Current.Capabilities!, RegistryCapability.SessionDelete] };
     private RemoteTranscript _found = new() { Harness = "claude-code", Key = SessionId, Kind = "session", Title = "Fix the build", Length = 120 };
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     private ISessionDeleteService Sut() => new SessionDeleteService(
-        new Reader(() => _found), new Tokens(() => _session), MetaOnlyRegistry.Capabilities(_meta), _api, _ledger, new Catalog(Harness));
+        new Reader(() => _found), new Tokens(() => _session), _api, _ledger, new Catalog(Harness));
 
     private Task<SessionDeleteTarget> Find(string id = SessionId) => Sut().FindAsync(Registry, null, _root, id, CancellationToken.None);
 
@@ -75,18 +74,6 @@ public sealed class SessionDeleteTests : IDisposable
 
         Assert.False(target.Found);
         Assert.Equal(SessionDeleteRefusal.ReadOnlyToken, target.Refusal);
-    }
-
-    [Fact]
-    public async Task A_registry_without_session_delete_is_refused_by_name()
-    {
-        _meta = MetaOnlyRegistry.Current;
-
-        var target = await Find();
-
-        Assert.False(target.Found);
-        Assert.Equal(SessionSyncFailure.Incompatible, target.Opened.Failure);
-        Assert.Contains("deleting sessions", target.Opened.Detail);
     }
 
     [Fact]

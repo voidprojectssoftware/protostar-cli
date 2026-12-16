@@ -164,7 +164,7 @@ internal sealed partial class MemorySyncService
         if (harnesses.Count == 0)
             return new MemoryPullResult(SessionSyncFailure.None, null, registry, 0, [], []) { NoHarness = true };
 
-        var connected = await ConnectAsync(registry, push: false, cancellationToken, RegistryCapability.MemoryContent);
+        var connected = await ConnectAsync(registry, push: false, cancellationToken);
         if (connected.Failure != SessionSyncFailure.None)
             return MemoryPullResult.Fail(connected.Failure, connected.Detail, registry);
         var session = connected.Session!;

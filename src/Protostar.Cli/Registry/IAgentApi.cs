@@ -35,8 +35,7 @@ internal interface IAgentApi
     /// <param name="version">The version to read; <c>null</c> for the current one.</param>
     /// <param name="cancellationToken">Cancels the download.</param>
     /// <remarks>
-    /// Callers check the <c>agent-content</c> capability first, strictly: the redacted read is part of it. An agent or
-    /// version the caller does not have comes back with <see cref="ApiResult{T}.AgentUnknown"/> set.
+    /// An agent or version the caller does not have comes back with <see cref="ApiResult{T}.AgentUnknown"/> set.
     /// </remarks>
     Task<ApiResult<RemoteAgentContent>> GetRedactedAgentContentAsync(
         Uri registry, string accessToken, string name, Guid? projectId, int? version, CancellationToken cancellationToken);

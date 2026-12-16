@@ -113,7 +113,7 @@ internal sealed class MachineService : IMachineService
         var lookup = await _tokens.GetSessionAsync(registry, cancellationToken);
         if (lookup is not { State: SessionState.Current, Session: { } session })
             return new MachineListResult(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry, []);
-        var check = await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Sessions);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return new MachineListResult(SessionSyncService.CheckFailure(check), check.Detail, registry, []);
 
@@ -169,7 +169,7 @@ internal sealed class MachineService : IMachineService
             return Fail(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry);
         if (lookup.ReadOnly)
             return Fail(SessionSyncFailure.ReadOnlyToken, null, registry);
-        var check = await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Sessions);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return Fail(SessionSyncService.CheckFailure(check), check.Detail, registry);
 

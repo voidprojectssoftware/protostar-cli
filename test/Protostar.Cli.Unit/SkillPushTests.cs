@@ -745,19 +745,6 @@ public sealed class SkillPushServiceTests : IDisposable
     private static RegistryMeta WithoutStaleProtection => new() { ApiMajors = [1], Capabilities = ["skills", "project-skills", "projects"] };
 
     [Fact]
-    public async Task A_project_skill_is_not_pushed_to_a_registry_without_project_skills()
-    {
-        var api = new FakeRegistryApi { Meta = new RegistryMeta { ApiMajors = [1], Capabilities = ["skills", "stale-skill-push"] } };
-        var (sut, _) = Build([Skill("alpha", SkillScope.Project)], Session(), api);
-
-        var result = await sut.PushAsync(Request(), CancellationToken.None);
-
-        Assert.Equal(SkillPushRunFailure.Incompatible, result.Failure);
-        Assert.Equal("This registry is too old for project skills. Update the registry.", result.Detail);
-        Assert.Empty(api.Pushed);
-    }
-
-    [Fact]
     public async Task Invalid_registry_url_is_reported()
     {
         var (sut, _) = Build([Skill("alpha")], Session());

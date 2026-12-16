@@ -25,7 +25,10 @@ namespace Protostar.Cli.Registry;
 /// A registry that lists none (from before registry#15), or lacks one, is refused whatever version it reports.
 /// </description></item>
 /// </list>
-/// <para>Capabilities added after 0.14.0 (<c>memory-written-at</c>, <c>otlp-relay</c>) are still checked feature by feature.</para>
+/// <para>
+/// So no command checks a capability in <see cref="Capabilities"/> itself. Capabilities added after 0.14.0 (<c>memory-written-at</c>,
+/// <c>otlp-relay</c>) are still read feature by feature.
+/// </para>
 /// </remarks>
 internal static class MinimumRegistry
 {
@@ -113,12 +116,8 @@ internal sealed class CurrentRegistryCapabilities : IRegistryCapabilities
     public CurrentRegistryCapabilities(IRegistryCapabilities inner) => _inner = inner;
 
     /// <inheritdoc />
-    public async Task<RegistryCheck> RequireAsync(Uri registry, CancellationToken cancellationToken, params string[] capabilities) =>
-        Gate(registry, await _inner.RequireAsync(registry, cancellationToken, capabilities));
-
-    /// <inheritdoc />
-    public async Task<RegistryCheck> RequireListedAsync(Uri registry, CancellationToken cancellationToken, params string[] capabilities) =>
-        Gate(registry, await _inner.RequireListedAsync(registry, cancellationToken, capabilities));
+    public async Task<RegistryCheck> RequireAsync(Uri registry, CancellationToken cancellationToken) =>
+        Gate(registry, await _inner.RequireAsync(registry, cancellationToken));
 
     // An unreachable registry, or one on another API major, keeps the answer it had: those have their own messages.
     private static RegistryCheck Gate(Uri registry, RegistryCheck check) =>

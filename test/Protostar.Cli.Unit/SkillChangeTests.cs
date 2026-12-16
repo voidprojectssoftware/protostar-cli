@@ -64,7 +64,7 @@ public sealed class SkillChangeServiceTests : IDisposable
 
     private async Task<SkillTarget> FindAsync(string name, string? projectStart = null)
     {
-        var found = await Build().FindAsync(new SkillTargetRequest(name, Registry, projectStart, RegistryCapability.SkillDelete), CancellationToken.None);
+        var found = await Build().FindAsync(new SkillTargetRequest(name, Registry, projectStart), CancellationToken.None);
         Assert.Equal(SkillPullRunFailure.None, found.Failure);
         return found.Target!;
     }
@@ -112,7 +112,7 @@ public sealed class SkillChangeServiceTests : IDisposable
     {
         Publish("notes", 1, Manifest("notes"), Guid.NewGuid(), "elsewhere");
 
-        var found = await Build().FindAsync(new SkillTargetRequest("notes", Registry, _root, RegistryCapability.SkillDelete), CancellationToken.None);
+        var found = await Build().FindAsync(new SkillTargetRequest("notes", Registry, _root), CancellationToken.None);
 
         Assert.Equal(SkillPullRunFailure.SkillNotFound, found.Failure);
         Assert.Contains("elsewhere", found.Detail);
@@ -141,7 +141,7 @@ public sealed class SkillChangeServiceTests : IDisposable
         Publish("notes", 1, Manifest("notes"), _projects.ProjectId, "here", id: Guid.NewGuid());
         Publish("notes", 2, Manifest("notes"), Guid.NewGuid(), "elsewhere", id);
 
-        var found = await Build().FindAsync(new SkillTargetRequest("", Registry, _root, RegistryCapability.SkillDelete, id), CancellationToken.None);
+        var found = await Build().FindAsync(new SkillTargetRequest("", Registry, _root, id), CancellationToken.None);
 
         Assert.Equal(SkillPullRunFailure.None, found.Failure);
         Assert.Equal(("elsewhere", id), (found.Target!.Skill.ProjectName, found.Target.Skill.Id));
@@ -152,7 +152,7 @@ public sealed class SkillChangeServiceTests : IDisposable
     {
         Publish("notes", 1, Manifest("notes"), id: Guid.NewGuid());
 
-        var found = await Build().FindAsync(new SkillTargetRequest("", Registry, null, RegistryCapability.SkillDelete, Guid.NewGuid()), CancellationToken.None);
+        var found = await Build().FindAsync(new SkillTargetRequest("", Registry, null, Guid.NewGuid()), CancellationToken.None);
 
         Assert.Equal(SkillPullRunFailure.SkillNotFound, found.Failure);
         Assert.Contains("protostar skills list --json", found.Detail);
@@ -165,7 +165,7 @@ public sealed class SkillChangeServiceTests : IDisposable
         var id = Guid.NewGuid();
         Publish("notes", 1, Manifest("notes"), Guid.NewGuid(), "elsewhere", id);
 
-        var found = await Build().FindAsync(new SkillTargetRequest("", Registry, _root, RegistryCapability.SkillRename, id), CancellationToken.None);
+        var found = await Build().FindAsync(new SkillTargetRequest("", Registry, _root, id) { PushesAgain = true }, CancellationToken.None);
 
         Assert.Equal(SkillPullRunFailure.SkillNotFound, found.Failure);
         Assert.Contains("checkout of that project", found.Detail);
@@ -294,7 +294,7 @@ public sealed class SkillChangeServiceTests : IDisposable
         Publish("notes", 1, Manifest("notes"), id: global);
         Publish("notes", 2, Manifest("notes"), project, "repo", mine);
 
-        var found = await Build().FindAsync(new SkillTargetRequest("notes", Registry, _root, RegistryCapability.SkillDelete), CancellationToken.None);
+        var found = await Build().FindAsync(new SkillTargetRequest("notes", Registry, _root), CancellationToken.None);
 
         Assert.Equal(SkillPullRunFailure.Ambiguous, found.Failure);
         Assert.Equal([("notes", true, (Guid?)project)], _api.Lookups);
@@ -327,7 +327,7 @@ public sealed class SkillChangeServiceTests : IDisposable
         _projects.ProjectId = Guid.NewGuid();
         Publish("notes", 1, Manifest("notes"), Guid.NewGuid(), "elsewhere");
 
-        var found = await Build().FindAsync(new SkillTargetRequest("notes", Registry, _root, RegistryCapability.SkillDelete), CancellationToken.None);
+        var found = await Build().FindAsync(new SkillTargetRequest("notes", Registry, _root), CancellationToken.None);
 
         Assert.Equal(SkillPullRunFailure.SkillNotFound, found.Failure);
         Assert.Contains("It is a project skill of elsewhere: run this from a checkout of that project, or pass --project <DIR>.", found.Detail);

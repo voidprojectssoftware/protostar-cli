@@ -267,13 +267,11 @@ internal sealed partial class ConfigurationService : IConfigurationService
         }, cancellationToken);
     }
 
-    // The registry's diff of this machine's stored version with the document about to go up. Best effort: a registry without
-    // diffs, or one that does not answer, leaves the backup to say only its version.
+    // The registry's diff of this machine's stored version with the document about to go up. Best effort: a registry that does
+    // not answer leaves the backup to say only its version.
     private async Task<IReadOnlyList<ConfigDiffEntry>?> ChangesAsync(
         Uri registry, string token, MachineInfo machine, int version, ConfigurationDocument document, CancellationToken cancellationToken)
     {
-        if (!(await _capabilities.RequireListedAsync(registry, cancellationToken, RegistryCapability.ConfigDiff)).Ok)
-            return null;
         var stored = new JsonObject { ["machineId"] = machine.Id, ["version"] = version };
         var now = new JsonObject { ["machineId"] = machine.Id, ["operatingSystem"] = machine.OperatingSystem, ["document"] = document.ToPush() };
         var diff = await _api.DiffAsync(registry, token, stored, now, cancellationToken);
@@ -407,7 +405,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
         {
             Value = new ConfigListing(
                 [.. snapshots.Where(s => s.Harness == Harness && s.MachineId != self)],
-                named is null ? null : named with { Configurations = [.. named.Configurations.Where(c => c.Harness == Harness)] }),
+                named with { Configurations = [.. named.Configurations.Where(c => c.Harness == Harness)] }),
         };
     }
 
@@ -430,12 +428,6 @@ internal sealed partial class ConfigurationService : IConfigurationService
                 return Refused<ConfigDiff>(null, "Claude Code was not found on this machine, so there is no setup to compare.", NoHarness);
             read = configuration.ReadConfiguration(location);
         }
-
-        // Asked first, so a registry too old to diff is refused by name before machines are looked up on it.
-        var capabilities = Capabilities(sides);
-        var ready = await RunAsync(registryOption, write: false, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken, capabilities);
-        if (!ready.Ok)
-            return new ConfigRun<ConfigDiff>(default, false, ready.Failure, ready.Detail, ready.Registry, ready.Refusal);
 
         var requests = new List<JsonObject>();
         foreach (var side in sides)
@@ -461,7 +453,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
             // and a diff registers nothing.
             var now = new JsonObject { ["machineId"] = machine.Id, ["operatingSystem"] = machine.OperatingSystem, ["document"] = built.Value!.Document.ToPush() };
             return await _api.DiffAsync(registry, token, left, now, cancellationToken);
-        }, cancellationToken, capabilities);
+        }, cancellationToken);
     }
 
     // This machine's document as a push sends it: local-scope MCP servers placed by project, values held back, home as ~.
@@ -552,7 +544,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
 
     // write: a read-only access token is refused here, before anything is read from or sent to the registry.
     private async Task<ConfigRun<T>> RunAsync<T>(
-        string? registryOption, bool write, Func<Uri, string, Task<ConfigReply<T>>> call, CancellationToken cancellationToken, params string[] capabilities)
+        string? registryOption, bool write, Func<Uri, string, Task<ConfigReply<T>>> call, CancellationToken cancellationToken)
     {
         Uri registry;
         try
@@ -570,8 +562,7 @@ internal sealed partial class ConfigurationService : IConfigurationService
         if (write && lookup.ReadOnly)
             return new ConfigRun<T>(default, false, SessionSyncFailure.ReadOnlyToken, null, registry, null);
 
-        // Strict: a registry that lists no capabilities is older than snapshots, and its answer to a push could not be trusted.
-        var check = await _capabilities.RequireListedAsync(registry, cancellationToken, capabilities.Length > 0 ? capabilities : [RegistryCapability.ConfigSnapshots]);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return new ConfigRun<T>(default, false, SessionSyncService.CheckFailure(check), check.Detail, registry, null);
 

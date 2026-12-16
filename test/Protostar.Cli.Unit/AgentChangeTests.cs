@@ -355,18 +355,6 @@ public sealed class AgentChangeTests : IDisposable
         Assert.Contains("There is a personal agent of that name: pass --personal-only", found.Detail);
     }
 
-    [Fact]
-    public async Task A_registry_without_agents_is_named_too_old_before_anything_is_looked_up()
-    {
-        _meta.Meta = MetaOnlyRegistry.Current with { Capabilities = MetaOnlyRegistry.Current.Capabilities!.Where(c => c != RegistryCapability.Agents).ToArray() };
-
-        var found = await Changes(_a).FindAsync(new AgentTargetRequest("reviewer", RegistryUrl, null), CancellationToken.None);
-
-        Assert.Equal(AgentPullRunFailure.RegistryTooOld, found.Failure);
-        Assert.Contains("too old", found.Detail);
-        Assert.Equal(0, _api.ListCalls);
-    }
-
     // ----- The registry's name rules (registry#181), each only when /v1/meta lists it -----
 
     private void Lists(params string[] extra) =>

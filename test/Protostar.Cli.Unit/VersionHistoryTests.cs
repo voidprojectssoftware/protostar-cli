@@ -98,19 +98,7 @@ public sealed class VersionHistoryTests
 
     private static VersionHistoryService Service(FakeRegistryApi api, FakeVersions versions, LocalSkill? local = null) =>
         new(new SkillChangeService(new Tokens(), api, new RegistryCapabilities(api), new FakeLedger(), new FakeFacts(), null!, new FakeMachine(), new FakeMachineRegistration(), ModelSyncState.Of(api)),
-            null!, new RegistryCapabilities(api), new Tokens(), api, null!, null!, versions, local ?? new LocalSkill(null), null!);
-
-    [Fact]
-    public async Task A_registry_without_version_lists_is_named_too_old_before_anything_is_looked_up()
-    {
-        var api = new FakeRegistryApi { Meta = Meta() };
-        var versions = new FakeVersions();
-
-        var result = await Service(api, versions).HistoryAsync(new HistoryRequest(HistoryKind.Skill, "notes", Registry, null), CancellationToken.None);
-
-        Assert.True(result.Find.TooOld);
-        Assert.Empty(versions.Asked);
-    }
+            null!, new Tokens(), api, null!, null!, versions, local ?? new LocalSkill(null), null!);
 
     [Fact]
     public async Task A_deleted_global_skill_still_has_its_history_listed()

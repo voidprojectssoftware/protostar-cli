@@ -992,17 +992,6 @@ public sealed class MemorySyncTests : IDisposable
     }
 
     [Fact]
-    public async Task A_registry_without_moves_is_named_as_too_old_and_nothing_is_sent()
-    {
-        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent];
-
-        var result = await Move(Guid.NewGuid(), "protostar");
-
-        Assert.Equal(MemoryMoveOutcome.Failed, result.Outcome);
-        Assert.Contains("moving memory files between projects", result.Detail);
-    }
-
-    [Fact]
     public async Task A_file_changed_only_here_is_left_for_the_next_push_and_not_reported()
     {
         var here = Checkout("alpha");
@@ -1621,21 +1610,6 @@ public sealed class MemorySyncTests : IDisposable
         var found = await Sut().FindDeleteAsync(new MemoryDeleteRequest(Registry, _root, ".", "", false, here, Guid.NewGuid()), CancellationToken.None);
 
         Assert.Equal(MemoryDeleteOutcome.NotFound, found.Stopped!.Outcome);
-        Assert.Empty(_registry.Deletes);
-    }
-
-    [Fact]
-    public async Task Naming_a_file_by_id_on_a_registry_without_ids_says_to_update_it()
-    {
-        var here = Checkout("alpha");
-        Project(here, here);
-        var alpha = _registry.RemoteProject("alpha", here, ("port.md", "port 1234"));
-        _registry.Capabilities = [RegistryCapability.Memory, RegistryCapability.MemoryContent, RegistryCapability.MemoryWrite, RegistryCapability.MemoryDelete];
-
-        var found = await Sut().FindDeleteAsync(new MemoryDeleteRequest(Registry, _root, ".", "", false, here, _registry.IdOf(alpha, "port.md")), CancellationToken.None);
-
-        Assert.Equal(MemoryDeleteOutcome.Failed, found.Stopped!.Outcome);
-        Assert.Contains("naming memory files by id", found.Stopped.Detail);
         Assert.Empty(_registry.Deletes);
     }
 

@@ -217,11 +217,8 @@ public sealed class MachineServiceTests
 
     private sealed class Capabilities(string[] listed) : IRegistryCapabilities
     {
-        public Task<RegistryCheck> RequireAsync(Uri registry, CancellationToken cancellationToken, params string[] capabilities) =>
-            Task.FromResult(new RegistryCheck(RegistryCheckFailure.None, null, null, new RegistryMeta { ApiMajors = [1], Capabilities = listed }));
-
-        public Task<RegistryCheck> RequireListedAsync(Uri registry, CancellationToken cancellationToken, params string[] capabilities) =>
-            RequireAsync(registry, cancellationToken, capabilities);
+        public Task<RegistryCheck> RequireAsync(Uri registry, CancellationToken cancellationToken) =>
+            Task.FromResult(new RegistryCheck(RegistryCheckFailure.None, null, new RegistryMeta { ApiMajors = [1], Capabilities = listed }));
     }
 
     private sealed class Machine(Guid id) : IMachineIdentity

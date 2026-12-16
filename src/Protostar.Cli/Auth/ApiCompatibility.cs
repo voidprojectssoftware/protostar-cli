@@ -74,30 +74,20 @@ internal static class RegistryCapability
     public const string MemoryRedactedRead = "memory-redacted-read";
     public const string Agents = "agents";
     public const string AgentContent = "agent-content";
-    public const string SessionAgents = "session-agents";
-    public const string AgentSearch = "agent-search";
     public const string AgentTombstoneHashes = "agent-tombstone-hashes";
     public const string AccessTokens = "access-tokens";
     public const string Clusters = "clusters";
     public const string SkillRedactedRead = "skill-redacted-read";
     public const string MemoryWrite = "memory-write";
     public const string MemoryPulledCopies = "memory-pulled-copies";
-    public const string SessionDelete = "session-delete";
     public const string MemoryDelete = "memory-delete";
-    public const string ConfigSnapshots = "config-snapshots";
     public const string MemoryStandIn = "memory-stand-in";
-    public const string ConfigDiff = "config-diff";
     public const string MemoryFileIds = "memory-file-ids";
-    public const string Configurations = "configurations";
     public const string ProjectNames = "project-names";
     public const string MemoryMove = "memory-move";
     public const string SkillIds = "skill-ids";
-    public const string AgentIds = "agent-ids";
     public const string TranscriptIds = "transcript-ids";
-    public const string SnapshotIds = "snapshot-ids";
     public const string SkillVersions = "skill-versions";
-    public const string AgentVersions = "agent-versions";
-    public const string ClusterConfigurations = "cluster-configurations";
     public const string SyncState = "sync-state";
 
     /// <summary>A rename can set the item's own <c>name:</c> line in the same step (registry#181).</summary>
@@ -105,18 +95,6 @@ internal static class RegistryCapability
 
     /// <summary>The registry says which skill or agent a name means, refusing one that means more than one (registry#181).</summary>
     public const string NameLookup = "name-lookup";
-
-    /// <summary>The registry serves the file a new skill or agent starts from (registry#181).</summary>
-    public const string CreateTemplates = "create-templates";
-
-    /// <summary>The registry serves MCP at <c>/mcp</c> (registry ADR 0007), so <c>protostar mcp</c> forwards to it.</summary>
-    public const string McpEndpoint = "mcp-endpoint";
-
-    /// <summary>A browser sign-in may ask for a token for <c>/mcp</c> with <c>resource</c> (registry#128).</summary>
-    public const string McpBrowserSignIn = "mcp-browser-sign-in";
-
-    /// <summary>A request to <c>/mcp</c> may name its machine in <c>Protostar-Machine</c>, and writes as that machine (registry#206).</summary>
-    public const string McpMachine = "mcp-machine";
 
     /// <summary>The registry says how a local copy of a memory file stands against its base (registry#133).</summary>
     public const string MemoryBaseRelations = "memory-base-relations";
@@ -130,23 +108,14 @@ internal static class RegistryCapability
     /// <summary>The registry serves the text a new memory note starts from (registry#133).</summary>
     public const string MemoryTemplate = "memory-template";
 
-    /// <summary>The registry answers every item a cluster covers, by id (registry#133).</summary>
-    public const string ClusterCoverage = "cluster-coverage";
-
     /// <summary>A transcript chunk may be appended as zstd as well as gzip (registry#201, registry ADR 0014).</summary>
     public const string ZstdChunkUpload = "zstd-chunk-upload";
-
-    /// <summary>Every transcript the registry answers carries <c>storedBytes</c>, what it takes in the store compressed (registry#201).</summary>
-    public const string TranscriptStoredBytes = "transcript-stored-bytes";
 
     /// <summary>An append may say the session ended with it, and the registry then compacts the transcript (registry#201).</summary>
     public const string SessionEndedSignal = "session-ended-signal";
 
     /// <summary>A transcript can be said to have ended with no chunk to carry it, and the registry compacts it (registry#221).</summary>
     public const string SessionEndedEndpoint = "session-ended-endpoint";
-
-    /// <summary>The registry serves the secret patterns a push holds values back with (protostar-cli#224, registry ADR 0007).</summary>
-    public const string SecretPatterns = "secret-patterns";
 
     /// <summary>A memory push may say when each file was written on the machine, and every memory version answers it (registry#227).</summary>
     public const string MemoryWrittenAt = "memory-written-at";
@@ -172,45 +141,28 @@ internal static class RegistryCapability
         MemoryRedactedRead => "serving memory with secrets redacted",
         Agents => "agent backups",
         AgentContent => "reading agents",
-        SessionAgents => "listing the agents a session used",
-        AgentSearch => "searching agents",
         AccessTokens => "access tokens",
         Clusters => "clusters",
         SkillRedactedRead => "reading skills with secrets redacted",
         MemoryWrite => "creating and editing memory",
         MemoryPulledCopies => "listing the machines that pulled memory",
-        SessionDelete => "deleting sessions",
         MemoryDelete => "deleting memory",
-        ConfigSnapshots => "backing up harness setups",
         MemoryStandIn => "backing up memory nobody can place",
-        ConfigDiff => "comparing harness setups",
         MemoryFileIds => "naming memory files by id",
-        Configurations => "named configurations",
         ProjectNames => "listing and renaming projects",
         MemoryMove => "moving memory files between projects",
         SkillIds => "naming skills by id",
-        AgentIds => "naming custom agents by id",
         TranscriptIds => "naming sessions by id",
-        SnapshotIds => "naming harness setups by id",
         SkillVersions => "listing a skill's versions",
-        AgentVersions => "listing an agent's versions",
-        ClusterConfigurations => "configurations in clusters",
         RenameRewritesName => "renaming with the name line set",
         NameLookup => "looking names up",
-        CreateTemplates => "create templates",
-        McpEndpoint => "the registry's MCP endpoint",
-        McpBrowserSignIn => "signing in to the registry's MCP endpoint",
-        McpMachine => "naming this machine on the registry's MCP endpoint",
         MemoryBaseRelations => "comparing memory with its base",
         ProjectLookup => "looking projects up",
         MetaLimits => "advertising its limits",
         MemoryTemplate => "memory note templates",
-        ClusterCoverage => "cluster coverage",
         ZstdChunkUpload => "zstd session uploads",
-        TranscriptStoredBytes => "saying how much a session takes in its store",
         SessionEndedSignal => "compacting a session when it ends",
         SessionEndedEndpoint => "compacting a session that ends with nothing new to send",
-        SecretPatterns => "serving its secret patterns",
         MemoryWrittenAt => "dating memory by when it was written",
         _ => capability,
     };

@@ -47,7 +47,7 @@ internal sealed partial class SessionSyncService
         {
             (failure, detail) = (SessionFailure(lookup.State), lookup.Problem);
         }
-        else if (await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Sessions) is var check && !check.Ok)
+        else if (await _capabilities.RequireAsync(registry, cancellationToken) is var check && !check.Ok)
         {
             (failure, detail) = (CheckFailure(check), check.Detail);
         }

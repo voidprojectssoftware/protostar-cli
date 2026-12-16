@@ -100,19 +100,6 @@ public sealed class EnvironmentTokenTests
     }
 
     [Theory]
-    [InlineData("""{"apiMajors":[1],"capabilities":["skills"]}""")]
-    [InlineData("""{"apiMajors":[1]}""")]
-    public async Task An_older_registry_is_named_as_too_old_and_never_sent_the_token(string meta)
-    {
-        var stub = new Stub(_ => (HttpStatusCode.OK, Current), meta);
-
-        var lookup = await Token(stub).GetSessionAsync(Registry, CancellationToken.None);
-
-        Assert.Equal("This registry is too old for access tokens. Update the registry.", lookup.Problem);
-        Assert.Null(stub.Authorization);
-    }
-
-    [Theory]
     [InlineData("secret")]
     [InlineData("protostar_pat_a b")]
     [InlineData("protostar_pat_a\nb")]

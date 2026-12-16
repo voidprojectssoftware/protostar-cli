@@ -60,22 +60,9 @@ internal sealed class AgentChangeService : IAgentChangeService
         if (request.Changes && lookup.ReadOnly)
             return AgentTargetResult.Fail(AgentPullRunFailure.ReadOnlyToken, null, registry);
 
-        // Rename and delete are part of the `agents` capability; a project agent needs the registry's projects too, and show and edit read the content.
-        var needs = new List<string> { RegistryCapability.Agents };
-        if (request.ProjectStart is not null)
-            needs.Add(RegistryCapability.Projects);
-        if (request.Needs is { } more)
-            needs.Add(more);
-        if (request.Id is not null)
-            needs.Add(RegistryCapability.AgentIds);
-        var check = await _capabilities.RequireAsync(registry, cancellationToken, [.. needs]);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
-        {
-            var failure = check.Failure == RegistryCheckFailure.Unreachable ? AgentPullRunFailure.RegistryUnreachable
-                : check.Missing is not null ? AgentPullRunFailure.RegistryTooOld
-                : AgentPullRunFailure.Incompatible;
-            return AgentTargetResult.Fail(failure, check.Detail, registry);
-        }
+            return AgentTargetResult.Fail(check.Failure == RegistryCheckFailure.Unreachable ? AgentPullRunFailure.RegistryUnreachable : AgentPullRunFailure.Incompatible, check.Detail, registry);
 
         var lookUp = request.Id is null;
         RegistryAgentList? list = null;

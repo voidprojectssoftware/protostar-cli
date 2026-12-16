@@ -764,16 +764,9 @@ internal sealed class AgentPullService : IAgentPullService
             return Context.Fail(failure, lookup.Problem, registry);
         }
 
-        var check = projectStart is null
-            ? await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents, RegistryCapability.AgentContent)
-            : await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents, RegistryCapability.AgentContent, RegistryCapability.Projects);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
-        {
-            var failure = check.Failure == RegistryCheckFailure.Unreachable ? AgentPullRunFailure.RegistryUnreachable
-                : check.Missing is not null ? AgentPullRunFailure.RegistryTooOld
-                : AgentPullRunFailure.Incompatible;
-            return Context.Fail(failure, check.Detail, registry);
-        }
+            return Context.Fail(check.Failure == RegistryCheckFailure.Unreachable ? AgentPullRunFailure.RegistryUnreachable : AgentPullRunFailure.Incompatible, check.Detail, registry);
 
         var list = await _api.ListAgentsAsync(registry, session.AccessToken, cancellationToken);
         if (list.Agents is not { } agents)

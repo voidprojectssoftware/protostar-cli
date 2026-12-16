@@ -81,7 +81,7 @@ internal sealed partial class SessionSyncService
         Uri registry, IReadOnlyList<(LocalTranscript Transcript, UploadPlan Plan)> located, bool registerMachine,
         CancellationToken cancellationToken)
     {
-        var connected = await ConnectAsync(registry, cancellationToken, registerMachine, RegistryCapability.TranscriptLookup);
+        var connected = await ConnectAsync(registry, cancellationToken, registerMachine);
         if (connected.Failure != SessionSyncFailure.None)
             return new Verification(connected.Failure, connected.Detail, null, null);
 

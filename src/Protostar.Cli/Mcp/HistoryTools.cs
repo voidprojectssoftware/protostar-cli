@@ -272,7 +272,7 @@ internal sealed class HistoryTools
     public async Task<CallToolResult> GetMemoryAsync(
         [Description("The project: its name or id, or text in its name or origin. search and list_sessions show projects. Not given with id.")] string? project = null,
         [Description("Only this file, by its path in the project's memory folder (for example MEMORY.md). Not given with id.")] string? path = null,
-        [Description("One file by its id, as get_memory and search give it; it finds the file after a move or a project rename. Needs a registry that lists memory-file-ids.")] string? id = null,
+        [Description("One file by its id, as get_memory and search give it; it finds the file after a move or a project rename.")] string? id = null,
         CancellationToken cancellationToken = default)
     {
         try

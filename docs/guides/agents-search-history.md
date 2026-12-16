@@ -21,10 +21,8 @@ memory and agents.
   other commands use.
 - Your sessions and memory are backed up (`protostar sessions push`,
   `protostar memories push`, or the capture hooks do it as you work).
-- The registry is recent enough: it lists `search`, `redacted-read`,
-  `session-skills` and `memory-redacted-read` in its capabilities, and for your
-  custom agents, `agent-search` and `agent-content`. A tool that needs one the registry
-  lacks says so instead of answering.
+- The registry is 0.14.0 or newer. An older one is refused, with a message
+  naming both versions (see [Troubleshooting](../reference/troubleshooting.md#registry-outdated)).
 
 ## Add the server to Claude Code
 
@@ -66,15 +64,14 @@ server then serves the local tools below and tells the agent (and standard error
 to run `protostar auth login` again. Restart the agent afterwards: it keeps the
 tools it started with.
 
-What the agent writes through a browser sign-in is recorded as this machine's
-when the registry lists `mcp-machine`: each request names the machine in the
-`Protostar-Machine` header, registering it with the registry first if it is
-not yet. Against a registry without `mcp-machine`, or when the machine cannot
-register, writes are filed under the sign-in (**protostar-cli** among the
-connected apps in `protostar machines`) as before.
+What the agent writes through a browser sign-in is recorded as this machine's:
+each request names the machine in the `Protostar-Machine` header, registering it
+with the registry first if it is not yet. When the machine cannot register,
+writes are filed under the sign-in (**protostar-cli** among the connected apps
+in `protostar machines`).
 
-**An older registry, or one that is not answering when the agent starts,** gets
-the local tools below, which only read.
+**A registry that is not answering when the agent starts, or one older than
+0.14.0,** gets the local tools below, which only read.
 
 ## Without the CLI
 
@@ -107,8 +104,8 @@ return the same fields.
 | `list_sessions` | Optionally `project`, `machine` (a machine id), `since` (an ISO 8601 date or time) and `limit` (1 to 100, default 25) | Backed-up sessions, newest activity first, as `protostar sessions list --json` prints them. Sessions not backed up yet are not listed. |
 | `get_session` | `id` (a whole id or enough of its start), and optionally `full` and `offset` | The session's record and its messages in order: prompts, replies and tool calls, each with an `index`. With `full`, also tool inputs and results, and each subagent's conversation where it ran. The records are those of `protostar sessions show --json`. |
 | `get_session_skills` | `id` (a whole id or enough of its start) | The session's record and the skills it and its subagents used, earliest first: `name`, `uses`, `firstUsedAt`, `lastUsedAt`, and the registry skill it matched (`skillId`) with `version` and `versionInferred: true`. A transcript records only a skill's name, so the registry infers the version as the newest one pushed by the time the session used it; with none pushed by then, `version` is absent. A plugin skill (`plugin:skill`) matches no registry skill. `deleted: true` marks a skill since deleted. |
-| `get_session_agents` | `id` (a whole id or enough of its start) | The session's record and your custom agents it and its subagents delegated to, earliest first: `name` (as the session called it), `currentName` (the agent's name now, the one `get_agent` takes; it differs once the agent was renamed), `uses`, `firstUsedAt`, `lastUsedAt`, `agentId`, `projectId` (absent for a personal agent) and `version` with `versionInferred: true`, inferred as the newest version pushed by the time the session ended. Built-in and plugin agent types are never listed. `deleted: true` marks an agent since deleted, or a name another agent took over after the session. Needs a registry that lists `session-agents`. |
-| `get_memory` | `project` (an id or text in its name), and optionally `path`; or `id` alone, a file's id | The project's memory files as the registry has them now: `id`, `path`, `version`, the machine that wrote it, `writtenAt` (when it was written on that machine, from a registry that lists `memory-written-at`) and its `content`. With `id`, the one file it names wherever it is filed now (needs `memory-file-ids`). |
+| `get_session_agents` | `id` (a whole id or enough of its start) | The session's record and your custom agents it and its subagents delegated to, earliest first: `name` (as the session called it), `currentName` (the agent's name now, the one `get_agent` takes; it differs once the agent was renamed), `uses`, `firstUsedAt`, `lastUsedAt`, `agentId`, `projectId` (absent for a personal agent) and `version` with `versionInferred: true`, inferred as the newest version pushed by the time the session ended. Built-in and plugin agent types are never listed. `deleted: true` marks an agent since deleted, or a name another agent took over after the session. |
+| `get_memory` | `project` (an id or text in its name), and optionally `path`; or `id` alone, a file's id | The project's memory files as the registry has them now: `id`, `path`, `version`, the machine that wrote it, `writtenAt` (when it was written on that machine, from a registry that lists `memory-written-at`) and its `content`. With `id`, the one file it names wherever it is filed now. |
 | `get_agent` | `name`, and optionally `project` (an id or text in its name), `personal` (`true` for the personal agent) and `version` | One of your custom agents as the registry has it: `name`, `projectId`, `project`, `version`, `description`, `path` (in the agents folder), `pushedAt` and `content`, the whole Markdown file. When the name is both a personal and a project agent, or in several projects, pass `personal: true` for the personal one (in `~/.claude/agents`) or `project` for a project one; `personal` and `project` are not given together. Without either, the error `ambiguous_agent` lists the candidates, each with the `arguments` that read it (`{"name": ..., "personal": true}` or `{"name": ..., "project": "<projectId>"}`). Installing an agent stays a CLI action. |
 
 A typical exchange: the agent calls `search` with "EF Core migration", takes the

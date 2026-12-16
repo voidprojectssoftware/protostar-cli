@@ -359,7 +359,7 @@ internal sealed class SkillPushService : ISkillPushService
                 if (list.Skills is null)
                 {
                     // Say why when the registry is down or speaks another API; otherwise pass on what the list said.
-                    if (await CheckRegistryAsync(registry, [], cancellationToken) is { } failure)
+                    if (await CheckRegistryAsync(registry, cancellationToken) is { } failure)
                         return failure;
                     return SkillPushRunResult.Fail(SkillPushRunFailure.ListFailed, list.Error, registry);
                 }
@@ -373,7 +373,7 @@ internal sealed class SkillPushService : ISkillPushService
             if (answers is null)
             {
                 // Say why when the registry is down or too old to answer; otherwise pass on what the request said.
-                if (await CheckRegistryAsync(registry, [], cancellationToken) is { } failure)
+                if (await CheckRegistryAsync(registry, cancellationToken) is { } failure)
                     return failure;
                 return SkillPushRunResult.Fail(SkillPushRunFailure.SyncStateFailed, notAnswered, registry);
             }
@@ -491,7 +491,7 @@ internal sealed class SkillPushService : ISkillPushService
         unknownBranch ??= HoldOffBranch(selected, pending, entries);
         if (pending.Count > 0)
         {
-            if (await CheckRegistryAsync(registry, [.. pending.Select(p => selected[p.Index])], cancellationToken) is { } check)
+            if (await CheckRegistryAsync(registry, cancellationToken) is { } check)
                 return check;
 
             await _registration.EnsureAsync(registry, session.AccessToken, cancellationToken);
@@ -549,15 +549,10 @@ internal sealed class SkillPushService : ISkillPushService
         _ => SkillPushRunFailure.NoCluster,
     };
 
-    // Null when the registry is reachable, speaks this CLI's API, and has what pushing `pushing` needs; a failure that stops
-    // the run otherwise.
-    private async Task<SkillPushRunResult?> CheckRegistryAsync(
-        Uri registry, IReadOnlyList<DiscoveredSkill> pushing, CancellationToken cancellationToken)
+    // Null when the registry is reachable and speaks this CLI's API; a failure that stops the run otherwise.
+    private async Task<SkillPushRunResult?> CheckRegistryAsync(Uri registry, CancellationToken cancellationToken)
     {
-        // A registry without project skills would file a project skill as global, so it is refused rather than asked.
-        var check = pushing.Any(s => s.Scope == SkillScope.Project)
-            ? await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Skills, RegistryCapability.ProjectSkills, RegistryCapability.Projects)
-            : await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Skills);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
         {
             var failure = check.Failure == RegistryCheckFailure.Unreachable ? SkillPushRunFailure.RegistryUnreachable : SkillPushRunFailure.Incompatible;
@@ -940,7 +935,7 @@ internal sealed class SkillPushService : ISkillPushService
 
         var list = await _registry.ListSkillsAsync(registry, accessToken, cancellationToken);
         if (list.Skills is not { } skills)
-            return new RegistryNames(projectId, [], [], await CheckRegistryAsync(registry, [], cancellationToken) ?? SkillPushRunResult.Fail(SkillPushRunFailure.ListFailed, list.Error, registry));
+            return new RegistryNames(projectId, [], [], await CheckRegistryAsync(registry, cancellationToken) ?? SkillPushRunResult.Fail(SkillPushRunFailure.ListFailed, list.Error, registry));
 
         return new RegistryNames(
             projectId,

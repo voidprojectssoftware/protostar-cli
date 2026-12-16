@@ -74,12 +74,6 @@ internal sealed partial class ConfigurationService
             return Refused<PullPlan>(null, "Claude Code was not found on this machine, so there is no setup to apply to.", NoHarness);
         var read = configuration.ReadConfiguration(location);
 
-        // Asked first, so a registry too old to diff is refused by name before machines are looked up on it.
-        var capabilities = Capabilities([side]);
-        var ready = await RunAsync(registryOption, write: false, (_, _) => Task.FromResult(new ConfigReply<bool>(true, null, true)), cancellationToken, capabilities);
-        if (!ready.Ok)
-            return new ConfigRun<PullPlan>(default, false, ready.Failure, ready.Detail, ready.Registry, ready.Refusal);
-
         var resolved = await ResolveAsync(registryOption, side, cancellationToken);
         if (!resolved.Ok)
             return new ConfigRun<PullPlan>(default, false, resolved.Failure, resolved.Detail, resolved.Registry, resolved.Refusal) { Candidates = resolved.Candidates };
@@ -138,7 +132,7 @@ internal sealed partial class ConfigurationService
                 Secrets = secrets,
             };
             return new ConfigReply<PullPlan>(plan, null, true);
-        }, cancellationToken, capabilities);
+        }, cancellationToken);
     }
 
     /// <inheritdoc />

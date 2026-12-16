@@ -377,7 +377,7 @@ internal static class SetupPresenter
 
     // The configurations left for the person to choose: all but the one the cluster carries, which setup applies itself.
     private static IReadOnlyList<RemoteConfiguration> Named(ConfigListing listing, string? carried = null) =>
-        [.. (listing.Configurations?.Configurations ?? []).Where(c => !string.Equals(c.Name, carried, StringComparison.Ordinal))];
+        [.. listing.Configurations.Configurations.Where(c => !string.Equals(c.Name, carried, StringComparison.Ordinal))];
 
     private static string JoinAnd(IEnumerable<string> items)
     {

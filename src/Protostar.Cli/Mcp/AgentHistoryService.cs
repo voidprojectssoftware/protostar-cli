@@ -12,33 +12,19 @@ internal interface IAgentHistoryService
     /// <remarks>Only what the registry holds: unlike <c>sessions list</c>, nothing on this machine is read.</remarks>
     Task<SessionListResult> ListSessionsAsync(string? registry, TranscriptListQuery query, CancellationToken cancellationToken);
 
-    /// <summary>Finds a session by id or id prefix, as <c>sessions show</c> does, once the registry is known to redact what it serves.</summary>
-    /// <remarks>
-    /// A registry that does not list the <c>redacted-read</c> capability is refused before anything is read: it would
-    /// ignore <c>redacted=true</c> and serve the stored lines, secrets included. The refusal is
-    /// <see cref="ISessionReader.OpenAsync"/>'s, so <c>sessions show</c> makes the same one.
-    /// </remarks>
+    /// <summary>Finds a session by id or id prefix, as <c>sessions show</c> does (<see cref="ISessionReader.OpenAsync"/>).</summary>
     Task<SessionOpenResult> OpenSessionAsync(string? registry, string id, CancellationToken cancellationToken);
 
     /// <summary>Finds a session by id or id prefix and lists the skills it and its subagents used, with the versions the registry infers.</summary>
-    /// <remarks>
-    /// A registry that does not list the <c>session-skills</c> capability is refused, saying it needs updating; finding
-    /// the session needs <c>redacted-read</c> too, as <see cref="OpenSessionAsync"/> does.
-    /// </remarks>
     Task<SessionSkillsResult> GetSessionSkillsAsync(string? registry, string id, CancellationToken cancellationToken);
 
     /// <summary>Finds a session by id or id prefix and lists the user's custom agents it and its subagents delegated to, as the registry matches them.</summary>
-    /// <remarks>
-    /// A registry that does not list the <c>session-agents</c> capability is refused, saying it needs updating; finding
-    /// the session needs <c>redacted-read</c> too, as <see cref="OpenSessionAsync"/> does. The agents are the registry's
-    /// answer as it is: names are not matched again here.
-    /// </remarks>
+    /// <remarks>The agents are the registry's answer as it is: names are not matched again here.</remarks>
     Task<SessionAgentsResult> GetSessionAgentsAsync(string? registry, string id, CancellationToken cancellationToken);
 
     /// <summary>A project's memory files, or the one at <paramref name="path"/>, with secrets redacted by the registry.</summary>
     /// <param name="project">The project's id, or text in its name, matched against the projects that have memory.</param>
-    /// <param name="id">One file by its id (registry ADR 0009), wherever it is filed now, instead of <paramref name="project"/> and <paramref name="path"/>; it needs <c>memory-file-ids</c> too.</param>
-    /// <remarks>Refused on a registry that does not list <c>memory-redacted-read</c>, for the same reason as <see cref="OpenSessionAsync"/>.</remarks>
+    /// <param name="id">One file by its id (registry ADR 0009), wherever it is filed now, instead of <paramref name="project"/> and <paramref name="path"/>.</param>
     Task<MemoryReadResult> GetMemoryAsync(string? registry, string project, string? path, Guid? id, CancellationToken cancellationToken);
 
     /// <summary>One of the user's custom agents, its file with secrets redacted by the registry.</summary>
@@ -49,10 +35,6 @@ internal interface IAgentHistoryService
     /// </param>
     /// <param name="personal">Only the personal agent of that name (in <c>~/.claude/agents</c>), never a project one; not given with <paramref name="project"/>.</param>
     /// <param name="version">The version to read; <c>null</c> for the current one.</param>
-    /// <remarks>
-    /// Refused on a registry that does not list <c>agent-content</c>, strictly, for the same reason as
-    /// <see cref="OpenSessionAsync"/>: the redacted read is part of that capability.
-    /// </remarks>
     Task<AgentReadResult> GetAgentAsync(string? registry, string name, string? project, bool personal, int? version, CancellationToken cancellationToken);
 }
 
@@ -99,21 +81,12 @@ internal sealed record SessionAgentsResult(SessionOpenResult Session, IReadOnlyL
 /// <summary>Production <see cref="IAgentHistoryService"/>.</summary>
 /// <remarks>
 /// Every call resolves the registry and the stored sign-in afresh, so signing in while the server runs takes effect on
-/// the next call, and checks through <see cref="IRegistryCapabilities"/> that the registry speaks this CLI's API and
-/// serves the feature (<c>/v1/meta</c> is read once per server process).
+/// the next call, and checks through <see cref="IRegistryCapabilities"/> that the registry speaks this CLI's API
+/// (<c>/v1/meta</c> is read once per server process).
 /// Nothing here registers the machine or writes to the registry.
 /// </remarks>
 internal sealed class AgentHistoryService : IAgentHistoryService
 {
-    /// <summary>The capability that serves the skills a session used (registry#14).</summary>
-    internal const string SessionSkills = RegistryCapability.SessionSkills;
-
-    /// <summary>The capability that serves the custom agents a session delegated to.</summary>
-    internal const string SessionAgents = RegistryCapability.SessionAgents;
-
-    /// <summary>The capability that serves an agent's file, with <c>redacted=true</c> honoured.</summary>
-    internal const string AgentContent = RegistryCapability.AgentContent;
-
     private readonly IAccessTokenProvider _tokens;
     private readonly IRegistryCapabilities _capabilities;
     private readonly ITranscriptApi _transcripts;
@@ -135,7 +108,7 @@ internal sealed class AgentHistoryService : IAgentHistoryService
     /// <inheritdoc />
     public async Task<SessionListResult> ListSessionsAsync(string? registry, TranscriptListQuery query, CancellationToken cancellationToken)
     {
-        var connection = await ConnectAsync(registry, RegistryCapability.Sessions, cancellationToken);
+        var connection = await ConnectAsync(registry, cancellationToken);
         if (connection.Failure != SessionSyncFailure.None)
             return new SessionListResult(connection.Failure, connection.Detail, connection.Registry, []);
 
@@ -152,7 +125,7 @@ internal sealed class AgentHistoryService : IAgentHistoryService
     /// <inheritdoc />
     public async Task<SessionSkillsResult> GetSessionSkillsAsync(string? registry, string id, CancellationToken cancellationToken)
     {
-        var connection = await ConnectAsync(registry, SessionSkills, cancellationToken);
+        var connection = await ConnectAsync(registry, cancellationToken);
         if (connection.Failure != SessionSyncFailure.None)
             return new SessionSkillsResult(SessionOpenResult.Fail(connection.Failure, connection.Detail, connection.Registry), []);
 
@@ -170,7 +143,7 @@ internal sealed class AgentHistoryService : IAgentHistoryService
     /// <inheritdoc />
     public async Task<SessionAgentsResult> GetSessionAgentsAsync(string? registry, string id, CancellationToken cancellationToken)
     {
-        var connection = await ConnectAsync(registry, SessionAgents, cancellationToken);
+        var connection = await ConnectAsync(registry, cancellationToken);
         if (connection.Failure != SessionSyncFailure.None)
             return new SessionAgentsResult(SessionOpenResult.Fail(connection.Failure, connection.Detail, connection.Registry), []);
 
@@ -192,7 +165,7 @@ internal sealed class AgentHistoryService : IAgentHistoryService
     /// <inheritdoc />
     public async Task<AgentReadResult> GetAgentAsync(string? registry, string name, string? project, bool personal, int? version, CancellationToken cancellationToken)
     {
-        var connection = await ConnectAsync(registry, AgentContent, cancellationToken);
+        var connection = await ConnectAsync(registry, cancellationToken);
         if (connection.Failure != SessionSyncFailure.None)
             return AgentReadResult.Fail(connection.Failure, connection.Detail, connection.Registry);
         var (url, token) = (connection.Registry!, connection.Token!);
@@ -226,8 +199,8 @@ internal sealed class AgentHistoryService : IAgentHistoryService
 
     private sealed record Connection(SessionSyncFailure Failure, string? Detail, Uri? Registry, string? Token);
 
-    // The registry, a current access token, and a registry that speaks this CLI's API and has `capability`.
-    private async Task<Connection> ConnectAsync(string? registryOption, string capability, CancellationToken cancellationToken)
+    // The registry, a current access token, and a registry that speaks this CLI's API.
+    private async Task<Connection> ConnectAsync(string? registryOption, CancellationToken cancellationToken)
     {
         Uri registry;
         try
@@ -243,19 +216,10 @@ internal sealed class AgentHistoryService : IAgentHistoryService
         if (lookup is not { State: SessionState.Current, Session: { } stored })
             return new Connection(SessionSyncService.SessionFailure(lookup.State), lookup.Problem, registry, null);
 
-        var check = await (Strict(capability)
-            ? _capabilities.RequireListedAsync(registry, cancellationToken, capability)
-            : _capabilities.RequireAsync(registry, cancellationToken, capability));
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return new Connection(SessionSyncService.CheckFailure(check), check.Detail, registry, null);
 
         return new Connection(SessionSyncFailure.None, null, registry, stored.AccessToken);
     }
-
-    // Strict: a registry too old to list capabilities is refused, not asked. A redacted read must never be assumed,
-    // because a registry that ignores `redacted=true` serves the stored lines, secrets included, and refusing is the
-    // lesser harm. Session skills, session agents and agent content came after the list itself, so a registry without
-    // the list cannot have them. (redacted-read is checked by ISessionReader.OpenAsync and memory-redacted-read by
-    // IMemoryReader, for sessions show and memories show too.)
-    private static bool Strict(string capability) => capability is SessionSkills or SessionAgents or AgentContent;
 }

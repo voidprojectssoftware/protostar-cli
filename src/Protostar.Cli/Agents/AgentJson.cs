@@ -18,7 +18,7 @@ internal static class AgentJson
         AgentPullRunFailure.UnknownHarness or AgentPullRunFailure.Unsupported or AgentPullRunFailure.NoHarness => SessionsJson.UnknownHarness,
         AgentPullRunFailure.NotLoggedIn => SessionsJson.NotSignedIn,
         AgentPullRunFailure.SessionExpired => SessionsJson.SessionExpired,
-        AgentPullRunFailure.Incompatible or AgentPullRunFailure.RegistryTooOld => SessionsJson.RegistryIncompatible,
+        AgentPullRunFailure.Incompatible => SessionsJson.RegistryIncompatible,
         AgentPullRunFailure.AgentNotFound or AgentPullRunFailure.VersionNotFound => SessionsJson.NotFound,
         AgentPullRunFailure.Ambiguous => "ambiguous",
         AgentPullRunFailure.InvalidVersion => "invalid_version",

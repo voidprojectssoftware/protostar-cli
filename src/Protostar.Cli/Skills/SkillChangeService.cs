@@ -54,11 +54,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
         if (request.Changes && lookup.ReadOnly)
             return SkillTargetResult.Fail(SkillPullRunFailure.ReadOnlyToken, null, registry);
 
-        // A project skill needs the registry's projects too; the global skill does not.
-        string[] needs = request.ProjectStart is null
-            ? [RegistryCapability.Skills, request.Needs]
-            : [RegistryCapability.Skills, request.Needs, RegistryCapability.ProjectSkills, RegistryCapability.Projects];
-        var check = await _capabilities.RequireAsync(registry, cancellationToken, request.Id is null ? needs : [.. needs, RegistryCapability.SkillIds]);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
             return SkillTargetResult.Fail(SkillPullService.Failure(check), check.Detail, registry);
 
@@ -88,7 +84,7 @@ internal sealed partial class SkillChangeService : ISkillChangeService
                 $"There is no skill with id {wanted} in {registry.GetLeftPart(UriPartial.Authority)}. Run `protostar skills list --json` to see their ids.", registry);
 
         // A rename or an edit pushes the skill again, which a project skill needs its folder's facts for.
-        if (skill.ProjectId is { } owner && owner != hereProject && request.Needs is RegistryCapability.SkillRename or RegistryCapability.StaleSkillPush)
+        if (skill.ProjectId is { } owner && owner != hereProject && request.PushesAgain)
             return SkillTargetResult.Fail(SkillPullRunFailure.SkillNotFound,
                 $"Skill {wanted} is '{skill.Name}' of the project {skill.ProjectName ?? owner.ToString()}, and this folder is not in it: run this from a " +
                 "checkout of that project, or pass --project <DIR>." + (hereProblem is null ? "" : $" (Could not tell which project this folder is in: {hereProblem})"),

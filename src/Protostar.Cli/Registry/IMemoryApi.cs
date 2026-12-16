@@ -33,8 +33,7 @@ internal interface IMemoryApi
     /// <param name="version">That version of <paramref name="path"/>, which it needs; <c>null</c> for the current one.</param>
     /// <remarks>
     /// For reading memory as an agent should (registry#13); a pull needs the stored bytes and uses
-    /// <see cref="GetMemoryContentAsync"/>. Callers check the <c>memory-redacted-read</c> capability first, because a
-    /// registry without it ignores the parameter and sends the stored bytes. An unknown project or path comes back
+    /// <see cref="GetMemoryContentAsync"/>. An unknown project or path comes back
     /// with <see cref="ApiResult{T}.MemoryUnknown"/> set.
     /// </remarks>
     Task<ApiResult<RemoteMemoryContent>> GetRedactedMemoryContentAsync(

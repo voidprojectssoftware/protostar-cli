@@ -156,7 +156,7 @@ internal sealed class AgentEditService : IAgentEditService
     /// <inheritdoc />
     public async Task<AgentShowResult> ShowAsync(AgentTargetRequest request, int? version, CancellationToken cancellationToken)
     {
-        var found = await _changes.FindAsync(request with { Needs = RegistryCapability.AgentContent, Changes = true }, cancellationToken);
+        var found = await _changes.FindAsync(request with { Changes = true }, cancellationToken);
         if (found.Target is not { } target)
             return new AgentShowResult(found, null, null);
 
@@ -191,7 +191,7 @@ internal sealed class AgentEditService : IAgentEditService
     /// <inheritdoc />
     public async Task<AgentEditStart> StartEditAsync(AgentTargetRequest request, CancellationToken cancellationToken)
     {
-        var found = await _changes.FindAsync(request with { Needs = RegistryCapability.AgentContent }, cancellationToken);
+        var found = await _changes.FindAsync(request, cancellationToken);
         if (found.Target is not { } target)
             return new AgentEditStart(found, null, [], null);
 
@@ -320,15 +320,9 @@ internal sealed class AgentEditService : IAgentEditService
             return Fail(failure, lookup.Problem, registry);
         }
 
-        var check = facts is null
-            ? await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents)
-            : await _capabilities.RequireAsync(registry, cancellationToken, RegistryCapability.Agents, RegistryCapability.Projects);
+        var check = await _capabilities.RequireAsync(registry, cancellationToken);
         if (!check.Ok)
-        {
-            return Fail(check.Failure == RegistryCheckFailure.Unreachable ? AgentPullRunFailure.RegistryUnreachable
-                : check.Missing is not null ? AgentPullRunFailure.RegistryTooOld
-                : AgentPullRunFailure.Incompatible, check.Detail, registry);
-        }
+            return Fail(check.Failure == RegistryCheckFailure.Unreachable ? AgentPullRunFailure.RegistryUnreachable : AgentPullRunFailure.Incompatible, check.Detail, registry);
 
         // The registry's draft (create-templates, registry#181): the same bytes for a plain name, the name quoted where YAML needs it.
         // NameProblem above stays: a name is a file name here too, which is stricter than the registry's rule.

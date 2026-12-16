@@ -7,7 +7,6 @@ using Protostar.Cli.Auth;
 namespace Protostar.Cli.Registry;
 
 /// <summary>The registry's name rules (registry#181): name lookups, renames that set the <c>name:</c> line, and create templates.</summary>
-/// <remarks>Each is used only when <c>/v1/meta</c> lists its capability; callers check that first.</remarks>
 internal sealed partial class RegistryApi
 {
     private const string AmbiguousSkillType = "https://protostar.dev/problems/ambiguous-skill";

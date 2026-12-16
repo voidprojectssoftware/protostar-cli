@@ -14,7 +14,6 @@ internal sealed class VersionHistoryService : IVersionHistoryService
 
     private readonly ISkillChangeService _skills;
     private readonly IAgentChangeService _agents;
-    private readonly IRegistryCapabilities _capabilities;
     private readonly IAccessTokenProvider _tokens;
     private readonly IRegistryApi _registry;
     private readonly IAgentApi _agentApi;
@@ -24,7 +23,7 @@ internal sealed class VersionHistoryService : IVersionHistoryService
     private readonly IAgentEditService _agentCopies;
 
     public VersionHistoryService(
-        ISkillChangeService skills, IAgentChangeService agents, IRegistryCapabilities capabilities, IAccessTokenProvider tokens,
+        ISkillChangeService skills, IAgentChangeService agents, IAccessTokenProvider tokens,
         IRegistryApi registry, IAgentApi agentApi, ISkillReadApi skillReads, IVersionHistoryApi versions, ISkillEditService skillCopies,
         IAgentEditService agentCopies)
     {
@@ -32,7 +31,6 @@ internal sealed class VersionHistoryService : IVersionHistoryService
         _agentCopies = agentCopies;
         _skills = skills;
         _agents = agents;
-        _capabilities = capabilities;
         _tokens = tokens;
         _registry = registry;
         _agentApi = agentApi;
@@ -43,8 +41,7 @@ internal sealed class VersionHistoryService : IVersionHistoryService
     /// <inheritdoc />
     public async Task<HistoryResult> HistoryAsync(HistoryRequest request, CancellationToken cancellationToken)
     {
-        var needs = request.Kind == HistoryKind.Skill ? RegistryCapability.SkillVersions : RegistryCapability.AgentVersions;
-        var find = await FindAsync(request, needs, includeDeleted: true, cancellationToken);
+        var find = await FindAsync(request, includeDeleted: true, cancellationToken);
         if (find.Target is not { } target)
             return new HistoryResult(find, null, null);
 
@@ -55,9 +52,7 @@ internal sealed class VersionHistoryService : IVersionHistoryService
     /// <inheritdoc />
     public async Task<DiffResult> DiffAsync(HistoryRequest request, int? from, int? to, CancellationToken cancellationToken)
     {
-        // A diff downloads two versions, which needs only the reads `show` uses, so it works on a registry without version lists.
-        var needs = request.Kind == HistoryKind.Skill ? RegistryCapability.SkillRedactedRead : RegistryCapability.AgentContent;
-        var find = await FindAsync(request, needs, includeDeleted: false, cancellationToken);
+        var find = await FindAsync(request, includeDeleted: false, cancellationToken);
         if (find.Target is not { } target)
             return new DiffResult(find, 0, 0, [], null);
 
@@ -92,8 +87,7 @@ internal sealed class VersionHistoryService : IVersionHistoryService
     /// <inheritdoc />
     public async Task<DiffResult> DiffLocalAsync(HistoryRequest request, string? harnessHome, CancellationToken cancellationToken)
     {
-        var needs = request.Kind == HistoryKind.Skill ? RegistryCapability.SkillRedactedRead : RegistryCapability.AgentContent;
-        var find = await FindAsync(request, needs, includeDeleted: false, cancellationToken);
+        var find = await FindAsync(request, includeDeleted: false, cancellationToken);
         if (find.Target is not { } target)
             return new DiffResult(find, 0, 0, [], null);
 
@@ -166,53 +160,35 @@ internal sealed class VersionHistoryService : IVersionHistoryService
         : find.AgentFind?.Target is { } agent ? (agent.Agent.Version, agent.Agent.FirstVersion)
         : (0, 0);
 
-    private async Task<HistoryFind> FindAsync(HistoryRequest request, string needs, bool includeDeleted, CancellationToken cancellationToken)
+    private async Task<HistoryFind> FindAsync(HistoryRequest request, bool includeDeleted, CancellationToken cancellationToken)
     {
-        // Checked first, so an old registry is named as such instead of failing on a missing route.
-        Uri? registry = null;
-        try
-        {
-            registry = RegistryEndpoint.Resolve(request.Registry);
-        }
-        catch (FormatException)
-        {
-            // The lookup below reports it.
-        }
-
-        if (registry is not null)
-        {
-            var check = await _capabilities.RequireAsync(registry, cancellationToken, needs);
-            if (check.Missing == needs)
-                return new HistoryFind(null, null, null, TooOld: true, registry);
-        }
-
         if (request.Kind == HistoryKind.Skill)
         {
-            var found = await _skills.FindAsync(new SkillTargetRequest(request.Name, request.Registry, request.ProjectStart, needs, request.Id), cancellationToken);
+            var found = await _skills.FindAsync(new SkillTargetRequest(request.Name, request.Registry, request.ProjectStart, request.Id), cancellationToken);
             if (found.Target is { } target)
             {
                 return new HistoryFind(
                     new HistoryTarget(target.Registry, target.AccessToken, HistoryKind.Skill, target.Skill.Name, target.Skill.ProjectId, target.Skill.ProjectName),
-                    found, null, false, found.Registry);
+                    found, null, found.Registry);
             }
 
             // A deleted item is found by its name alone: the registry keeps its name, and no route reads it by id.
             return includeDeleted && request.Id is null && found.Failure == SkillPullRunFailure.SkillNotFound && found.Registry is { } at
-                ? new HistoryFind(await DeletedAsync(at, request, cancellationToken), found, null, false, at)
-                : new HistoryFind(null, found, null, false, found.Registry);
+                ? new HistoryFind(await DeletedAsync(at, request, cancellationToken), found, null, at)
+                : new HistoryFind(null, found, null, found.Registry);
         }
 
-        var agentFound = await _agents.FindAsync(new AgentTargetRequest(request.Name, request.Registry, request.ProjectStart, request.ProjectOnly, needs, request.Id), cancellationToken);
+        var agentFound = await _agents.FindAsync(new AgentTargetRequest(request.Name, request.Registry, request.ProjectStart, request.ProjectOnly, request.Id), cancellationToken);
         if (agentFound.Target is { } agent)
         {
             return new HistoryFind(
                 new HistoryTarget(agent.Registry, agent.AccessToken, HistoryKind.Agent, agent.Agent.Name, agent.Agent.ProjectId, agent.Agent.ProjectName),
-                null, agentFound, false, agentFound.Registry);
+                null, agentFound, agentFound.Registry);
         }
 
         return includeDeleted && request.Id is null && agentFound.Failure == AgentPullRunFailure.AgentNotFound && agentFound.Registry is { } agentRegistry
-            ? new HistoryFind(await DeletedAsync(agentRegistry, request, cancellationToken), null, agentFound, false, agentRegistry)
-            : new HistoryFind(null, null, agentFound, false, agentFound.Registry);
+            ? new HistoryFind(await DeletedAsync(agentRegistry, request, cancellationToken), null, agentFound, agentRegistry)
+            : new HistoryFind(null, null, agentFound, agentFound.Registry);
     }
 
     // A name deleted from the registry and not taken since, from its list of removed names: the global skill or personal agent

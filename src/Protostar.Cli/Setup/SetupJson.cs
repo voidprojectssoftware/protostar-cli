@@ -129,7 +129,7 @@ internal static class SetupJson
                 if (step.OtherSetups?.Value is { } listing)
                 {
                     json["otherMachines"] = new JsonArray([.. listing.Snapshots.Select(m => (JsonNode)JsonValue.Create(m.MachineName))]);
-                    json["configurations"] = new JsonArray([.. (listing.Configurations?.Configurations ?? []).Select(c => (JsonNode)JsonValue.Create(c.Name))]);
+                    json["configurations"] = new JsonArray([.. listing.Configurations.Configurations.Select(c => (JsonNode)JsonValue.Create(c.Name))]);
                 }
                 break;
             case SetupStep.Mcp when step.McpRegistration is { Outcome: McpRegistrationOutcome.NoClaudeCommand or McpRegistrationOutcome.Failed } mcp:

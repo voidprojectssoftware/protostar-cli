@@ -12,7 +12,6 @@ internal interface IVersionHistoryApi
     /// <param name="name">Its exact name, or the name it was deleted under.</param>
     /// <param name="projectId">Its project; <c>null</c> for a global skill or personal agent.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    /// <remarks>Callers check the <c>skill-versions</c> or <c>agent-versions</c> capability first.</remarks>
     Task<ApiResult<RegistryHistory>> GetVersionsAsync(
         Uri registry, string accessToken, HistoryKind kind, string name, Guid? projectId, CancellationToken cancellationToken);
 }

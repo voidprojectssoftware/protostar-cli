@@ -206,7 +206,7 @@ internal sealed class SyncSteps : ISyncSteps
 
         var outcome = pull switch
         {
-            { Failure: AgentPullRunFailure.NoHarness or AgentPullRunFailure.RegistryTooOld } => SetupOutcome.Skipped,
+            { Failure: AgentPullRunFailure.NoHarness } => SetupOutcome.Skipped,
             _ when pull.Failure != AgentPullRunFailure.None || pull.Entries.Any(e => e.Status is AgentPullStatus.Failed or AgentPullStatus.Unknown) => SetupOutcome.Failed,
             _ when push is not null && (push.Failure != AgentPushRunFailure.None || push.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Failed)) => SetupOutcome.Failed,
             _ when push?.Entries.Any(e => e.Outcome.Status == AgentPushStatus.Created) == true ||
@@ -216,7 +216,6 @@ internal sealed class SyncSteps : ISyncSteps
         var skip = pull.Failure switch
         {
             AgentPullRunFailure.NoHarness => SetupSkip.NoHarness,
-            AgentPullRunFailure.RegistryTooOld => SetupSkip.RegistryTooOld,
             _ => SetupSkip.None,
         };
         return WithDecisions(new SetupStepResult(SetupStep.Agents, outcome, skip)

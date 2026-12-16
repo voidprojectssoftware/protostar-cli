@@ -125,62 +125,30 @@ curl -k https://localhost:7443/v1/meta
 
 ### "This registry is too old for …" {#registry-too-old}
 
-A shared registry can lag behind the CLI. Every registry this protostar uses is
-0.14.0 or newer (see [above](#registry-outdated)), so this message is now only
-about features added after 0.14.0. Before a command uses a feature added
-within API v1, it checks the registry's **capabilities** (the `capabilities`
-list in `/v1/meta`) and, when the feature is missing, stops with this message
-instead of failing on a 404. With `--json` the error code is
-`registry_incompatible`. Update the registry; nothing on this machine needs to
-change. To see what a registry offers:
+This protostar needs registry 0.14.0 or newer, and refuses an older one before
+any command uses it, with the message in
+[the section above](#registry-outdated). Every feature a 0.14.0 registry lists
+is therefore there, and no command checks them one by one any more.
+
+You can still meet this message when a registry answers 404 on a route it
+should have, for example because something in front of it (a proxy, or a
+registry built from an unusual branch) does not pass the route on. With
+`--json` the error code is `registry_incompatible`. Update the registry, or
+check what answers at its address; nothing on this machine needs to change. To
+see what a registry reports:
 
 ```bash
 curl -k https://localhost:7443/v1/meta
-# {"service":"protostar-registry","version":"…","apiMajors":[1],"capabilities":["skills","sessions",…]}
+# {"service":"protostar-registry","version":"0.14.0","apiMajors":[1],"capabilities":["skills","sessions",…]}
 ```
 
-What each command needs:
+Two capabilities came after 0.14.0, and protostar uses each only when the
+registry lists it, without failing when it does not:
 
-| Commands | Capabilities |
+| Capability | When the registry does not list it |
 |---|---|
-| `skills push`, `pull`, `remote`, `setup` | `skills`; with project skills also `project-skills` and `projects` |
-| `skills push` without `--force` | `stale-skill-push` (see below) |
-| `skills rename`, `skills delete` | `skill-rename`, `skill-delete` |
-| `agents push` | `agents`; with project agents also `projects` |
-| `agents list`, `agents pull`, the Agents step of `setup` | `agents`, `agent-content`; with project agents also `projects` |
-| `agents rename`, `agents delete` | `agents`; also `projects` unless `--personal-only` |
-| `cluster` | `clusters` |
-| `project` | `projects` |
-| `auth token`, and every command with `PROTOSTAR_TOKEN` set | `access-tokens` |
-| `sessions push`, `list` | `sessions` |
-| `sessions show` (and `--json`) | `sessions`, `redacted-read` (`session-skills` and `session-agents` are used when listed) |
-| `sessions status --verify` | `sessions`, `transcript-lookup` |
-| `memories push` | `memory` |
-| `memories pull` | `memory`, `memory-content` (`memory-base-versions` is used when listed) |
-| `memories list` | `memory` |
-| `memories show` | `memory-redacted-read` |
-| `memories delete` | `memory`, `memory-delete` |
-| `search` | `search`; with `--kind agent`, also `agent-search` |
-| MCP `get_session` | `redacted-read` |
-| MCP `get_session_skills` | `session-skills`, `redacted-read` |
-| MCP `get_memory` | `memory-redacted-read` |
-| MCP `search` with `kind: agent` | `search`, `agent-search` |
-| MCP `get_agent` | `agent-content` |
-
-A registry from before the list sends no `capabilities` at all. That counts as
-**unknown**: commands go ahead as they always did, and a 404 gets the same
-message. The exceptions are `sessions show`, `memories show` and the MCP tools: they refuse a
-registry that cannot list `redacted-read`, `memory-redacted-read`,
-`session-skills` or `agent-content` (and searching agents refuses one that cannot
-list `agent-search`), because a registry that ignores the request to redact would
-serve secrets (agents run `sessions show --json` through a shell too), and
-refusing is the lesser harm.
-
-A registry that lists capabilities without `stale-skill-push` cannot tell when a
-push would replace a newer version pushed from another machine. `skills push`
-refuses it and says so; `skills push --force`, which keeps your copy anyway,
-pushes with a warning. The capture hook never forces, so its skill backups wait
-for the registry to be updated.
+| `memory-written-at` | Memory is dated by when it was backed up, not by when it was written on its machine. |
+| `otlp-relay` | Telemetry is not sent through the registry; set an OTLP endpoint yourself to send it elsewhere. |
 
 Background backups (the capture hooks) never fail the harness over this. They
 record the reason, and `protostar status` shows it, for example "Memory backups

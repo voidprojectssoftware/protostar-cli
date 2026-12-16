@@ -139,15 +139,6 @@ public sealed class ClusterTests
         Assert.Null(registry.Asked);
     }
 
-    [Fact]
-    public async Task A_registry_that_lists_no_capabilities_is_too_old()
-    {
-        var run = await Service(new Handler(HttpStatusCode.OK, "[]"), meta: new RegistryMeta { ApiMajors = [1] }).ListAsync(Url, default);
-
-        Assert.Equal((false, SessionSyncFailure.Incompatible), (run.Ok, run.Failure));
-        Assert.Contains("too old for clusters", run.Detail);
-    }
-
     private static ClusterService Service(HttpMessageHandler registry, Projects? projects = null, RegistryMeta? meta = null) => new(
         new Tokens(), MetaOnlyRegistry.Capabilities(meta ?? new RegistryMeta { ApiMajors = [1], Capabilities = [RegistryCapability.Clusters] }),
         new RegistryApi(registry), projects ?? new Projects(null), new NotGit(), new Machine());

@@ -158,8 +158,8 @@ gives each its project's skills, agents and memory; a **Checkouts** line lists t
 Last, it backs up this machine's Claude Code setup as its [snapshot](#protostar-configs-push), on a **Configuration**
 line. It compares the setup with a fingerprint of its last backup, kept on this machine (the same one the `SessionEnd`
 hook uses), and sends nothing, not even a request, when they match. A cluster never limits it: the snapshot is this
-machine's own record. A new version counts under "Up" as this machine's setup. A registry too old for snapshots is
-listed under "Left out", and with a read-only access token nothing is backed up.
+machine's own record. A new version counts under "Up" as this machine's setup. With a read-only access token nothing is
+backed up.
 
 What a run could not cover is listed under "Left out" with the reason, and the
 closing line then does not say the machine is level: a memory folder whose project
@@ -240,7 +240,7 @@ the cluster: from everything, or from another cluster.
 | Something taken out of the cluster | Stays on the machine and is no longer synced. `sync` says so once. |
 | Session history | Always backed up, whatever the cluster. |
 
-- A cluster that does not exist, or a registry too old for clusters, exits `1` before anything is written or remembered.
+- A cluster that does not exist exits `1` before anything is written or remembered.
 - A renamed cluster is followed. If it was deleted, `sync`, `setup` and the hooks sync nothing but sessions until you
   run `protostar sync OTHER` or `protostar sync --all`.
 - The choice is per registry and per machine. Commands you name items to, such as `skills push` and `agents pull`, are
@@ -762,7 +762,7 @@ Takes the same options as `protostar skills`, plus:
 | Option | Description |
 |---|---|
 | `--registry <URL>` | Registry to back up to. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
-| `--force` | Upload every selected skill even if it has not changed since its last backup. When the registry has a newer version than the one this copy was based on, replace it (keep yours): the output names the version replaced, which stays in the registry's history. Also needed to push to a registry that cannot detect overwrites (it lists capabilities without `stale-skill-push`); the push then warns. See [Troubleshooting](troubleshooting.md#registry-too-old). |
+| `--force` | Upload every selected skill even if it has not changed since its last backup. When the registry has a newer version than the one this copy was based on, replace it (keep yours): the output names the version replaced, which stays in the registry's history. |
 | `--as <NEW-NAME>` | Push the one named skill as a new registry skill called `NEW-NAME`, and rename the copy here to match (its `SKILL.md` name, and its folder when the folder has the old name). Refused before anything is pushed or changed when `NEW-NAME` is already taken in the skill's scope (personal, or its project): by another skill here (its folder or its `SKILL.md` name, in any harness), by any folder of that name beside it, or by a registry skill, or one deleted or renamed away from the registry. The refusal names what holds the name and suggests a free one. |
 | `--json` | Print one JSON array, a record per skill and what the push did with it, instead of the table. See [JSON output](json-output.md#skills-push-and-agents-push). |
 
@@ -790,8 +790,7 @@ skill under its old name. A name that was deleted can be used again: a new skill
 that no machine has synced before (one created after the delete) is backed up as
 usual, and its versions are numbered after the deleted skill's, so no old copy is
 mistaken for it: a copy of the deleted skill is reported, not pushed over the new
-one, and `pull` leaves it alone unless you pass `--force`. A skill that is gone from a registry that does not remember why
-(an older registry) is backed up again as a new skill, and its row says so. A
+one, and `pull` leaves it alone unless you pass `--force`. A
 project skill that `protostar projects link` moved to another project is followed
 there, not pushed again. The [capture hook](#protostar-capture) does not list, so an
 unchanged skill still costs it no network call; an edited copy of a removed skill
@@ -936,11 +935,10 @@ stored bytes.
 | `--local` | This machine's copy, without the registry. |
 | `--json` | Print one JSON object, the [skill](./json-output.md#skills-show-and-agents-show). |
 | `--project <DIR>`, `--personal-only`, `--registry` | As for `skills rename`. |
-| `--id <ID>` | The skill's id, as `skills list` prints it, instead of NAME. It finds the skill wherever it is filed, under whatever name it has now. Not with `--local`. Needs a registry that lists `skill-ids`. |
+| `--id <ID>` | The skill's id, as `skills list` prints it, instead of NAME. It finds the skill wherever it is filed, under whatever name it has now. Not with `--local`. |
 
-The header names the skill's id and, from a registry that records where each version came from (capability
-`version-provenance`), the machine that sent the version as it was then and its system, as `from vm-dev-01 (ubuntu
-24.04)`. Needs a registry with the `skill-redacted-read` capability; an older one is refused by name.
+The header names the skill's id and the machine that sent the version as it was then and its system, as `from vm-dev-01 (ubuntu
+24.04)`.
 
 ### `protostar skills create NAME`
 
@@ -1055,8 +1053,7 @@ make it the latest instead.
 
 List a skill's versions, newest first, one row each: when each was pushed, from
 which machine, and what it did (`created`, `edited`, `renamed from money-math`).
-A rename or delete is not a version, so it is said on the version it happened at. Needs a registry that lists versions (capability
-`skill-versions`); an older one is named as such. You must be
+A rename or delete is not a version, so it is said on the version it happened at. You must be
 [signed in](../get-started/authenticate.md) first.
 
 ```console
@@ -1074,13 +1071,11 @@ skill · personal · https://localhost:7774
 ```
 
 A rename keeps every version. A rename that sets the skill's own `name:` line
-(capability `rename-rewrites-name`) stores the next version to do it, and that
+stores the next version to do it, and that
 row reads `renamed from OLD`. A rename that stored nothing is said on the version
 current then: `edited, then renamed from OLD`. The machine is named as the
 registry has it now, so a [`machines rename`](#protostar-machines-rename-new)
-shows here too, with the system it ran (`ubuntu 24.04`, `windows 11 26100`) from
-a registry that records where each version came from (capability
-`version-provenance`). Every row of one machine shows the same system: the newest
+shows here too, with the system it ran (`ubuntu 24.04`, `windows 11 26100`). Every row of one machine shows the same system: the newest
 version's that names the release. A machine with no system recorded shows alone. Two machines that share a name are followed
 by the start of their id. A machine no longer registered shows as
 `unregistered machine 1a2b3c4d`, and `-` means the pushing client did not say. A skill deleted from the registry
@@ -1143,9 +1138,7 @@ With `--json`, `to` is `"local"` and `localPath` names the copy.
 
 Rename a skill in the registry. Its version history comes with it, and this
 machine's copies follow: the local folder is renamed, its `SKILL.md` gets the new
-name, and that change is stored as a new version (by the registry itself, when it
-lists `rename-rewrites-name`; an older one is sent the renamed `SKILL.md` as a
-push). You must be
+name, and that change is stored as a new version by the registry itself. You must be
 [signed in](../get-started/authenticate.md) first.
 
 ```console
@@ -1161,16 +1154,15 @@ edited there is kept and reported.
 
 `<OLD>` must be the registry skill's exact current name. The current folder's project
 skill of that name or the personal skill of that name is meant, whichever exists.
-When both exist, a registry that lists `name-lookup` refuses and names both with
-their ids, so pick one with `--id` or `--personal-only`; an older registry takes
-the project skill. A name the registry does not have is an error
+When both exist, the registry refuses and names both with
+their ids, so pick one with `--id` or `--personal-only`. A name the registry does not have is an error
 (exit `1`). With `--id`, give only the new name: `protostar skills rename --id <ID>
 <NEW>`. The skill keeps its id through the rename, and the rename is asked of the
 registry by that id.
 
 | Option | Description |
 |---|---|
-| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. When both exist, a current registry refuses and names them (pick one with --id or --personal-only); an older one takes the project skill. |
+| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. When both exist, the registry refuses and names them (pick one with --id or --personal-only). |
 | `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `--id <ID>` | The skill's id instead of `<OLD>`, as for `skills show`. A project's skill is renamed by id only from a checkout of its project, since its `SKILL.md` is pushed again under the new name. |
@@ -1219,7 +1211,7 @@ The same goes for `agents delete`, `rename` and `edit`.
 
 | Option | Description |
 |---|---|
-| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. When both exist, a current registry refuses and names them (pick one with --id or --personal-only); an older one takes the project skill. |
+| `--project <DIR>` | The folder whose project skill is meant. Defaults to the current directory; with no project skill of that name there, the personal skill is meant. When both exist, the registry refuses and names them (pick one with --id or --personal-only). |
 | `--personal-only`, `--global-only` | Only the personal skill of that name, even when this folder's project has one. |
 | `--registry <URL>` | Registry to change. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
 | `-y`, `--yes` | Delete without asking. Needed when input is not a terminal. |
@@ -1287,9 +1279,7 @@ keeps both. A copy of an
 agent deleted or renamed in the registry is reported, not uploaded. So is a copy with no
 sync record here (restored dotfiles, a lost `~/.protostar`) whose content equals a version
 of such an agent, when the registry keeps those versions' hashes (`agent-tombstone-hashes`):
-it is recorded as that version and reported as kept, never uploaded under the old name. A
-registry from before agents is
-named as too old instead of failing. Exit code 1 when anything was not backed up.
+it is recorded as that version and reported as kept, never uploaded under the old name. Exit code 1 when anything was not backed up.
 
 **Renaming an agent by editing its `name:` line** (Claude Code's own way) is
 noticed: a file whose `name:` no longer says the agent it last synced as, at the
@@ -1400,7 +1390,7 @@ Exit code 1 when an agent failed or conflicted.
 ### `protostar agents history <NAME>`
 
 List an agent's versions, newest first, as [`skills history`](#protostar-skills-history-name)
-does for a skill (capability `agent-versions`). Which agent a name means works as
+does for a skill. Which agent a name means works as
 for `rename`; `--id <ID>` names it by its id instead.
 
 ### `protostar agents diff <NAME> [V1] [V2]`
@@ -1417,11 +1407,8 @@ machine's copies get the new name in their `name:` line, and a file named after
 the old name (`reviewer.md`) is moved to the new one (`code-reviewer.md`) beside
 it. The file stays where it is, and the command says why, when something is
 already at the new path or git tracks the file (rename it with `git mv`, so its
-history follows). A file you named otherwise keeps its name. A registry that lists
-`rename-rewrites-name` also sets the stored file's `name:` line, as a new version
-that keeps its path, and an unedited copy here is recorded at that version. An
-older registry stores no new version: its file still says the old name and keeps
-the path it was pushed from. Either way, a pull on another machine follows the rename in place, in
+history follows). A file you named otherwise keeps its name. The registry also sets the stored file's `name:` line, as a new version
+that keeps its path, and an unedited copy here is recorded at that version. A pull on another machine follows the rename in place, in
 its own file. You must be [signed in](../get-started/authenticate.md) first.
 
 ```console
@@ -1543,13 +1530,13 @@ still backs a dismissed copy up as a separate agent.
 Back up this machine's Claude Code setup to the registry as this machine's **snapshot**: its settings, its hooks, its MCP
 servers and its instruction files, entry by entry. Each machine has its own snapshot, and every change to it is a new
 version. Secret values never leave the machine: only their names do, and `configs secrets` fills in what a machine lacks. The
-commands that use the registry need one that lists the `config-snapshots` capability, refuse one that lists none, and take `--registry <URL>`. With a read-only
+commands that use the registry take `--registry <URL>`. With a read-only
 access token, only `list`, `show`, `diff` and `pull` work, and `secrets`, which asks no registry.
 
 A **named configuration**, such as `global`, belongs to no machine. It starts as a copy of a machine's snapshot or as a
 document a person or an agent wrote, is versioned like a snapshot, and is applied to any machine with `configs pull NAME`.
 A bare name is always a configuration and a machine is always `--machine`, so a configuration may share a machine's
-name. The commands about them need a registry that lists the `configurations` capability and name it when it does not.
+name.
 
 What a snapshot holds, from Claude Code's files:
 
@@ -1619,7 +1606,7 @@ snapshot with its own `id` (registry ADR 0009), which `configs show`, `pull` and
 Show a named configuration, or a machine's snapshot, entry by entry, with held-back values as `held back` and secrets
 redacted. A configuration copied from a machine says which, and which version. `MACHINE` is a name or an id, as `list`
 shows them; a name more than one machine has is refused, with their ids. `--id <ID>` names a snapshot by its own id
-instead (needs a registry that lists `snapshot-ids`); a snapshot's header ends with it. `--version N` shows an earlier
+instead; a snapshot's header ends with it. `--version N` shows an earlier
 version. `--json` prints the [document](json-output.md#config-list-and-config-show).
 
 ### `protostar configs create <NAME> --from-machine <MACHINE> | --from <FILE>` {#config-create}
@@ -1680,7 +1667,7 @@ Each side is a named configuration, or a machine's snapshot with `--machine <MAC
 machine's setup as it is now.
 This machine's side is read from disk and built as `push` builds it, values held back, and sent only to be compared: the
 registry stores nothing, so the snapshot's version does not change. The registry decides what differs, the same way for
-every client (it needs the `config-diff` capability). A read-only access token may diff.
+every client. A read-only access token may diff.
 
 - Entries equal on both sides are counted, not listed. Home folders are stored as `~`, so `/home/alice/.claude/x` and
   `/home/bob/.claude/x` are equal.
@@ -1737,7 +1724,7 @@ Apply a named configuration, or another machine's setup, to this one. Both work 
 machine" is the configuration when one is named, and its pulls are recorded by the configuration's id, so a rename
 keeps the record. It first shows every entry it would add, change or remove, the conflicts, and
 what it cannot write, then asks. Nothing is written before you answer. It overlays: an entry only this machine has is kept.
-The registry decides what differs, as for `configs diff` (it needs the `config-diff` capability); this machine decides what
+The registry decides what differs, as for `configs diff`; this machine decides what
 to do about it, from its own files and its record of earlier pulls. A read-only access token may pull, since nothing is
 written to the registry.
 
@@ -1918,8 +1905,7 @@ $ protostar machines
 - **Memory** is the memory files the machine backed up (sent a version of) and still holds, deleted ones left out.
   **Memory pulled** is the files it holds only because it pulled them, so a pull is never counted as a backup.
 - `--json` adds the times (the newest session, when the snapshot was pushed) and how many projects the memory is in.
-- `?` means the registry does not offer that part (an older registry) or did not answer for it. Only the list of
-  machines is needed; it needs a registry with `sessions`.
+- `?` means the registry did not answer for that part. Only the list of machines is needed.
 - An MCP client signed in to the registry with write access (Claude Code through `protostar-mcp`, claude.ai) is
   registered as a machine so what it writes is attributed. It is not a computer, so it is listed under **Connected
   apps** below the table, with when it was last seen, and counted apart in the closing line and in `auth status`.
@@ -1969,8 +1955,7 @@ stays in, and one that is deleted from the registry drops out. A new item that t
 and neither does one restored with `push --force`. A cluster cannot contain another cluster.
 
 Clusters live in the registry, so these commands change nothing on this machine. To bring one to a machine, run
-[`protostar sync NAME`](#sync-one-cluster). They need a registry that lists the
-`clusters` capability. All of them take `--registry <URL>`, as elsewhere. With a read-only access token, only `list` and
+[`protostar sync NAME`](#sync-one-cluster). All of them take `--registry <URL>`, as elsewhere. With a read-only access token, only `list` and
 `show` work.
 
 ### `protostar clusters list`
@@ -2041,9 +2026,6 @@ A cluster carries one configuration. To carry work instead of global:
   protostar clusters remove containers configuration:global
   protostar clusters add containers configuration:work
 ```
-
-It needs a registry that lists the `cluster-configurations` capability; an older one is refused by name before anything
-is sent.
 
 ### `protostar clusters remove <NAME> <ITEM...>`
 
@@ -2181,7 +2163,7 @@ this machine's pending sessions, says why the rest are missing, and exits `1`.
 
 | Option | Description |
 |---|---|
-| `-p, --project <ID\|NAME>` | Only sessions in this project: its id, or text in its name (for example the repo name, `demo-app`). A registry that lists `project-lookup` picks the project itself: a whole short name wins, and text several projects share stops with them listed. |
+| `-p, --project <ID\|NAME>` | Only sessions in this project: its id, or text in its name (for example the repo name, `demo-app`). The registry picks the project: a whole short name wins, and text several projects share stops with them listed. |
 | `--machine <ID>` | Only sessions from this machine id. |
 | `--since <DATE>` | Only sessions active on or after this date or time (for example `2026-11-12`, read in your local time zone). |
 | `-n, --limit <N>` | How many to show, from 1 to 200. Defaults to 25. |
@@ -2227,8 +2209,7 @@ finds where the folder belongs (a transcript appears, or the directory is create
 again), the next push sends every file once more with the checkout, and the registry
 moves the stand-in's memory to the checkout's project and removes the stand-in. A
 `MEMORY.md` that project already has keeps every version of both, as if two machines
-had backed it up. A registry too old for stand-ins (no `memory-stand-in` capability)
-gets nothing, and the folder is reported as skipped, as before.
+had backed it up.
 
 How a memory folder's project is found:
 
@@ -2245,8 +2226,7 @@ How a memory folder's project is found:
   memory, protostar looks on disk for the directory the folder is named after,
   encoding real paths the way the harness does (never decoding the name): exactly
   one match is used. When the name fits more than one (`/tmp/x/my-repo` and
-  `/tmp/x/my/repo`), or none, the folder goes to its stand-in (or, from an older
-  registry, is skipped with a message naming them). The capture hooks never look on
+  `/tmp/x/my/repo`), or none, the folder goes to its stand-in. The capture hooks never look on
   disk.
 
 Some memory folders are reported as skipped rather than backed up:
@@ -2348,8 +2328,8 @@ version and state when it has a copy. `--json` lists every copy with its machine
 [`memories delete --all-versions`](#protostar-memories-delete-path) is numbered after the erased ones). Read any of
 them with [`memories show --version`](#protostar-memories-show-path). Each copy is at
 the version its machine last sent or pulled. A pull tells the registry which files it
-took, when the registry supports it (and not with a read-only access token); a machine that pulled with
-an older protostar or registry is shown only once it sends the file. Other machines that
+took (not with a read-only access token); a machine that pulled with
+an older protostar is shown only once it sends the file. Other machines that
 share a name are followed by the start of their id. On a terminal a project is named on its
 first row only; piped output names it on every row. For this
 machine the files on disk are used, pulled ones included, with a note when one is not
@@ -2366,7 +2346,7 @@ whatever the filter.
 
 | Option | Description |
 |---|---|
-| `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (which may match several projects; a registry that lists `project-lookup` stops with them listed instead), or `.` for the project this folder belongs to. |
+| `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (text several projects share stops with them listed), or `.` for the project this folder belongs to. |
 | `--local` | Only the files on this machine, without contacting the registry. Exits `0`. |
 | `--json` | Print one JSON array, a record per file, instead of the table. See [JSON output](json-output.md#memory-list). |
 
@@ -2386,21 +2366,18 @@ github.com/example/alpha · v2 · from desktop (windows 11 26100) · written 202
 Records go in through the API, with token [redacted:github-token].
 ```
 
-`from` names the machine that sent the version as it was then, with its system, from a
-registry that records where each version came from (capability `version-provenance`).
+`from` names the machine that sent the version as it was then, with its system.
 `written` is when the version was written on that machine, the file's modification time there, not when
 it was backed up or pulled; from a registry that lists `memory-written-at`. A push sends each file's
 modification time to such a registry; a version sent without one is dated when the registry received it.
 
-The registry redacts the secrets it recognises. One that cannot redact memory is
-refused, and nothing is read from it (see
-[Troubleshooting](troubleshooting.md#registry-too-old)). To get the stored bytes, use
+The registry redacts the secrets it recognises. To get the stored bytes, use
 [`memories pull`](#protostar-memories-pull).
 
 | Option | Description |
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | The project: its id, text in its name, or `.` for the project this folder belongs to (the default). A name that matches several projects with memory lists them and exits `1`. |
-| `--id <ID>` | The file's id, or its first 8 characters as `memories list --ids` and `search` print them, instead of `PATH` and `--project`. `PATH` may be those 8 characters too: `memories show 1e573111`. The id never changes, so it finds the file after its project was renamed, or after a stand-in for its folder was replaced by the real project, even when that merged it into the real project's file at the same path. Needs a registry that lists `memory-file-ids`. |
+| `--id <ID>` | The file's id, or its first 8 characters as `memories list --ids` and `search` print them, instead of `PATH` and `--project`. `PATH` may be those 8 characters too: `memories show 1e573111`. The id never changes, so it finds the file after its project was renamed, or after a stand-in for its folder was replaced by the real project, even when that merged it into the real project's file at the same path. |
 | `--version <N>` | Show version N instead of the current one. |
 | `--json` | Print one JSON object instead of the text. See [JSON output](json-output.md#memory-show). |
 
@@ -2414,8 +2391,7 @@ Create a memory file in the registry, or change the registry's version of one. N
 needs the project checked out here. Both open a text editor, as `skills edit` does:
 `$VISUAL`, then `$EDITOR`, then the system's default (nano or vi, Notepad, TextEdit),
 which is only used on a terminal. An editor that saves by writing a new file and
-renaming it over the old one works too. `create` starts from the note the registry says a new one starts from (an empty note from a
-registry that does not list `memory-template`), and `edit`
+renaming it over the old one works too. `create` starts from the note the registry says a new one starts from, and `edit`
 starts from the file's stored bytes, never the redacted text `memories show` prints. The
 file you edit is in a new folder under the system's temporary folder that only you can
 open; it is removed once the edit is stored or nothing changed.
@@ -2426,7 +2402,7 @@ $ protostar memories edit notes/deploy.md
   Updated this machine's copy /home/me/.claude/projects/-home-me-src-alpha/memory/notes/deploy.md
 ```
 
-- The file's id ends the line, from a registry that lists `memory-file-ids`: `memories show --id`, `edit --id`, `move` and `delete --id` take it, and it does not change when the file moves. `memories show`, `edit --id` and `delete --id` also take its first 8 characters, as `memories list --ids` and `search` print it.
+- The file's id ends the line: `memories show --id`, `edit --id`, `move` and `delete --id` take it, and it does not change when the file moves. `memories show`, `edit --id` and `delete --id` also take its first 8 characters, as `memories list --ids` and `search` print it.
 - Close the editor without a change and nothing is sent. A new note left empty is not
   created.
 - If the file changed in the registry while you edited it, nothing is stored. Your edit
@@ -2440,9 +2416,8 @@ $ protostar memories edit notes/deploy.md
   be created again. It does not add the new file to `MEMORY.md`: run
   `memories edit MEMORY.md` for that.
 
-Without a terminal, give the content with `--from`. Both commands need a registry with
-the `memory-write` capability, and a sign-in that can write: a read-only access token is
-refused.
+Without a terminal, give the content with `--from`. Both commands need a sign-in that can
+write: a read-only access token is refused.
 
 | Option | Description |
 |---|---|
@@ -2494,8 +2469,7 @@ file starts again. `memories create` starts it again, numbered after the erased 
 Machines that still hold the file keep it: remove those copies yourself.
 
 Without a terminal, `--yes` is needed, and without it nothing changes and the exit code
-is `1`. It needs a registry with the `memory-delete` capability and a sign-in that can
-write.
+is `1`. It needs a sign-in that can write.
 
 | Option | Description |
 |---|---|
@@ -2539,7 +2513,7 @@ and its own id, the copy changed last is its content, and the moved file's id re
 it from then on. The text is not merged; tidy it with `memories edit`. `--path` gives
 the file another name in the new project instead.
 
-It needs a registry with the `memory-move` capability and a sign-in that can write.
+It needs a sign-in that can write.
 
 | Option | Description |
 |---|---|
@@ -2621,8 +2595,7 @@ up, so the next `memories push` does not send it back. The pull then tells the
 registry which files each checkout now holds at its version (written, updated, or
 already equal; not the ones it kept its own version of), so
 [`memories list`](#protostar-memories-list) on another machine shows this one holding
-them. That needs a registry with the `memory-pulled-copies` capability, and is
-skipped with a read-only access token, which may not write. Projects with memory but no
+them. That is skipped with a read-only access token, which may not write. Projects with memory but no
 checkout here are named, the first few and then a count.
 
 ```console
@@ -2675,10 +2648,7 @@ Assistant 04:00
 ```
 
 Secrets the registry recognises (tokens, keys, passwords) are shown as
-`[redacted:<type>]`. The backup itself keeps the original bytes. A registry that
-does not list the `redacted-read` capability, including one too old to list
-capabilities at all, is refused rather than trusted to redact (see
-[troubleshooting](troubleshooting.md#registry-too-old)).
+`[redacted:<type>]`. The backup itself keeps the original bytes.
 
 **Skills used** lists the skills the session ran (its subagents' too), with how
 many times. The version is the registry's guess, marked `?`: the newest version
@@ -2721,9 +2691,7 @@ the MCP tool `get_agent` find. A name another agent took over after the session
 **deleted from the registry**, never as the new agent. "Agents used: none of
 yours" means the session delegated to none of your agents.
 
-A registry that does not offer these (it does not list `session-skills`, or
-`session-agents`) shows the session without that block. One too old to list its capabilities is asked
-anyway, and a refusal is ignored the same way. Listing the skills costs one
+When the registry does not answer for these, the session is shown without that block. Listing the skills costs one
 request, made while the conversation downloads.
 
 Without `--full`, each tool call is one line: the tool and what it acted on. A
@@ -2774,9 +2742,8 @@ terminal, the conversation is written as plain text: no colour, and long lines
 are left whole instead of wrapped at 80 columns. An id that matches nothing says so and suggests
 `protostar sessions list`. A prefix that matches several sessions lists them,
 and you give more of the id. Either way the exit code is `1`. A prefix of 4
-characters or more is looked up in one request on a registry that lists
-`transcript-prefix-lookup`; a shorter one, or any prefix on an older registry,
-is matched by reading the session list a page at a time.
+characters or more is looked up in one request; a shorter one is matched by
+reading the session list a page at a time.
 
 | Option | Description |
 |---|---|
@@ -2791,11 +2758,8 @@ the registry gave the session (registry ADR 0009), `id` in `sessions list --json
 and first in the header here; it stays the same when the session is backed up from
 another machine or its folder is linked to another project. The key is the
 harness's, `key` in the JSON. After the key comes the session transcript's size and
-what the registry's store keeps of it, compressed, from a registry that lists
-`transcript-stored-bytes` (`storedBytes` in the JSON); an older registry does not
-say, and the header ends at the key. A Claude Code key is a UUID too, so a whole UUID is
-tried as the registry's id first and as a key when it is no session's id (on a
-registry that lists `transcript-ids`; an older one only knows keys). The start of a
+what the registry's store keeps of it, compressed (`storedBytes` in the JSON). A Claude Code key is a UUID too, so a whole UUID is
+tried as the registry's id first and as a key when it is no session's id. The start of a
 key still works. `sessions delete` takes the same, and a whole id is enough for
 `--yes`, as a whole key is. `sessions delete --json --yes` prints the session deleted as
 [JSON](json-output.md#deletes).
@@ -2843,13 +2807,12 @@ $ protostar search kubernetes
 No matches for 'kubernetes'.
 ```
 
-No match exits `0`. A registry too old for search says so, and the command exits
-`1`.
+No match exits `0`.
 
 | Option | Description |
 |---|---|
-| `-k, --kind <KIND>` | Only `session` (sessions and their subagents) or `memory`, or `agent` to search your custom agents instead (the registry must list `agent-search`). Sessions and memory by default. |
-| `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (which may match several projects; a registry that lists `project-lookup` stops with them listed instead, as in `sessions list`), or `.` for the project this folder belongs to. |
+| `-k, --kind <KIND>` | Only `session` (sessions and their subagents) or `memory`, or `agent` to search your custom agents instead. Sessions and memory by default. |
+| `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (text several projects share stops with them listed, as in `sessions list`), or `.` for the project this folder belongs to. |
 | `-n, --limit <N>` | How many to show, from 1 to 100. Defaults to 20. |
 | `--json` | Print one JSON array of hits instead of the list. See [JSON output](json-output.md#search). |
 | `--registry <URL>` | Registry to use. Defaults to `PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. |
@@ -2873,9 +2836,9 @@ hand:
 $ claude mcp add --scope user protostar -- protostar mcp
 ```
 
-When it starts, it asks the registry for its capabilities:
+When it starts, it connects to the registry:
 
-- **A registry that lists `mcp-endpoint`:** it forwards `tools/list` and `tools/call` to the registry's `/mcp`, so the
+- **A registry it can reach and use:** it forwards `tools/list` and `tools/call` to the registry's `/mcp`, so the
   agent gets every tool the registry serves: reading, creating, editing, renaming, moving and deleting skills, agents,
   memory, sessions, clusters, projects and configurations. A delete names the item in full in `confirm`. The tools and
   their descriptions are the registry's; `protostar mcp` adds none. The one thing it changes on the way is
@@ -2883,15 +2846,15 @@ When it starts, it asks the registry for its capabilities:
   folder). It signs in with the stored access token as it is, or with a browser sign-in's token for `/mcp`, which
   [`protostar auth login`](#protostar-auth-login) gets in the same browser visit. A sign-in from before that has none:
   the local tools run, and the server's instructions and standard error say to run `protostar auth login` again.
-  When the registry also lists `mcp-machine`, every request to `/mcp` from a browser sign-in names this machine in the
+  Every request to `/mcp` from a browser sign-in names this machine in the
   `Protostar-Machine` header, so what the agent writes is this machine's, as a backup from here is, and not the
   sign-in's (**protostar-cli** under Connected apps). A machine not yet registered with the registry registers first;
   if it cannot, the header is left off and writes are the sign-in's as before. An access token sends no header: what it
-  writes is already its own machine's. A registry without `mcp-machine` gets the same requests as before. If the
+  writes is already its own machine's. If the
   registry answers that it does not know the machine (`unknown-machine`, after it was removed there, say), the machine
   registers again, once, and the request is sent again: with the header when that worked, and otherwise without it, as
   is every later request until `protostar mcp` restarts.
-- **An older registry, or one it cannot reach or connect to:** it serves its own read-only tools, `search`,
+- **A registry it cannot reach or connect to, or one older than 0.14.0:** it serves its own read-only tools, `search`,
   `list_sessions`, `get_session`, `get_session_skills`, `get_session_agents`, `get_memory` and `get_agent`. Everything
   they return is redacted by the registry, and one result is at most 80,000 characters, with long sessions paged.
 
@@ -2964,7 +2927,7 @@ Recognised by  a link you made from this folder (`protostar projects unlink`
 Skills moved   none
 ```
 
-The folder's agent memory moves too, on a registry that lists `memory-follows-link`:
+The folder's agent memory moves too:
 every memory file when the folder had a project of its own, otherwise the files no
 other folder holds. A file the project already has at the same path, typically
 `MEMORY.md`, is merged into the project's file: both folders' versions are kept,
@@ -3014,8 +2977,6 @@ Name a project by its name or id: `protostar projects link NAME`, `protostar pro
 | `--registry <URL>` | Registry to ask. |
 | `--json` | Print one JSON array of [project records](json-output.md#projects-list-and-projects-rename); an error goes to standard error as an error object. |
 
-Needs a registry with the `project-names` capability.
-
 ### `protostar projects rename <PROJECT> <NEW-NAME>`
 
 Give a project another short name. `<PROJECT>` is its name or id. The new name is
@@ -3042,8 +3003,6 @@ Another of your projects is named 'demo-app' (84ae7ab4-363a-4328-b80c-81c5f64957
 |---|---|
 | `--registry <URL>` | Registry to use. |
 | `--json` | Print [the rename](json-output.md#projects-list-and-projects-rename) as one JSON object: `outcome` and `project`; an error goes to standard error as an error object. |
-
-Needs a registry with the `project-names` capability.
 
 ### `protostar projects unlink`
 
@@ -3134,7 +3093,7 @@ both ways to keep one name. When the browser sign-in starts on a machine
 with no display, or in an SSH session, it prints the two commands of this route on one line.
 See [Remote machines](../get-started/authenticate.md#remote-machines).
 
-A browser sign-in to a registry that lists `mcp-browser-sign-in` signs in twice in the same browser visit, with nothing
+A browser sign-in signs in twice in the same browser visit, with nothing
 more to click: once for the registry's HTTP API, and once with `resource=<registry>/mcp` for
 [`protostar mcp`](#protostar-mcp), because the registry accepts a token issued for `/mcp` there and nowhere else. Both
 are kept in `credentials.json`, and each is renewed with its own refresh token (the one for `/mcp` with the resource
@@ -3192,7 +3151,7 @@ ones are not. `--json` prints an array of objects with `id`, `name`, `readOnly`,
 as one object; see [JSON output](json-output.md#auth-token).
 
 The three `auth token` commands need a browser sign-in: they refuse to run while `PROTOSTAR_TOKEN` is set or the machine
-is signed in with an access token, and the registry refuses them with any access token. They need a registry that lists the `access-tokens` capability.
+is signed in with an access token, and the registry refuses them with any access token.
 
 See [Authenticate to a registry](../get-started/authenticate.md).
 
@@ -3216,16 +3175,14 @@ On `Stop` (after each reply) and `SessionEnd`, `capture` starts a background
 `protostar sessions push` for that session and returns at once, without waiting for
 the upload. The same background push then backs up the memory of the session's
 project (its own folder and its main worktree's), sending only files that changed. A `Stop` push is skipped when the session's last push started less
-than 30 seconds ago; `SessionEnd` always pushes. The `SessionEnd` push also tells a
-registry that lists `session-ended-signal` that the session ended, on the last chunk
+than 30 seconds ago; `SessionEnd` always pushes. The `SessionEnd` push also tells the
+registry that the session ended, on the last chunk
 it sends of the session and of each subagent, so the registry compacts their storage
 straight away. When nothing new is left to send there is no chunk to carry it, so the
-push tells a registry that lists `session-ended-endpoint` with one small request
+push tells the registry with one small request
 instead; when another push of the session is still running, the `SessionEnd` push
-leaves a mark and that push tells the registry once it finishes. An older registry
-compacts the session on its own later. The hook itself does not ask the
-registry: the background push does. Every push sends chunks as zstd to a registry that
-lists `zstd-chunk-upload`, and as gzip to any other. Only one push of a transcript
+leaves a mark and that push tells the registry once it finishes. The hook itself does not ask the
+registry: the background push does. Every push sends chunks as zstd. Only one push of a transcript
 runs at a time. A background push that fails (registry unreachable, not signed in)
 marks its session in the local ledger; the next background push of any session
 that reaches the registry also sends up to three marked sessions, oldest failure

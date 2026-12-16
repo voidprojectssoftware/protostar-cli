@@ -88,19 +88,6 @@ public sealed class ProjectServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_registry_without_projects_is_refused_before_it_is_asked_and_local_facts_still_show()
-    {
-        _meta.Meta = new RegistryMeta { ApiMajors = [1], Capabilities = ["sessions"] };
-
-        var result = await Sut().ShowAsync(Registry, _folder, CancellationToken.None);
-
-        Assert.Equal(ProjectFailure.Incompatible, result.Failure);
-        Assert.Equal("This registry is too old for projects. Update the registry.", result.Detail);
-        Assert.NotNull(result.Facts);
-        Assert.Equal(0, _api.Calls);
-    }
-
-    [Fact]
     public async Task Offline_show_still_returns_what_can_be_worked_out_locally()
     {
         _api.Error = "Could not reach the registry: connection refused";
@@ -477,20 +464,6 @@ public sealed class ProjectServiceTests : IDisposable
         Assert.Equal(ProjectFailure.ReadOnlyToken, renamed.Failure);
         Assert.Null(_api.LastRename);
         Assert.Equal(ProjectFailure.None, listed.Failure);
-    }
-
-    [Fact]
-    public async Task A_registry_without_project_names_is_refused_before_a_rename_or_list_is_sent()
-    {
-        _meta.Meta = new RegistryMeta { ApiMajors = [1], Capabilities = [RegistryCapability.Projects] };
-
-        var renamed = await Sut().RenameAsync(Registry, "widget", "w", CancellationToken.None);
-        var listed = await Sut().ListAsync(Registry, CancellationToken.None);
-
-        Assert.Equal(ProjectFailure.Incompatible, renamed.Failure);
-        Assert.Equal("This registry is too old for listing and renaming projects. Update the registry.", renamed.Detail);
-        Assert.Equal(ProjectFailure.Incompatible, listed.Failure);
-        Assert.Equal(0, _api.Calls);
     }
 
     [Fact]
