@@ -123,8 +123,9 @@ internal static class MachinesPresenter
     }
 
     /// <summary>What "last seen" means, under the table, said once (council wave 5: "1 min ago? I haven't opened that laptop").</summary>
-    /// <remarks>The registry moves it when a machine registers (at setup or its first backup) and when it sends a session or its settings.</remarks>
-    internal const string LastSeen = "Last seen: when the machine last sent the registry a backup or its sign-in.";
+    /// <remarks>The registry sets it when a machine first registers and moves it only when the machine sends a session or its settings.
+    /// A re-registration or a rename leaves it alone (registry#234).</remarks>
+    internal const string LastSeen = "Last seen: when the machine last sent the registry a backup.";
 
     /// <summary>What a connected app is, under their list.</summary>
     internal const string ConnectedApps = "A connected app is a program signed in to the registry's MCP tools.\nWhat it writes is filed under its name.";
