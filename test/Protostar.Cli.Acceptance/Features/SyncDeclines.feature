@@ -9,8 +9,10 @@ Feature: sync remembers an item you declined
     Given a fake claude-code harness
     And a registry that takes the access token, where nothing is backed up yet
     And my one other machine "old-laptop" has its settings in the registry
-    And PROTOSTAR_TOKEN is "protostar_pat_laptop"
     And the registry holds the skill "greet" at version 1, pushed by old-laptop
+    # Signed in with a stored access token, not PROTOSTAR_TOKEN, which tells every command never to ask.
+    When I run protostar with "auth login --token protostar_pat_laptop --registry {registry}"
+    Then the exit code is 0
     When I run protostar with "skills pull greet --registry {registry} --harness-home {harnessHome}"
     Then the harness has the skill "greet" at version 1
 
