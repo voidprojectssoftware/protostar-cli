@@ -2,6 +2,7 @@ using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
 using Protostar.Cli.Clusters;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Hooks;
 using Protostar.Cli.Memory;
@@ -80,6 +81,10 @@ internal sealed record BackupStatus(
 {
     /// <summary>What this machine holds in step with the registry, from the sync ledgers; <c>null</c> for sessions and setup, which only go up.</summary>
     public SyncedHere? Here { get; init; }
+
+    /// <summary>For setup only: the newest apply here of another machine's settings or a named configuration, from the config ledger; <c>null</c> when there was none.</summary>
+    /// <remarks>Setup's backups say only what went up from here, so a <c>configs pull</c> (or setup's offer) read as nothing having come down (cli#329).</remarks>
+    public ConfigApplied? Applied { get; init; }
 
     /// <summary>Whether the newest backup of this kind failed, so the latest work is not in the registry.</summary>
     public bool Failing => FailuresSinceSuccess > 0;
@@ -253,25 +258,28 @@ internal sealed class SyncStatusService : ISyncStatusService
     private readonly IClusterChoice _clusters;
     private readonly Func<IReadOnlyList<CaptureRecord>> _records;
     private readonly Func<Uri, CaptureKind, SyncedHere?> _here;
+    private readonly Func<Uri, string?, ConfigApplied?> _applied;
     private readonly TimeProvider _time;
     private readonly IRegistryStanding? _standing;
 
     public SyncStatusService(
         ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
-        IClusterChoice clusters, ISkillLedger skills, IAgentLedger agents, IMemoryLedger memory, TimeProvider time, IRegistryStanding standing)
+        IClusterChoice clusters, ISkillLedger skills, IAgentLedger agents, IMemoryLedger memory, TimeProvider time, IRegistryStanding standing,
+        IConfigLedger configs, IHarnessCatalog harnesses)
         : this(tokens, environment, signIn, hooks, sessions, ledger, clusters, () => CaptureRecords.Read(CaptureRecords.DefaultPath()), time,
-            (registry, kind) => Here(skills, agents, memory, registry, kind), standing)
+            (registry, kind) => Here(skills, agents, memory, registry, kind), standing, (registry, harnessHome) => Applied(configs, harnesses, registry, harnessHome))
     {
     }
 
-    /// <summary>For tests: reads the capture records from <paramref name="records"/>, and the sync ledgers through <paramref name="here"/>.</summary>
+    /// <summary>For tests: reads the capture records from <paramref name="records"/>, the sync ledgers through <paramref name="here"/>, and the config ledger through <paramref name="applied"/>.</summary>
     internal SyncStatusService(
         ITokenStore tokens, IEnvironmentToken environment, ISignInService signIn, IHookInstallService hooks, ISessionSyncService sessions, ISessionLedger ledger,
         IClusterChoice clusters, Func<IReadOnlyList<CaptureRecord>> records, TimeProvider time, Func<Uri, CaptureKind, SyncedHere?>? here = null,
-        IRegistryStanding? standing = null)
+        IRegistryStanding? standing = null, Func<Uri, string?, ConfigApplied?>? applied = null)
     {
         _standing = standing;
         _here = here ?? ((_, _) => null);
+        _applied = applied ?? ((_, _) => null);
         _tokens = tokens;
         _environment = environment;
         _signIn = signIn;
@@ -318,7 +326,11 @@ internal sealed class SyncStatusService : ISyncStatusService
             .Where(r => (r.Registry is null || string.Equals(r.Registry, authority, StringComparison.OrdinalIgnoreCase)) && !Settled(r, cluster))
             .ToList();
         var backups = Enum.GetValues<CaptureKind>()
-            .Select(kind => Summarize(kind, records.Where(r => r.Kind == kind).ToList()) with { Here = _here(registry, kind) })
+            .Select(kind => Summarize(kind, records.Where(r => r.Kind == kind).ToList()) with
+            {
+                Here = _here(registry, kind),
+                Applied = kind == CaptureKind.Configuration ? _applied(registry, request.HarnessHome) : null,
+            })
             .ToList();
 
         var standing = signIn == SignInState.SignedIn && request.Start is { } start && _standing is not null
@@ -398,6 +410,12 @@ internal sealed class SyncStatusService : ISyncStatusService
         CaptureKind.Memory => SyncedHere.Of(memory.All(registry).Where(e => !e.Deleted).Select(e => e.PulledAt)),
         _ => null,
     };
+
+    // The newest apply into Claude Code's folder, the one setup backs up: read from the config ledger alone, no registry asked.
+    private static ConfigApplied? Applied(IConfigLedger configs, IHarnessCatalog harnesses, Uri registry, string? harnessHome) =>
+        harnesses.ById("claude-code") is { } harness && harness.TryLocate(harnessHome, out var location)
+            ? configs.LastApplied(registry, location.ConfigDir)
+            : null;
 
     internal static BackupStatus Summarize(CaptureKind kind, IReadOnlyList<CaptureRecord> records)
     {
