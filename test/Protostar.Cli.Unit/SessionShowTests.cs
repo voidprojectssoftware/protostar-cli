@@ -163,40 +163,12 @@ public sealed class SessionReaderTests
     }
 
     [Fact]
-    public async Task A_whole_key_is_a_key_on_a_registry_without_transcript_ids()
+    public async Task A_prefix_shorter_than_the_registrys_advertised_minimum_is_matched_by_paging()
     {
-        _meta.Meta = WithoutPrefixLookup;
-        _api.Add(Session(SessionId), Conversation);
-
-        var opened = await Sut().OpenAsync(Registry, null, SessionId, CancellationToken.None);
-
-        Assert.Equal(SessionOpenOutcome.Found, opened.Outcome);
-        Assert.Equal(0, _api.ByIdGets);
-    }
-
-    [Fact]
-    public async Task A_whole_id_is_looked_up_directly_on_a_registry_without_prefix_lookup()
-    {
-        _meta.Meta = WithoutPrefixLookup;
-        _api.Add(Session(SessionId), Conversation);
-
-        var opened = await Open(SessionId);
-
-        Assert.Equal(SessionOpenOutcome.Found, opened.Outcome);
-        Assert.Equal(SessionId, opened.Session!.Detail.Transcript.Key);
-        Assert.Equal(0, _api.Lists);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_prefix_shorter_than_the_registrys_advertised_minimum_is_matched_by_paging_and_the_cli_minimum_holds_otherwise(bool listed)
-    {
-        string[] capabilities = [RegistryCapability.Sessions, RegistryCapability.RedactedRead, RegistryCapability.TranscriptPrefixLookup];
         _meta.Meta = new RegistryMeta
         {
             ApiMajors = [1],
-            Capabilities = listed ? [.. capabilities, RegistryCapability.MetaLimits] : capabilities,
+            Capabilities = [RegistryCapability.Sessions, RegistryCapability.RedactedRead, RegistryCapability.TranscriptPrefixLookup, RegistryCapability.MetaLimits],
             Limits = new RegistryMetaLimits { TranscriptKeyPrefixMinLength = 6 },
         };
         _api.Add(Session(SessionId), Conversation);
@@ -204,7 +176,7 @@ public sealed class SessionReaderTests
         var opened = await Open(SessionId[..5]);
 
         Assert.Equal(SessionOpenOutcome.Found, opened.Outcome);
-        Assert.Equal(listed ? [] : [SessionId[..5]], _api.Prefixes);
+        Assert.Empty(_api.Prefixes);
     }
 
     [Fact]
@@ -313,20 +285,6 @@ public sealed class SessionReaderTests
         Assert.Equal(SessionOpenOutcome.Ambiguous, opened.Outcome);
         Assert.Equal(["7d3c1111-2222-4333-8444-555555555555", SessionId], opened.Candidates.Select(c => c.Key));
         Assert.Equal(["7d3c"], _api.Prefixes);
-    }
-
-    [Fact]
-    public async Task A_prefix_is_matched_on_every_page_of_the_list_on_a_registry_without_prefix_lookup()
-    {
-        _meta.Meta = WithoutPrefixLookup;
-        for (var i = 0; i < 250; i++)
-            _api.Add(Session($"{i:x8}-0000-4000-8000-000000000000", minute: 1000 - i), []);
-        _api.Add(Session(SessionId, minute: 0), Conversation);
-
-        var opened = await Open("7d3c9a52");
-
-        Assert.Equal(SessionOpenOutcome.Found, opened.Outcome);
-        Assert.Equal(2, _api.Lists);
     }
 
     [Fact]
@@ -674,7 +632,7 @@ public sealed class SessionReaderTests
         public Task<ApiResult<TranscriptPosition>> RegisterTranscriptAsync(Uri registry, string accessToken, LocalTranscript transcript, Guid machineId, ProjectFacts? project, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<AppendResult> AppendAsync(Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, ChunkEncoding encoding, bool sessionEnded, CancellationToken cancellationToken) =>
+        public Task<AppendResult> AppendAsync(Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, bool sessionEnded, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<ApiResult<IReadOnlyList<TranscriptLookup>>> LookupAsync(Uri registry, string accessToken, IReadOnlyList<LocalTranscript> transcripts, CancellationToken cancellationToken) =>

@@ -112,7 +112,7 @@ internal sealed class MemoryReader : IMemoryReader
         {
             var (found, stopped) = await MemoryProjects.FindAsync(
                 _api, _projects, _facts, _machine.Get().Id, registry, stored.AccessToken, request.Project, request.Directory,
-                ProjectLookup.Applies(check, request.Project), cancellationToken);
+                ProjectLookup.Applies(request.Project), cancellationToken);
             if (stopped is not null)
                 return stopped;
             project = found;

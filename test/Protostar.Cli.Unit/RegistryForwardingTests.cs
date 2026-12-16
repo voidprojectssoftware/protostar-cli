@@ -21,8 +21,6 @@ public sealed class RegistryForwardingTests
         ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1),
     };
 
-    private static RegistryMeta Lists(params string[] capabilities) => new() { ApiMajors = [1], Capabilities = capabilities };
-
     // A registry this CLI uses (cli#372): 0.14.0, listing every capability that release lists, mcp-endpoint among them.
     private static RegistryMeta Current => new() { Version = "0.14.0", ApiMajors = [1], Capabilities = [.. MinimumRegistry.Capabilities] };
 
@@ -136,7 +134,7 @@ public sealed class RegistryForwardingTests
     public async Task The_folder_is_resolved_once_with_the_api_session()
     {
         var projects = new Projects(FolderProjectId);
-        var forwarding = Forwarding(Lists(RegistryCapability.McpEndpoint), SessionLookups.Of(BrowserSession), projects);
+        var forwarding = Forwarding(Current, SessionLookups.Of(BrowserSession), projects);
 
         var first = await forwarding.ResolveFolderAsync(new Uri(Url), Path.GetTempPath(), CancellationToken.None);
         var second = await forwarding.ResolveFolderAsync(new Uri(Url), Path.GetTempPath(), CancellationToken.None);
@@ -150,7 +148,7 @@ public sealed class RegistryForwardingTests
     public async Task A_folder_with_no_project_yet_says_so_and_is_asked_again_next_time()
     {
         var projects = new Projects(null);
-        var forwarding = Forwarding(Lists(RegistryCapability.McpEndpoint), SessionLookups.Of(BrowserSession), projects);
+        var forwarding = Forwarding(Current, SessionLookups.Of(BrowserSession), projects);
 
         var folder = await forwarding.ResolveFolderAsync(new Uri(Url), Path.GetTempPath(), CancellationToken.None);
         await forwarding.ResolveFolderAsync(new Uri(Url), Path.GetTempPath(), CancellationToken.None);
@@ -165,9 +163,9 @@ public sealed class RegistryForwardingTests
     {
         var machine = new Machine(registered: true);
         var registration = new Registration(machine, succeeds: true);
-        var forwarding = Forwarding(Lists(RegistryCapability.McpEndpoint, RegistryCapability.McpMachine), SessionLookups.Of(BrowserSession), machine: machine, registration: registration);
+        var forwarding = Forwarding(Current, SessionLookups.Of(BrowserSession), machine: machine, registration: registration);
 
-        var named = await forwarding.MachineForMcpAsync(new Uri(Url), Lists(RegistryCapability.McpEndpoint, RegistryCapability.McpMachine), CancellationToken.None);
+        var named = await forwarding.MachineForMcpAsync(new Uri(Url), CancellationToken.None);
 
         Assert.Equal(machine.Id, named);
     }
@@ -179,7 +177,7 @@ public sealed class RegistryForwardingTests
         var registration = new Registration(machine, succeeds: true);
         var forwarding = Forwarding(null, SessionLookups.Of(BrowserSession), machine: machine, registration: registration);
 
-        var named = await forwarding.MachineForMcpAsync(new Uri(Url), Lists(RegistryCapability.McpEndpoint, RegistryCapability.McpMachine), CancellationToken.None);
+        var named = await forwarding.MachineForMcpAsync(new Uri(Url), CancellationToken.None);
 
         Assert.Equal(machine.Id, named);
         Assert.Equal(["api-token"], registration.Tokens);
@@ -193,7 +191,7 @@ public sealed class RegistryForwardingTests
         var registration = new Registration(machine, succeeds: false);
         var forwarding = Forwarding(null, SessionLookups.Of(BrowserSession), machine: machine, registration: registration);
 
-        var named = await forwarding.MachineForMcpAsync(new Uri(Url), Lists(RegistryCapability.McpEndpoint, RegistryCapability.McpMachine), CancellationToken.None);
+        var named = await forwarding.MachineForMcpAsync(new Uri(Url), CancellationToken.None);
 
         Assert.Null(named);
         Assert.Single(registration.Tokens);
@@ -206,23 +204,7 @@ public sealed class RegistryForwardingTests
         var registration = new Registration(machine, succeeds: true);
         var forwarding = Forwarding(null, SessionLookups.Of(null), machine: machine, registration: registration);
 
-        var named = await forwarding.MachineForMcpAsync(new Uri(Url), Lists(RegistryCapability.McpEndpoint, RegistryCapability.McpMachine), CancellationToken.None);
-
-        Assert.Null(named);
-        Assert.Empty(registration.Tokens);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_registry_without_mcp_machine_is_not_told_the_machine_nor_asked_to_register_it(bool listsCapabilities)
-    {
-        var machine = new Machine(registered: false);
-        var registration = new Registration(machine, succeeds: true);
-        var forwarding = Forwarding(null, SessionLookups.Of(BrowserSession), machine: machine, registration: registration);
-        var meta = listsCapabilities ? Lists(RegistryCapability.McpEndpoint, RegistryCapability.Search) : new RegistryMeta { ApiMajors = [1] };
-
-        var named = await forwarding.MachineForMcpAsync(new Uri(Url), meta, CancellationToken.None);
+        var named = await forwarding.MachineForMcpAsync(new Uri(Url), CancellationToken.None);
 
         Assert.Null(named);
         Assert.Empty(registration.Tokens);
@@ -235,7 +217,7 @@ public sealed class RegistryForwardingTests
         var registration = new Registration(machine, succeeds: true);
         var forwarding = Forwarding(null, SessionLookups.ReadOnlyToken(Url), machine: machine, registration: registration);
 
-        var named = await forwarding.MachineForMcpAsync(new Uri(Url), Lists(RegistryCapability.McpEndpoint, RegistryCapability.McpMachine), CancellationToken.None);
+        var named = await forwarding.MachineForMcpAsync(new Uri(Url), CancellationToken.None);
 
         Assert.Null(named);
         Assert.Empty(registration.Tokens);

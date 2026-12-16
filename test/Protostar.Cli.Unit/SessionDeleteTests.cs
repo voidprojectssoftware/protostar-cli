@@ -186,7 +186,7 @@ public sealed class SessionDeleteTests : IDisposable
             throw new NotSupportedException();
 
         public Task<AppendResult> AppendAsync(
-            Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, ChunkEncoding encoding, bool sessionEnded, CancellationToken cancellationToken) =>
+            Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, bool sessionEnded, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<ApiResult<IReadOnlyList<TranscriptLookup>>> LookupAsync(Uri registry, string accessToken, IReadOnlyList<LocalTranscript> transcripts, CancellationToken cancellationToken) =>

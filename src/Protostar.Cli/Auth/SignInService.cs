@@ -124,10 +124,9 @@ internal sealed class SignInService : ISignInService
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(options.Timeout < TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : options.Timeout);
 
-        // A registry that signs in for /mcp gets a second authorize request in the same visit, for protostar mcp's token (ADR 0007).
+        // A second authorize request in the same visit, for protostar mcp's token (ADR 0007).
         (OidcClient Client, AuthorizeState State)? mcp = null;
-        if (ApiCompatibility.Supports(meta, RegistryCapability.McpBrowserSignIn) == CapabilitySupport.Listed &&
-            await OidcClientFactory.CreateAsync(registry, browser, cancellationToken, loadProfile: false) is ({ } mcpClient, _))
+        if (await OidcClientFactory.CreateAsync(registry, browser, cancellationToken, loadProfile: false) is ({ } mcpClient, _))
         {
             var parameters = new Parameters { new KeyValuePair<string, string>("resource", OidcClientFactory.McpResource(mcpClient)) };
             foreach (var extra in request.FrontChannelExtraParameters ?? [])

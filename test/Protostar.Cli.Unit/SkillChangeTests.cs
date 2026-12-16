@@ -92,20 +92,6 @@ public sealed class SkillChangeServiceTests : IDisposable
     // ----- FindAsync -----
 
     [Fact]
-    public async Task Find_prefers_this_folders_project_skill_over_the_global_one()
-    {
-        var project = Guid.NewGuid();
-        _projects.ProjectId = project;
-        Publish("notes", 1, Manifest("notes"));
-        Publish("notes", 2, Manifest("notes"), project, "repo");
-
-        var target = await FindAsync("notes", _root);
-
-        Assert.Equal(project, target.Skill.ProjectId);
-        Assert.NotNull(target.ProjectFacts);
-    }
-
-    [Fact]
     public async Task Find_without_a_folder_means_the_global_skill()
     {
         _projects.ProjectId = Guid.NewGuid();
@@ -192,7 +178,7 @@ public sealed class SkillChangeServiceTests : IDisposable
         await Build().RenameAsync(target, "journal", CancellationToken.None);
         await Build().DeleteAsync(await FindAsync("journal"), CancellationToken.None);
 
-        Assert.Equal([(FakeRegistryApi.Key(id.ToString(), null), "journal")], _api.Renamed);
+        Assert.Equal([FakeRegistryApi.Key(id.ToString(), null)], _api.RenamedSettingName);
         Assert.Equal([FakeRegistryApi.Key(id.ToString(), null)], _api.Deleted);
         Assert.Empty(_api.Skills);
     }
@@ -215,35 +201,6 @@ public sealed class SkillChangeServiceTests : IDisposable
     }
 
     // ----- RenameAsync -----
-
-    [Fact]
-    public async Task Rename_renames_in_the_registry_and_brings_an_unedited_copy_along_up_to_date()
-    {
-        Publish("notes", 2, Manifest("notes"));
-        var path = SyncedCopy("notes", "notes", 2, Manifest("notes"));
-        _api.Outcomes["journal"] = new SkillPushOutcome(SkillPushStatus.Created, 3, null);
-        var target = await FindAsync("notes");
-
-        var result = await Build().RenameAsync(target, "journal", CancellationToken.None);
-
-        Assert.Null(result.Error);
-        Assert.Equal([("notes", "journal")], _api.Renamed);
-        var moved = Path.Combine(SkillsDir, "journal");
-        Assert.Equal(moved, Assert.Single(result.Copies).Path);
-        Assert.False(Directory.Exists(path));
-        Assert.Equal(Manifest("journal"), File.ReadAllText(Path.Combine(moved, "SKILL.md")));
-
-        // The registry's current SKILL.md is pushed with the new name, and is exactly what the copy now holds.
-        var pushed = Assert.Single(_api.Pushed);
-        Assert.Equal("journal", pushed.Name);
-        Assert.Equal(Manifest("journal"), Encoding.UTF8.GetString(Assert.Single(pushed.Files).Content));
-
-        Assert.Null(_ledger.Get(RegistryUri, path));
-        var recorded = _ledger.Get(RegistryUri, moved)!;
-        Assert.Equal("journal", recorded.Name);
-        Assert.Equal(3, recorded.Version);
-        Assert.Equal(SkillFileReader.Hash(SkillFileReader.Read(moved)), recorded.ContentHash);
-    }
 
     [Fact]
     public async Task Rename_keeps_an_edited_copys_changes_protected()
@@ -343,22 +300,6 @@ public sealed class SkillChangeServiceTests : IDisposable
         Assert.Contains($"skill of project repo: id {mine}, v2", found.Detail);
         Assert.Contains("--id <id>", found.Detail);
         Assert.Contains("--personal-only", found.Detail);
-    }
-
-    [Fact]
-    public async Task Without_name_lookup_the_project_skill_is_still_taken_over_the_global_one()
-    {
-        Lists();
-        var project = Guid.NewGuid();
-        _projects.ProjectId = project;
-        Publish("notes", 1, Manifest("notes"));
-        Publish("notes", 2, Manifest("notes"), project, "repo");
-
-        var target = await FindAsync("notes", _root);
-
-        Assert.Equal(project, target.Skill.ProjectId);
-        Assert.Empty(_api.Lookups);
-        Assert.Equal(1, _api.ListCalls);
     }
 
     [Fact]
@@ -504,20 +445,6 @@ public sealed class SkillChangeServiceTests : IDisposable
         Assert.Empty(result.Copies);
         Assert.Equal(Manifest("notes"), File.ReadAllText(Path.Combine(path, "SKILL.md")));
         Assert.Equal("notes", _ledger.Get(RegistryUri, path)!.Name);
-    }
-
-    [Fact]
-    public async Task Without_rename_rewrites_name_the_renamed_SKILL_md_is_downloaded_and_pushed_as_before()
-    {
-        Lists();
-        Publish("notes", 1, Manifest("notes"));
-        var target = await FindAsync("notes");
-
-        await Build().RenameAsync(target, "journal", CancellationToken.None);
-
-        Assert.Empty(_api.RenamedSettingName);
-        Assert.Equal([("notes", "journal")], _api.Renamed);
-        Assert.Equal("journal", Assert.Single(_api.Pushed).Name);
     }
 
     private sealed class Tokens : IAccessTokenProvider

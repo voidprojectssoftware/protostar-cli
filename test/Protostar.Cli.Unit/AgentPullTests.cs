@@ -520,18 +520,6 @@ public sealed class AgentPullTests : IDisposable
     }
 
     [Fact]
-    public async Task Without_the_hashes_an_unsynced_copy_of_a_removed_agent_is_only_here_as_before()
-    {
-        _api.Publish(null, "oldie.md", "oldie", "v1");
-        Write(Path.Combine(Agents, "oldie.md"), FakeAgentApi.File("oldie", "v1"));
-        _api.Delete(null, "oldie");
-
-        var remote = await Remote();
-
-        Assert.Equal(AgentSyncState.LocalOnly, Assert.Single(remote.Agents).State);
-    }
-
-    [Fact]
     public async Task Dismiss_settles_a_kept_copy_until_it_is_edited()
     {
         _meta.Meta = WithRemovedHashes;
