@@ -3,6 +3,7 @@ using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Memory;
+using Protostar.Cli.Sessions;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -79,13 +80,17 @@ internal sealed class MemoryPullCommand : AsyncCommand<MemoryPullCommand.Setting
         [CommandOption("--scan <DIR>")]
         [Description("Also look for checkouts in this folder and below.")]
         public string[] Scan { get; init; } = [];
+
+        [CommandOption("--json")]
+        [Description("Print one JSON array instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         using var ctrlC = new CtrlCCancellation(cancellation);
         var result = await Waiting.ForAsync($"Pulling memory from {Waiting.Registry(settings.Registry)}", () => _memory.PullAsync(new MemoryPullRequest(settings.Registry, settings.HarnessHome, settings.Scan), ctrlC.Token));
-        return MemoryPresenter.RenderPull(result, _catalog);
+        return MemoryPresenter.RenderPull(result, _catalog, settings.Json);
     }
 }
 
@@ -223,6 +228,14 @@ internal abstract class MemoryChangeSettings : MemorySettings
     [Description("Take the content from FILE, or --from=- for standard input.")]
     public string? From { get; init; }
 
+    [CommandOption("--json")]
+    [Description("Print one JSON object instead of text. Needs --from.")]
+    public bool Json { get; init; }
+
+    /// <summary>Refuses <c>--json</c> without <c>--from</c>: no editor is opened under it.</summary>
+    protected ValidationResult JsonNeedsFrom() =>
+        Json && From is null ? ValidationResult.Error("--json needs --from: no editor is opened, so the content comes from a file or standard input.") : ValidationResult.Success();
+
     /// <summary>The file's path; for an edit by <see cref="FileId"/>, empty until the registry says.</summary>
     public abstract string FilePath { get; }
 
@@ -244,7 +257,7 @@ internal sealed class MemoryCreateSettings : MemoryChangeSettings
     public override ValidationResult Validate() =>
         string.IsNullOrWhiteSpace(Path) ? ValidationResult.Error("Give a memory file's path, such as notes.md.")
         : Project is not null && string.IsNullOrWhiteSpace(Project) ? ValidationResult.Error("--project needs a name or id, text in a name, or `.`.")
-        : ValidationResult.Success();
+        : JsonNeedsFrom();
 }
 
 /// <summary>Options of <c>protostar memories edit</c>.</summary>
@@ -262,7 +275,7 @@ internal sealed class MemoryEditSettings : MemoryChangeSettings, IMemoryFileName
 
     public override MemoryFileId? FileId => MemoryFileNamed.ParsedId(this);
 
-    public override ValidationResult Validate() => MemoryFileNamed.Validate(this);
+    public override ValidationResult Validate() => MemoryFileNamed.Validate(this) is { Successful: false } refused ? refused : JsonNeedsFrom();
 }
 
 /// <summary>Runs <c>memories create</c> and <c>memories edit</c>: the content from <c>--from</c> or the editor, then the change.</summary>
@@ -290,7 +303,7 @@ internal abstract class MemoryChangeCommand<TSettings> : AsyncCommand<TSettings>
         {
             (from, var unreadable) = Draft.ReadFrom(source);
             if (from is null)
-                return MemoryChangePresenter.RenderEditorProblem(unreadable!, null);
+                return settings.Json ? SessionsJson.Error(SessionsJson.InvalidArgument, unreadable!) : MemoryChangePresenter.RenderEditorProblem(unreadable!, null);
         }
 
         var request = new MemoryChangeRequest(
@@ -301,7 +314,7 @@ internal abstract class MemoryChangeCommand<TSettings> : AsyncCommand<TSettings>
             Create ? $"Checking {named} on {Waiting.Registry(settings.Registry)}" : $"Downloading {named} from {Waiting.Registry(settings.Registry)}",
             () => _memory.StartChangeAsync(request, ctrlC.Token));
         if (start.Stopped is { } stopped)
-            return MemoryChangePresenter.Render(stopped, Create, _catalog);
+            return Render(stopped, settings);
 
         // The editor shares the terminal, so it runs between the two waits, never under one.
         var draft = start.Draft!;
@@ -312,8 +325,11 @@ internal abstract class MemoryChangeCommand<TSettings> : AsyncCommand<TSettings>
 
         var result = await Waiting.ForAsync(
             $"Saving {draft.Request.Path} to {Waiting.Registry(settings.Registry)}", () => _memory.FinishChangeAsync(draft, ctrlC.Token));
-        return MemoryChangePresenter.Render(result, Create, _catalog);
+        return Render(result, settings);
     }
+
+    private int Render(MemoryChangeResult result, TSettings settings) =>
+        settings.Json ? MemoryChangePresenter.RenderJson(result, Create, _catalog) : MemoryChangePresenter.Render(result, Create, _catalog);
 }
 
 /// <summary><c>protostar memories create</c>: starts a memory file in the registry, from the registry's template for a new note.</summary>
@@ -428,6 +444,10 @@ internal sealed class MemoryMoveCommand : AsyncCommand<MemoryMoveCommand.Setting
         [Description("Merge into a file already at the path.")]
         public bool Merge { get; init; }
 
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
+
         public override ValidationResult Validate()
         {
             if (!Guid.TryParse(Id, out _))
@@ -440,8 +460,7 @@ internal sealed class MemoryMoveCommand : AsyncCommand<MemoryMoveCommand.Setting
     {
         var request = new MemoryMoveRequest(settings.Registry, Guid.Parse(settings.Id), settings.To!.Trim(), settings.Path, settings.Merge);
         using var ctrlC = new CtrlCCancellation(cancellation);
-        return MemoryMovePresenter.Render(
-            await Waiting.ForAsync($"Moving memory file {request.Id} on {Waiting.Registry(settings.Registry)}", () => _memory.MoveAsync(request, ctrlC.Token)),
-            _catalog);
+        var moved = await Waiting.ForAsync($"Moving memory file {request.Id} on {Waiting.Registry(settings.Registry)}", () => _memory.MoveAsync(request, ctrlC.Token));
+        return settings.Json ? MemoryMovePresenter.RenderJson(moved, _catalog) : MemoryMovePresenter.Render(moved, _catalog);
     }
 }

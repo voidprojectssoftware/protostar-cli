@@ -125,8 +125,21 @@ internal static class MemoryPresenter
     }
 
     /// <summary>Renders a pull and returns the exit code: 0 when no folder failed (kept files and absent projects are reported, not failed), 1 otherwise.</summary>
-    public static int RenderPull(MemoryPullResult result, IHarnessCatalog catalog)
+    /// <param name="json">
+    /// Print one JSON array instead of text: a <see cref="MemoryJson.PullRecord"/> per checkout written to, then a
+    /// <see cref="MemoryJson.NotHereRecord"/> per project with no checkout here. When the run stopped early, the error object is
+    /// all standard output has; a checkout not written makes the exit code 1 (<c>incomplete</c>).
+    /// </param>
+    public static int RenderPull(MemoryPullResult result, IHarnessCatalog catalog, bool json = false)
     {
+        if (json)
+        {
+            if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } stopped)
+                return SessionsJson.Error(SessionsJson.Code(result.Failure)!, stopped);
+            SessionsJson.WriteArray(result.Folders.Select(MemoryJson.PullRecord).Concat(result.NotHere.Select(MemoryJson.NotHereRecord)));
+            return result.Complete ? 0 : SessionsJson.Error(SessionsJson.Incomplete, "Some checkouts were not written to; see each record's error.");
+        }
+
         if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } message)
         {
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{Markup.Escape(message)}[/]");

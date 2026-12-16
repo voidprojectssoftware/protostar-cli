@@ -5,7 +5,7 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar skills list`, `show`, `push` and `delete`, `protostar agents list`, `show`, `push` and `delete`, `protostar memories list`, `show`, `push` and `delete`, `protostar clusters list`, `show`, `create`, `rename`, `add`, `remove` and `delete`, `protostar configs push`, `create`, `edit`, `rename`, `pull` and `delete`, `protostar machines` and `machines rename`, `protostar projects link` and `unlink`,
+The `protostar sessions` commands, `protostar skills list`, `show`, `push` and `delete`, `protostar agents list`, `show`, `push` and `delete`, `protostar memories list`, `show`, `push`, `create`, `edit`, `move`, `pull` and `delete`, `protostar clusters list`, `show`, `create`, `rename`, `add`, `remove` and `delete`, `protostar configs push`, `create`, `edit`, `rename`, `pull` and `delete`, `protostar machines` and `machines rename`, `protostar projects link` and `unlink`,
 `protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `auth login`, `auth logout`, `auth token create`, `list` and `revoke`, `protostar install`, `uninstall` and `install-hooks`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
@@ -38,6 +38,8 @@ codes. The output without `--json` is unchanged.
 | `protostar skills push` | One JSON array of [skill push records](#skills-push-and-agents-push). |
 | `protostar agents push` | One JSON array of [agent push records](#skills-push-and-agents-push). |
 | `protostar memories push` | One JSON array of [memory folder records](#memories-push). |
+| `protostar memories create`, `edit`, `move` | One JSON object, [the file as stored](#memory-changes). |
+| `protostar memories pull` | One JSON array of [pulled checkout records](#memory-changes). |
 | `protostar configs push`, `create`, `edit`, `rename`, `pull` | One JSON object, [what was stored or written](#config-changes). |
 | `protostar setup` | One JSON object, the [setup](#setup). |
 | `protostar sync` | One JSON object, the [sync](#sync). |
@@ -393,6 +395,37 @@ as in [`memories list`](#memories-list), per folder it could not place.
 
 Failures are as for [`skills push`](#skills-push-and-agents-push): the exit code is `1`
 when a folder has an `error`.
+
+## `memories create`, `edit`, `move` and `pull` {#memory-changes}
+
+`memories create` and `memories edit` print the file as stored. Under `--json` no editor is opened, so both need
+`--from`; without it the command line is refused (`invalid_usage`).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outcome` | string | `created`, `saved`, `alreadyStored` (the registry already had this content, now current), or `unchanged` (nothing changed, or a new file was left empty, so nothing was sent). |
+| `path` | string | The file's path in the project's memory folder. |
+| `id` | string (UUID) | The file's id, from a registry that gives it. |
+| `project` | string | The registry's name for the project. |
+| `version` | integer | The version stored. Absent when nothing was sent. |
+| `updated` | array | This machine's copies brought level with the registry, as full paths. Absent when nothing was sent. |
+| `notUpdated` | array | Copies left as they were: `file` and `reason`. The next `memories pull` brings them level. |
+
+A copy here with changes not backed up is `refused`, with `blocked` (those copies); an edit the registry moved past,
+and a create of a path the registry has, are `refused` with `version`, the registry's. Content that cannot be read or is
+too large is `invalid_argument`. `not_found` and `ambiguous_project` are as for [`memories show`](#memories-show). When
+the content was not stored, the error's `draft` is where it is kept.
+
+`memories move` prints `outcome` (`moved` or `merged`), `id` (the file's id now: after a merge, the file it went into),
+`projectId`, `project` and `path` where it is now, `from` (`projectId`, `project`, `path`) where it was, and, after a
+merge, `mergedFrom`, the id moved, which now reads that file. A path the project already has is `refused`, with
+`takenBy`, the id of the file there; give `--merge` or `--path`. A file or project the registry does not know is
+`refused`.
+
+`memories pull` prints a record per checkout it wrote to, as [`sync`](#sync) prints a pulled memory folder (`type`
+`folder`, `project`, `directory`, `written`, `updated`, `upToDate`, `notes`, `error`), then one `notHere` record per
+project with memory and no checkout here: `projectId`, `project` and `files`. Failures are as for
+[`memories push`](#memories-push): the exit code is `1` when a checkout has an `error`.
 
 ## `sync`
 
