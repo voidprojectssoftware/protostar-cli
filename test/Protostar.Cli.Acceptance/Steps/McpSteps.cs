@@ -77,13 +77,45 @@ public sealed class McpSteps : IDisposable
     // A registry that lists mcp-endpoint, whose /mcp answers as a stateless Streamable HTTP server with the named tools and echoes
     // each call's arguments, and a browser sign-in stored with a token for /mcp beside the API's.
     [Given("I am signed in to a registry that serves the MCP tools {string}, with a token for its MCP endpoint")]
-    public void GivenARegistryWithAnMcpEndpoint(string names)
+    public void GivenARegistryWithAnMcpEndpoint(string names) => SignInToMcpRegistry(names, []);
+
+    // The same, from a registry that also takes the machine a request to /mcp names (registry#206), and registers machines.
+    [Given("I am signed in to a registry that serves the MCP tools {string} and lists mcp-machine, with a token for its MCP endpoint")]
+    public void GivenARegistryThatListsMcpMachine(string names)
+    {
+        SignInToMcpRegistry(names, ["mcp-machine"]);
+        _registry.Answer("PUT /v1/machines/", _ => new StubAnswer(200, "application/json", ""));
+    }
+
+    // Every request to /mcp named this machine, by the id in its machine.json, which it registered before naming it.
+    [Then("every request to the MCP endpoint named this machine, registered first")]
+    public void ThenEveryMcpRequestNamedThisMachine()
+    {
+        var id = JsonNode.Parse(File.ReadAllText(Path.Combine(CliRunner.ConfigDir, "machine.json")))!["Id"]!.GetValue<string>();
+        var requests = _registry.Requests;
+        var machines = _registry.Machines;
+        var mcp = requests.Select((line, i) => (line, i)).Where(r => r.line.StartsWith("POST /mcp ", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(mcp);
+        Assert.All(mcp, r => Assert.Equal(id, machines[r.i]));
+        var registered = requests.ToList().FindIndex(line => line.StartsWith($"PUT /v1/machines/{id} ", StringComparison.Ordinal));
+        Assert.True(registered >= 0 && registered < mcp[0].i, "The machine was not registered before the first request to /mcp: " + string.Join(", ", requests));
+    }
+
+    // Against a registry that does not list mcp-machine, nothing names a machine, and nothing is registered for it.
+    [Then("no request named a machine")]
+    public void ThenNoRequestNamedAMachine()
+    {
+        Assert.All(_registry.Machines, m => Assert.Null(m));
+        Assert.DoesNotContain(_registry.Requests, line => line.StartsWith("PUT /v1/machines/", StringComparison.Ordinal));
+    }
+
+    private void SignInToMcpRegistry(string names, string[] more)
     {
         _registry.Start(new JsonObject
         {
             ["service"] = "protostar-registry",
             ["apiMajors"] = new JsonArray(1),
-            ["capabilities"] = new JsonArray("mcp-endpoint", "mcp-browser-sign-in", "search"),
+            ["capabilities"] = new JsonArray([.. new[] { "mcp-endpoint", "mcp-browser-sign-in", "search" }.Concat(more).Select(c => (JsonNode)c)]),
         }.ToJsonString());
         _registry.Answer("POST /mcp ", body => AnswerMcp(body, names.Split(',')));
         _registry.Answer("GET /mcp ", _ => new StubAnswer(405, "text/plain", ""));

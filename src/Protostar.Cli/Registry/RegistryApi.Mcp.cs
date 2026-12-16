@@ -19,10 +19,18 @@ internal sealed partial class RegistryApi
     /// The token is asked for when there is none yet, when the browser sign-in's token has expired, and after a <c>401</c>, so a
     /// server that runs all day renews it with <c>resource=&lt;registry&gt;/mcp</c> instead of failing an hour in.
     /// </para>
+    /// <para>
+    /// With <paramref name="machine"/>, every request names it in <see cref="McpMachineHeader"/> (registry#206), so what the registry
+    /// writes is that machine's rather than the browser sign-in client's. Without it the requests are as they were before the header.
+    /// </para>
     /// </remarks>
-    public async Task<McpClient> ConnectMcpAsync(Uri registry, IMcpTokenProvider tokens, CancellationToken cancellationToken)
+    /// <param name="registry">The registry base URL.</param>
+    /// <param name="tokens">Where the bearer token for <c>/mcp</c> comes from.</param>
+    /// <param name="machine">This machine's id, only when the registry lists <c>mcp-machine</c> and this machine is registered there; otherwise <c>null</c>.</param>
+    /// <param name="cancellationToken">Cancels connecting.</param>
+    public async Task<McpClient> ConnectMcpAsync(Uri registry, IMcpTokenProvider tokens, Guid? machine, CancellationToken cancellationToken)
     {
-        var http = McpHttp(registry, tokens);
+        var http = McpHttp(registry, tokens, machine, new HttpClientHandler());
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
             {
@@ -41,23 +49,30 @@ internal sealed partial class RegistryApi
             cancellationToken);
     }
 
-    // Made here, not in the async method, so the architecture test sees RegistryApi make it (an async body is a nested type).
-    private static HttpClient McpHttp(Uri registry, IMcpTokenProvider tokens) =>
-        new(new McpBearer(registry, tokens, new HttpClientHandler())) { Timeout = Timeout.InfiniteTimeSpan };
+    /// <summary>The header a request to <c>/mcp</c> names its machine in, for a registry that lists <c>mcp-machine</c> (registry#206).</summary>
+    internal const string McpMachineHeader = "Protostar-Machine";
 
-    // Puts the MCP endpoint's bearer token on each request, asking for it again when it has expired or was refused.
+    // Made here, not in the async method, so the architecture test sees RegistryApi make it (an async body is a nested type).
+    // Tests pass a stub handler for inner.
+    internal static HttpClient McpHttp(Uri registry, IMcpTokenProvider tokens, Guid? machine, HttpMessageHandler inner) =>
+        new(new McpBearer(registry, tokens, machine, inner)) { Timeout = Timeout.InfiniteTimeSpan };
+
+    // Puts the MCP endpoint's bearer token on each request, asking for it again when it has expired or was refused, and names the
+    // machine when there is one to name.
     private sealed class McpBearer : DelegatingHandler
     {
         private readonly Uri _registry;
         private readonly IMcpTokenProvider _tokens;
+        private readonly string? _machine;
         private readonly SemaphoreSlim _gate = new(1, 1);
         private McpTokenLookup? _current;
 
-        public McpBearer(Uri registry, IMcpTokenProvider tokens, HttpMessageHandler inner)
+        public McpBearer(Uri registry, IMcpTokenProvider tokens, Guid? machine, HttpMessageHandler inner)
             : base(inner)
         {
             _registry = registry;
             _tokens = tokens;
+            _machine = machine?.ToString();
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -65,6 +80,8 @@ internal sealed partial class RegistryApi
             var token = await TokenAsync(cancellationToken);
             if (token is not null)
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (_machine is not null)
+                request.Headers.TryAddWithoutValidation(McpMachineHeader, _machine);
 
             var response = await base.SendAsync(request, cancellationToken);
             if (response.StatusCode == HttpStatusCode.Unauthorized)

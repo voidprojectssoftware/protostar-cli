@@ -21,6 +21,7 @@ public sealed class StubRegistry : IDisposable
     private readonly List<string> _requests = [];
     private readonly List<string?> _traceparents = [];
     private readonly List<string?> _authorizations = [];
+    private readonly List<string?> _machines = [];
     private readonly List<string> _bodies = [];
     private readonly List<(string Start, Func<string, StubAnswer> Answer)> _routes = [];
     private string _meta = "{}";
@@ -56,6 +57,16 @@ public sealed class StubRegistry : IDisposable
         {
             lock (_requests)
                 return [.. _authorizations];
+        }
+    }
+
+    /// <summary>The <c>Protostar-Machine</c> header of each request in <see cref="Requests"/>, or <c>null</c> where it had none.</summary>
+    public IReadOnlyList<string?> Machines
+    {
+        get
+        {
+            lock (_requests)
+                return [.. _machines];
         }
     }
 
@@ -118,15 +129,18 @@ public sealed class StubRegistry : IDisposable
                 var requestLine = await reader.ReadLineAsync(timeout.Token) ?? "";
                 string? traceparent = null;
                 string? authorization = null;
+                string? machine = null;
                 var length = 0;
                 var chunked = false;
                 while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 } header)
                 {
-                    // Of the headers, the trace context (ADR 0006), the credential and the body's length matter here.
+                    // Of the headers, the trace context (ADR 0006), the credential, the machine named (registry#206) and the body's length matter here.
                     if (header.StartsWith("traceparent:", StringComparison.OrdinalIgnoreCase))
                         traceparent = header["traceparent:".Length..].Trim();
                     else if (header.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase))
                         authorization = header["Authorization:".Length..].Trim();
+                    else if (header.StartsWith("Protostar-Machine:", StringComparison.OrdinalIgnoreCase))
+                        machine = header["Protostar-Machine:".Length..].Trim();
                     else if (header.StartsWith("Transfer-Encoding:", StringComparison.OrdinalIgnoreCase))
                         chunked = header.Contains("chunked", StringComparison.OrdinalIgnoreCase);
                     else if (header.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
@@ -141,6 +155,7 @@ public sealed class StubRegistry : IDisposable
                     _requests.Add(requestLine);
                     _traceparents.Add(traceparent);
                     _authorizations.Add(authorization);
+                    _machines.Add(machine);
                     _bodies.Add(requestBody);
                 }
 

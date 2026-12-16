@@ -76,6 +76,7 @@ internal sealed class RegistryForwarding : IRegistryForwarding
     private readonly IProjectFactsResolver _facts;
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
+    private readonly IMachineRegistration _registration;
 
     // The folder's project once found: the server runs in one folder, and a project's id does not change.
     private FolderProject? _folder;
@@ -87,7 +88,8 @@ internal sealed class RegistryForwarding : IRegistryForwarding
         IAccessTokenProvider sessions,
         IProjectFactsResolver facts,
         IProjectApi projects,
-        IMachineIdentity machine)
+        IMachineIdentity machine,
+        IMachineRegistration registration)
     {
         _meta = meta;
         _api = api;
@@ -96,6 +98,40 @@ internal sealed class RegistryForwarding : IRegistryForwarding
         _facts = facts;
         _projects = projects;
         _machine = machine;
+        _registration = registration;
+    }
+
+    /// <summary>The machine to name in <c>Protostar-Machine</c> on every request to <c>/mcp</c>, or <c>null</c> to name none.</summary>
+    /// <remarks>
+    /// <para>
+    /// Only for a registry that lists <c>mcp-machine</c> (registry#206): an older one gets the requests it got before, byte for byte.
+    /// Only for a browser sign-in: an access token's writes are already its own machine's, so it has nothing to name.
+    /// </para>
+    /// <para>
+    /// Only for a machine registered with the registry, since a value that is not one of the user's machines is answered
+    /// <c>400 unknown-machine</c> on every call. A machine not yet registered registers first, with the API session, as a push does;
+    /// when that fails, or the session cannot be used, no header is sent and writes stay the sign-in client's, as before.
+    /// </para>
+    /// </remarks>
+    internal async Task<Guid?> MachineForMcpAsync(Uri registry, RegistryMeta meta, CancellationToken cancellationToken)
+    {
+        if (ApiCompatibility.Supports(meta, RegistryCapability.McpMachine) != CapabilitySupport.Listed)
+            return null;
+
+        try
+        {
+            var lookup = await _sessions.GetSessionAsync(registry, cancellationToken);
+            if (lookup.IsAccessToken)
+                return null;
+            if (lookup is { State: SessionState.Current, Session: { } session })
+                await _registration.EnsureAsync(registry, session.AccessToken, cancellationToken);
+            return _machine.IsRegisteredWith(registry) ? _machine.Get().Id : null;
+        }
+        // A machine that cannot say whether it is registered names none; the proxy still runs.
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     /// <inheritdoc />
@@ -134,7 +170,8 @@ internal sealed class RegistryForwarding : IRegistryForwarding
 
         try
         {
-            var client = await _api.ConnectMcpAsync(registry, _mcpTokens, cancellationToken);
+            var machine = await MachineForMcpAsync(registry, described, cancellationToken);
+            var client = await _api.ConnectMcpAsync(registry, _mcpTokens, machine, cancellationToken);
             return new ForwardingPlan(registry, client, null);
         }
         // Whatever stops the connection (refused, a 401, an answer the SDK cannot read), the local server still serves the agent.

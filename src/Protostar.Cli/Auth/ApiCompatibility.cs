@@ -115,6 +115,9 @@ internal static class RegistryCapability
     /// <summary>A browser sign-in may ask for a token for <c>/mcp</c> with <c>resource</c> (registry#128).</summary>
     public const string McpBrowserSignIn = "mcp-browser-sign-in";
 
+    /// <summary>A request to <c>/mcp</c> may name its machine in <c>Protostar-Machine</c>, and writes as that machine (registry#206).</summary>
+    public const string McpMachine = "mcp-machine";
+
     /// <summary>The registry says how a local copy of a memory file stands against its base (registry#133).</summary>
     public const string MemoryBaseRelations = "memory-base-relations";
 
@@ -191,6 +194,7 @@ internal static class RegistryCapability
         CreateTemplates => "create templates",
         McpEndpoint => "the registry's MCP endpoint",
         McpBrowserSignIn => "signing in to the registry's MCP endpoint",
+        McpMachine => "naming this machine on the registry's MCP endpoint",
         MemoryBaseRelations => "comparing memory with its base",
         ProjectLookup => "looking projects up",
         MetaLimits => "advertising its limits",
