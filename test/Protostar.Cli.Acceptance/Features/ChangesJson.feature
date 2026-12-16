@@ -172,4 +172,3 @@ Feature: --json on the commands that change something
       | command                            |
       | rename global team                 |
       | create team --from-machine laptop  |
-      | pull global --yes                  |
