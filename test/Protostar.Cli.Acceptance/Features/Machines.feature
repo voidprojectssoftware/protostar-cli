@@ -11,13 +11,6 @@ Feature: Listing my machines
     Then the exit code is 1
     And the output contains "not_signed_in"
 
-  Scenario: A registry without session backup is refused by name before anything else is asked
-    Given I am signed in to a registry whose capabilities are "skills"
-    When I run protostar with "machines --registry {registry}"
-    Then the exit code is 1
-    And the output contains "too old"
-    And the registry was asked only for its capabilities
-
   Scenario: The root help lists machines with the other resources
     When I run protostar with "--help"
     Then the output contains "machines"

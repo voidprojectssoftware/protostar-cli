@@ -87,7 +87,8 @@ services.AddSingleton(sp => new RegistryApi(new RegistryTraffic(sp.GetRequiredSe
 services.AddSingleton<IRegistryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IAccessTokenApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ITranscriptApi>(sp => sp.GetRequiredService<RegistryApi>());
-services.AddSingleton<IRegistryCapabilities, RegistryCapabilities>();
+// Every check refuses a registry older than MinimumRegistry (cli#372), reading the /v1/meta the check already keeps.
+services.AddSingleton<IRegistryCapabilities>(sp => new CurrentRegistryCapabilities(new RegistryCapabilities(sp.GetRequiredService<IRegistryApi>())));
 services.AddSingleton<ISyncStateApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ISyncStateAnswers, SyncStateAnswers>();
 services.AddSingleton<ISessionLedger, SessionLedger>();

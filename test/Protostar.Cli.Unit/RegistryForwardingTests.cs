@@ -23,15 +23,19 @@ public sealed class RegistryForwardingTests
 
     private static RegistryMeta Lists(params string[] capabilities) => new() { ApiMajors = [1], Capabilities = capabilities };
 
+    // A registry this CLI uses (cli#372): 0.14.0, listing every capability that release lists, mcp-endpoint among them.
+    private static RegistryMeta Current => new() { Version = "0.14.0", ApiMajors = [1], Capabilities = [.. MinimumRegistry.Capabilities] };
+
     [Fact]
-    public async Task An_older_registry_runs_the_local_server_without_a_word()
+    public async Task A_registry_older_than_0_14_0_is_not_forwarded_to_and_the_local_server_says_why()
     {
-        var forwarding = Forwarding(Lists(RegistryCapability.Search), SessionLookups.Of(BrowserSession));
+        // It lists mcp-endpoint, but is a release this CLI refuses (cli#372): nothing is connected, and every tool refuses with the reason.
+        var forwarding = Forwarding(Current with { Version = "0.13.0" }, SessionLookups.Of(BrowserSession));
 
         var plan = await forwarding.ConnectAsync(Url, CancellationToken.None);
 
         Assert.Null(plan.Client);
-        Assert.Null(plan.Reason);
+        Assert.Contains("needs registry 0.14.0 or newer", plan.Reason);
     }
 
     [Fact]
@@ -49,7 +53,7 @@ public sealed class RegistryForwardingTests
     public async Task A_browser_sign_in_from_before_the_mcp_token_runs_the_local_server_and_says_to_sign_in_again()
     {
         // No token for /mcp, and no refresh token to offer with the resource: nothing is sent, and the person is told what to run.
-        var forwarding = Forwarding(Lists(RegistryCapability.McpEndpoint), SessionLookups.Of(BrowserSession));
+        var forwarding = Forwarding(Current, SessionLookups.Of(BrowserSession));
 
         var plan = await forwarding.ConnectAsync(Url, CancellationToken.None);
 

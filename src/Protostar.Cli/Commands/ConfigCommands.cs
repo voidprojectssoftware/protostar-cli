@@ -4,6 +4,7 @@ using Protostar.Cli.Configurations;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Install;
+using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -100,8 +101,15 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
     {
         BackgroundPush.DetachFromTerminal();
         LoadedProgram.LoadAll();
-        return CapturePresenter.RenderBackgroundConfigPush(
-            await _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation), _catalog, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
+        try
+        {
+            return CapturePresenter.RenderBackgroundConfigPush(
+                await _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation), _catalog, TextWriter.Null, CaptureLog.Append, CaptureRecords.AppendFromHook);
+        }
+        catch (RegistryOutdatedException)
+        {
+            return HookQuiet.RegistryOutdated();
+        }
     }
 }
 

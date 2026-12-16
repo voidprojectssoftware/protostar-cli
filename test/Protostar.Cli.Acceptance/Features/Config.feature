@@ -16,22 +16,6 @@ Feature: Backing up this machine's Claude Code setup
     And the output contains "edit"
     And the output contains "rename"
 
-  Scenario: A registry without snapshots is refused by name before anything is sent
-    Given a fake claude-code harness
-    And I am signed in to a registry whose capabilities are "skills,sessions"
-    When I run protostar with "configs push --harness-home {harnessHome} --registry {registry}"
-    Then the exit code is 1
-    And the output contains "too old for backing up harness setups"
-    And the registry was asked only for its capabilities
-
-  Scenario: A registry without configs diff is refused by name before anything is sent
-    Given a fake claude-code harness
-    And I am signed in to a registry whose capabilities are "config-snapshots"
-    When I run protostar with "configs diff --machine laptop --harness-home {harnessHome} --registry {registry}"
-    Then the exit code is 1
-    And the output contains "too old for comparing harness setups"
-    And the registry was asked only for its capabilities
-
   Scenario: configs diff takes one side or two, each a configuration or a machine
     When I run protostar with "configs diff"
     Then the exit code is not 0
@@ -82,22 +66,6 @@ Feature: Backing up this machine's Claude Code setup
     Then the exit code is not 0
     And the output contains "--from-machine MACHINE, or --from FILE"
 
-  Scenario: A registry without named configurations is refused by name before anything is sent
-    Given a fake claude-code harness
-    And I am signed in to a registry whose capabilities are "config-snapshots,config-diff"
-    When I run protostar with "configs create global --from-machine laptop --registry {registry}"
-    Then the exit code is 1
-    And the output contains "too old for named configurations"
-    And the registry was asked only for its capabilities
-    When I run protostar with "configs pull global --harness-home {harnessHome} --registry {registry}"
-    Then the exit code is 1
-    And the output contains "too old for named configurations"
-    And the registry was asked only for its capabilities
-    When I run protostar with "configs diff global --harness-home {harnessHome} --registry {registry}"
-    Then the exit code is 1
-    And the output contains "too old for named configurations"
-    And the registry was asked only for its capabilities
-
   Scenario: A written document with a value where values are never sent is refused before anything is sent
     Given a fake claude-code harness
     And I am signed in to a registry whose capabilities are "config-snapshots,config-diff,configurations"
@@ -111,14 +79,6 @@ Feature: Backing up this machine's Claude Code setup
     Then the exit code is 1
     And the output contains "env/GITHUB_TOKEN"
     And the output does not contain "planted-token-value"
-    And the registry was asked only for its capabilities
-
-  Scenario: A registry without configs diff is refused by name before a pull asks anything else
-    Given a fake claude-code harness
-    And I am signed in to a registry whose capabilities are "config-snapshots"
-    When I run protostar with "configs pull --machine laptop --harness-home {harnessHome} --registry {registry}"
-    Then the exit code is 1
-    And the output contains "too old for comparing harness setups"
     And the registry was asked only for its capabilities
 
   Scenario: configs secrets without a terminal lists what is missing by name and exits 1

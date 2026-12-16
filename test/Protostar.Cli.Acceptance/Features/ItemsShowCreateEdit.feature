@@ -30,20 +30,6 @@ Feature: Showing, creating and editing skills and agents
     And the output contains "SKILL.md"
     And the output contains "description: test skill"
 
-  Scenario: skills show refuses a registry that cannot redact skills, by name
-    Given I am signed in to a registry whose capabilities are "skills,stale-skill-push,projects,project-skills"
-    When I run protostar with "skills show greeter --personal-only --registry {registry}"
-    Then the exit code is 1
-    And the output contains "reading skills with secrets redacted"
-    And the registry was asked only for its capabilities
-
-  Scenario: agents show refuses a registry that cannot read agents
-    Given I am signed in to a registry whose capabilities are "agents,projects"
-    When I run protostar with "agents show planner --personal-only --registry {registry}"
-    Then the exit code is 1
-    And the output contains "too old"
-    And the registry was asked only for its capabilities
-
   Scenario: create refuses a name that cannot be a file name, before anything else
     When I run protostar with "agents create a/b --registry https://unused.invalid"
     Then the exit code is 1

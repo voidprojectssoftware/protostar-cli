@@ -16,34 +16,11 @@ Feature: The registry's name rules, used only where it lists them
       | skills | skills,skill-redacted-read            | global   |
       | agents | agents,agent-content,redacted-read    | personal |
 
-  Scenario Outline: <kind> show by name lists them as before when the registry does not list name-lookup
-    Given I am signed in to a registry whose capabilities are "<capabilities>"
-    When I run protostar with "<kind> show notes --personal-only --registry {registry}"
-    Then the registry was asked for "GET /v1/<kind>?includeProjects=true"
-    And the registry was not asked for "GET /v1/<kind>/lookup"
-
-    Examples:
-      | kind   | capabilities                          |
-      | skills | skills,skill-redacted-read            |
-      | agents | agents,agent-content,redacted-read    |
-
   Scenario Outline: <kind> create asks the registry for its template when it lists create-templates
     Given a fake claude-code harness
     And I am signed in to a registry whose capabilities are "<capabilities>,create-templates"
     When I run protostar with "<kind> create notes --harness-home {harnessHome} --registry {registry}"
     Then the registry was asked for "GET /v1/<kind>/template?name=notes HTTP"
-
-    Examples:
-      | kind   | capabilities |
-      | skills | skills       |
-      | agents | agents       |
-
-  Scenario Outline: <kind> create starts from its own template when the registry does not list create-templates
-    Given a fake claude-code harness
-    And I am signed in to a registry whose capabilities are "<capabilities>"
-    When I run protostar with "<kind> create notes --harness-home {harnessHome} --registry {registry}"
-    Then the registry was asked for "GET /v1/<kind>?includeProjects=true"
-    And the registry was not asked for "GET /v1/<kind>/template"
 
     Examples:
       | kind   | capabilities |

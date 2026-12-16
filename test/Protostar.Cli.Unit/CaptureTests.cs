@@ -91,6 +91,19 @@ public sealed class CaptureServiceTests
     }
 
     [Fact]
+    public async Task A_registry_older_than_this_protostar_uses_is_ignored_quietly_not_recorded_as_a_failure()
+    {
+        // cli#372: every command refuses such a registry with the reason; the hook does nothing and stays quiet.
+        var push = new FakePush(null) { Throw = new RegistryOutdatedException("needs registry 0.14.0 or newer", new Uri("https://registry.test")) };
+        var sut = new CaptureService(push, new SessionCaptureTests.FakeBackground(), new AgentPushTests.FakeAgentPush(), new FakeClusterChoice(), SessionCaptureTests.FakeConfiguration.Of());
+
+        var result = await sut.HandleAsync("PostToolUse", SkillUse, CancellationToken.None);
+
+        Assert.Equal(CaptureAction.Ignored, result.Action);
+        Assert.Null(CapturePresenter.Record(result, "line"));
+    }
+
+    [Fact]
     public async Task A_timeout_becomes_a_failed_capture()
     {
         var push = new FakePush(null) { Throw = new OperationCanceledException() };

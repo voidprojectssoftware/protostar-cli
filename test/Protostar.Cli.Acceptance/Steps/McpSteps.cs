@@ -317,10 +317,13 @@ public sealed class McpSteps : IDisposable
         Assert.DoesNotContain(OtlpSpans.Read(_otlp.Exports), s => s.Name.StartsWith("protostar", StringComparison.Ordinal));
 
         // The first request is the start-up GET /v1/meta that decides whether to forward to /mcp (cli#226). It belongs to no call, and
-        // goes through the untraced client, so it carries no traceparent (cli#320).
+        // goes through the untraced client, so it carries no traceparent (cli#320). So does the sign-in discovery that looks for an MCP
+        // token, which a registry that lists mcp-endpoint (every one this CLI uses, cli#372) is asked for before the local tools run.
         Assert.StartsWith("GET /v1/meta ", _registry.Requests[0], StringComparison.Ordinal);
-        Assert.Null(_registry.Traceparents[0]);
-        var traces = _registry.Traceparents.Skip(1).Select(t => Assert.IsType<string>(t).Split('-')[1]).ToList();
+        var startUp = _registry.Requests.Select((r, i) => (r, i))
+            .Where(x => x.i == 0 || x.r.StartsWith("GET /.well-known/", StringComparison.Ordinal)).Select(x => x.i).ToHashSet();
+        Assert.All(startUp, i => Assert.Null(_registry.Traceparents[i]));
+        var traces = _registry.Traceparents.Where((_, i) => !startUp.Contains(i)).Select(t => Assert.IsType<string>(t).Split('-')[1]).ToList();
         Assert.NotEmpty(traces);
         Assert.All(traces, t => Assert.Contains(t, calls.Select(c => c.TraceId)));
         Assert.All(calls, c => Assert.Contains(c.TraceId, traces));

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Configurations;
+using Protostar.Cli.Registry;
 using Protostar.Cli.Skills;
 
 namespace Protostar.Cli.Capture;
@@ -83,6 +84,11 @@ internal sealed class CaptureService : ICaptureService
         catch (OperationCanceledException)
         {
             return new CaptureResult(CaptureAction.Failed, skill, null, "Timed out backing up the skill.");
+        }
+        catch (RegistryOutdatedException)
+        {
+            // A registry this protostar will not use: the hook stays quiet and does nothing; any command says why (cli#372).
+            return Ignore(skill, "The registry is older than this protostar uses, so nothing was backed up.");
         }
         catch (Exception ex)
         {

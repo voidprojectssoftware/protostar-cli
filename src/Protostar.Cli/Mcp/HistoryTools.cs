@@ -82,22 +82,30 @@ internal sealed class HistoryTools
         [Description("How many hits, 1 to 100. Defaults to 20.")] int limit = 20,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(query) || query.Length > MaxQueryLength)
-            return Invalid($"query must be 1 to {MaxQueryLength} characters.");
-        if (kind is not (null or "session" or "memory" or SearchService.AgentKind))
-            return Invalid("kind must be session, memory or agent.");
-        if (limit is < 1 or > MaxSearchLimit)
-            return Invalid($"limit must be 1 to {MaxSearchLimit}.");
+        try
+        {
+            if (string.IsNullOrWhiteSpace(query) || query.Length > MaxQueryLength)
+                return Invalid($"query must be 1 to {MaxQueryLength} characters.");
+            if (kind is not (null or "session" or "memory" or SearchService.AgentKind))
+                return Invalid("kind must be session, memory or agent.");
+            if (limit is < 1 or > MaxSearchLimit)
+                return Invalid($"limit must be 1 to {MaxSearchLimit}.");
 
-        var result = await _search.SearchAsync(
-            new SearchRequest(_registry, query, kind, project, limit, Environment.CurrentDirectory), cancellationToken);
-        if (Failure(result.Failure, result.Detail, result.Registry) is { } failed)
-            return failed;
+            var result = await _search.SearchAsync(
+                new SearchRequest(_registry, query, kind, project, limit, Environment.CurrentDirectory), cancellationToken);
+            if (Failure(result.Failure, result.Detail, result.Registry) is { } failed)
+                return failed;
 
-        var answer = new JsonObject { ["hits"] = new JsonArray([.. result.Hits.Select(SearchPresenter.Record)]) };
-        if (result.FolderProject is { } folder)
-            answer["folderProject"] = folder;
-        return Ok(answer);
+            var answer = new JsonObject { ["hits"] = new JsonArray([.. result.Hits.Select(SearchPresenter.Record)]) };
+            if (result.FolderProject is { } folder)
+                answer["folderProject"] = folder;
+            return Ok(answer);
+        }
+        catch (RegistryOutdatedException ex)
+        {
+            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
+            return Error(SessionsJson.RegistryOutdated, ex.Message);
+        }
     }
 
     [McpServerTool(Name = "list_sessions", Title = "List sessions", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -110,28 +118,36 @@ internal sealed class HistoryTools
         [Description("How many sessions, 1 to 100. Defaults to 25.")] int limit = 25,
         CancellationToken cancellationToken = default)
     {
-        Guid? machineId = null;
-        if (machine is not null)
+        try
         {
-            if (!Guid.TryParse(machine, out var parsed))
-                return Invalid("machine must be a machine id (a UUID).");
-            machineId = parsed;
-        }
+            Guid? machineId = null;
+            if (machine is not null)
+            {
+                if (!Guid.TryParse(machine, out var parsed))
+                    return Invalid("machine must be a machine id (a UUID).");
+                machineId = parsed;
+            }
 
-        DateTimeOffset? sinceAt = null;
-        if (since is not null)
+            DateTimeOffset? sinceAt = null;
+            if (since is not null)
+            {
+                if (!DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+                    return Invalid("since must be an ISO 8601 date or time, for example 2026-11-01.");
+                sinceAt = parsed;
+            }
+
+            if (limit is < 1 or > MaxListLimit)
+                return Invalid($"limit must be 1 to {MaxListLimit}.");
+
+            var result = await _history.ListSessionsAsync(_registry, new TranscriptListQuery(project, machineId, null, sinceAt, limit), cancellationToken);
+            return Failure(result.Failure, result.Detail, result.Registry)
+                ?? Ok(new JsonObject { ["sessions"] = new JsonArray([.. result.Sessions.Select(SessionsJson.ListRecord)]) });
+        }
+        catch (RegistryOutdatedException ex)
         {
-            if (!DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
-                return Invalid("since must be an ISO 8601 date or time, for example 2026-11-01.");
-            sinceAt = parsed;
+            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
+            return Error(SessionsJson.RegistryOutdated, ex.Message);
         }
-
-        if (limit is < 1 or > MaxListLimit)
-            return Invalid($"limit must be 1 to {MaxListLimit}.");
-
-        var result = await _history.ListSessionsAsync(_registry, new TranscriptListQuery(project, machineId, null, sinceAt, limit), cancellationToken);
-        return Failure(result.Failure, result.Detail, result.Registry)
-            ?? Ok(new JsonObject { ["sessions"] = new JsonArray([.. result.Sessions.Select(SessionsJson.ListRecord)]) });
     }
 
     [McpServerTool(Name = "get_session", Title = "Read a session", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -145,33 +161,41 @@ internal sealed class HistoryTools
         [Description("The index of the first message to return, from a previous page's nextOffset. Defaults to 0.")] int offset = 0,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(id))
-            return Invalid("id is required: a session id from search or list_sessions.");
-        if (offset < 0)
-            return Invalid("offset must be 0 or more.");
-
-        id = id.Trim();
-        var opened = await _history.OpenSessionAsync(_registry, id, cancellationToken);
-        if (Unopened(opened, id) is { } failed)
-            return failed;
-
-        var session = opened.Session!;
         try
         {
-            var page = await PageAsync(_reader.ReadAsync(session, full, cancellationToken), session.Detail.Transcript.Harness, full, offset, cancellationToken);
-            var answer = new JsonObject
+            if (string.IsNullOrWhiteSpace(id))
+                return Invalid("id is required: a session id from search or list_sessions.");
+            if (offset < 0)
+                return Invalid("offset must be 0 or more.");
+
+            id = id.Trim();
+            var opened = await _history.OpenSessionAsync(_registry, id, cancellationToken);
+            if (Unopened(opened, id) is { } failed)
+                return failed;
+
+            var session = opened.Session!;
+            try
             {
-                ["session"] = SessionsJson.ListRecord(new ListedSession(session.Detail.Transcript, null)),
-                ["offset"] = offset,
-                ["messages"] = new JsonArray([.. page.Messages]),
-            };
-            if (page.NextOffset is { } next)
-                answer["nextOffset"] = next;
-            return Ok(answer);
+                var page = await PageAsync(_reader.ReadAsync(session, full, cancellationToken), session.Detail.Transcript.Harness, full, offset, cancellationToken);
+                var answer = new JsonObject
+                {
+                    ["session"] = SessionsJson.ListRecord(new ListedSession(session.Detail.Transcript, null)),
+                    ["offset"] = offset,
+                    ["messages"] = new JsonArray([.. page.Messages]),
+                };
+                if (page.NextOffset is { } next)
+                    answer["nextOffset"] = next;
+                return Ok(answer);
+            }
+            catch (SessionReadException ex)
+            {
+                return Error(SessionsJson.RegistryUnreachable, ex.Message);
+            }
         }
-        catch (SessionReadException ex)
+        catch (RegistryOutdatedException ex)
         {
-            return Error(SessionsJson.RegistryUnreachable, ex.Message);
+            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
+            return Error(SessionsJson.RegistryOutdated, ex.Message);
         }
     }
 
@@ -183,19 +207,27 @@ internal sealed class HistoryTools
         [Description("The session's id, its key, or enough of its key's start to name one session; an id wins over a key that is the same.")] string id,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(id))
-            return Invalid("id is required: a session id from search or list_sessions.");
-
-        id = id.Trim();
-        var result = await _history.GetSessionSkillsAsync(_registry, id, cancellationToken);
-        if (Unopened(result.Session, id) is { } failed)
-            return failed;
-
-        return Ok(new JsonObject
+        try
         {
-            ["session"] = SessionsJson.ListRecord(new ListedSession(result.Session.Session!.Detail.Transcript, null)),
-            ["skills"] = new JsonArray([.. result.Skills.Select(s => JsonSerializer.SerializeToNode(s, TranscriptJson.Options))]),
-        });
+            if (string.IsNullOrWhiteSpace(id))
+                return Invalid("id is required: a session id from search or list_sessions.");
+
+            id = id.Trim();
+            var result = await _history.GetSessionSkillsAsync(_registry, id, cancellationToken);
+            if (Unopened(result.Session, id) is { } failed)
+                return failed;
+
+            return Ok(new JsonObject
+            {
+                ["session"] = SessionsJson.ListRecord(new ListedSession(result.Session.Session!.Detail.Transcript, null)),
+                ["skills"] = new JsonArray([.. result.Skills.Select(s => JsonSerializer.SerializeToNode(s, TranscriptJson.Options))]),
+            });
+        }
+        catch (RegistryOutdatedException ex)
+        {
+            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
+            return Error(SessionsJson.RegistryOutdated, ex.Message);
+        }
     }
 
     [McpServerTool(Name = "get_session_agents", Title = "Agents a session used", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -208,19 +240,27 @@ internal sealed class HistoryTools
         [Description("The session's id, its key, or enough of its key's start to name one session; an id wins over a key that is the same.")] string id,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(id))
-            return Invalid("id is required: a session id from search or list_sessions.");
-
-        id = id.Trim();
-        var result = await _history.GetSessionAgentsAsync(_registry, id, cancellationToken);
-        if (Unopened(result.Session, id) is { } failed)
-            return failed;
-
-        return Ok(new JsonObject
+        try
         {
-            ["session"] = SessionsJson.ListRecord(new ListedSession(result.Session.Session!.Detail.Transcript, null)),
-            ["agents"] = new JsonArray([.. result.Agents.Select(a => JsonSerializer.SerializeToNode(a, TranscriptJson.Options))]),
-        });
+            if (string.IsNullOrWhiteSpace(id))
+                return Invalid("id is required: a session id from search or list_sessions.");
+
+            id = id.Trim();
+            var result = await _history.GetSessionAgentsAsync(_registry, id, cancellationToken);
+            if (Unopened(result.Session, id) is { } failed)
+                return failed;
+
+            return Ok(new JsonObject
+            {
+                ["session"] = SessionsJson.ListRecord(new ListedSession(result.Session.Session!.Detail.Transcript, null)),
+                ["agents"] = new JsonArray([.. result.Agents.Select(a => JsonSerializer.SerializeToNode(a, TranscriptJson.Options))]),
+            });
+        }
+        catch (RegistryOutdatedException ex)
+        {
+            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
+            return Error(SessionsJson.RegistryOutdated, ex.Message);
+        }
     }
 
     [McpServerTool(Name = "get_memory", Title = "Read memory", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -235,32 +275,40 @@ internal sealed class HistoryTools
         [Description("One file by its id, as get_memory and search give it; it finds the file after a move or a project rename. Needs a registry that lists memory-file-ids.")] string? id = null,
         CancellationToken cancellationToken = default)
     {
-        Guid? fileId = null;
-        if (!string.IsNullOrWhiteSpace(id))
+        try
         {
-            if (!Guid.TryParse(id.Trim(), out var parsed))
-                return Invalid($"id must be a memory file's full id, such as {Guid.Empty}; get_memory and search give them.");
-            if (!string.IsNullOrWhiteSpace(project) || !string.IsNullOrWhiteSpace(path))
-                return Invalid("id names the file on its own: give it without project or path.");
-            fileId = parsed;
-        }
-        else if (string.IsNullOrWhiteSpace(project))
-        {
-            return Invalid("project is required: a project name or id, or text in its name or origin. Or give a file's id.");
-        }
+            Guid? fileId = null;
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                if (!Guid.TryParse(id.Trim(), out var parsed))
+                    return Invalid($"id must be a memory file's full id, such as {Guid.Empty}; get_memory and search give them.");
+                if (!string.IsNullOrWhiteSpace(project) || !string.IsNullOrWhiteSpace(path))
+                    return Invalid("id names the file on its own: give it without project or path.");
+                fileId = parsed;
+            }
+            else if (string.IsNullOrWhiteSpace(project))
+            {
+                return Invalid("project is required: a project name or id, or text in its name or origin. Or give a file's id.");
+            }
 
-        var result = await _history.GetMemoryAsync(_registry, project?.Trim() ?? "", string.IsNullOrWhiteSpace(path) ? null : path, fileId, cancellationToken);
-        switch (result.Outcome)
-        {
-            case MemoryReadOutcome.NotFound:
-                return Error(SessionsJson.NotFound, result.Detail ?? "Not found.", result.Candidates.Count > 0 ? MemoryJson.Projects(result.Candidates) : null);
-            case MemoryReadOutcome.Ambiguous:
-                return Error(MemoryJson.AmbiguousProject, $"'{project}' matches more than one project with memory. Give its id.", MemoryJson.Projects(result.Candidates));
-            case MemoryReadOutcome.Failed:
-                return Failure(result.Failure, result.Detail, result.Registry)!;
-        }
+            var result = await _history.GetMemoryAsync(_registry, project?.Trim() ?? "", string.IsNullOrWhiteSpace(path) ? null : path, fileId, cancellationToken);
+            switch (result.Outcome)
+            {
+                case MemoryReadOutcome.NotFound:
+                    return Error(SessionsJson.NotFound, result.Detail ?? "Not found.", result.Candidates.Count > 0 ? MemoryJson.Projects(result.Candidates) : null);
+                case MemoryReadOutcome.Ambiguous:
+                    return Error(MemoryJson.AmbiguousProject, $"'{project}' matches more than one project with memory. Give its id.", MemoryJson.Projects(result.Candidates));
+                case MemoryReadOutcome.Failed:
+                    return Failure(result.Failure, result.Detail, result.Registry)!;
+            }
 
-        return Ok(MemoryRecord(result.Content!, MaxResultChars));
+            return Ok(MemoryRecord(result.Content!, MaxResultChars));
+        }
+        catch (RegistryOutdatedException ex)
+        {
+            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
+            return Error(SessionsJson.RegistryOutdated, ex.Message);
+        }
     }
 
     [McpServerTool(Name = "get_agent", Title = "Read a custom agent", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
@@ -275,30 +323,38 @@ internal sealed class HistoryTools
         [Description("The version to read. The current one when left out.")] int? version = null,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(name))
-            return Invalid("name is required: an agent's name from search with kind agent.");
-        if (version is < 1)
-            return Invalid("version must be 1 or more.");
-        project = string.IsNullOrWhiteSpace(project) ? null : project.Trim();
-        if (personal && project is not null)
-            return Invalid("Give personal or project, not both: personal: true reads the personal agent, project a project's.");
-
-        var result = await _history.GetAgentAsync(_registry, name.Trim(), project, personal, version, cancellationToken);
-        switch (result.Outcome)
+        try
         {
-            case AgentReadOutcome.NotFound:
-                return Error(SessionsJson.NotFound, result.Detail ?? "Not found.");
-            case AgentReadOutcome.Ambiguous:
-                return Error(
-                    AmbiguousAgent,
-                    $"More than one of your agents is named '{name}'. Call get_agent again with one candidate's arguments: personal: true " +
-                    "for the personal agent, or project set to a project agent's projectId.",
-                    new JsonObject { ["agents"] = new JsonArray([.. result.Candidates.Select(Candidate)]) });
-            case AgentReadOutcome.Failed:
-                return Failure(result.Failure, result.Detail, result.Registry)!;
-        }
+            if (string.IsNullOrWhiteSpace(name))
+                return Invalid("name is required: an agent's name from search with kind agent.");
+            if (version is < 1)
+                return Invalid("version must be 1 or more.");
+            project = string.IsNullOrWhiteSpace(project) ? null : project.Trim();
+            if (personal && project is not null)
+                return Invalid("Give personal or project, not both: personal: true reads the personal agent, project a project's.");
 
-        return Ok(AgentRecord(result.Content!, result.ProjectName, MaxResultChars));
+            var result = await _history.GetAgentAsync(_registry, name.Trim(), project, personal, version, cancellationToken);
+            switch (result.Outcome)
+            {
+                case AgentReadOutcome.NotFound:
+                    return Error(SessionsJson.NotFound, result.Detail ?? "Not found.");
+                case AgentReadOutcome.Ambiguous:
+                    return Error(
+                        AmbiguousAgent,
+                        $"More than one of your agents is named '{name}'. Call get_agent again with one candidate's arguments: personal: true " +
+                        "for the personal agent, or project set to a project agent's projectId.",
+                        new JsonObject { ["agents"] = new JsonArray([.. result.Candidates.Select(Candidate)]) });
+                case AgentReadOutcome.Failed:
+                    return Failure(result.Failure, result.Detail, result.Registry)!;
+            }
+
+            return Ok(AgentRecord(result.Content!, result.ProjectName, MaxResultChars));
+        }
+        catch (RegistryOutdatedException ex)
+        {
+            // A registry this protostar will not use (cli#372): the agent gets the refusal, not "an error occurred".
+            return Error(SessionsJson.RegistryOutdated, ex.Message);
+        }
     }
 
     /// <summary>One candidate of an <c>ambiguous_agent</c> error, with the get_agent <c>arguments</c> that read it.</summary>
