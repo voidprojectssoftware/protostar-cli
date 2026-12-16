@@ -10,7 +10,7 @@ using Xunit;
 
 namespace Protostar.Cli.Unit;
 
-/// <summary>The custom agents <c>sessions show</c> lists for a session, and how an older registry is handled.</summary>
+/// <summary>The custom agents <c>sessions show</c> lists for a session, and that a failed list gives none.</summary>
 public sealed class SessionAgentsTests
 {
     private const string Key = "7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d";
@@ -23,7 +23,7 @@ public sealed class SessionAgentsTests
     private SessionAgents Sut()
     {
         var api = new RegistryApi(_registry);
-        return new SessionAgents(new RegistryCapabilities(api), api);
+        return new SessionAgents(api);
     }
 
     private static OpenedSession Session() => new(
@@ -44,18 +44,8 @@ public sealed class SessionAgentsTests
     }
 
     [Fact]
-    public async Task A_registry_that_lists_capabilities_without_session_agents_is_not_asked()
+    public async Task A_404_gives_no_list()
     {
-        _registry.Capabilities = ["sessions", "session-skills", "redacted-read"];
-
-        Assert.Null(await Sut().GetAsync(Session(), CancellationToken.None));
-        Assert.DoesNotContain(_registry.Asked, u => u.AbsolutePath.EndsWith("/agents", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task A_registry_too_old_to_list_capabilities_is_asked_and_its_404_gives_no_list()
-    {
-        _registry.Capabilities = null;
         _registry.Agents = null;
 
         Assert.Null(await Sut().GetAsync(Session(), CancellationToken.None));

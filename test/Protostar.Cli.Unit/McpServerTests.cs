@@ -556,6 +556,9 @@ public sealed class McpServerTests
             return Task.FromResult(url.AbsolutePath switch
             {
                 "/v1/meta" => Json(meta),
+                // The registry's prefix lookup: only the transcripts whose key starts with keyPrefix.
+                "/v1/transcripts" when System.Web.HttpUtility.ParseQueryString(url.Query)["keyPrefix"] is { } prefix && !SessionId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) =>
+                    Json(new JsonArray()),
                 "/v1/transcripts" => Json(new JsonArray(transcript.DeepClone())),
                 $"/v1/transcripts/claude-code/{SessionId}" => Json(new JsonObject { ["transcript"] = transcript, ["subagents"] = subagents }),
                 $"/v1/transcripts/claude-code/{SessionId}/content" => Lines(Content ??

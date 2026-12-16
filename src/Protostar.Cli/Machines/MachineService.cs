@@ -124,15 +124,11 @@ internal sealed class MachineService : IMachineService
         var machines = listed.Value!;
 
         var sessions = machines.Select(m => _transcripts.ListAsync(registry, token, new TranscriptListQuery(null, m.Id, null, null, SessionLimit), cancellationToken)).ToList();
-        var snapshots = check.Supports(RegistryCapability.ConfigSnapshots) == CapabilitySupport.Missing
-            ? Task.FromResult<ConfigReply<IReadOnlyList<RemoteSnapshot>>?>(null)
-            : SnapshotsAsync();
-        var memory = check.Supports(RegistryCapability.Memory) == CapabilitySupport.Missing
-            ? Task.FromResult<Dictionary<Guid, MemoryHeld>?>(null)
-            : MemoryByMachineAsync(registry, token, cancellationToken);
+        var snapshots = SnapshotsAsync();
+        var memory = MemoryByMachineAsync(registry, token, cancellationToken);
         await Task.WhenAll([.. sessions, snapshots, memory]);
 
-        // Typed as nullable so a registry without snapshots can stand in as null: unknown, never none.
+        // Typed as nullable to match the memory list: a failed read is unknown, never none.
         async Task<ConfigReply<IReadOnlyList<RemoteSnapshot>>?> SnapshotsAsync() => await _snapshots.ListSnapshotsAsync(registry, token, cancellationToken);
 
         var snapshotList = snapshots.Result is { Ok: true, Value: { } found } ? found : null;

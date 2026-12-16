@@ -13,9 +13,7 @@ internal interface ISessionSkills
     /// <param name="harnessHome">The harness config root to look for local skills in; <c>null</c> for the harness's default.</param>
     /// <param name="workingDirectory">Where the command runs; its project's skills count as installed when it is the session's project.</param>
     /// <remarks>
-    /// Optional decoration for <c>sessions show</c>, so it never fails: a registry that lists capabilities without
-    /// <c>session-skills</c> is not asked, and one that lists none is asked anyway, with any refusal (a 404 on an older
-    /// registry) or failure giving <c>null</c>. Local skills that cannot be read leave
+    /// Optional decoration for <c>sessions show</c>, so it never fails: any refusal or failure gives <c>null</c>. Local skills that cannot be read leave
     /// <see cref="UsedSkill.InstalledHere"/> unknown rather than failing.
     /// </remarks>
     Task<IReadOnlyList<UsedSkill>?> GetAsync(OpenedSession session, string? harnessHome, string workingDirectory, CancellationToken cancellationToken);
@@ -50,7 +48,6 @@ internal sealed record UsedSkill(SessionSkill Skill, bool? InstalledHere)
 /// </remarks>
 internal sealed class SessionSkills : ISessionSkills
 {
-    private readonly IRegistryCapabilities _capabilities;
     private readonly ITranscriptApi _api;
     private readonly ISkillService _skills;
     private readonly IProjectFactsResolver _facts;
@@ -58,10 +55,9 @@ internal sealed class SessionSkills : ISessionSkills
     private readonly IMachineIdentity _machine;
 
     public SessionSkills(
-        IRegistryCapabilities capabilities, ITranscriptApi api, ISkillService skills, IProjectFactsResolver facts, IProjectApi projects,
+        ITranscriptApi api, ISkillService skills, IProjectFactsResolver facts, IProjectApi projects,
         IMachineIdentity machine)
     {
-        _capabilities = capabilities;
         _api = api;
         _skills = skills;
         _facts = facts;
@@ -72,11 +68,6 @@ internal sealed class SessionSkills : ISessionSkills
     /// <inheritdoc />
     public async Task<IReadOnlyList<UsedSkill>?> GetAsync(OpenedSession session, string? harnessHome, string workingDirectory, CancellationToken cancellationToken)
     {
-        // Opening the session already read /v1/meta, which is kept, so this asks nothing.
-        var check = await _capabilities.RequireAsync(session.Registry, cancellationToken);
-        if (check.Supports(RegistryCapability.SessionSkills) == CapabilitySupport.Missing)
-            return null;
-
         var transcript = session.Detail.Transcript;
         var asked = _api.GetSkillsAsync(session.Registry, session.AccessToken, transcript.Harness, transcript.Key, cancellationToken);
         var local = ReadLocal(() => _skills.Discover(transcript.Harness, harnessHome, workingDirectory));

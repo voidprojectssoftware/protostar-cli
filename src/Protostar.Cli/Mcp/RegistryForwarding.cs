@@ -11,13 +11,13 @@ namespace Protostar.Cli.Mcp;
 
 /// <summary>Decides whether <c>protostar mcp</c> forwards to the registry's <c>/mcp</c>, and resolves the one argument it rewrites.</summary>
 /// <remarks>
-/// Registry ADR 0007, "The CLI's <c>protostar mcp</c>": against a registry that lists <c>mcp-endpoint</c> it is a stdio proxy, signed
-/// in with this machine's session; against an older one, or when it cannot connect, the local read-only server runs as before.
+/// Registry ADR 0007, "The CLI's <c>protostar mcp</c>": it is a stdio proxy to the registry's <c>/mcp</c>, signed in with this
+/// machine's session. When it cannot connect, or the registry is older than this CLI uses (cli#372), the local read-only server runs.
 /// </remarks>
 internal interface IRegistryForwarding
 {
     /// <summary>Connects to the registry's MCP endpoint, or says why the local server should run instead.</summary>
-    /// <remarks>Never throws for an unreachable or older registry: those are a <see cref="ForwardingPlan"/> with no client.</remarks>
+    /// <remarks>Never throws for an unreachable or outdated registry: those are a <see cref="ForwardingPlan"/> with no client.</remarks>
     Task<ForwardingPlan> ConnectAsync(string? registryOption, CancellationToken cancellationToken);
 
     /// <summary>The id of the project the folder <paramref name="directory"/> is filed under, for <c>project: "."</c>.</summary>
@@ -27,7 +27,7 @@ internal interface IRegistryForwarding
 /// <summary>Where <c>protostar mcp</c> sends its tools: <see cref="Client"/> when forwarding, otherwise the local server, with why.</summary>
 /// <param name="Registry">The registry resolved, or <c>null</c> when the URL given was not one.</param>
 /// <param name="Client">The connected client for <c>/mcp</c>, or <c>null</c> to run the local server.</param>
-/// <param name="Reason">Why the local server runs, for standard error; <c>null</c> for a registry without <c>mcp-endpoint</c> that is new enough, which is not a problem.</param>
+/// <param name="Reason">Why the local server runs, for standard error.</param>
 internal sealed record ForwardingPlan(Uri? Registry, McpClient? Client, string? Reason);
 
 /// <summary>This folder's project, or why it has none.</summary>
@@ -104,7 +104,6 @@ internal sealed class RegistryForwarding : IRegistryForwarding
     /// <summary>The machine to name in <c>Protostar-Machine</c> on every request to <c>/mcp</c>, or <c>null</c> to name none.</summary>
     /// <remarks>
     /// <para>
-    /// Only for a registry that lists <c>mcp-machine</c> (registry#206): an older one gets the requests it got before, byte for byte.
     /// Only for a browser sign-in: an access token's writes are already its own machine's, so it has nothing to name.
     /// </para>
     /// <para>
@@ -113,11 +112,8 @@ internal sealed class RegistryForwarding : IRegistryForwarding
     /// when that fails, or the session cannot be used, no header is sent and writes stay the sign-in client's, as before.
     /// </para>
     /// </remarks>
-    internal async Task<Guid?> MachineForMcpAsync(Uri registry, RegistryMeta meta, CancellationToken cancellationToken)
+    internal async Task<Guid?> MachineForMcpAsync(Uri registry, CancellationToken cancellationToken)
     {
-        if (ApiCompatibility.Supports(meta, RegistryCapability.McpMachine) != CapabilitySupport.Listed)
-            return null;
-
         try
         {
             var lookup = await _sessions.GetSessionAsync(registry, cancellationToken);
@@ -179,16 +175,13 @@ internal sealed class RegistryForwarding : IRegistryForwarding
         // A registry this protostar will not use is not forwarded to (cli#372): the local tools run, and each refuses with the reason.
         if (ApiCompatibility.Check(described) is null && MinimumRegistry.Refusal(described, registry) is { } outdated)
             return new ForwardingPlan(registry, null, outdated);
-        if (ApiCompatibility.Supports(described, RegistryCapability.McpEndpoint) != CapabilitySupport.Listed)
-            return new ForwardingPlan(registry, null, null);
-
         var token = await _mcpTokens.GetAsync(registry, cancellationToken);
         if (token.Token is null)
             return new ForwardingPlan(registry, null, token.Problem);
 
         try
         {
-            var machine = await MachineForMcpAsync(registry, described, cancellationToken);
+            var machine = await MachineForMcpAsync(registry, cancellationToken);
             var named = machine is { } id ? new McpMachineName(id, ct => RegisterAgainAsync(registry, ct)) : null;
             var client = await _api.ConnectMcpAsync(registry, _mcpTokens, named, cancellationToken);
             return new ForwardingPlan(registry, client, null);
