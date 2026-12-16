@@ -18,11 +18,13 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
     private readonly IMachineRegistration _registration;
+    private readonly ISyncStateAnswers _answers;
 
     public SkillChangeService(
         IAccessTokenProvider tokens, IRegistryApi registry, IRegistryCapabilities capabilities, ISkillLedger ledger, IProjectFactsResolver facts,
-        IProjectApi projects, IMachineIdentity machine, IMachineRegistration registration)
+        IProjectApi projects, IMachineIdentity machine, IMachineRegistration registration, ISyncStateAnswers answers)
     {
+        _answers = answers;
         _registration = registration;
         _tokens = tokens;
         _registry = registry;
@@ -115,7 +117,8 @@ internal sealed partial class SkillChangeService : ISkillChangeService
 
     // With name-lookup (registry#181) the registry decides what the name means: the global skill and this folder's project
     // skill are both asked for, and a name that is both is refused with its candidates instead of taking the project one.
-    // The skills list is read only when a ledger record may have to follow a moved skill (MovedSkillLedger).
+    // The skills list is read only when a ledger record may have to follow a moved skill and the registry does not say where
+    // it went (MovedSkillLedger).
     private async Task<SkillTargetResult> LookUpAsync(SkillTargetRequest request, Uri registry, string accessToken, CancellationToken cancellationToken)
     {
         ProjectFacts? facts = null;
@@ -287,20 +290,33 @@ internal sealed partial class SkillChangeService : ISkillChangeService
     }
 
     // The copies the ledger records as synced with exactly this registry skill (name and project), that still exist,
-    // including those recorded under the project a link moved the skill out of, once their record follows it. The whole
-    // list is asked for only when a record names another project than the skill's, the one case following needs it; when it
-    // cannot be read, the record stays as it is.
+    // including those recorded under the project a link moved the skill out of, once their record follows it. A registry
+    // that lists sync-state says where such a copy's skill went, asked once for all of them (registry#132); for an older one,
+    // or a copy it was not asked about, the CLI's rule decides (MovedSkillLedger.FollowAsync), which needs the whole list,
+    // asked for only when a record names another project than the skill's. When it cannot be read, the record stays.
     private async Task<List<LocalSkillCopy>> CopiesOfAsync(
         Uri registry, string accessToken, RegistrySkill skill, Func<Task<IReadOnlyList<RegistrySkill>?>> skills, CancellationToken cancellationToken)
     {
+        var entries = _ledger.Entries(registry).OrderBy(e => e.Key, StringComparer.Ordinal)
+            .Where(e => string.Equals(e.Value.Name, skill.Name, StringComparison.Ordinal) && Directory.Exists(e.Key))
+            .ToList();
+        bool Elsewhere(SkillLedgerEntry entry) => entry.ProjectId is { } from && skill.ProjectId is { } to && from != to;
+        var book = entries.Any(e => Elsewhere(e.Value))
+            ? await _answers.AskAsync(registry, accessToken, entries.Where(e => Elsewhere(e.Value)).Select(e => MoveQuestion(e.Key, e.Value)).OfType<SyncStateQuestion>(), cancellationToken)
+            : null;
+
         var copies = new List<LocalSkillCopy>();
-        foreach (var (path, entry) in _ledger.Entries(registry).OrderBy(e => e.Key, StringComparer.Ordinal))
+        foreach (var (path, entry) in entries)
         {
-            if (!string.Equals(entry.Name, skill.Name, StringComparison.Ordinal) || !Directory.Exists(path))
-                continue;
             SkillLedgerEntry? recorded = entry;
-            if (entry.ProjectId is { } from && skill.ProjectId is { } to && from != to && await skills() is { } all)
-                recorded = await MovedSkillLedger.FollowAsync(_registry, _ledger, registry, accessToken, path, entry, skill, all, cancellationToken);
+            if (Elsewhere(entry))
+            {
+                if (book?.Of(MoveQuestion(path, entry)) is { } answer)
+                    recorded = FollowMove(registry, path, entry, answer, skill);
+                else if (await skills() is { } all)
+                    recorded = await MovedSkillLedger.FollowAsync(_registry, _ledger, registry, accessToken, path, entry, skill, all, cancellationToken);
+            }
+
             if (recorded!.ProjectId != skill.ProjectId)
                 continue;
 
@@ -316,6 +332,38 @@ internal sealed partial class SkillChangeService : ISkillChangeService
         }
 
         return copies;
+    }
+
+    // A copy whose record names another project than the skill's, asked about as its record says it synced. A record from
+    // before versions were kept, or a copy that cannot be read, is not asked: the CLI's rule never follows the first, and
+    // the second cannot be hashed.
+    private static SyncStateQuestion? MoveQuestion(string path, SkillLedgerEntry entry)
+    {
+        if (entry is not { Name: { } name, Version: { } version })
+            return null;
+        try
+        {
+            return SkillSyncQuestions.For(name, entry.ProjectId, version, SkillFileReader.RegistryHash(SkillFileReader.Read(path)), inProject: false, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // The record pointed at the skill's project and saved, when the registry says a link moved the item the copy synced
+    // from to exactly that skill; otherwise the record unchanged, as the pull follows a move (SkillPullService.FollowMove).
+    private SkillLedgerEntry FollowMove(Uri registry, string path, SkillLedgerEntry recorded, SyncStateAnswer answer, RegistrySkill skill)
+    {
+        if (answer is not { State: RegistrySyncState.MovedToProject, Current: { } moved } || moved.ProjectId != skill.ProjectId ||
+            !string.Equals(moved.Name, skill.Name, StringComparison.Ordinal))
+        {
+            return recorded;
+        }
+
+        var followed = recorded with { ProjectId = moved.ProjectId };
+        _ledger.Record(registry, path, followed);
+        return followed;
     }
 
     /// <summary><paramref name="files"/> with the SKILL.md <c>name</c> set to <paramref name="newName"/>; <c>Changed</c> is false when it declares none.</summary>

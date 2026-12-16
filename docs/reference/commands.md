@@ -2318,7 +2318,7 @@ here.
 ```console
 $ protostar memories show dns.md --project alpha
 dns.md
-github.com/example/alpha · v2 · from desktop (windows 11 26100) · id 3c1e542b-8170-46ce-adc4-39b9d47ecb34
+github.com/example/alpha · v2 · from desktop (windows 11 26100) · written 2026-11-02 09:14 · id 3c1e542b-8170-46ce-adc4-39b9d47ecb34
 
 # DNS
 
@@ -2327,6 +2327,9 @@ Records go in through the API, with token [redacted:github-token].
 
 `from` names the machine that sent the version as it was then, with its system, from a
 registry that records where each version came from (capability `version-provenance`).
+`written` is when the version was written on that machine, the file's modification time there, not when
+it was backed up or pulled; from a registry that lists `memory-written-at`. A push sends each file's
+modification time to such a registry; a version sent without one is dated when the registry received it.
 
 The registry redacts the secrets it recognises. One that cannot redact memory is
 refused, and nothing is read from it (see

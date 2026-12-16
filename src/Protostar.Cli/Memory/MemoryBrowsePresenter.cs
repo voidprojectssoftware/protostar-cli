@@ -173,7 +173,8 @@ internal static class MemoryBrowsePresenter
         writer.Line(new Span(file.Path, "bold"));
         writer.Line(new Span(
             $"{project.ProjectName} · v{file.Version}{(file.Current ? "" : ", not the current version")}" +
-            $" · from {From(file)}{(file.DeletedEverywhere ? " · deleted on every machine" : "")}" +
+            $" · from {From(file)}{(file.WrittenAt is { } written ? $" · written {written.ToLocalTime():yyyy-MM-dd HH:mm}" : "")}" +
+            (file.DeletedEverywhere ? " · deleted on every machine" : "") +
             (file.Id is { } id ? $" · id {MemoryFileId.Short(id)}" : ""), Theme.Muted));
         if (Machines.MachineLabels.NamesUnregistered(From(file)))
             writer.Line(new Span(Machines.MachineLabels.UnregisteredNote, Theme.Muted));

@@ -16,11 +16,13 @@ internal sealed class AgentChangeService : IAgentChangeService
     private readonly IProjectFactsResolver _facts;
     private readonly IProjectApi _projects;
     private readonly IMachineIdentity _machine;
+    private readonly ISyncStateAnswers _answers;
 
     public AgentChangeService(
         IAccessTokenProvider tokens, IAgentApi api, IRegistryCapabilities capabilities, IAgentLedger ledger, IProjectFactsResolver facts,
-        IProjectApi projects, IMachineIdentity machine)
+        IProjectApi projects, IMachineIdentity machine, ISyncStateAnswers answers)
     {
+        _answers = answers;
         _tokens = tokens;
         _api = api;
         _capabilities = capabilities;
@@ -331,19 +333,33 @@ internal sealed class AgentChangeService : IAgentChangeService
     }
 
     // The files the ledger records as synced with exactly this registry agent (name and project) that still exist,
-    // including those recorded under the project a link moved the agent out of, once their record follows it. The whole list
-    // is asked for only when a record names another project than the agent's; when it cannot be read, the record stays.
+    // including those recorded under the project a link moved the agent out of, once their record follows it. A registry
+    // that lists sync-state says where such a copy's agent went, asked once for all of them (registry#132); for an older
+    // one, or a copy it was not asked about, the CLI's rule decides (MovedAgentLedger.FollowAsync), which needs the whole
+    // list, asked for only when a record names another project than the agent's. When it cannot be read, the record stays.
     private async Task<List<LocalAgentCopy>> CopiesOfAsync(
         Uri registry, string accessToken, RegistryAgent agent, Func<Task<IReadOnlyList<RegistryAgent>?>> agents, CancellationToken cancellationToken)
     {
+        var entries = _ledger.Entries(registry).OrderBy(e => e.Key, StringComparer.Ordinal)
+            .Where(e => string.Equals(e.Value.Name, agent.Name, StringComparison.Ordinal) && e.Value.ContentHash.Length > 0 && File.Exists(e.Key))
+            .ToList();
+        bool Elsewhere(AgentLedgerEntry entry) => entry.ProjectId is { } from && agent.ProjectId is { } to && from != to;
+        var book = entries.Any(e => Elsewhere(e.Value))
+            ? await _answers.AskAsync(registry, accessToken, entries.Where(e => Elsewhere(e.Value)).Select(e => MoveQuestion(e.Key, e.Value)).OfType<SyncStateQuestion>(), cancellationToken)
+            : null;
+
         var copies = new List<LocalAgentCopy>();
-        foreach (var (path, entry) in _ledger.Entries(registry).OrderBy(e => e.Key, StringComparer.Ordinal))
+        foreach (var (path, entry) in entries)
         {
-            if (!string.Equals(entry.Name, agent.Name, StringComparison.Ordinal) || entry.ContentHash.Length == 0 || !File.Exists(path))
-                continue;
             AgentLedgerEntry? recorded = entry;
-            if (entry.ProjectId is { } from && agent.ProjectId is { } to && from != to && await agents() is { } all)
-                recorded = await MovedAgentLedger.FollowAsync(_api, _ledger, registry, accessToken, path, entry, agent, all, cancellationToken);
+            if (Elsewhere(entry))
+            {
+                if (book?.Of(MoveQuestion(path, entry)) is { } answer)
+                    recorded = FollowMove(registry, path, entry, answer, agent);
+                else if (await agents() is { } all)
+                    recorded = await MovedAgentLedger.FollowAsync(_api, _ledger, registry, accessToken, path, entry, agent, all, cancellationToken);
+            }
+
             if (recorded!.ProjectId != agent.ProjectId)
                 continue;
 
@@ -359,6 +375,35 @@ internal sealed class AgentChangeService : IAgentChangeService
         }
 
         return copies;
+    }
+
+    // A copy whose record names another project than the agent's, asked about as its record says it synced; null for a
+    // copy that cannot be read, which the CLI's rule settles.
+    private static SyncStateQuestion? MoveQuestion(string path, AgentLedgerEntry entry)
+    {
+        try
+        {
+            return AgentSyncQuestions.For(entry.Name, entry.ProjectId, entry.Version, AgentPushService.Hash(File.ReadAllBytes(path)), inProject: false, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // The record pointed at the agent's project and saved, when the registry says a link moved the item the copy synced
+    // from to exactly that agent; otherwise the record unchanged, as the pull follows a move (AgentPullService.FollowMove).
+    private AgentLedgerEntry FollowMove(Uri registry, string path, AgentLedgerEntry recorded, SyncStateAnswer answer, RegistryAgent agent)
+    {
+        if (answer is not { State: RegistrySyncState.MovedToProject, Current: { } moved } || moved.ProjectId != agent.ProjectId ||
+            !string.Equals(moved.Name, agent.Name, StringComparison.Ordinal))
+        {
+            return recorded;
+        }
+
+        var followed = recorded with { ProjectId = moved.ProjectId };
+        _ledger.Record(registry, path, followed);
+        return followed;
     }
 
     private static string Ambiguous(string name, RegistryAgent project) =>

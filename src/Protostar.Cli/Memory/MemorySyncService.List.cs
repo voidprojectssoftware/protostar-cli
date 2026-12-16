@@ -70,7 +70,11 @@ internal sealed record MemoryListedFile(string Path, int? Versions, DateTimeOffs
     /// <summary>The file's id in the registry (registry ADR 0009); <c>null</c> for a file only on this machine, or from a registry without <c>memory-file-ids</c>.</summary>
     public Guid? Id { get; init; }
 
-    /// <summary>When the registry received its newest version: when it was written, not when a machine pulled it; <c>null</c> as for <c>Versions</c>, or from a registry that does not say.</summary>
+    /// <summary>When its newest version was written, not when a machine pulled it; <c>null</c> as for <c>Versions</c>, or from a registry that does not say.</summary>
+    /// <remarks>
+    /// On the machine that sent it, from a registry with <c>memory-written-at</c> when that machine said (registry#227); else when the
+    /// registry received it.
+    /// </remarks>
     /// <remarks><see cref="MemoryListedFile.UpdatedAt"/> moves when a pull is recorded too, so it is no date to show for the file (council wave 3).</remarks>
     public DateTimeOffset? WrittenAt { get; init; }
 
@@ -277,7 +281,7 @@ internal sealed partial class MemorySyncService
             Erased = file.Erased,
             Id = file.Id,
             Latest = file.Versions.Count == 0 ? null : file.Versions.Max(v => v.Version),
-            WrittenAt = file.Versions.MaxBy(v => v.Version)?.CreatedAt,
+            WrittenAt = file.Versions.MaxBy(v => v.Version) is { } newest ? newest.WrittenAt ?? newest.CreatedAt : null,
         };
     }
 
