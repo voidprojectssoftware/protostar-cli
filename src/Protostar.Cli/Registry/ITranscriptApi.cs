@@ -204,7 +204,7 @@ internal sealed record ApiResult<T>(
 }
 
 /// <summary>A machine as the registry lists it.</summary>
-/// <param name="LastSeenAt">When it last registered or sent anything.</param>
+/// <param name="LastSeenAt">When it first registered, or last sent a backup (a session or its settings) since.</param>
 internal sealed record RemoteMachine(
     [property: JsonPropertyName("id")] Guid Id,
     [property: JsonPropertyName("name")] string Name,

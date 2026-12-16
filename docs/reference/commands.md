@@ -1858,9 +1858,9 @@ $ protostar machines
   registered as a machine so what it writes is attributed. It is not a computer, so it is listed under **Connected
   apps** below the table, with when it was last seen, and counted apart in the closing line and in `auth status`.
   History and other lists still name it where it wrote something.
-- **Last seen** is when the machine last sent the registry something: a backup (a session, its settings, or its
-  registration at setup) or its sign-in. Opening a laptop does not move it; backing up from it does. A note under the
-  table says so.
+- **Last seen** is when the machine last sent the registry a backup (a session or its settings), or when it first
+  registered if it has sent none. Signing in again, re-registering or renaming it does not move it, and neither does
+  opening a laptop; backing up from it does. A note under the table says so.
 - **protostar-cli** under Connected apps is not another computer: it is the sign-in `protostar mcp` uses, which
   `protostar auth login` (and so `setup`) makes. The registry files it apart from the machine it came from for now
   (registry#220). A note under the list says so.

@@ -593,7 +593,7 @@ One record per machine that registered with the registry, most recently seen fir
 |---|---|---|
 | `id` | string (UUID) | The machine, as `sessions list --machine` takes it. |
 | `name`, `operatingSystem` | string | As the machine registered itself, or as `machines rename` named it since. |
-| `registeredAt`, `lastSeenAt` | time | When it first registered, and when it last registered or sent anything. |
+| `registeredAt`, `lastSeenAt` | time | When it first registered, and when it last sent a backup (a session or its settings); `registeredAt` until it sends one. A re-registration or rename does not move it. |
 | `thisMachine` | boolean | Whether it is the machine the command ran on. |
 | `kind` | string | `computer`, or `mcp-client` for a connected app: an MCP client signed in to the registry's `/mcp` with write access, which the registry registers as a machine (`operatingSystem` `mcp-client`) so its writes are attributed. The table lists those apart (cli#331). |
 | `sessions` | object | `count`, the sessions the registry holds from it (at most 200), `more` (`true` when there are at least 200) and `lastActivityAt`, the newest one's, when it has any. |
