@@ -78,6 +78,10 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
         [CommandOption("--from-hook", IsHidden = true)]
         [Description("Run as the capture hook's background push: detached, output to capture.log.")]
         public bool FromHook { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
@@ -87,7 +91,7 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
 
         var pushed = await Waiting.ForAsync($"Backing up this machine's setup to {Waiting.Registry(settings.Registry)}", () => _config.PushAsync(settings.Registry, settings.HarnessHome, cancellation));
         CapturePresenter.RecordSettled(pushed, CaptureRecords.Append);
-        return ConfigurationPresenter.RenderPushed(pushed, _catalog);
+        return settings.Json ? ConfigurationPresenter.RenderPushedJson(pushed, _catalog) : ConfigurationPresenter.RenderPushed(pushed, _catalog);
     }
 
     // The background push a capture hook starts when this machine's setup changed: silent, exit 0.
@@ -238,10 +242,22 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
         [CommandOption("--verbose")]
         [Description("Show each entry by its key and full value.")]
         public bool Verbose { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text. Needs --yes.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() =>
+            base.Validate() is { Successful: false } refused ? refused
+            : Json && !Yes ? ValidationResult.Error("--json needs --yes: nothing is asked, and a pull writes to this machine.")
+            : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
+        if (settings.Json)
+            return await PullJsonAsync(settings, cancellation);
+
         var planned = await Waiting.ForAsync(
             $"Comparing this machine with {settings.Name ?? settings.Snapshot} on {Waiting.Registry(settings.Registry)}",
             () => _config.PlanPullAsync(settings.Registry, settings.HarnessHome, settings.Side, cancellation));
@@ -260,6 +276,20 @@ internal sealed class ConfigPullCommand : AsyncCommand<ConfigPullCommand.Setting
         if (backup is not null)
             CapturePresenter.RecordSettled(backup, CaptureRecords.Append);
         return ConfigurationPresenter.RenderPulled(pulled, backup, _catalog);
+    }
+
+    // --json, with --yes: no preview and no question; everything chosen is written, entries tied to the source included, as --yes does.
+    private async Task<int> PullJsonAsync(Settings settings, CancellationToken cancellation)
+    {
+        var planned = await _config.PlanPullAsync(settings.Registry, settings.HarnessHome, settings.Side, cancellation);
+        if (ConfigurationPresenter.RenderPullPlanJson(planned, _catalog) is { } stopped)
+            return stopped;
+
+        var pulled = _config.ApplyPull(planned.Value!, settings.Force, true);
+        var backup = pulled.Outcomes.Any(o => o.Done) ? await _config.BackUpAsync(settings.Registry, settings.HarnessHome, cancellation) : null;
+        if (backup is not null)
+            CapturePresenter.RecordSettled(backup, CaptureRecords.Append);
+        return ConfigurationPresenter.RenderPulledJson(pulled, backup, _catalog);
     }
 }
 
@@ -285,6 +315,10 @@ internal sealed class ConfigCreateCommand : AsyncCommand<ConfigCreateCommand.Set
         [Description("Take the document from FILE, or --from=- for standard input.")]
         public string? From { get; init; }
 
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
+
         public override ValidationResult Validate() => (FromMachine is null) == (From is null)
             ? ValidationResult.Error("Say where it starts: --from-machine MACHINE, or --from FILE (--from=- for standard input).")
             : ValidationResult.Success();
@@ -297,13 +331,12 @@ internal sealed class ConfigCreateCommand : AsyncCommand<ConfigCreateCommand.Set
         {
             var (read, problem) = Draft.ReadFrom(from);
             if (read is null)
-                return ConfigurationPresenter.RenderEditorProblem(problem!, null);
+                return settings.Json ? SessionsJson.Error(SessionsJson.InvalidArgument, problem!) : ConfigurationPresenter.RenderEditorProblem(problem!, null);
             document = read;
         }
 
-        return ConfigurationPresenter.RenderSaved(
-            await Waiting.ForAsync($"Creating the configuration on {Waiting.Registry(settings.Registry)}", () => _config.CreateAsync(settings.Registry, settings.Name, settings.FromMachine, document, cancellation)),
-            null, _catalog);
+        var created = await Waiting.ForAsync($"Creating the configuration on {Waiting.Registry(settings.Registry)}", () => _config.CreateAsync(settings.Registry, settings.Name, settings.FromMachine, document, cancellation));
+        return settings.Json ? ConfigurationPresenter.RenderSavedJson(created, null, _catalog) : ConfigurationPresenter.RenderSaved(created, null, _catalog);
     }
 }
 
@@ -325,12 +358,19 @@ internal sealed class ConfigEditCommand : AsyncCommand<ConfigEditCommand.Setting
         [CommandOption("--from <FILE>")]
         [Description("Take the document from FILE, or --from=- for standard input.")]
         public string? From { get; init; }
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text. Needs --from.")]
+        public bool Json { get; init; }
+
+        public override ValidationResult Validate() =>
+            Json && From is null ? ValidationResult.Error("--json needs --from: no editor is opened, so the document comes from a file or standard input.") : ValidationResult.Success();
     }
 
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
         var start = await Waiting.ForAsync($"Downloading the configuration from {Waiting.Registry(settings.Registry)}", () => _config.StartEditAsync(settings.Registry, settings.Name, cancellation));
-        if (ConfigurationPresenter.RenderEditStart(start, _catalog) is { } stopped)
+        if ((settings.Json ? ConfigurationPresenter.RenderEditStartJson(start, _catalog) : ConfigurationPresenter.RenderEditStart(start, _catalog)) is { } stopped)
             return stopped;
 
         var draft = start.Value!;
@@ -340,7 +380,7 @@ internal sealed class ConfigEditCommand : AsyncCommand<ConfigEditCommand.Setting
             if (read is null)
             {
                 Draft.Discard(draft.Path);
-                return ConfigurationPresenter.RenderEditorProblem(problem!, null);
+                return settings.Json ? SessionsJson.Error(SessionsJson.InvalidArgument, problem!) : ConfigurationPresenter.RenderEditorProblem(problem!, null);
             }
 
             File.WriteAllBytes(draft.Path, read);
@@ -350,9 +390,8 @@ internal sealed class ConfigEditCommand : AsyncCommand<ConfigEditCommand.Setting
             return ConfigurationPresenter.RenderEditorProblem(problem, Draft.KeepIfChanged(draft.Path, draft.Original));
         }
 
-        return ConfigurationPresenter.RenderSaved(
-            await Waiting.ForAsync($"Saving the configuration to {Waiting.Registry(settings.Registry)}", () => _config.FinishEditAsync(settings.Registry, draft, cancellation)),
-            draft, _catalog);
+        var saved = await Waiting.ForAsync($"Saving the configuration to {Waiting.Registry(settings.Registry)}", () => _config.FinishEditAsync(settings.Registry, draft, cancellation));
+        return settings.Json ? ConfigurationPresenter.RenderSavedJson(saved, draft, _catalog) : ConfigurationPresenter.RenderSaved(saved, draft, _catalog);
     }
 }
 
@@ -373,13 +412,19 @@ internal sealed class ConfigRenameCommand : AsyncCommand<ConfigRenameCommand.Set
         [CommandArgument(1, "<NEW>")]
         [Description("The name it takes.")]
         public string NewName { get; init; } = "";
+
+        [CommandOption("--json")]
+        [Description("Print one JSON object instead of text.")]
+        public bool Json { get; init; }
     }
 
-    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation) =>
-        ConfigurationPresenter.RenderRenamed(
-            settings.Name, settings.NewName,
-            await Waiting.ForAsync($"Renaming the configuration on {Waiting.Registry(settings.Registry)}", () => _config.RenameAsync(settings.Registry, settings.Name, settings.NewName, cancellation)),
-            _catalog);
+    protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
+    {
+        var renamed = await Waiting.ForAsync($"Renaming the configuration on {Waiting.Registry(settings.Registry)}", () => _config.RenameAsync(settings.Registry, settings.Name, settings.NewName, cancellation));
+        return settings.Json
+            ? ConfigurationPresenter.RenderRenamedJson(settings.Name, settings.NewName, renamed, _catalog)
+            : ConfigurationPresenter.RenderRenamed(settings.Name, settings.NewName, renamed, _catalog);
+    }
 }
 
 /// <summary><c>protostar configs delete NAME | --machine M</c>: deletes a named configuration, or drops a machine's snapshot and its history, after asking.</summary>

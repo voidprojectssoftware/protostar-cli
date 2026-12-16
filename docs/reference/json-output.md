@@ -5,7 +5,7 @@ title: JSON output for agents and scripts
 
 # JSON output for agents and scripts
 
-The `protostar sessions` commands, `protostar skills list`, `show`, `push` and `delete`, `protostar agents list`, `show`, `push` and `delete`, `protostar memories list`, `show`, `push` and `delete`, `protostar clusters list`, `show`, `create`, `rename`, `add`, `remove` and `delete`, `protostar configs delete`, `protostar machines` and `machines rename`, `protostar projects link` and `unlink`,
+The `protostar sessions` commands, `protostar skills list`, `show`, `push` and `delete`, `protostar agents list`, `show`, `push` and `delete`, `protostar memories list`, `show`, `push` and `delete`, `protostar clusters list`, `show`, `create`, `rename`, `add`, `remove` and `delete`, `protostar configs push`, `create`, `edit`, `rename`, `pull` and `delete`, `protostar machines` and `machines rename`, `protostar projects link` and `unlink`,
 `protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `auth login`, `auth logout`, `auth token create`, `list` and `revoke`, `protostar install`, `uninstall` and `install-hooks`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
@@ -38,6 +38,7 @@ codes. The output without `--json` is unchanged.
 | `protostar skills push` | One JSON array of [skill push records](#skills-push-and-agents-push). |
 | `protostar agents push` | One JSON array of [agent push records](#skills-push-and-agents-push). |
 | `protostar memories push` | One JSON array of [memory folder records](#memories-push). |
+| `protostar configs push`, `create`, `edit`, `rename`, `pull` | One JSON object, [what was stored or written](#config-changes). |
 | `protostar setup` | One JSON object, the [setup](#setup). |
 | `protostar sync` | One JSON object, the [sync](#sync). |
 | `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status) and [below](#status). |
@@ -762,6 +763,49 @@ Entries are sorted by `key`. `kind` is `setting`, `env`, `hook`, `mcp-server` or
 copied from (`machineId`, `machineName`, `operatingSystem`, `version`), and is left out for a version written as a document.
 A name the registry has no configuration by is `not_found`. The document, with `content` as base64, is what
 `configs create --from` and `configs edit --from` take.
+
+## `configs push`, `create`, `edit`, `rename` and `pull` {#config-changes}
+
+`configs push` prints the backup of this machine's setup:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `machine` | string | This machine's name. |
+| `version` | integer | The snapshot's version now. |
+| `created` | boolean | A new version was stored. |
+| `sent` | boolean | A document went to the registry; `false` when it already held this one. |
+| `entries` | integer | How many entries the snapshot has. |
+| `heldBack` | array | Each value kept on this machine and sent by name only: `key` and `reason`. |
+| `notes` | array | What the harness left out, and why, as sentences. |
+| `skipped` | array | Folders whose local-scope MCP servers were not backed up: `folder`, `servers`, `reason`. |
+
+`configs create` and `configs edit` print `outcome` (`created`; for an edit, `saved`, or `unchanged` when it changed
+nothing or the registry already had it), `name`, `version`, `entries`, `heldBack` as above, and `from`, the machine a
+create copied. `configs edit --json` needs `--from`, since no editor is opened. A document that cannot be sent is
+`invalid_argument`; values the registry never stores are `refused`, with `secrets` (each `key` and `type`); an edit based
+on a version the registry has moved past is `refused`, with `currentVersion` and `draft`, the file your edit is kept in.
+A name the registry already has is `refused`.
+
+`configs rename` prints `name` (the new one) and `previousName`.
+
+`configs pull --json` needs `--yes`: nothing is previewed or asked, and everything chosen is written, the entries tied to
+the other machine included, as `--yes` writes them. It prints:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `source` | string | The configuration, or the machine, pulled from. |
+| `version` | integer | Its version. |
+| `written` | array | Each entry written: `key`, `step` (`add`, `change`, `remove`, `conflict` with `--force`) and `commands` it ran. |
+| `notApplied` | array | Each entry not written: `key`, `problem`, `optional` (`true` when only Claude Code's `claude` command is missing, which is not a failure) and `commands` to apply it by hand. |
+| `conflicts` | integer | Conflicts left as they are here, without `--force`. |
+| `missingSecrets` | array | Keys of held-back values this machine has no value for; set them with `configs secrets`. |
+| `ledgerWritten` | boolean | `false` when the pull could not be recorded, so the next one cannot tell what this one wrote. |
+| `backup` | object | The backup of this machine's setup that followed: `version` and `created`, or `error`. Left out when nothing was written, or with a read-only access token. |
+
+The exit code is the one without `--json`: `1` when an entry that is not optional failed, or conflicts were left.
+Errors are those of [`configs show`](#config-list-and-config-show): `not_found`, `ambiguous_id` with `candidates`, `refused`,
+and the sign-in and registry errors. A read-only access token is `read_only_token` for `push`, `create`, `edit` and
+`rename`.
 
 ## `configs diff` {#config-diff}
 
