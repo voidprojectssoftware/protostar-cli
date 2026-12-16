@@ -241,31 +241,155 @@ public sealed class RegistryForwardingTests
     public async Task Every_mcp_request_carries_the_machine_it_is_given()
     {
         var machine = Guid.Parse("a3f1c2d4-5b6e-4f70-8a91-b2c3d4e5f607");
-        var seen = new Seen();
-        using var http = RegistryApi.McpHttp(new Uri(Url), new FixedMcpToken(), machine, seen);
+        var seen = new Seen(_ => Ok());
+        using var http = RegistryApi.McpHttp(new Uri(Url), new FixedMcpToken(), new McpMachineName(machine, NeverRegisteredAgain), seen);
 
         await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{}"));
         await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{}"));
 
-        Assert.Equal(2, seen.Requests.Count);
-        Assert.All(seen.Requests, r =>
+        Assert.Equal(2, seen.Sent.Count);
+        Assert.All(seen.Sent, r =>
         {
-            Assert.Equal([machine.ToString()], r.GetValues(RegistryApi.McpMachineHeader));
-            Assert.Equal("Bearer mcp-token", r.Authorization?.ToString());
+            Assert.Equal(machine.ToString(), r.Machine);
+            Assert.Equal(["Authorization", RegistryApi.McpMachineHeader], r.Headers);
+            Assert.Equal("Bearer mcp-token", r.Authorization);
         });
     }
 
     [Fact]
     public async Task Without_a_machine_the_mcp_requests_carry_only_the_token_as_before()
     {
-        var seen = new Seen();
+        var seen = new Seen(_ => Ok());
         using var http = RegistryApi.McpHttp(new Uri(Url), new FixedMcpToken(), null, seen);
 
         await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{}"));
 
-        var request = Assert.Single(seen.Requests);
-        Assert.False(request.Contains(RegistryApi.McpMachineHeader));
-        Assert.Equal(["Authorization"], request.Select(h => h.Key));
+        var request = Assert.Single(seen.Sent);
+        Assert.Null(request.Machine);
+        Assert.Equal(["Authorization"], request.Headers);
+    }
+
+    [Fact]
+    public async Task A_machine_the_registry_no_longer_knows_is_registered_again_and_the_request_sent_again_with_it()
+    {
+        var machine = Guid.NewGuid();
+        var again = new RegisterAgain(true);
+        var seen = new Seen(i => i == 0 ? UnknownMachine() : Ok());
+        using var http = RegistryApi.McpHttp(new Uri(Url), new FixedMcpToken(), new McpMachineName(machine, again.Async), seen);
+
+        using var first = await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{\"id\":1}"));
+        using var second = await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{\"id\":2}"));
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(1, again.Calls);
+        Assert.Equal([machine.ToString(), machine.ToString(), machine.ToString()], seen.Sent.Select(r => r.Machine));
+        Assert.Equal(["{\"id\":1}", "{\"id\":1}", "{\"id\":2}"], seen.Sent.Select(r => r.Body));
+    }
+
+    [Fact]
+    public async Task A_machine_that_cannot_be_registered_again_is_left_off_this_request_and_every_later_one()
+    {
+        var machine = Guid.NewGuid();
+        var again = new RegisterAgain(false);
+        var seen = new Seen(i => i == 0 ? UnknownMachine() : Ok());
+        using var http = RegistryApi.McpHttp(new Uri(Url), new FixedMcpToken(), new McpMachineName(machine, again.Async), seen);
+
+        using var first = await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{\"id\":1}"));
+        using var second = await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{\"id\":2}"));
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(1, again.Calls);
+        Assert.Equal([machine.ToString(), null, null], seen.Sent.Select(r => r.Machine));
+        Assert.Equal(["{\"id\":1}", "{\"id\":1}", "{\"id\":2}"], seen.Sent.Select(r => r.Body));
+        Assert.All(seen.Sent, r => Assert.Equal("Bearer mcp-token", r.Authorization));
+    }
+
+    [Fact]
+    public async Task Unknown_machine_is_settled_once_a_process_and_never_sends_a_request_more_than_twice()
+    {
+        // Registered again, yet the registry still does not know it: the request sent again is answered as it came, and a later
+        // request is not sent again, nor the machine registered again.
+        var machine = Guid.NewGuid();
+        var again = new RegisterAgain(true);
+        var seen = new Seen(_ => UnknownMachine());
+        using var http = RegistryApi.McpHttp(new Uri(Url), new FixedMcpToken(), new McpMachineName(machine, again.Async), seen);
+
+        using var first = await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{\"id\":1}"));
+        using var second = await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{\"id\":2}"));
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, first.StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, second.StatusCode);
+        Assert.Contains("unknown-machine", await second.Content.ReadAsStringAsync());
+        Assert.Equal(1, again.Calls);
+        Assert.Equal(["{\"id\":1}", "{\"id\":1}", "{\"id\":2}"], seen.Sent.Select(r => r.Body));
+    }
+
+    [Fact]
+    public async Task Another_400_is_passed_on_and_not_sent_again()
+    {
+        var again = new RegisterAgain(true);
+        var seen = new Seen(_ => new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent("""{"type":"https://protostar.dev/problems/invalid-request","title":"No."}""", System.Text.Encoding.UTF8, "application/problem+json"),
+        });
+        using var http = RegistryApi.McpHttp(new Uri(Url), new FixedMcpToken(), new McpMachineName(Guid.NewGuid(), again.Async), seen);
+
+        using var response = await http.PostAsync(new Uri(Url + "/mcp"), new StringContent("{}"));
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("invalid-request", await response.Content.ReadAsStringAsync());
+        Assert.Single(seen.Sent);
+        Assert.Equal(0, again.Calls);
+    }
+
+    [Fact]
+    public async Task Registering_again_forgets_the_registration_and_registers_with_the_api_session()
+    {
+        var machine = new Machine(registered: true);
+        var registration = new Registration(machine, succeeds: true);
+        var forwarding = Forwarding(null, SessionLookups.Of(BrowserSession), machine: machine, registration: registration);
+
+        Assert.True(await forwarding.RegisterAgainAsync(new Uri(Url), CancellationToken.None));
+        Assert.Equal(["api-token"], registration.Tokens);
+        Assert.True(machine.IsRegisteredWith(new Uri(Url)));
+    }
+
+    [Fact]
+    public async Task Registering_again_that_fails_leaves_the_machine_unregistered()
+    {
+        var machine = new Machine(registered: true);
+        var registration = new Registration(machine, succeeds: false);
+        var forwarding = Forwarding(null, SessionLookups.Of(BrowserSession), machine: machine, registration: registration);
+
+        Assert.False(await forwarding.RegisterAgainAsync(new Uri(Url), CancellationToken.None));
+        Assert.Single(registration.Tokens);
+        Assert.False(machine.IsRegisteredWith(new Uri(Url)));
+    }
+
+    private static Task<bool> NeverRegisteredAgain(CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("Nothing refused the machine, so it must not be registered again.");
+
+    private static HttpResponseMessage Ok() => new(System.Net.HttpStatusCode.OK);
+
+    private static HttpResponseMessage UnknownMachine() => new(System.Net.HttpStatusCode.BadRequest)
+    {
+        Content = new StringContent(
+            """{"type":"https://protostar.dev/problems/unknown-machine","title":"The Protostar-Machine header must name one of your registered machines.","status":400}""",
+            System.Text.Encoding.UTF8,
+            "application/problem+json"),
+    };
+
+    private sealed class RegisterAgain(bool succeeds)
+    {
+        public int Calls { get; private set; }
+
+        public Task<bool> Async(CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(succeeds);
+        }
     }
 
     private static McpTokenProvider Tokens(SessionLookup lookup) => new(new SessionOf(lookup), new NoStore());
@@ -316,15 +440,17 @@ public sealed class RegistryForwardingTests
             Task.FromResult(new McpTokenLookup("mcp-token", null));
     }
 
-    // The headers of each request that reached the wire, answered 200.
-    private sealed class Seen : HttpMessageHandler
+    // What each request that reached the wire carried, at the moment it was sent, answered by its index with answer.
+    private sealed class Seen(Func<int, HttpResponseMessage> answer) : HttpMessageHandler
     {
-        public List<System.Net.Http.Headers.HttpRequestHeaders> Requests { get; } = [];
+        public List<(string? Machine, string? Authorization, string[] Headers, string Body)> Sent { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Add(request.Headers);
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+            var machine = request.Headers.TryGetValues(RegistryApi.McpMachineHeader, out var values) ? string.Join(",", values) : null;
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            Sent.Add((machine, request.Headers.Authorization?.ToString(), [.. request.Headers.Select(h => h.Key)], body));
+            return answer(Sent.Count - 1);
         }
     }
 
@@ -374,6 +500,8 @@ public sealed class RegistryForwardingTests
         public bool IsRegisteredWith(Uri registry) => _registered;
 
         public void MarkRegistered(Uri registry) => _registered = true;
+
+        public void ForgetRegistration(Uri registry) => _registered = false;
 
         public void Rename(string name)
         {

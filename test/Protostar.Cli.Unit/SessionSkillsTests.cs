@@ -285,6 +285,8 @@ public sealed class SessionSkillsTests
 
         public bool IsRegisteredWith(Uri registry) => true;
 
+        public void ForgetRegistration(Uri registry) => throw new NotSupportedException();
+
         public void Rename(string name) => throw new NotSupportedException();
 
         public void MarkRegistered(Uri registry)

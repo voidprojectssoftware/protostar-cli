@@ -16,6 +16,10 @@ internal interface IMachineIdentity
     /// <summary>Records that this machine registered with <paramref name="registry"/>.</summary>
     void MarkRegistered(Uri registry);
 
+    /// <summary>Forgets that this machine registered with <paramref name="registry"/>, so the next registration is sent again.</summary>
+    /// <remarks>For a registry that says it does not know the machine, such as after the machine was removed there.</remarks>
+    void ForgetRegistration(Uri registry);
+
     /// <summary>Names this machine <paramref name="name"/> from now on, and forgets every registration so the next one sends the name.</summary>
     /// <remarks>
     /// Kept in <c>machine.json</c>. A machine that is an access token's keeps its name there by the token's machine id, so it
@@ -96,6 +100,20 @@ internal sealed class MachineIdentity : IMachineIdentity
 
         var file = Load();
         if (file.RegisteredWith.Add(RegistryEndpoint.CredentialKey(registry)))
+            Save(file);
+    }
+
+    /// <inheritdoc />
+    public void ForgetRegistration(Uri registry)
+    {
+        if (TokenInUse)
+        {
+            _tokenRegisteredWith.Remove(RegistryEndpoint.CredentialKey(registry));
+            return;
+        }
+
+        var file = Load();
+        if (file.RegisteredWith.Remove(RegistryEndpoint.CredentialKey(registry)))
             Save(file);
     }
 

@@ -134,6 +134,21 @@ internal sealed class RegistryForwarding : IRegistryForwarding
         }
     }
 
+    /// <summary>Forgets this machine's registration with <paramref name="registry"/> and registers it again; whether it is registered now.</summary>
+    /// <remarks>
+    /// For a registry that answered <c>unknown-machine</c> to a request that named this machine: it no longer knows it (removed there,
+    /// say), so the registration this machine remembers is wrong. Forgotten even when registering again fails, so the next
+    /// <c>protostar mcp</c> asks again instead of naming a machine the registry refuses.
+    /// </remarks>
+    internal async Task<bool> RegisterAgainAsync(Uri registry, CancellationToken cancellationToken)
+    {
+        _machine.ForgetRegistration(registry);
+        var lookup = await _sessions.GetSessionAsync(registry, cancellationToken);
+        if (!lookup.IsAccessToken && lookup is { State: SessionState.Current, Session: { } session })
+            await _registration.EnsureAsync(registry, session.AccessToken, cancellationToken);
+        return _machine.IsRegisteredWith(registry);
+    }
+
     /// <inheritdoc />
     public async Task<ForwardingPlan> ConnectAsync(string? registryOption, CancellationToken cancellationToken)
     {
@@ -171,7 +186,8 @@ internal sealed class RegistryForwarding : IRegistryForwarding
         try
         {
             var machine = await MachineForMcpAsync(registry, described, cancellationToken);
-            var client = await _api.ConnectMcpAsync(registry, _mcpTokens, machine, cancellationToken);
+            var named = machine is { } id ? new McpMachineName(id, ct => RegisterAgainAsync(registry, ct)) : null;
+            var client = await _api.ConnectMcpAsync(registry, _mcpTokens, named, cancellationToken);
             return new ForwardingPlan(registry, client, null);
         }
         // Whatever stops the connection (refused, a 401, an answer the SDK cannot read), the local server still serves the agent.
