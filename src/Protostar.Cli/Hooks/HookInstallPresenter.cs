@@ -1,5 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Sessions;
 using Spectre.Console;
 
 namespace Protostar.Cli.Hooks;
@@ -60,6 +63,53 @@ internal static class HookInstallPresenter
 
         return failed ? 1 : 0;
     }
+
+    /// <summary>Prints <c>install-hooks --json</c> and returns the exit code: the <see cref="Record"/>, or the error object when the run stopped before any harness.</summary>
+    /// <remarks>The exit code is 1 when a harness failed, as without <c>--json</c>; its record's <c>error</c> says why.</remarks>
+    public static int RenderJson(HookRunResult result, bool dryRun, IHarnessCatalog catalog)
+    {
+        if (FailureMessage(result, catalog) is { } failure)
+            return SessionsJson.Error(FailureCode(result.Failure), Markup.Remove(failure));
+        SessionsJson.WriteObject(Record(result, dryRun, catalog));
+        return result.Results.Any(r => r.Failed) ? 1 : 0;
+    }
+
+    /// <summary>A hook run as <c>--json</c> prints it: <c>dryRun</c> with <c>--dry-run</c>, and <c>harnesses</c>, one record per harness acted on.</summary>
+    /// <remarks>
+    /// Each harness has <c>harness</c> (its id), <c>change</c> (<c>added</c>, <c>updated</c>, <c>removed</c> or <c>unchanged</c>) and
+    /// <c>settings</c> (the file), or <c>error</c>. <c>install</c> and <c>uninstall</c> put it under <c>hooks</c>, where a run that
+    /// stopped before any harness is <c>error</c> (<c>code</c>, <c>message</c>) instead.
+    /// </remarks>
+    internal static JsonObject Record(HookRunResult result, bool dryRun, IHarnessCatalog catalog)
+    {
+        if (FailureMessage(result, catalog) is { } failure)
+            return new JsonObject { ["error"] = new JsonObject { ["code"] = FailureCode(result.Failure), ["message"] = Markup.Remove(failure) } };
+
+        var record = new JsonObject();
+        if (dryRun)
+            record["dryRun"] = true;
+        var harnesses = new JsonArray();
+        foreach (var entry in result.Results)
+        {
+            var harness = new JsonObject { ["harness"] = entry.Harness.Id };
+            if (entry.Change is { } change)
+            {
+                harness["change"] = JsonNamingPolicy.CamelCase.ConvertName(change.Change.ToString());
+                harness["settings"] = change.SettingsPath;
+            }
+
+            if (entry.Error is { } error)
+                harness["error"] = error;
+            harnesses.Add(harness);
+        }
+
+        record["harnesses"] = harnesses;
+        return record;
+    }
+
+    // A run stopped before any harness: a --harness no harness has, or one without hooks, is unknown_harness, as for sessions.
+    private static string FailureCode(HookRunFailure failure) =>
+        failure is HookRunFailure.UnknownHarness or HookRunFailure.Unsupported ? SessionsJson.UnknownHarness : "failed";
 
     /// <summary>Why a run stopped before touching any harness, as markup; <c>null</c> when it went ahead. Also used by <c>setup</c>.</summary>
     internal static string? FailureMessage(HookRunResult result, IHarnessCatalog catalog) => result.Failure switch

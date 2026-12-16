@@ -6,7 +6,7 @@ title: JSON output for agents and scripts
 # JSON output for agents and scripts
 
 The `protostar sessions` commands, `protostar skills list`, `show`, `push` and `delete`, `protostar agents list`, `show`, `push` and `delete`, `protostar memories list`, `show`, `push` and `delete`, `protostar clusters list`, `show` and `delete`, `protostar configs delete`, `protostar machines`,
-`protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
+`protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `auth login`, `auth logout`, `auth token create`, `list` and `revoke`, `protostar install`, `uninstall` and `install-hooks`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -39,6 +39,10 @@ codes. The output without `--json` is unchanged.
 | `protostar sync` | One JSON object, the [sync](#sync). |
 | `protostar status` | One JSON object; see [`protostar status`](commands.md#protostar-status) and [below](#status). |
 | `protostar auth status` | One JSON object, the [sign-in](#auth-status). |
+| `protostar auth login`, `auth logout` | One JSON object, the [sign-in or sign-out](#auth-login-and-auth-logout). |
+| `protostar auth token create`, `auth token revoke` | One JSON object, the [access token](#auth-token). |
+| `protostar install`, `uninstall` | One JSON object, what was [installed or removed](#install-and-uninstall). |
+| `protostar install-hooks` | One JSON object, the [hooks in each harness](#install-hooks). |
 | `protostar update` | One JSON object, the [update](#update). |
 | `protostar changelog` | One JSON object, the [release notes](#changelog). |
 | `protostar telemetry`, `telemetry endpoint` | One JSON object; see [`protostar telemetry`](commands.md#protostar-telemetry). |
@@ -493,6 +497,74 @@ when an access token is in use. The exit code is `0` only for `signedIn`, otherw
 with no error object: the state is the answer. An unusable registry URL is the
 error object `invalid_registry`.
 
+## `auth login` and `auth logout` {#auth-login-and-auth-logout}
+
+`auth login --json` signs in with an access token only, given with `--token` or `--token-stdin`: the browser sign-in
+needs a person, so `--json` without either is refused (`invalid_usage`, exit `2`). It prints:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `registry` | string | The registry signed in to. |
+| `login` | string | The user the token acts as. |
+| `machine` | string | This machine's name in the registry: the host's, or the one `--machine-name` gave it. |
+| `accessToken` | object | `name`, `readOnly` and `expiresAt`. The value is never printed. |
+
+A token the registry does not take, or a value that is no access token, is `invalid_token`; a registry that did not
+answer, or a URL that is no registry, `registry_unreachable`; one from before access tokens, `registry_incompatible`;
+`PROTOSTAR_TOKEN` set, `access_token_in_use`; a sign-in that could not be saved, `credentials_unusable`. Nothing is
+saved in each case. With `--machine-name`, a rename that failed after the sign-in was saved is the error object
+with that failure's code, such as `read_only_token` or `registry_unreachable`: the sign-in stays.
+
+`auth logout --json` prints `registry`, `outcome` (`signedOut`, or `notSignedIn` when nothing was stored, still exit
+`0`), `accessToken` (`true` when the sign-in removed was an access token, which works elsewhere until it expires) and
+`environmentToken` (`true` when `PROTOSTAR_TOKEN` is set, so its token stays in use). A credentials file that could not
+be read, or from which the sign-in could not be removed, is `credentials_unusable`.
+
+## `auth token create` and `auth token revoke` {#auth-token}
+
+Each prints the token as `auth token list --json` does: `id`, `name`, `readOnly`, `machineId`, `createdAt` and
+`expiresAt`. `create` adds `value`, the token itself, shown this once, and `registry`; with `--json` standard error is
+empty, where without it the value is alone on standard output and the rest on standard error. A token name you have
+none of is `refused` for `revoke`, as is anything else the registry refuses. Both need a browser sign-in:
+`access_token_in_use` otherwise, and the sign-in and registry errors every command has.
+
+## `install` and `uninstall` {#install-and-uninstall}
+
+`install --json` prints:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outcome` | string | `installed`, or `alreadyInstalled` when it ran from the binary it would have copied over. |
+| `path` | string | The installed binary. |
+| `version` | string | This protostar's version. |
+| `frameworkDependent` | boolean | `true` when the whole build output was copied, which needs the .NET runtime. |
+| `onPath` | boolean | Its folder is on `PATH`, or was added to it. |
+| `pathHint` | string | What to run to put it on `PATH`, when that is left to you. |
+| `hooks` | object | The capture hooks, as [`install-hooks`](#install-hooks) prints them. Left out with `--no-hooks`. |
+
+`uninstall --json` prints `outcome` (`removed`, or `notInstalled` when there was no binary, still exit `0`), `dir`,
+`keptFolder` (`true` when the folder holds other files, so it and its `PATH` entry stay), `finishesOnExit` (`true` on
+Windows when the running binary deletes itself as the process exits) and `hooks`. A hook that could not be removed never
+fails the uninstall: its `error` says why.
+
+A binary that could not be copied or removed, or no folder to install to, is `install_failed`. `install` exits `1` when
+a harness's hooks failed, as without `--json`.
+
+## `install-hooks` {#install-hooks}
+
+`install-hooks --json` asks nothing: every harness found is used, as with `--yes`, unless `--harness` names some. It
+prints `harnesses`, one record per harness acted on, with `dryRun: true` added under `--dry-run`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `harness` | string | The harness id, such as `claude-code`. |
+| `change` | string | `added` (a new settings file), `updated`, `removed` (with `--remove`) or `unchanged`. |
+| `settings` | string | The settings file. |
+| `error` | string | Why this harness failed, instead of `change` and `settings`. The exit code is `1`. |
+
+A `--harness` that names no harness, or one without capture hooks, is `unknown_harness`. Under `install` and `uninstall`,
+a run that stopped like that is `hooks.error`, with `code` and `message`.
+
 ## `update`
 
 One object about what `protostar update`, or `update --check`, did.
@@ -815,7 +887,7 @@ codes add fields of their own, listed below.
 | Code | Meaning | Commands |
 |---|---|---|
 | `invalid_registry` | The registry URL (from `--registry`, the environment or the saved default) is not usable. | all |
-| `unknown_harness` | `--harness` names no harness that keeps sessions. | `sessions` |
+| `unknown_harness` | `--harness` names no harness that keeps sessions, or for `install-hooks` none with capture hooks. | `sessions`, `install-hooks` |
 | `invalid_endpoint` | The telemetry endpoint given is not an absolute `http` or `https` URL. Nothing was saved. | `telemetry endpoint` |
 | `invalid_header` | A `--header` is not `NAME=VALUE` with a valid name and a value without line breaks. Nothing was saved. | `telemetry endpoint` |
 | `config_unusable` | `config.json` could not be read as JSON or could not be written. Nothing was saved. | `telemetry endpoint` |
@@ -826,8 +898,10 @@ codes add fields of their own, listed below.
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
 | `registry_incompatible` | The registry speaks an API version this protostar does not, or is too old to offer the feature: it does not list the capability in `/v1/meta` (the message reads "This registry is too old for …"), or, listing none, answered `404`. The sessions commands need `sessions`, `status --verify` also `transcript-lookup`, `memories list` needs `memory`, `search` needs `search`. The cluster commands need `clusters` and refuse a registry that lists none. `memories show` refuses a registry that does not list `memory-redacted-read`, even one that lists none. The MCP tools refuse a registry that does not list theirs, even one that lists none: `get_session` needs `redacted-read`, `get_session_skills` needs `session-skills`, `get_memory` needs `memory-redacted-read`, `get_agent` needs `agent-content`, and `search --kind agent` (or MCP `search` with `kind: agent`) needs `agent-search`. See [Troubleshooting](troubleshooting.md#registry-too-old). | as above |
 | `read_only_token` | The access token in use is read-only, so there is no push. The message names the fix: create one with write access where you are signed in through the browser, `protostar auth token create --name NAME`. | `sessions push`, `skills push`, `agents push`, `memories push`, `projects rename` |
-| `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. For `setup`, `--token` or `--token-stdin` was given while `PROTOSTAR_TOKEN` is set, which would still be used. | `auth token list`, `setup` |
-| `refused` | The registry refused or failed the request; the message says why. | `auth token list`; `clusters list`, `show`; `projects rename`; the [deletes](#deletes) |
+| `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. For `setup`, `--token` or `--token-stdin` was given while `PROTOSTAR_TOKEN` is set, which would still be used; for `auth login`, `PROTOSTAR_TOKEN` is set, so a sign-in would not be used. | `auth token list`, `create`, `revoke`, `auth login`, `setup` |
+| `credentials_unusable` | The credentials file could not be read, or written: a sign-in not saved, or not removed. The message names the file. | `auth login`, `auth logout` |
+| `install_failed` | The binary could not be copied or removed, or there is no folder to install to (no home folder and no `--dir`). | `install`, `uninstall` |
+| `refused` | The registry refused or failed the request; the message says why. | `auth token list`, `create`, `revoke`; `clusters list`, `show`; `projects rename`; the [deletes](#deletes) |
 | `ambiguous` | A skill or agent name means more than one; the message names them. Give `--id`. | `skills`, `agents` commands that take a name |
 | `not_found` | No transcript has that id, and no session id starts with it. Run `protostar sessions list`. For `memories show` and `get_memory`, no project with memory matches (the error adds `projects`, those that have memory), or it has no file at that path (or no such version). For `get_agent`, you have no agent of that name (in that project), or no such version. For `clusters show`, you have no cluster of that name. | `sessions show`; `memories show`; `clusters show`; MCP `get_session`, `get_session_skills`, `get_memory`, `get_agent` |
 | `ambiguous_id` | More than one session id starts with the id given. The error adds `candidates`: up to 10 objects with `id` (when the registry gives it), `key`, `harness`, `title` and `lastActivityAt`. Give more of the id. | `sessions show`; MCP `get_session`, `get_session_skills`, `get_session_agents` |

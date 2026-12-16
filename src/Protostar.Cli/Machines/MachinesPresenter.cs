@@ -122,6 +122,44 @@ internal static class MachinesPresenter
         return 0;
     }
 
+    /// <summary>Prints <c>machines rename --json</c> and returns the exit code: the <see cref="RenameRecord"/>, or the error object.</summary>
+    /// <remarks>
+    /// A <c>--machine</c> that matched no machine is <c>not_found</c> and one that matched several is <c>ambiguous</c>, each with
+    /// <c>candidates</c> (<c>id</c>, <c>name</c>): every machine for no match, the ones it could mean for several.
+    /// </remarks>
+    public static int RenderRenameJson(MachineRenameResult result, IHarnessCatalog catalog)
+    {
+        if (SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) is { } failure)
+            return SessionsJson.Error(SessionsJson.Code(result.Failure)!, failure);
+        if (result.NoMatch)
+        {
+            var candidates = new JsonArray([.. result.Candidates.Select(m => (JsonNode)new JsonObject { ["id"] = m.Id.ToString(), ["name"] = m.Name })]);
+            return SessionsJson.Error(result.Several ? Ambiguous : SessionsJson.NotFound, result.Detail!, extra: new JsonObject { ["candidates"] = candidates });
+        }
+
+        SessionsJson.WriteObject(RenameRecord(result));
+        return 0;
+    }
+
+    /// <summary>A rename as <c>--json</c> prints it: <c>outcome</c>, <c>id</c>, <c>name</c>, <c>previousName</c> and <c>thisMachine</c>.</summary>
+    /// <remarks><c>outcome</c> is <c>renamed</c>, or <c>unchanged</c> when it had the name already. <c>previousName</c> is left out for this machine before its first registration.</remarks>
+    internal static JsonObject RenameRecord(MachineRenameResult result)
+    {
+        var record = new JsonObject
+        {
+            ["outcome"] = result.Before is { } before && before.Name == result.Name ? "unchanged" : "renamed",
+            ["id"] = result.MachineId.ToString(),
+            ["name"] = result.Name,
+        };
+        if (result.Before is { } previous)
+            record["previousName"] = previous.Name;
+        record["thisMachine"] = result.ThisMachine;
+        return record;
+    }
+
+    /// <summary>The error code of a <c>--machine</c> that could mean several machines.</summary>
+    internal const string Ambiguous = "ambiguous";
+
     /// <summary>What "last seen" means, under the table, said once (council wave 5: "1 min ago? I haven't opened that laptop").</summary>
     /// <remarks>The registry sets it when a machine first registers and moves it only when the machine sends a session or its settings.
     /// A re-registration or a rename leaves it alone (registry#234).</remarks>

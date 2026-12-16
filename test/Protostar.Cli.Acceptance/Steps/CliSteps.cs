@@ -157,7 +157,8 @@ public sealed partial class CliSteps : IDisposable
     public void GivenAStoredSession(string registry, string state)
     {
         using var held = Credentials.EnterScope();
-        var path = Path.Combine(CliRunner.ConfigDir, "credentials.json");
+        // In the scenario's own config folder when it has one, so a sign-out there touches no other scenario's sessions.
+        var path = Path.Combine(CliRunner.ConfigDirOverride.Value ?? CliRunner.ConfigDir, "credentials.json");
         var file = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path))!.AsObject() : new JsonObject();
         var registries = file["Registries"] as JsonObject ?? (JsonObject)(file["Registries"] = new JsonObject());
         registries[registry] = new JsonObject
@@ -392,8 +393,9 @@ public sealed partial class CliSteps : IDisposable
     public void ThenStandardOutputIsAJsonObjectWhose(string path, string expected)
     {
         var node = JsonNode.Parse(Result.StandardOutput);
+        // A number names an array's item: "harnesses.0.change".
         foreach (var name in path.Split('.'))
-            node = node?[name];
+            node = node is JsonArray array && int.TryParse(name, out var index) ? (index < array.Count ? array[index] : null) : node?[name];
         Assert.True(node is not null, $"Standard output has no {path}: {Result.StandardOutput}");
         Assert.Equal(expected, node is JsonValue value && value.TryGetValue<string>(out var text) ? text : node.ToJsonString());
     }

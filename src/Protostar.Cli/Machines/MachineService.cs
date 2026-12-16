@@ -31,6 +31,9 @@ internal sealed record MachineRenameResult(
     SessionSyncFailure Failure, string? Detail, Uri? Registry, Guid MachineId, RemoteMachine? Before, string Name, bool ThisMachine,
     IReadOnlyList<RemoteMachine> Candidates)
 {
+    /// <summary>Whether <c>--machine</c> matched more than one machine, rather than none.</summary>
+    public bool Several { get; init; }
+
     /// <summary>Whether <c>--machine</c> matched no machine, or more than one.</summary>
     public bool NoMatch => Failure == SessionSyncFailure.None && Detail is not null;
 
@@ -187,7 +190,10 @@ internal sealed class MachineService : IMachineService
             if (matches.Count != 1)
             {
                 var detail = matches.Count == 0 ? $"No machine has the id or name '{machine.Trim()}'." : $"'{machine.Trim()}' could mean {matches.Count} machines.";
-                return new MachineRenameResult(SessionSyncFailure.None, detail, registry, Guid.Empty, null, name, false, matches.Count == 0 ? listed.Value! : matches);
+                return new MachineRenameResult(SessionSyncFailure.None, detail, registry, Guid.Empty, null, name, false, matches.Count == 0 ? listed.Value! : matches)
+                {
+                    Several = matches.Count > 1,
+                };
             }
 
             target = matches[0].Id;
