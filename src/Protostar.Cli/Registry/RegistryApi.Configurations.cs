@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Registry;
 
@@ -107,6 +108,9 @@ internal sealed partial class RegistryApi : IConfigurationApi
     {
         try
         {
+            if (await TooLargeAsync(request, cancellationToken) is { } tooLarge)
+                return new ConfigReply<T>(default, tooLarge, false);
+
             using var response = await _http.SendAsync(request, cancellationToken);
             if (response.IsSuccessStatusCode)
                 return new ConfigReply<T>(await read(response, cancellationToken), null, true);
@@ -127,6 +131,24 @@ internal sealed partial class RegistryApi : IConfigurationApi
             return new ConfigReply<T>(default, null, false);
         }
     }
+
+    // A body larger than the registry serves as its configurationRequestBytes (registry#254), refused before it is sent as the
+    // registry would refuse it: a registry behind AWS Lambda takes about 4 MB (registry ADR 0015).
+    private async Task<ConfigRefusal?> TooLargeAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Content is null || request.RequestUri is null)
+            return null;
+        await request.Content.LoadIntoBufferAsync(cancellationToken);
+        var most = Served(request.RequestUri).ConfigurationRequestBytes;
+        return request.Content.Headers.ContentLength is { } length && length > most
+            ? new ConfigRefusal(ConfigurationTooLargeType,
+                $"This configuration is {SessionsPresenter.Bytes(length)} to send, more than this registry takes in one request ({SessionsPresenter.Bytes(most)}), so nothing was sent.",
+                null)
+            : null;
+    }
+
+    /// <summary>The registry's problem type for a configuration, snapshot or diff request over its limit (registry#254).</summary>
+    internal const string ConfigurationTooLargeType = "https://protostar.dev/problems/configuration-too-large";
 
     private sealed record SnapshotList(IReadOnlyList<RemoteSnapshot> Snapshots);
 

@@ -20,14 +20,34 @@ internal sealed record RegistryLimits(int MemoryFileBytes, int MemoryFilesPerReq
     /// <summary>The CLI's own batch budget of memory content per push, before base64.</summary>
     internal const long BatchBudget = MemorySyncService.MaxBytesPerRequest;
 
+    /// <summary>The largest transcript chunk body a registry takes when it does not say: 16 MiB, its bound before registry#254.</summary>
+    internal const long DefaultTranscriptChunkBytes = 16 * 1024 * 1024;
+
+    /// <summary>The largest skill push body a registry takes when it does not say: 20 MiB of files and 1 MiB of framing.</summary>
+    internal const long DefaultSkillRequestBytes = 21 * 1024 * 1024;
+
+    /// <summary>The largest configuration request body a registry takes when it does not say: 10 MiB, base64, and 1 MiB.</summary>
+    internal const long DefaultConfigurationRequestBytes = 15_029_589;
+
     // Room left in a push body for the JSON around the files' base64.
     private const long Envelope = 1024 * 1024;
+
+    /// <summary>The largest transcript chunk the registry takes, as sent: compressed, in bytes (<c>transcriptChunkBytes</c>, registry#254).</summary>
+    /// <remarks>A deployment behind AWS Lambda serves about 4 MB (registry ADR 0015); the CLI cuts its chunks to fit, measured after compression.</remarks>
+    public long TranscriptChunkBytes { get; init; } = DefaultTranscriptChunkBytes;
+
+    /// <summary>The largest skill push body the registry takes, multipart framing included (<c>skillRequestBytes</c>, registry#254).</summary>
+    public long SkillRequestBytes { get; init; } = DefaultSkillRequestBytes;
+
+    /// <summary>The largest configuration, snapshot or diff request body the registry takes (<c>configurationRequestBytes</c>, registry#254).</summary>
+    public long ConfigurationRequestBytes { get; init; } = DefaultConfigurationRequestBytes;
 
     /// <summary>The limits for a registry that does not list them: the values the CLI always used.</summary>
     public static RegistryLimits Fallback { get; } = new(
         MemorySyncService.MaxFileBytes, MemorySyncService.MaxFilesPerRequest, MemorySyncService.MaxBytesPerRequest, SessionReader.MinLookupPrefix);
 
     /// <summary>The limits of the registry <paramref name="meta"/> describes; <see cref="Fallback"/> for any it does not give.</summary>
+    /// <remarks>An upload limit left out means the registry's old bound, which is what a registry from before registry#254 enforces.</remarks>
     public static RegistryLimits Of(RegistryMeta? meta)
     {
         if (meta?.Limits is not { } limits)
@@ -36,6 +56,11 @@ internal sealed record RegistryLimits(int MemoryFileBytes, int MemoryFilesPerReq
             limits.MemoryFileBytes is int fileBytes and > 0 ? fileBytes : Fallback.MemoryFileBytes,
             limits.MemoryFilesPerRequest is int files and > 0 ? files : Fallback.MemoryFilesPerRequest,
             limits.MemoryRequestBytes is long body and > 0 ? Math.Max(1, Math.Min(BatchBudget, body * 3 / 4 - Envelope)) : BatchBudget,
-            limits.TranscriptKeyPrefixMinLength is int prefix and > 0 ? prefix : Fallback.TranscriptKeyPrefixMinLength);
+            limits.TranscriptKeyPrefixMinLength is int prefix and > 0 ? prefix : Fallback.TranscriptKeyPrefixMinLength)
+        {
+            TranscriptChunkBytes = limits.TranscriptChunkBytes is long chunk and > 0 ? chunk : DefaultTranscriptChunkBytes,
+            SkillRequestBytes = limits.SkillRequestBytes is long skill and > 0 ? skill : DefaultSkillRequestBytes,
+            ConfigurationRequestBytes = limits.ConfigurationRequestBytes is long configuration and > 0 ? configuration : DefaultConfigurationRequestBytes,
+        };
     }
 }

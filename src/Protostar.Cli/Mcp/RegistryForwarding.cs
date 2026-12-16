@@ -69,6 +69,13 @@ internal sealed class RegistryProbe : IRegistryProbe
 /// <summary>Production <see cref="IRegistryForwarding"/>.</summary>
 internal sealed class RegistryForwarding : IRegistryForwarding
 {
+    /// <summary>How long <c>protostar mcp</c> waits for <c>/v1/meta</c> before the local tools run.</summary>
+    /// <remarks>
+    /// A registry that is asleep (registry ADR 0015) gets its first <see cref="RegistryWakeUp.FirstWait"/>, then one more try for
+    /// <see cref="RegistryWakeUp.Patience"/>; one that refuses the connection is not waited for at all.
+    /// </remarks>
+    internal static readonly TimeSpan MetaTimeout = RegistryWakeUp.FirstWait + RegistryWakeUp.Patience;
+
     private readonly IRegistryProbe _meta;
     private readonly RegistryApi _api;
     private readonly IMcpTokenProvider _mcpTokens;
@@ -159,7 +166,7 @@ internal sealed class RegistryForwarding : IRegistryForwarding
         }
 
         using var meta = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        meta.CancelAfter(TimeSpan.FromSeconds(15));
+        meta.CancelAfter(MetaTimeout);
         RegistryMeta? described;
         try
         {

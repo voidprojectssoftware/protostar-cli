@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Sessions;
 
 namespace Protostar.Cli.Registry;
 
@@ -20,6 +21,9 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
 {
     private readonly HttpClient _http;
 
+    // The upload limits each registry served in /v1/meta this run, by authority, so a body over one is refused before it is sent.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RegistryLimits> _limits = new(StringComparer.OrdinalIgnoreCase);
+
     public RegistryApi()
         : this(new HttpClientHandler())
     {
@@ -28,8 +32,9 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
     /// <summary>Creates a client over <paramref name="handler"/>; tests pass a stub handler and a short <paramref name="timeout"/>.</summary>
     internal RegistryApi(HttpMessageHandler handler, TimeSpan? timeout = null)
     {
-        // Every push says where it comes from (registry ADR 0012); a registry from before ignores the header.
-        _http = new HttpClient(new ProvenanceHandler(handler)) { Timeout = timeout ?? TimeSpan.FromSeconds(60) };
+        // Every push says where it comes from (registry ADR 0012); a registry from before ignores the header. A registry that
+        // is waking up (registry ADR 0015) is asked again once, with the rest of the timeout.
+        _http = new HttpClient(new ProvenanceHandler(new RegistryWakeUp(handler))) { Timeout = timeout ?? TimeSpan.FromSeconds(60) };
     }
 
     /// <inheritdoc />
@@ -44,6 +49,8 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
             var meta = await response.Content.ReadFromJsonAsync<RegistryMeta>(AuthJson.Default, cancellationToken);
             // Whether it relays telemetry, for the processes after this one, which never ask (cli#267).
             RelayCapabilityCache.Note(registry, meta);
+            if (meta is not null)
+                _limits[registry.GetLeftPart(UriPartial.Authority)] = RegistryLimits.Of(meta);
             return meta;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
@@ -52,6 +59,10 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
             return null;
         }
     }
+
+    /// <summary>The limits <paramref name="registry"/> served in this run's <c>/v1/meta</c>; its old bounds when it has not been asked.</summary>
+    internal RegistryLimits Served(Uri registry) =>
+        _limits.TryGetValue(registry.GetLeftPart(UriPartial.Authority), out var limits) ? limits : RegistryLimits.Fallback;
 
     /// <inheritdoc />
     public async Task<SkillPushOutcome> PushSkillAsync(
@@ -77,6 +88,13 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
             var part = new ByteArrayContent(file.Content);
             part.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             content.Add(part, "files", file.RelativePath);
+        }
+
+        // A registry behind AWS Lambda takes about 4 MB (registry ADR 0015): a larger push is refused here, with why, not at its door.
+        if (Served(registry).SkillRequestBytes is var most && content.Headers.ContentLength is { } length && length > most)
+        {
+            return new SkillPushOutcome(SkillPushStatus.Refused, null,
+                $"'{name}' is {SessionsPresenter.Bytes(length)} to send, more than this registry takes in one push ({SessionsPresenter.Bytes(most)}), so nothing was sent. Make the skill smaller to back it up.");
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(registry, "/v1/skills")) { Content = content };
