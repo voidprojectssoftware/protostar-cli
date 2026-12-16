@@ -2405,6 +2405,7 @@ refused.
 | `--id <ID>` | `edit` only: the file's id instead of `PATH` and `--project`, as for `memories show`. |
 | `--from <FILE>` | Take the new content from this file, or from standard input with `--from=-` (one word: a separate `-` is not read as its value), and open no editor. |
 | `--harness-home <DIR>` | Override the harness config root, where this machine's copies are. |
+| `--json` | Print what was stored as one [JSON object](json-output.md#memory-changes). Needs `--from`. |
 
 The exit code is `0` when the file was stored or nothing needed sending, and `1`
 otherwise.
@@ -2500,6 +2501,7 @@ It needs a registry with the `memory-move` capability and a sign-in that can wri
 | `--to <NAME\|ID>` | The project to move it to: its name or id. Required. |
 | `--path <PATH>` | A new path in that project's memory folder. |
 | `--merge` | Merge into a file already at the path, instead of stopping. |
+| `--json` | Print where the file is now as one [JSON object](json-output.md#memory-changes). |
 
 The exit code is `0` when the file moved or merged, and `1` otherwise.
 
@@ -2591,6 +2593,7 @@ Pulled memory for 1 project: 1 written, 1 updated, 1 conflicted.
 | Option | Description |
 |---|---|
 | `--scan <DIR>` | Also look for checkouts in this folder and its direct subfolders. Repeatable. |
+| `--json` | Print one [JSON array](json-output.md#memory-changes): a record per checkout written to, then one per project not here. |
 
 The exit code is `0` unless a memory folder could not be written. Conflicts and
 skipped projects do not fail the pull.

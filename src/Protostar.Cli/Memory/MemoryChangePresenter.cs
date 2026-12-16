@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
 using Protostar.Cli.Sessions;
@@ -68,6 +69,65 @@ internal static class MemoryChangePresenter
                 Kept(result);
                 return 1;
         }
+    }
+
+    /// <summary>Prints the result as one JSON object, or the error object, and returns the exit code as <see cref="Render"/> does.</summary>
+    /// <remarks>
+    /// A file left on this machine with changes not pushed, an edit the registry moved past, and a create of a file it has are
+    /// <c>refused</c>, with what the text names (<c>blocked</c>, <c>version</c>, <c>draft</c>). Never the file's content.
+    /// </remarks>
+    public static int RenderJson(MemoryChangeResult result, bool create, IHarnessCatalog catalog)
+    {
+        switch (result.Outcome)
+        {
+            case MemoryChangeOutcome.Written or MemoryChangeOutcome.NothingChanged:
+                SessionsJson.WriteObject(MemoryJson.ChangeRecord(result, create));
+                return 0;
+
+            case MemoryChangeOutcome.LocalChanges:
+                return SessionsJson.Error(
+                    Refused, $"This machine has changes to {result.Path} that are not backed up yet. Back them up with `protostar memories push`, or drop them.",
+                    extra: new JsonObject { ["blocked"] = new JsonArray([.. result.Blocked.Select(f => (JsonNode)f)]) });
+
+            case MemoryChangeOutcome.Stale:
+                return SessionsJson.Error(
+                    Refused, $"{result.Path} changed in the registry since it was downloaded; it is at version {result.Version} now. Nothing was stored.",
+                    extra: Kept(result, new JsonObject { ["version"] = result.Version }));
+
+            case MemoryChangeOutcome.Exists:
+                return SessionsJson.Error(
+                    Refused, $"{result.Path} already exists in {result.ProjectName ?? "the project"}, at version {result.Version}. Change it with `protostar memories edit`.",
+                    extra: Kept(result, new JsonObject { ["version"] = result.Version }));
+
+            case MemoryChangeOutcome.Ambiguous:
+                return SessionsJson.Error(
+                    MemoryJson.AmbiguousProject, "That name matches more than one project with memory. Give its id with --project.",
+                    extra: Kept(result, MemoryJson.Projects(result.Candidates)));
+
+            case MemoryChangeOutcome.NotFound:
+                return SessionsJson.Error(
+                    SessionsJson.NotFound, result.Detail ?? $"No memory file {result.Path}.",
+                    extra: Kept(result, result.Candidates.Count > 0 ? MemoryJson.Projects(result.Candidates) : new JsonObject()));
+
+            case MemoryChangeOutcome.Unreadable or MemoryChangeOutcome.TooLarge:
+                return SessionsJson.Error(SessionsJson.InvalidArgument, result.Detail ?? "The content could not be sent.", extra: Kept(result, new JsonObject()));
+
+            default:
+                return SessionsJson.Error(
+                    SessionsJson.Code(result.Failure) ?? Refused,
+                    SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) ?? result.Detail ?? "The file was not stored.",
+                    extra: Kept(result, new JsonObject()));
+        }
+    }
+
+    private const string Refused = "refused";
+
+    // The error's fields, with draft: where the edit is kept, when it is.
+    private static JsonObject? Kept(MemoryChangeResult result, JsonObject extra)
+    {
+        if (result.KeptAt is { } kept)
+            extra["draft"] = kept;
+        return extra.Count == 0 ? null : extra;
     }
 
     /// <summary>Says why the editor or <c>--from</c> gave nothing to send, and where the draft is when it holds work; returns the exit code.</summary>

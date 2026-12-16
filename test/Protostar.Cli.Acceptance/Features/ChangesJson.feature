@@ -172,3 +172,22 @@ Feature: --json on the commands that change something
       | command                            |
       | rename global team                 |
       | create team --from-machine laptop  |
+
+  # Memory.
+
+  Scenario Outline: memories <command> --json without --from is refused before anything runs
+    When I run protostar with "memories <command> notes.md --json"
+    Then the exit code is 2
+    And standard output is the JSON error "invalid_usage"
+    And standard error is empty
+
+    Examples:
+      | command |
+      | create  |
+      | edit    |
+
+  Scenario: memories move --json when not signed in is the error object
+    When I run protostar with "memories move 3b0ea196-0c4e-4f7b-9a51-2d1c8e7f6a10 --to protostar --registry https://unused.invalid --json"
+    Then the exit code is 1
+    And standard output is the JSON error "not_signed_in"
+    And standard error is empty

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
@@ -53,6 +54,33 @@ internal static class MemoryMovePresenter
                 return 1;
         }
     }
+
+    /// <summary>Prints how the move ended as one JSON object, or the error object, and returns the exit code as <see cref="Render"/> does.</summary>
+    /// <remarks>A path already taken is <c>refused</c> with <c>takenBy</c>, the id of the file in the way.</remarks>
+    public static int RenderJson(MemoryMoveResult result, IHarnessCatalog catalog)
+    {
+        switch (result.Outcome)
+        {
+            case MemoryMoveOutcome.Moved or MemoryMoveOutcome.Merged:
+                SessionsJson.WriteObject(MemoryJson.MoveRecord(result));
+                return 0;
+
+            case MemoryMoveOutcome.PathTaken:
+                return SessionsJson.Error(
+                    Refused, result.Detail ?? "Not moved: the project already has a file at that path. Add --merge, or give it another --path.",
+                    extra: result.Answer?.TakenBy is { } taken ? new JsonObject { ["takenBy"] = taken } : null);
+
+            case MemoryMoveOutcome.Refused:
+                return SessionsJson.Error(Refused, $"Not moved: {result.Detail ?? "the registry refused the move."}");
+
+            default:
+                return SessionsJson.Error(
+                    SessionsJson.Code(result.Failure) ?? Refused,
+                    SessionsPresenter.FailureMessage(result.Failure, result.Detail, result.Registry, catalog) ?? result.Detail ?? "The move failed.");
+        }
+    }
+
+    private const string Refused = "refused";
 
     private static string Project(string? name) => $"[{Theme.Accent}]{Markup.Escape(name ?? "its project")}[/]";
 

@@ -52,6 +52,54 @@ internal static class MemoryJson
             folder.Error),
         TranscriptJson.Options)!;
 
+    /// <summary>The object <c>memories create --json</c> and <c>memories edit --json</c> print when the file was stored, or nothing needed sending.</summary>
+    /// <remarks>Paths, ids and versions, never the file's content.</remarks>
+    public static JsonObject ChangeRecord(MemoryChangeResult result, bool create)
+    {
+        var record = new JsonObject
+        {
+            ["outcome"] = result.Outcome == MemoryChangeOutcome.NothingChanged ? "unchanged"
+                : result.AlreadyStored ? "alreadyStored"
+                : create ? "created" : "saved",
+            ["path"] = result.Path,
+        };
+        if (result.Id is { } id)
+            record["id"] = id;
+        if (result.ProjectName is { } project)
+            record["project"] = project;
+        if (result.Outcome == MemoryChangeOutcome.Written)
+        {
+            record["version"] = result.Version;
+            record["updated"] = new JsonArray([.. result.Updated.Select(f => (JsonNode)f)]);
+            record["notUpdated"] = new JsonArray([.. result.NotUpdated.Select(n => (JsonNode)new JsonObject { ["file"] = n.File, ["reason"] = n.Reason })]);
+        }
+
+        return record;
+    }
+
+    /// <summary>The object <c>memories move --json</c> prints: where the file is now, and where it was.</summary>
+    public static JsonObject MoveRecord(MemoryMoveResult result)
+    {
+        var answer = result.Answer!;
+        var record = new JsonObject
+        {
+            ["outcome"] = result.Outcome == MemoryMoveOutcome.Merged ? "merged" : "moved",
+            ["id"] = answer.Id,
+            ["projectId"] = answer.ProjectId,
+            ["project"] = answer.ProjectName,
+            ["path"] = answer.Path,
+        };
+        if (answer.From is { } from)
+            record["from"] = new JsonObject { ["projectId"] = from.ProjectId, ["project"] = from.ProjectName, ["path"] = from.Path };
+        if (result.Outcome == MemoryMoveOutcome.Merged && answer.Id != result.Request.Id)
+            record["mergedFrom"] = result.Request.Id;
+        return record;
+    }
+
+    /// <summary>A <c>memories pull</c> record for a project with memory in the registry and no checkout on this machine.</summary>
+    public static JsonNode NotHereRecord(MemoryPullAbsent absent) =>
+        new JsonObject { ["type"] = "notHere", ["projectId"] = absent.ProjectId, ["project"] = absent.ProjectName, ["files"] = absent.Files };
+
     private sealed record PushRow(
         string Type, string Folder, string Directory, string? Project, int Uploaded, int Deleted, int UpToDate, IReadOnlyList<OversizedRow>? Oversized,
         IReadOnlyList<string>? Conflicts, IReadOnlyList<string>? Erased, bool? Placed, string? Error);
