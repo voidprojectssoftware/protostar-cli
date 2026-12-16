@@ -243,6 +243,8 @@ public sealed class ConfigSecretsTests : IDisposable
             return true;
         }
 
+        public ConfigApplied? LastApplied(Uri registry, string configDir) => throw new InvalidOperationException("configs secrets reads by folder.");
+
         public string? Pushed(Uri registry, string configDir) => throw new InvalidOperationException("configs secrets never pushes.");
 
         public void RecordPushed(Uri registry, string configDir, string fingerprint, int version, ServedFingerprint? served = null) => throw new InvalidOperationException("configs secrets never pushes.");

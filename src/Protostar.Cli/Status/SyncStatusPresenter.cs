@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
+using Protostar.Cli.Configurations;
 using Protostar.Cli.Registry;
 using Protostar.Cli.Sessions;
 using Protostar.Cli.Telemetry;
@@ -135,6 +136,9 @@ internal static class SyncStatusPresenter
             synced = b.Here?.Items,
             cameDown = b.Here?.CameDown,
             lastPulledAt = b.Here?.LastPulledAt,
+            appliedFrom = b.Applied?.Name,
+            appliedFromKind = b.Applied?.Kind,
+            appliedAt = b.Applied?.AppliedAt,
         })),
         ["failedSessions"] = Node(status.FailedSessions.Select(f => new { id = f.Key, harness = f.Harness, path = f.Path, failedAt = f.FailedAt })),
         ["pending"] = Node(new { bytes = status.PendingBytes, transcripts = status.PendingTranscripts }),
@@ -273,6 +277,9 @@ internal static class SyncStatusPresenter
     private static string Standing(BackupStatus backup, bool registryCompared)
     {
         var parts = new List<string>();
+        // Setup only goes up from here, but another machine's settings can come down onto it (cli#329).
+        if (backup.Applied is { } applied)
+            parts.Add($"{Applied(applied)} {When(applied.AppliedAt)}");
         if (!registryCompared && backup.Here is { Items: > 0 } here)
         {
             parts.Add($"[{Theme.Ok}]{SessionsPresenter.Count(here.Items, Noun(backup.Kind))} in step with the registry[/]");
@@ -282,10 +289,16 @@ internal static class SyncStatusPresenter
 
         if (backup.LastSuccessAt is { } ok)
             parts.Add(parts.Count == 0 ? $"[{Theme.Ok}]backed up from here {When(ok)}[/]" : $"backed up from here {When(ok)}");
+        else if (backup.Applied is not null)
+            parts.Add("nothing backed up from here yet");
         if (parts.Count > 0)
             return string.Join("; ", parts);
         return backup.Here is null || registryCompared ? "nothing backed up from here yet" : "nothing here yet";
     }
+
+    private static string Applied(ConfigApplied applied) => applied.Kind == "configuration"
+        ? $"the configuration [{Theme.Accent}]{Markup.Escape(applied.Name)}[/] applied here"
+        : $"[{Theme.Accent}]{Markup.Escape(applied.Name)}[/]'s settings applied here";
 
     private static string Noun(CaptureKind kind) => kind switch
     {

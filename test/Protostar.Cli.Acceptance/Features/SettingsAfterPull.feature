@@ -21,6 +21,17 @@ Feature: Settings in step after a pull, and a settings preview written for peopl
     Then the output contains "Settings unchanged since version 1, so nothing was backed up."
     And the registry was asked for "POST /v1/snapshots " 1 time
 
+  Scenario: After configs pull, the Setup row of status says whose settings were applied here, from this machine alone
+    # cli#329: the row said only what went up from here, as if nothing had come down.
+    When I run protostar with "configs pull --machine old-laptop --yes --registry {registry} --harness-home {harnessHome}"
+    Then the exit code is 0
+    When I run protostar with "status --offline --registry {registry} --harness-home {harnessHome}"
+    Then the output matches "Setup +old-laptop's settings applied here just now"
+    When I run protostar with "status --offline --json --registry {registry} --harness-home {harnessHome}"
+    Then the output matches "appliedFrom\W{1,4}old-laptop\W"
+    And the output matches "appliedFromKind\W{1,4}machine\W"
+    And the output matches "appliedAt\W{1,4}20\d\d-"
+
   Scenario: The settings preview says each entry in words, and --verbose shows the values in full
     When I run protostar with "configs pull --machine old-laptop --registry {registry} --harness-home {harnessHome}"
     Then the output matches "\n +model +sonnet\r?\n"

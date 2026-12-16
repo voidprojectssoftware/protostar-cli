@@ -31,6 +31,10 @@ internal interface IConfigLedger
     /// <remarks>What <c>configs secrets</c> reads: it works on this machine alone, so it asks no registry which sources there are.</remarks>
     IReadOnlyDictionary<string, ConfigLedgerSource> InFolder(string configDir);
 
+    /// <summary>The newest apply of another machine's settings or a named configuration into <paramref name="configDir"/> from <paramref name="registry"/>; <c>null</c> when there was none.</summary>
+    /// <remarks>What <c>status</c> reads for its Setup row (cli#329): this machine alone, no registry asked. This machine's own push record is not an apply.</remarks>
+    ConfigApplied? LastApplied(Uri registry, string configDir);
+
     /// <summary>Replaces the record under a key <see cref="InFolder"/> gave. Best effort, as <see cref="Record(Uri, string, string, ConfigLedgerSource)"/>.</summary>
     bool Record(string key, ConfigLedgerSource record);
 
@@ -68,6 +72,16 @@ internal sealed record ConfigLedgerSource(
     /// <remarks><see cref="Fingerprint"/> stays the built-in patterns' one, which a check without the registry's patterns compares (protostar-cli#363).</remarks>
     [JsonPropertyName("served"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ServedFingerprint? Served { get; init; }
+}
+
+/// <summary>The newest apply into a harness folder, as <see cref="IConfigLedger.LastApplied"/> found it.</summary>
+/// <param name="Name">The source as people know it: the machine's or the configuration's name.</param>
+/// <param name="Kind"><c>machine</c> for another machine's settings, <c>configuration</c> for a named configuration.</param>
+/// <param name="AppliedAt">When it was applied here.</param>
+internal sealed record ConfigApplied(string Name, string Kind, DateTimeOffset AppliedAt)
+{
+    /// <summary>The kind of a source by its ledger key (<c>machine:ID</c> or <c>configuration:ID</c>).</summary>
+    public static string KindOf(string source) => source.StartsWith("configuration:", StringComparison.Ordinal) ? "configuration" : "machine";
 }
 
 /// <summary>A setup's fingerprint built with a registry's own secret patterns (protostar-cli#363).</summary>
@@ -141,6 +155,17 @@ internal sealed class ConfigLedger : IConfigLedger
         var folder = $"|{Folder(configDir)}|";
         // This machine's own push record is not a source applied here.
         return Load().Where(p => p.Key.Contains(folder, StringComparison.Ordinal) && p.Value.Fingerprint is null).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public ConfigApplied? LastApplied(Uri registry, string configDir)
+    {
+        var prefix = $"{RegistryEndpoint.CredentialKey(registry)}|{Folder(configDir)}|";
+        return Load()
+            .Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal) && p.Key != prefix + PushSource && p.Value.Fingerprint is null)
+            .OrderByDescending(p => p.Value.AppliedAt)
+            .Select(p => new ConfigApplied(p.Value.Name, ConfigApplied.KindOf(p.Key[prefix.Length..]), p.Value.AppliedAt))
+            .FirstOrDefault();
     }
 
     /// <inheritdoc />
