@@ -45,7 +45,7 @@ next to the service it renders in that concern's folder, not under `Commands/` (
 `Hooks/HookInstallPresenter.cs`), and output-shaping helpers (truncation, formatting) live on it too.
 
 Before changing anything a person sees, read `docs/process/cli-style.md`: the palette and symbols (`Theme`), how
-steps and summaries are laid out, and the three places the mark may appear.
+steps and summaries are laid out, and the four places the mark may appear.
 
 ### Constructors
 
