@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.17.0...v0.18.0) (2026-12-22)
+
+
+### Features
+
+* **auth:** style the browser sign-in page like the CLI, with the mark ([#406](https://github.com/voidprojectssoftware/protostar-cli/issues/406)) ([1e787d9](https://github.com/voidprojectssoftware/protostar-cli/commit/1e787d9bcc249eb81b7e8348a50563bae89b605a)), closes [#405](https://github.com/voidprojectssoftware/protostar-cli/issues/405)
+
 ## [0.17.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.16.1...v0.17.0) (2026-12-22)
 
 
