@@ -1,4 +1,5 @@
 # The registry image the end-to-end test runs, pinned by digest (CLI ADR 0006, "Proving it").
 # Bump it in a PR of its own, so a registry change shows up as that PR's result and never as a CLI failure.
-# ghcr.io/voidprojectssoftware/protostar-registry:v0.16.0 (the OTLP relay, registry#175)
-ghcr.io/voidprojectssoftware/protostar-registry@sha256:b9731392908f78ebbf189c6ad74056b7016c50f11c052616fa90e202ac58a60c
+# ghcr.io/voidprojectssoftware/protostar-registry:v0.24.0 (the first account becomes the administrator, registry#321, and the
+# administrator's API behind registry:admin, registry#322, so Administration.feature runs instead of skipping)
+ghcr.io/voidprojectssoftware/protostar-registry@sha256:ec8c488c9937f6f88b7be61cc3258d0aa87acbf104c77a7ba8f48ba3069a308c
