@@ -73,7 +73,7 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         public bool Json { get; init; }
 
         [CommandOption("--admin")]
-        [Description("Sign in as the registry's administrator, for `protostar registry`.")]
+        [Description("Also sign in as the administrator, for `protostar registry`.")]
         public bool Admin { get; init; }
 
         public override ValidationResult Validate() =>

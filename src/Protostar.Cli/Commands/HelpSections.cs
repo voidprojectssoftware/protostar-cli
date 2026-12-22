@@ -54,6 +54,13 @@ internal static class HelpSections
         "`protostar auth forget-certificate` forgets it.",
         []);
 
+    private static readonly HelpSection Administering = new(
+        "Administering",
+        "The first account on a new registry is its administrator. Administering needs a sign-in of its own, made in a browser: " +
+        "--admin makes it now, and the first `protostar registry` command that needs it makes it otherwise. It is kept apart from the " +
+        "everyday sign-in, used only by `protostar registry`, and `protostar auth logout` removes it with the other.",
+        []);
+
     /// <summary>The sections, by the path of the command whose help they end.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<HelpSection>> All { get; } = new Dictionary<string, IReadOnlyList<HelpSection>>
     {
@@ -77,7 +84,7 @@ internal static class HelpSections
             SigningIn,
             Certificates,
         ],
-        ["auth login"] = [SigningIn, Certificates],
+        ["auth login"] = [SigningIn, Certificates, Administering],
         ["sync"] =
         [
             new("Clusters",
