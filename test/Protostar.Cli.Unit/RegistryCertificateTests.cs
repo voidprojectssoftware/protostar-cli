@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Protostar.Cli.Auth;
@@ -155,6 +156,49 @@ public sealed class RegistryCertificateTests : IDisposable
 
             TrustedKeys.Remember(registry, key, now);
             await RefusedAsync<RegistryCertificateException>(server, registry);
+        }
+    }
+
+    // A platform that says only that no trusted authority signed the certificate, whatever else is wrong with it. OpenSSL reports the
+    // name and the dates too, so against a real server on Linux it refuses before the checks of our own that this holds.
+    [Theory]
+    [InlineData("good", false, null)]
+    [InlineData("good", true, null)]
+    [InlineData("expired", false, "expired on")]
+    [InlineData("expired", true, "expired on")]
+    [InlineData("early", false, "is not valid until")]
+    [InlineData("early", true, "is not valid until")]
+    [InlineData("name", false, "is for another name")]
+    [InlineData("name", true, "is for another name")]
+    public void The_name_and_the_dates_are_checked_even_when_the_platform_reports_only_the_missing_authority(string certificate, bool signedByAnother, string? fault)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var (from, to) = certificate switch
+        {
+            "expired" => (now.AddDays(-30), now.AddHours(-1)),
+            "early" => (now.AddDays(1), now.AddDays(30)),
+            _ => (now.AddDays(-1), now.AddDays(30)),
+        };
+        using var issuer = signedByAnother ? TlsServer.Make(_otherKey) : null;
+        using var sent = TlsServer.Make(_key, certificate == "name" ? ["registry.example", "10.9.8.7"] : null, from, to, issuer: issuer);
+        using var chain = new X509Chain();
+        // Built as of a day it was valid, so its dates are not among what the chain reports.
+        chain.ChainPolicy.VerificationTime = from.AddMinutes(30).LocalDateTime;
+        chain.ChainPolicy.VerificationTimeIgnored = false;
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.DisableCertificateDownloads = true;
+        Assert.False(chain.Build(sent));
+        Assert.All(chain.ChainStatus, s => Assert.True(s.Status is X509ChainStatusFlags.UntrustedRoot or X509ChainStatusFlags.PartialChain, $"{s.Status}"));
+
+        foreach (var host in new[] { "127.0.0.1", "localhost" })
+        {
+            var reading = CertificateReading.Of(host, sent, chain, SslPolicyErrors.RemoteCertificateChainErrors, now);
+
+            Assert.Equal(fault is null ? CertificateStanding.OnlyUntrusted : CertificateStanding.Faulty, reading.Standing);
+            if (fault is null)
+                Assert.Null(reading.Fault);
+            else
+                Assert.StartsWith(fault, reading.Fault);
         }
     }
 

@@ -41,5 +41,6 @@ against a real TLS server and checks that it read nothing.
 - One yes for each machine and registry replaces copying the file. The browser still warns at sign-in, since it does its own check.
 - The first yes is only as good as the comparison. Nothing here protects someone who answers without comparing.
 - A registry that moves to a certificate from a public authority has a new key, so `auth forget-certificate` is needed once.
-- Platforms validate differently. On Linux OpenSSL reports the chain, on Windows CryptoAPI, on macOS Security.framework. Where one
-  reports something beyond the two statuses for a self-signed certificate, the certificate is refused, never accepted.
+- Platforms validate differently, so what each reports for these certificates is checked in CI: `RegistryCertificateTests` runs on
+  Linux and Windows with the other tests, and on macOS in a job of its own, `certificates (macos-latest)`. Where a
+  platform reports something beyond the two statuses for a self-signed certificate, protostar refuses it.
