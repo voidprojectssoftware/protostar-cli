@@ -9,7 +9,8 @@ Feature: Release notes
   Scenario: changelog prints the notes this build carries and ends with the full changelog
     When I run protostar with "changelog"
     Then the exit code is 0
-    And the output contains "Features"
+    # A release, a heading and a change under it, whichever headings that release has: a fixes-only one has no "Features".
+    And the output matches "(?m)^\d+\.\d+\.\d+ \(\d{4}-\d{2}-\d{2}\)\r?\n  \S.*\n    \S"
     And the output contains "https://github.com/voidprojectssoftware/protostar-cli/blob/main/CHANGELOG.md"
     And the output does not contain "](https://"
 
