@@ -2360,7 +2360,7 @@ whatever the filter.
 |---|---|
 | `-p, --project <ID\|NAME\|.>` | Only this project: its id, text in its name (text several projects share stops with them listed), or `.` for the project this folder belongs to. |
 | `--local` | Only the files on this machine, without contacting the registry. Exits `0`. |
-| `--json` | Print one JSON array, a record per file, instead of the table. See [JSON output](json-output.md#memory-list). |
+| `--json` | Print one JSON array, a record per file, instead of the table. See [JSON output](json-output.md#memories-list). |
 
 ### `protostar memories show [PATH]`
 
@@ -2391,7 +2391,7 @@ The registry redacts the secrets it recognises. To get the stored bytes, use
 | `-p, --project <ID\|NAME\|.>` | The project: its id, text in its name, or `.` for the project this folder belongs to (the default). A name that matches several projects with memory lists them and exits `1`. |
 | `--id <ID>` | The file's id, or its first 8 characters as `memories list --ids` and `search` print them, instead of `PATH` and `--project`. `PATH` may be those 8 characters too: `memories show 1e573111`. The id never changes, so it finds the file after its project was renamed, or after a stand-in for its folder was replaced by the real project, even when that merged it into the real project's file at the same path. |
 | `--version <N>` | Show version N instead of the current one. |
-| `--json` | Print one JSON object instead of the text. See [JSON output](json-output.md#memory-show). |
+| `--json` | Print one JSON object instead of the text. See [JSON output](json-output.md#memories-show). |
 
 The exit code is `0` when the file was printed, and `1` otherwise.
 

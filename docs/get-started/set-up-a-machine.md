@@ -58,7 +58,7 @@ given.", so a log shows what was intended.
 
 With no terminal to ask on (a script, a pipe), or with `--json`, `CI=true`, `--no-input` or an access token in
 `PROTOSTAR_TOKEN`, setup does not ask either, and without `--yes` it does not go ahead. It signs you in, prints the
-plan, writes nothing else and exits `1`, as [`configs pull`](../reference/commands.md#protostar-configs-pull) and the
+plan, writes nothing else and exits `1`, as [`configs pull`](../reference/commands.md#config-pull) and the
 deletes do:
 
 ```console
@@ -90,7 +90,7 @@ $ protostar setup --settings-from old-laptop
 ```
 
 The plan then shows what they would change here, entry by entry, as
-[`configs pull --machine old-laptop`](../reference/commands.md#protostar-configs-pull) does, and a yes writes them with
+[`configs pull --machine old-laptop`](../reference/commands.md#config-pull) does, and a yes writes them with
 everything else. With `--yes` they are written without asking; with no terminal and no `--yes` they are shown, and
 setup writes nothing after the sign-in. Secret values never leave the machine they were set on, so the plan names them and
 `protostar configs secrets` sets them here.
@@ -221,7 +221,7 @@ rest still run, so one run tells you everything that needs attention.
 | `--registry <URL>` | The registry to use. Defaults to `$PROTOSTAR_REGISTRY_URL`, then the saved default, then `https://localhost:7443`. Saved as the default once you are signed in, so hooks use it too. |
 | `-y`, `--yes` | Go ahead without asking: the plan is still printed. Needed to go ahead with no terminal to ask on, and with `--json`, `CI=true`, `--no-input` or `PROTOSTAR_TOKEN`; without it setup signs in, prints the plan and writes nothing else. Also backs up this machine's sessions without asking. Never applies another machine's settings on its own: to bring another machine's settings too, add `--settings-from NAME`. |
 | `--settings-from <MACHINE>` | Also apply another of your machines' Claude Code settings, shown in the plan first. See [Bring another machine's settings too](#bring-another-machines-settings-too). |
-| `--no-browser` | Print the sign-in URL instead of opening a browser (for SSH or headless machines; see [Authenticate](./authenticate.md#headless-machines)). |
+| `--no-browser` | Print the sign-in URL instead of opening a browser (for SSH or headless machines; see [Authenticate](./authenticate.md#containers-and-other-headless-machines)). |
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider (for example `github`). |
 | `--token-stdin` | Sign in with an access token read from standard input instead of a browser: `protostar setup --token-stdin -y < token.txt`. On a terminal, with nothing piped in, setup asks `Paste your access token (hidden):` and shows nothing of what you type. See [Remote machines](authenticate.md#remote-machines). |
 | `--token <TOKEN>` | The same, with the token on the command line, where your shell history keeps it and `ps` shows it to other users. |
