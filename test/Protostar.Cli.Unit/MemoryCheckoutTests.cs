@@ -31,6 +31,16 @@ public sealed class MemoryCheckoutTests
         Assert.False(MemoryCheckout.Of(Git("/src/a", null))!.IsStill(Git("/src/a", null)));
         Assert.Null(MemoryCheckout.Of(ProjectFacts.NotGit("/src/a", "/src/a")));
     }
+
+    [Fact]
+    public void A_shallow_checkout_recorded_with_a_remote_password_still_counts_once_the_password_is_dropped()
+    {
+        // A ledger written before protostar-registry#312 kept remotes as git had them.
+        var recorded = new MemoryCheckout("/src/a", null, ["git@x:a.git", "https://alice:tok@y/a.git"]);
+
+        Assert.True(recorded.IsStill(Git("/src/a", null, "https://alice:tok@y/a.git", "git@x:a.git")));
+        Assert.False(recorded.IsStill(Git("/src/a", null, "https://y/b.git", "git@x:a.git")));
+    }
 }
 
 /// <summary>The memory ledger on disk, redirected to a temp config dir.</summary>

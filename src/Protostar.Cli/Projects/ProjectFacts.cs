@@ -20,7 +20,7 @@ namespace Protostar.Cli.Projects;
 /// <param name="RootCommit">The first-parent root commit of <paramref name="DefaultBranch"/>; <c>null</c> for a shallow clone or a repo with no commits.</param>
 /// <param name="Roots">Every root commit reachable from <c>HEAD</c>; empty for a shallow clone.</param>
 /// <param name="DefaultBranch">The ref the root was computed from: a remote's <c>HEAD</c>, else <c>main</c>, <c>master</c>, then <c>HEAD</c>.</param>
-/// <param name="Remotes">Remote names and their URLs as configured, unnormalised.</param>
+/// <param name="Remotes">Remote names and their URLs as configured, unnormalised but without their user part.</param>
 /// <param name="TopLevel">The work tree's top folder.</param>
 /// <param name="MainWorktree">The main worktree's folder, the same from every worktree of the repo.</param>
 /// <param name="Subpath">The path of <paramref name="Directory"/> within the repo, with a trailing slash; empty at the top.</param>
@@ -44,5 +44,15 @@ internal sealed record ProjectFacts(
 
 /// <summary>One configured git remote.</summary>
 /// <param name="Name">For example <c>origin</c>.</param>
-/// <param name="Url">The URL as configured.</param>
-internal sealed record GitRemote(string Name, string Url);
+/// <param name="Url">The URL as configured, less its user part: a password or token in it is never kept (<see cref="RemoteUrl"/>).</param>
+internal sealed record GitRemote(string Name, string Url)
+{
+    private readonly string _url = RemoteUrl.WithoutUserInfo(Url);
+
+    /// <summary>The URL as configured, less its user part (<see cref="RemoteUrl.WithoutUserInfo"/>), however it is set.</summary>
+    public string Url
+    {
+        get => _url;
+        init => _url = RemoteUrl.WithoutUserInfo(value);
+    }
+}

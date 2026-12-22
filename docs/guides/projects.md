@@ -31,6 +31,11 @@ remote is used only for the project's origin, which is shown next to its name:
 both show as `github.com/example/demo-app`. A repo with no remote has its folder as
 its origin.
 
+protostar never sends a remote's user part. A password or token written into a
+remote's address (`https://user:token@github.com/example/demo-app.git`) stays on
+your machine: the registry is sent `https://github.com/example/demo-app.git`, and
+`protostar projects` shows that too. The project is the same either way.
+
 **A folder that is not a git repo is recognised by this machine and its path.**
 It is a project of its own, named after the folder, and it works like any other.
 The same folder on another machine is a different project until you
