@@ -37,10 +37,11 @@ public sealed class TelemetryArchitectureTests
             .Where(m => m.DeclaringType != typeof(RegistryApi))
             .Where(m => Il.Calls(m).Any(c => c is ConstructorInfo && c.DeclaringType == typeof(HttpClient)))
             .Where(m => !Il.Calls(m).Any(c => c.DeclaringType == typeof(UntracedHttp) && c.Name == nameof(UntracedHttp.Handler)))
+            .Where(m => !Il.Calls(m).Any(c => c.DeclaringType == typeof(RegistryConnections) && c.Name == nameof(RegistryConnections.Untraced)))
             .Select(Il.Name)
             .ToList();
 
-        Assert.True(offenders.Count == 0, "Make these HttpClients over UntracedHttp.Handler(), or send the request through RegistryApi:\n" + string.Join("\n", offenders));
+        Assert.True(offenders.Count == 0, "Make these HttpClients over UntracedHttp.Handler(), or RegistryConnections.Untraced() for the registry, or send the request through RegistryApi:\n" + string.Join("\n", offenders));
     }
 
     [Fact]

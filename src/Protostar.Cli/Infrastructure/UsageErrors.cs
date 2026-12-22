@@ -66,7 +66,10 @@ internal static class UsageErrors
                 // major (cli#394). Exit 1, as any failure.
                 if (WantsJson(args))
                     return SessionsJson.Error(refusedRegistry.Code, refusedRegistry.Message, FailedExitCode);
-                StandardError().MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(refusedRegistry.Message)}");
+                // It ends with a command or an address to copy, so it is one line for the terminal to wrap.
+                var console = StandardError();
+                console.Profile.Width = Math.Max(console.Profile.Width, refusedRegistry.Message.Length + 20);
+                console.MarkupLine($"[{Theme.Fail}]Error:[/] {Markup.Escape(refusedRegistry.Message)}");
                 return FailedExitCode;
         }
 

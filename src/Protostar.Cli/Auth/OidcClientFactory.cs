@@ -32,7 +32,7 @@ internal static class OidcClientFactory
 
             // Sign-in is not part of a command's trace: only RegistryApi's client propagates (ADR 0006).
             // A registry waking up (registry ADR 0015) is asked again once.
-            BackchannelHandler = new RegistryWakeUp(UntracedHttp.Handler()),
+            BackchannelHandler = new RegistryWakeUp(RegistryConnections.Untraced()),
             Scope = AuthConstants.Scopes,
             Browser = browser,
             RedirectUri = browser?.RedirectUri ?? string.Empty,
@@ -47,7 +47,7 @@ internal static class OidcClientFactory
             RefreshDiscoveryDocumentForLogin = false,
         };
 
-        using var http = new HttpClient(new RegistryWakeUp(UntracedHttp.Handler())) { Timeout = options.BackchannelTimeout };
+        using var http = new HttpClient(new RegistryWakeUp(RegistryConnections.Untraced())) { Timeout = options.BackchannelTimeout };
         DiscoveryDocumentResponse discovery;
         try
         {
@@ -60,6 +60,9 @@ internal static class OidcClientFactory
             RegistryEndpoint.NoteTimeout(ex, registry);
             return (null, ex.Message);
         }
+        // The document's own load catches everything. A certificate that is refused must stop the command and say why.
+        if (discovery.Exception is RegistryRefusedException refused)
+            throw refused;
         if (discovery.IsError)
             return (null, discovery.Error);
 

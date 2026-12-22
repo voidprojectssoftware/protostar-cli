@@ -16,12 +16,14 @@ namespace Protostar.Cli.Commands;
 internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
 {
     private readonly ISetupService _setup;
+    private readonly IRegistryTrust _trust;
     private readonly IHarnessCatalog _catalog;
 
-    public SetupCommand(ISetupService setup, IHarnessCatalog catalog)
+    public SetupCommand(ISetupService setup, IHarnessCatalog catalog, IRegistryTrust trust)
     {
         _setup = setup;
         _catalog = catalog;
+        _trust = trust;
     }
 
     public sealed class Settings : CommandSettings
@@ -49,6 +51,10 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
         [CommandOption("--token-stdin")]
         [Description("Read the access token from standard input.")]
         public bool TokenStdin { get; init; }
+
+        [CommandOption("--trust-certificate <KEY>")]
+        [Description("Trust the registry's certificate if its key is this.")]
+        public string? TrustCertificate { get; init; }
 
         [CommandOption("--projects <DIR>")]
         [Description("Also look for checkouts in this folder. Repeatable.")]
@@ -81,6 +87,7 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
             : SettingsFrom is { } from && string.IsNullOrWhiteSpace(from) ? ValidationResult.Error("--settings-from names one of your machines, as `protostar machines` lists them.")
             : MachineName is not null && Machines.MachineName.Check(MachineName, "--machine-name") is { } badName ? ValidationResult.Error(badName)
             : Projects.FirstOrDefault(p => !Directory.Exists(p)) is { } missing ? ValidationResult.Error($"--projects names a folder that does not exist: {missing}")
+            : CertificatePresenter.Problem(TrustCertificate) is { } badKey ? ValidationResult.Error(badKey)
             : ValidationResult.Success();
     }
 
@@ -88,6 +95,8 @@ internal sealed class SetupCommand : AsyncCommand<SetupCommand.Settings>
     {
         // Ctrl+C during the session backup stops it cleanly, with the ledger intact, rather than killing the process.
         using var ctrlC = new CtrlCCancellation(cancellation);
+        // Before the token is read, let alone sent.
+        await CertificatePresenter.SettleAsync(_trust, settings.Registry, settings.TrustCertificate, settings.Yes, settings.Json, ctrlC.Token);
         var token = settings.TokenStdin ? await TokenInput.ReadAsync(cancellation) : settings.Token;
         var request = new SetupRequest(
             settings.Registry,

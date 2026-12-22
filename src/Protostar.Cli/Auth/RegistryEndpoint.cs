@@ -40,6 +40,12 @@ internal static class RegistryEndpoint
             TimedOut = registry;
     }
 
+    /// <summary>The registry a request in this run failed on in the TLS handshake, before anything was sent; <c>null</c> when none did.</summary>
+    public static Uri? Untrusted { get; private set; }
+
+    /// <summary>Records in <see cref="Untrusted"/> that the TLS handshake with <paramref name="registry"/> failed.</summary>
+    public static void NoteUntrusted(Uri registry) => Untrusted = registry;
+
     /// <summary>Stable credential key for a registry: scheme://host:port, no trailing slash.</summary>
     public static string CredentialKey(Uri registry) => registry.GetLeftPart(UriPartial.Authority);
 }

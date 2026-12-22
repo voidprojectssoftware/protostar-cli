@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Mcp;
 
@@ -65,6 +66,10 @@ internal static class RegistryProxy
         catch (HttpRequestException ex)
         {
             return Failed("registry-unreachable", $"Could not reach the registry: {ex.Message}");
+        }
+        catch (RegistryRefusedException ex)
+        {
+            return Failed("registry-refused", ex.Message);
         }
     }
 

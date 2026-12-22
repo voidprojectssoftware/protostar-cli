@@ -59,6 +59,16 @@ Feature: Authenticate to the registry
     And standard output is the JSON error "invalid_token"
     And standard error is empty
 
+  Scenario: forgetting a key that was never remembered is done, and says so
+    When I run protostar with "auth forget-certificate --json --registry https://unused.invalid"
+    Then the exit code is 0
+    And standard output is the JSON object {"registry":"https://unused.invalid","outcome":"notRemembered"}
+
+  Scenario: --trust-certificate takes only a fingerprint
+    When I run protostar with "setup --yes --trust-certificate yes --registry https://unused.invalid"
+    Then the exit code is 2
+    And the output contains "--trust-certificate takes a key's fingerprint"
+
   # Access tokens, for a machine without a browser (protostar-cli#158). What one does against a real registry is in the
   # registry's AccessTokens.feature and the unit tests; these need none.
 

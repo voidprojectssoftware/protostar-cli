@@ -140,6 +140,7 @@ services.AddSingleton<IAccountMachines, AccountMachines>();
 services.AddSingleton<IBackgroundPush, BackgroundPush>();
 services.AddSingleton<ICaptureService, CaptureService>();
 services.AddSingleton<ISignInService, SignInService>();
+services.AddSingleton<IRegistryTrust, RegistryTrust>();
 services.AddSingleton<ISyncSteps, SyncSteps>();
 services.AddSingleton<IDeclineLedger, DeclineLedger>();
 services.AddSingleton<INewItemFinder, NewItemFinder>();
@@ -524,6 +525,8 @@ app.Configure(config =>
             .WithDescription("Remove the stored session for the registry.");
         auth.AddCommand<StatusCommand>("status")
             .WithDescription("Show whether you are signed in to the registry, or which access token is in use.");
+        auth.AddCommand<ForgetCertificateCommand>("forget-certificate")
+            .WithDescription("Forget the key this machine trusts for a registry whose certificate no authority signed. Setup then asks about it again.");
         auth.AddBranch("token", token =>
         {
             token.SetDescription("Create, list and revoke access tokens, which sign in a machine without a browser, such as a remote machine or a container.");
