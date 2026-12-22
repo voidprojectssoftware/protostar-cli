@@ -120,6 +120,9 @@ internal static class RegistryCapability
     /// <summary>A memory push may say when each file was written on the machine, and every memory version answers it (registry#227).</summary>
     public const string MemoryWrittenAt = "memory-written-at";
 
+    /// <summary>The administrator's API: who am I, invites, accounts, administrators and recovery links (registry#322, registry ADR 0021).</summary>
+    public const string Administration = "administration";
+
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
     {
@@ -164,6 +167,7 @@ internal static class RegistryCapability
         SessionEndedSignal => "compacting a session when it ends",
         SessionEndedEndpoint => "compacting a session that ends with nothing new to send",
         MemoryWrittenAt => "dating memory by when it was written",
+        Administration => "administering it from protostar",
         _ => capability,
     };
 }

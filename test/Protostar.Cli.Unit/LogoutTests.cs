@@ -65,6 +65,24 @@ public sealed class LogoutTests : IDisposable
     }
 
     [Fact]
+    public void Signing_out_removes_the_administrators_sign_in_kept_beside_the_everyday_one()
+    {
+        var store = new TokenStore();
+        Assert.True(store.Save(Session(accessToken: false) with
+        {
+            Administrator = new AdministratorSignIn { AccessToken = "admin-access", RefreshToken = "admin-refresh", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) },
+        }));
+        Assert.Contains("admin-refresh", File.ReadAllText(ProtostarPaths.CredentialsFile()));
+
+        var (exit, output) = Logout(store);
+
+        Assert.Equal(0, exit);
+        Assert.Contains("the administrator's sign-in included", output);
+        Assert.Null(store.Load(new Uri(Registry)));
+        Assert.DoesNotContain("admin-", File.ReadAllText(ProtostarPaths.CredentialsFile()));
+    }
+
+    [Fact]
     public void Nothing_stored_is_not_logged_in_and_removes_nothing()
     {
         var store = new Store(null, removes: false);

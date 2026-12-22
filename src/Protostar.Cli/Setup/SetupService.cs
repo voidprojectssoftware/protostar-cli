@@ -1,3 +1,4 @@
+using Protostar.Cli.Administration;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Clusters;
 using Protostar.Cli.Configurations;
@@ -36,12 +37,14 @@ internal sealed class SetupService : ISetupService
     private readonly IAccountMachines _account;
     private readonly ISetupPlanner _planner;
     private readonly IRegistryCapabilities? _capabilities;
+    private readonly IAdministrationService? _administration;
 
     public SetupService(ISignInService signIn, IHookInstallService hooks, ISyncSteps sync, ISessionSyncService sessions,
         IDefaultRegistryStore defaultRegistry, IMcpRegistrar mcp, IClusterChoice clusters, ICheckoutFinder checkouts, IConfigurationService configuration,
         IMachineIdentity machine, INewItemFinder? newItems = null, IAccountMachines? account = null, ISetupPlanner? planner = null,
-        IRegistryCapabilities? capabilities = null)
+        IRegistryCapabilities? capabilities = null, IAdministrationService? administration = null)
     {
+        _administration = administration;
         _capabilities = capabilities;
         _planner = planner ?? NoSetupPlanner.Instance;
         _machine = machine;
@@ -94,6 +97,10 @@ internal sealed class SetupService : ISetupService
             _machine.Rename(name);
         if (whyNotSignedIn == SetupSkip.None)
             signIn = signIn with { AccountMachines = await _account.CountAsync(registry, cancellationToken) };
+        // Registry ADR 0020: the first account on a new registry administers it, said where the person first connects. Only after a browser
+        // sign-in in this run, and nothing from a registry too old to say.
+        if (signIn is { Outcome: SetupOutcome.Done, SignIn: { Token: null } } && _administration is not null)
+            signIn = signIn with { Administrator = (await _administration.SignedInAccountAsync(registry, cancellationToken))?.IsAdministrator == true };
         Finish(signIn);
 
         var pullOnly = (signIn.SignIn?.Token ?? signIn.SessionCheck?.Token) is { ReadOnly: true };

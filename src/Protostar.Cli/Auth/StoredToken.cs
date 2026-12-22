@@ -28,6 +28,27 @@ internal sealed record StoredToken
     /// </remarks>
     public McpSignIn? Mcp { get; init; }
 
+    /// <summary>The administrator's sign-in, with the scope <c>registry:admin</c>, or <c>null</c> until an administration command made one.</summary>
+    /// <remarks>
+    /// Registry ADR 0021: administering needs a sign-in of its own, so that nothing the everyday one does (commands, hooks, <c>protostar mcp</c>)
+    /// can administer. Only <see cref="AdministratorSession"/> reads it, for <c>protostar registry</c>; <see cref="AccessToken"/> is never sent
+    /// there, and this is never sent anywhere else. Kept in this record so it is stored, protected and removed by <c>auth logout</c> with the
+    /// everyday one, and a new sign-in, perhaps as someone else, drops it.
+    /// </remarks>
+    public AdministratorSignIn? Administrator { get; init; }
+
+    /// <summary>True once the access token is within 30s of expiry (treat as needing refresh).</summary>
+    [JsonIgnore]
+    public bool IsExpired => DateTimeOffset.UtcNow >= ExpiresAtUtc.AddSeconds(-30);
+}
+
+/// <summary>A browser sign-in's tokens with the scope <c>registry:admin</c>, used only by <c>protostar registry</c> (registry ADR 0021).</summary>
+internal sealed record AdministratorSignIn
+{
+    public required string AccessToken { get; init; }
+    public string? RefreshToken { get; init; }
+    public DateTimeOffset ExpiresAtUtc { get; init; }
+
     /// <summary>True once the access token is within 30s of expiry (treat as needing refresh).</summary>
     [JsonIgnore]
     public bool IsExpired => DateTimeOffset.UtcNow >= ExpiresAtUtc.AddSeconds(-30);

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Protostar.Cli.Administration;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
@@ -682,7 +683,8 @@ internal static class SetupPresenter
                 return [.. SignInPresenter.Problem(signIn)];
             if (signIn.Token is { } given)
                 return [$"Signed in to [{Theme.Muted}]{authority}[/]{As(signIn.Login)} with the {Markup.Escape(AccessTokenPresenter.Describe(given))}.{account}"];
-            return [$"Signed in to [{Theme.Muted}]{authority}[/]{As(signIn.Login)}.{account}"];
+            return [$"Signed in to [{Theme.Muted}]{authority}[/]{As(signIn.Login)}.{account}",
+                .. AdministrationPresenter.SignedInLines(step.Administrator)];
         }
 
         if (check.Token is { } token)

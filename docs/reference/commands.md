@@ -3105,6 +3105,7 @@ Refused while `PROTOSTAR_TOKEN` is set, since that access token would be used in
 | `--trust-certificate <KEY>` | Trust the registry's certificate, and remember its key, if the key has this fingerprint: `sha256/` and 44 characters, as the server prints it. For when there is no one to ask, and to accept a key that changed. See [A certificate no authority signed](#certificates). |
 | `--machine-name <NAME>` | Name this machine in the registry once signed in, as [`machines rename`](#protostar-machines-rename-new) does. Defaults to the host name; with an access token in `PROTOSTAR_TOKEN`, the token's name. |
 | `--json` | Print one object instead of text. Needs `--token` or `--token-stdin`: the browser sign-in needs a person, so `--json` without either is refused. See [JSON output](json-output.md#auth-login-and-auth-logout). |
+| `--admin` | Sign in as the registry's administrator too, for [`protostar registry`](#protostar-registry): a second browser sign-in, kept apart from this machine's everyday one. Takes `--provider`, `--no-browser` and `--timeout` only. See [The administrator's sign-in](#the-administrators-sign-in). |
 
 With `--token` or `--token-stdin` the registry is asked about the token first; a wrong, revoked or expired token, or a
 registry that does not answer, saves nothing and says why. The token is stored in `credentials.json` as a browser
@@ -3121,6 +3122,21 @@ more to click: once for the registry's HTTP API, and once with `resource=<regist
 are kept in `credentials.json`, and each is renewed with its own refresh token (the one for `/mcp` with the resource
 named again). If the second one does not come back, the sign-in still succeeds, and `protostar mcp` serves its local
 tools until you sign in again.
+
+After a browser sign-in, a registry that has the [administration API](#protostar-registry) is asked whether your account
+administers it. The first account made on a new registry does, so the first person to sign in is told so, with what to do
+next:
+
+```console
+$ protostar auth login --registry https://registry.example.com
+✓ Signed in to https://registry.example.com as ada.
+You are this registry's administrator. Next:
+  invite someone:      protostar registry invites create
+  see who has joined:  protostar registry accounts
+  everything else:     protostar registry --help
+```
+
+`setup` says the same under its sign-in step. Everyone else, and a registry too old to say, is told nothing about it.
 
 #### A certificate no authority signed {#certificates}
 
@@ -3184,7 +3200,8 @@ exits `0` also when no key was remembered. `--json` prints one object; see
 
 ### `protostar auth logout`
 
-Remove the stored session for the registry, a stored access token included. The saved default registry is kept. A
+Remove the stored session for the registry, a stored access token included, and the
+[administrator's sign-in](#the-administrators-sign-in) kept beside it. The saved default registry is kept. A
 removed access token still works elsewhere until it expires or is revoked. `--json` prints one object; see
 [JSON output](json-output.md#auth-login-and-auth-logout).
 
@@ -3221,6 +3238,79 @@ The three `auth token` commands need a browser sign-in: they refuse to run while
 is signed in with an access token, and the registry refuses them with any access token.
 
 See [Authenticate to a registry](../get-started/authenticate.md).
+
+## `protostar registry`
+
+Administer the registry you are signed in to: who you are on it, invites, accounts, administrators and recovery links. It
+needs a registry with the administration API (capability `administration`, the first release after 0.23.0); an older one is refused with
+"This registry is too old for administering it from protostar. Update the registry." and nothing is sent.
+
+The first account made on a new registry is its administrator (registry ADR 0020), so whoever connects first, with
+`protostar setup` or `auth login`, can administer it at once. Bare `protostar registry` is `registry status`. Every command
+takes `--registry <URL>` and `--json` ([JSON output](json-output.md#registry)).
+
+### The administrator's sign-in
+
+Every command but `registry status` needs the **administrator's sign-in**: a browser sign-in of its own, asking the
+registry for the right to administer (the scope `registry:admin`, registry ADR 0021). The first such command on a machine
+opens your browser for it (the registry's own sign-in in that browser usually lets it through with nothing to click), or
+`protostar auth login --admin` makes it beforehand, which is the way on a machine with no browser (`--no-browser`). It is
+kept in `credentials.json` beside your everyday sign-in, with the same protections, and is used only by these commands:
+`sync`, the hooks, `protostar mcp` and everything else keep the everyday sign-in, which cannot administer. `auth logout`
+removes both. A new `auth login` drops it, since it may be another account.
+
+With `--json`, or where nothing may be asked (`--no-input`, `CI`), no browser is opened: a command that needs the sign-in
+and has none kept fails with `admin_sign_in_needed`, and says to run `protostar auth login --admin`. An access token never
+administers, from `PROTOSTAR_TOKEN` or `auth login --token`.
+
+When your account is not an administrator's, the sign-in is refused and nothing is kept: "Your account is not an
+administrator of REGISTRY". When it stops being one, the next command says the same and drops the kept sign-in.
+
+### `protostar registry status`
+
+Who you are signed in as, when you joined, and whether you administer the registry, with what to do next if you do and
+whether this machine keeps the administrator's sign-in. It asks with your everyday sign-in, an access token included.
+`registry whoami` is the same.
+
+### `protostar registry invites create`
+
+Make an invite: a link that lets one person make an account, within 7 days. `--admin` makes it an administrator's
+account. The link is printed alone on standard output, this once; everything about it goes to standard error. It is a
+secret that signs someone up: send it only to the person it is for, by a private channel. protostar writes it nowhere
+else, not to a log, a span or a file, and the registry keeps only a hash of it.
+
+### `protostar registry invites list`
+
+The invites that can still be used and those of the last 30 days that cannot, newest first: the start of each one's id,
+whether it is for an administrator, its state (`open`, `used by NAME`, `revoked`, `expired`), who made it and when it
+expires. Never a link. The same as `protostar registry invites`.
+
+### `protostar registry invites revoke <ID>`
+
+Revoke an open invite by its id, or enough of its start to name one, as `invites list` shows it. Its link stops working.
+One already used or revoked is `invite_over`.
+
+### `protostar registry accounts list`
+
+Every account, oldest first: its name, GitHub login, whether it administers the registry, and when it joined. The same as
+`protostar registry accounts`. `--json` has each one's `id`.
+
+### `protostar registry admins add <ACCOUNT>` and `admins remove <ACCOUNT>`
+
+Make an account an administrator, or take that away, from its next request on, yours included. `ACCOUNT` is its name,
+its GitHub login, its id, or the start of its id; a name two accounts have is refused with both ids (`ambiguous`). A
+registry always keeps one administrator: removing the last is refused, and says to make someone else one first.
+`protostar registry admins` lists the administrators.
+
+### `protostar registry recovery-link <ACCOUNT>`
+
+Make a link that signs in to someone's account once, within 24 hours, and asks them for a new passkey or password: for a
+person who lost theirs. `--sign-out-everywhere` also ends every sign-in and access token the account has. The link is
+printed alone on standard output, this once, and is a secret that opens their account: give it only to them. A newer
+link replaces it. A registry that offers neither passkeys nor a password (GitHub only) makes none
+(`recovery_not_offered`): GitHub recovers those accounts.
+
+See [Administer your registry](../guides/administer-your-registry.md).
 
 ## `protostar capture`
 

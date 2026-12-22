@@ -7,7 +7,8 @@ using Spectre.Console.Cli;
 namespace Protostar.Cli.Commands.Auth;
 
 /// <summary>
-/// <c>protostar auth logout</c>: removes the stored session for the registry from the credential store.
+/// <c>protostar auth logout</c>: removes the stored session for the registry from the credential store, and with it the
+/// administrator's sign-in kept beside it.
 /// </summary>
 /// <remarks>
 /// The saved default registry is kept: it says which registry to use, not who is signed in, so after a logout
@@ -83,7 +84,9 @@ internal sealed class LogoutCommand : Command<LogoutCommand.Settings>
 
         if (settings.Json)
             return SignInPresenter.RenderLogoutJson(authority, signedOut: true, stored.IsAccessToken, _environment.IsSet);
-        AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed out[/] of [{Theme.Muted}]{Markup.Escape(authority)}[/].");
+        // The administrator's sign-in is kept in the same record, so it went with it (registry ADR 0021).
+        var administrator = stored.Administrator is not null ? ", the administrator's sign-in included" : "";
+        AnsiConsole.MarkupLine($"{Theme.Done}[{Theme.Ok}]Signed out[/] of [{Theme.Muted}]{Markup.Escape(authority)}[/]{administrator}.");
         // Removing it here does not stop it working anywhere else it was pasted.
         if (stored.IsAccessToken)
             AnsiConsole.MarkupLine($"[{Theme.Muted}]The access token was removed from this machine and still works until it expires. `protostar auth token revoke NAME` on a machine signed in through the browser stops it.[/]");

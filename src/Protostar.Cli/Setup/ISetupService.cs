@@ -254,6 +254,9 @@ internal sealed record SetupStepResult(SetupStep Step, SetupOutcome Outcome, Set
     /// <summary>For <see cref="SetupStep.SignIn"/> when signed in: how many machines and connected apps the account has; <c>null</c> when not known.</summary>
     public AccountMachineCount? AccountMachines { get; init; }
 
+    /// <summary>For <see cref="SetupStep.SignIn"/> after a browser sign-in in this run: the account administers the registry.</summary>
+    public bool Administrator { get; init; }
+
     /// <summary>For <see cref="SetupStep.SignIn"/>: an access token was given, but the one in <c>PROTOSTAR_TOKEN</c> would still be used, so nothing was stored.</summary>
     public bool TokenOverridden { get; init; }
 

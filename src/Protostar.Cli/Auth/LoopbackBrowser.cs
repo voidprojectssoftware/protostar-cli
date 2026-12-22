@@ -17,11 +17,16 @@ internal sealed class LoopbackBrowser : IBrowser
 {
     private readonly bool _openBrowser;
     private readonly Uri _registry;
+    private readonly string? _reason;
 
-    public LoopbackBrowser(bool openBrowser, Uri registry)
+    /// <param name="openBrowser">Whether to try to open the system browser; the URL is printed either way.</param>
+    /// <param name="registry">The registry signed in to.</param>
+    /// <param name="reason">A line of markup printed before the URL, saying why this sign-in is asked for; <c>null</c> for none.</param>
+    public LoopbackBrowser(bool openBrowser, Uri registry, string? reason = null)
     {
         _openBrowser = openBrowser;
         _registry = registry;
+        _reason = reason;
         Port = FreeLoopbackPort();
         RedirectUri = $"http://127.0.0.1:{Port}{AuthConstants.CallbackPath}";
     }
@@ -42,6 +47,9 @@ internal sealed class LoopbackBrowser : IBrowser
         // The launcher shares the terminal and may print to it, so no waiting line runs under it.
         using (Waiting.Pause())
         {
+            if (_reason is not null)
+                AnsiConsole.MarkupLine(_reason);
+
             // The redirect comes back to 127.0.0.1 here, which a browser on another machine, or none at all, cannot reach.
             if (CannotComeBack())
                 Theme.Line(SignInPresenter.TokenRoute(_registry));

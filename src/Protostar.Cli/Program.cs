@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Protostar.Cli;
+using Protostar.Cli.Administration;
 using Protostar.Cli.Agents;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Capture;
@@ -75,6 +76,8 @@ services.AddSingleton<IAccessTokenCheck, AccessTokenCheck>();
 services.AddSingleton<IEnvironmentToken, EnvironmentToken>();
 services.AddSingleton<IAccessTokenProvider, AccessTokenProvider>();
 services.AddSingleton<IAccessTokenManager, AccessTokenManager>();
+services.AddSingleton<IAdministratorSession, AdministratorSession>();
+services.AddSingleton<IAdministrationService, AdministrationService>();
 services.AddSingleton(RunningBuild.Current());
 services.AddSingleton<IReleaseFeed, ReleaseFeed>();
 services.AddSingleton<IUpdateService, UpdateService>();
@@ -87,6 +90,7 @@ services.AddSingleton<ICommandInterceptor>(sp => sp.GetRequiredService<WhatsNewN
 services.AddSingleton(sp => new RegistryApi(new RegistryWakeUp(new RegistryTraffic(sp.GetRequiredService<UpdateNotice>()))));
 services.AddSingleton<IRegistryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IAccessTokenApi>(sp => sp.GetRequiredService<RegistryApi>());
+services.AddSingleton<IAdministrationApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<ITranscriptApi>(sp => sp.GetRequiredService<RegistryApi>());
 // Every check refuses a registry older than MinimumRegistry (cli#372), reading the /v1/meta the check already keeps.
 services.AddSingleton<IRegistryCapabilities>(sp => new CurrentRegistryCapabilities(new RegistryCapabilities(sp.GetRequiredService<IRegistryApi>())));
@@ -210,6 +214,7 @@ app.Configure(config =>
             new("status", "Show whether this machine is syncing, and what to fix."),
             new("sync", "Bring this machine level with your others."),
             new("auth", "Sign in, sign out, and manage access tokens."),
+            new("registry", "Administer the registry: invites, accounts, administrators."),
         ]),
         new("Your resources",
         [
@@ -537,6 +542,51 @@ app.Configure(config =>
             token.AddCommand<TokenRevokeCommand>("revoke")
                 .WithDescription("Revoke an access token by name. Whatever still uses it is refused from then on.");
         });
+    });
+    // Registry ADR 0021. Who am I asks with the everyday sign-in; the rest use the administrator's sign-in, made in the browser the first
+    // time and kept apart from the everyday one (AdministratorSession).
+    config.AddBranch(Named("registry"), registry =>
+    {
+        registry.SetDescription("Administer the registry you are signed in to: who you are on it, invites, accounts, administrators and recovery links. The first account on a new registry is its administrator.");
+        registry.SetDefaultCommand<RegistryStatusCommand>();
+        registry.AddCommand<RegistryStatusCommand>("status")
+            .WithDescription("Show who you are signed in as and whether you administer the registry. The same as `protostar registry`.");
+        registry.AddCommand<RegistryStatusCommand>("whoami")
+            .WithDescription("The same as `protostar registry status`.")
+            .IsHidden();
+        registry.AddBranch("invites", invites =>
+        {
+            invites.SetDescription("Make, list and revoke invites, each a link that lets one person make an account. Needs an administrator.");
+            invites.SetDefaultCommand<InvitesListCommand>();
+            invites.AddCommand<InvitesListCommand>("list")
+                .WithDescription("List the invites that can still be used and those of the last 30 days that cannot. Never their links. The same as `protostar registry invites`.");
+            invites.AddCommand<InvitesCreateCommand>("create")
+                .WithDescription("Make an invite for one account, an administrator's with --admin, and show its link once. The link is a secret: send it only to the person it is for.");
+            invites.AddCommand<InvitesRevokeCommand>("revoke")
+                .WithDescription("Revoke an open invite by its id, or the start of it. Its link stops working.");
+        }).WithAlias("invite");
+        registry.AddBranch("accounts", accounts =>
+        {
+            accounts.SetDescription("List the registry's accounts. Needs an administrator.");
+            accounts.SetDefaultCommand<AccountsListCommand>();
+            accounts.AddCommand<AccountsListCommand>("list")
+                .WithDescription("List every account, oldest first, and which administer the registry. The same as `protostar registry accounts`.");
+        }).WithAlias("account");
+        registry.AddBranch("admins", admins =>
+        {
+            admins.SetDescription("List the registry's administrators, make an account one, or take that away. A registry always keeps one. Needs an administrator.");
+            admins.SetDefaultCommand<AdminsListCommand>();
+            admins.AddCommand<AdminsListCommand>("list")
+                .WithDescription("List the accounts that administer the registry. The same as `protostar registry admins`.");
+            admins.AddCommand<AdminsAddCommand>("add")
+                .WithDescription("Make an account an administrator, by its name, GitHub login or id.")
+                .WithExample("registry", "admins", "add", "priya");
+            admins.AddCommand<AdminsRemoveCommand>("remove")
+                .WithDescription("Take administering away from an account, yours included, from its next request on. Refused for the last administrator.");
+        }).WithAlias("admin");
+        registry.AddCommand<RecoveryLinkCommand>("recovery-link")
+            .WithDescription("Make a link that signs in to someone's account once, so they can set up a new passkey or password, and show it once. The link is a secret: give it only to them. Needs an administrator.")
+            .WithExample("registry", "recovery-link", "priya", "--sign-out-everywhere");
     });
 });
 

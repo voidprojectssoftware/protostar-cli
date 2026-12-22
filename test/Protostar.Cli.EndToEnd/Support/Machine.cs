@@ -72,10 +72,26 @@ public sealed class Machine : IDisposable
     /// </remarks>
     public async Task SignInAsync()
     {
+        var run = await SignInAsync(user: null, administrator: false);
+        if (run.ExitCode != 0)
+            throw new InvalidOperationException($"Sign-in failed: {run}");
+    }
+
+    /// <summary>
+    /// Runs a browser sign-in as the dev user <paramref name="user"/> (<c>null</c> for <c>dev</c>), or with <paramref name="administrator"/>
+    /// the administrator's (<c>auth login --admin</c>), and returns the run, whether or not it signed in.
+    /// </summary>
+    /// <remarks>
+    /// A named dev user is signed in through <c>/login/challenge?provider=dev&amp;user=NAME</c>, which comes back to the CLI's authorize
+    /// request (registry#215). Each sign-in is a new browser, with no cookie from the last.
+    /// </remarks>
+    public async Task<CliRun> SignInAsync(string? user, bool administrator)
+    {
         using var limit = new CancellationTokenSource(SignInLimit);
         var output = new StringBuilder();
         var authorize = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var signIn = Command(["auth", "login", "--provider", "dev", "--no-browser"])
+        string[] args = ["auth", "login", "--provider", "dev", "--no-browser", .. administrator ? new[] { "--admin" } : []];
+        var signIn = Command(args)
             .WithStandardOutputPipe(PipeTarget.ToDelegate(line =>
             {
                 lock (output)
@@ -92,19 +108,21 @@ public sealed class Machine : IDisposable
 
         try
         {
-            var url = await authorize.Task.WaitAsync(limit.Token);
+            var url = new Uri(await authorize.Task.WaitAsync(limit.Token));
+            if (user is not null)
+                url = new Uri(url, $"/login/challenge?provider=dev&user={Uri.EscapeDataString(user)}&returnUrl={Uri.EscapeDataString(url.PathAndQuery)}");
             using var browser = new HttpClient(new HttpClientHandler { CookieContainer = new CookieContainer(), AllowAutoRedirect = true });
             using var page = await browser.GetAsync(url, limit.Token);
             var exit = await signIn;
-            if (exit.ExitCode != 0 || !page.IsSuccessStatusCode)
-                throw new InvalidOperationException($"Sign-in failed: exit {exit.ExitCode}, callback {(int)page.StatusCode}.\n{output}");
+            if (exit.ExitCode == 0)
+                Tokens = StoredTokens();
+            lock (output)
+                return new CliRun(signIn.ProcessId, exit.ExitCode, output.ToString(), "");
         }
         catch (OperationCanceledException)
         {
             throw new TimeoutException($"Sign-in did not finish within {SignInLimit.TotalSeconds} s.\n{output}");
         }
-
-        Tokens = StoredTokens();
     }
 
     /// <summary>Writes a personal skill named <paramref name="name"/> whose body is <paramref name="body"/>.</summary>
@@ -200,6 +218,10 @@ public sealed class Machine : IDisposable
             {
                 if (registry.Value.TryGetProperty(name, out var token) && token.GetString() is { Length: > 0 } value)
                     tokens.Add(value);
+                // The administrator's sign-in (cli#402), kept beside the everyday one.
+                if (registry.Value.TryGetProperty("Administrator", out var admin) && admin.ValueKind == JsonValueKind.Object
+                    && admin.TryGetProperty(name, out var adminToken) && adminToken.GetString() is { Length: > 0 } adminValue)
+                    tokens.Add(adminValue);
             }
         }
 
