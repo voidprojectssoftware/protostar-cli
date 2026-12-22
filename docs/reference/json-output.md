@@ -24,8 +24,8 @@ codes. The output without `--json` is unchanged.
 | `protostar agents list` | One JSON array of [agent records](#skills-list-and-agents-list). |
 | `protostar skills show` | One JSON object, the [skill](#skills-show-and-agents-show). |
 | `protostar agents show` | One JSON object, the [agent](#skills-show-and-agents-show). |
-| `protostar memories list` | One JSON array of [memory file records](#memory-list). |
-| `protostar memories show` | One JSON object, the [memory file](#memory-show). |
+| `protostar memories list` | One JSON array of [memory file records](#memories-list). |
+| `protostar memories show` | One JSON object, the [memory file](#memories-show). |
 | `protostar projects list` | One JSON array of [project records](#projects-list-and-projects-rename). |
 | `protostar projects rename` | One JSON object, the [rename](#projects-list-and-projects-rename). |
 | `protostar projects link`, `projects unlink` | One JSON object, the [change](#projects-link-and-projects-unlink). |
@@ -674,7 +674,7 @@ machine's file as it is.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id`, `projectId`, `project`, `path` | string | As in [`memories list`](#memory-list). `id` is the file's own: when `--id` named an id absorbed into another file, this is that file's. |
+| `id`, `projectId`, `project`, `path` | string | As in [`memories list`](#memories-list). `id` is the file's own: when `--id` named an id absorbed into another file, this is that file's. |
 | `version` | integer | The version shown. |
 | `current` | boolean | Whether it is the file's current version. |
 | `machineId`, `machineName` | string | The machine that first sent this version. `machineName` is absent once it is no longer registered. |

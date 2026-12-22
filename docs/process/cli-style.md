@@ -249,8 +249,8 @@ IL and fails the build on one that does (cli#321, cli#337).
 - **`Terminal.Confirm(question, safeDefault)`** asks a yes or no. Give it the answer that changes nothing, or least:
   when it cannot ask, it takes that answer and says so on one line, `Back up now? No: the default, as --no-input was
   given.` A question with no safe default, such as a delete, checks `CanAsk` first and stops with what to pass instead.
-- **`Terminal.WhyNotAsked`** ends that sentence: "Not deleted: confirmation is needed and {why}. Pass --yes to delete
-  without asking." It names the option or variable, or says there is no terminal to ask on.
+- **`Terminal.WhyNotAsked`** ends that sentence: `Not deleted: confirmation is needed and {why}. Pass --yes to delete
+  without asking.` It names the option or variable, or says there is no terminal to ask on.
 - **`PlanView.Ask(question, yesByDefault)`** asks under a plan through `Terminal.Confirm`, so it never waits either: without a
   person to ask it prints the plan, then `Go ahead? Yes: the default, as CI is set.`
 - **`Terminal.Choose(question, answers, default)`** asks for one of a few letters, only after `CanAsk`: a plan's third
