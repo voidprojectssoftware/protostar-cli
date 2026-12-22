@@ -16,6 +16,7 @@ internal static class OidcClientFactory
     /// Loads the registry's discovery document and creates a client for it. Pass a <paramref name="browser"/>
     /// for interactive login (it supplies the loopback redirect URI); omit it for refresh/userinfo-only use.
     /// </summary>
+    /// <param name="scope">The scopes to ask for; <see cref="AuthConstants.Scopes"/>, the everyday sign-in's, when <c>null</c>.</param>
     /// <returns>The client, or <c>null</c> with the reason when the discovery document could not be loaded.</returns>
     /// <remarks>
     /// Left to itself, <see cref="OidcClient"/> loads the document on first use and throws
@@ -23,7 +24,7 @@ internal static class OidcClientFactory
     /// raw "Error loading discovery document". Loading it here first makes that an ordinary result for callers.
     /// </remarks>
     public static async Task<(OidcClient? Client, string? Error)> CreateAsync(
-        Uri registry, LoopbackBrowser? browser, CancellationToken cancellationToken, bool loadProfile = true)
+        Uri registry, LoopbackBrowser? browser, CancellationToken cancellationToken, bool loadProfile = true, string? scope = null)
     {
         var options = new OidcClientOptions
         {
@@ -33,7 +34,7 @@ internal static class OidcClientFactory
             // Sign-in is not part of a command's trace: only RegistryApi's client propagates (ADR 0006).
             // A registry waking up (registry ADR 0015) is asked again once.
             BackchannelHandler = new RegistryWakeUp(RegistryConnections.Untraced()),
-            Scope = AuthConstants.Scopes,
+            Scope = scope ?? AuthConstants.Scopes,
             Browser = browser,
             RedirectUri = browser?.RedirectUri ?? string.Empty,
 

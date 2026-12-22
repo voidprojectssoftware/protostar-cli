@@ -105,6 +105,8 @@ internal static class SetupJson
                 json["login"] = step.SignIn?.Login ?? step.SessionCheck?.Login;
                 if ((step.SignIn?.Token ?? step.SessionCheck?.Token) is { } token)
                     json["accessToken"] = new JsonObject { ["name"] = token.Name, ["readOnly"] = token.ReadOnly };
+                if (step.Administrator)
+                    json["administrator"] = true;
                 break;
             case SetupStep.Hooks:
                 json["harnesses"] = new JsonArray([.. (step.Hooks?.Results ?? []).Select(r => (JsonNode)new JsonObject

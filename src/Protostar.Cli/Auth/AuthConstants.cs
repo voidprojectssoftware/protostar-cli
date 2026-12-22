@@ -15,6 +15,10 @@ internal static class AuthConstants
     // offline_access yields a refresh token (the client is granted the refresh-token flow).
     public const string Scopes = "openid profile email registry offline_access";
 
+    /// <summary>The administrator's sign-in's scopes: the everyday ones and <c>registry:admin</c> (registry ADR 0021).</summary>
+    /// <remarks>Asked for only by <see cref="AdministratorSession"/>, whose tokens only <c>protostar registry</c> sends.</remarks>
+    public const string AdministratorScopes = "openid profile email registry registry:admin offline_access";
+
     // The API major this CLI speaks. Checked against the registry's advertised apiMajors on connect.
     public const int SupportedApiMajor = 1;
 

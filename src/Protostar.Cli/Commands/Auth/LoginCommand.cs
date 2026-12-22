@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Protostar.Cli.Administration;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Infrastructure;
@@ -22,9 +23,13 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
     private readonly IMachineService _machines;
     private readonly IHarnessCatalog _catalog;
     private readonly IMachineIdentity _identity;
+    private readonly IAdministrationService _administration;
 
-    public LoginCommand(ISignInService signIn, IEnvironmentToken environment, IMachineService machines, IHarnessCatalog catalog, IMachineIdentity identity, IRegistryTrust trust)
+    public LoginCommand(
+        ISignInService signIn, IEnvironmentToken environment, IMachineService machines, IHarnessCatalog catalog, IMachineIdentity identity, IRegistryTrust trust,
+        IAdministrationService administration)
     {
+        _administration = administration;
         _trust = trust;
         _identity = identity;
         _signIn = signIn;
@@ -67,7 +72,13 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         [Description("Print one JSON object instead of text. Needs --token or --token-stdin.")]
         public bool Json { get; init; }
 
+        [CommandOption("--admin")]
+        [Description("Sign in as the registry's administrator, for `protostar registry`.")]
+        public bool Admin { get; init; }
+
         public override ValidationResult Validate() =>
+            Admin && (Token is not null || TokenStdin || Json || MachineName is not null)
+                ? ValidationResult.Error("--admin signs in as the administrator in a browser, beside the sign-in this machine has. It takes --provider, --no-browser and --timeout only.") :
             Json && Token is null && !TokenStdin ? ValidationResult.Error("--json signs in with an access token, given with --token or --token-stdin: the browser sign-in needs a person.") :
             MachineName is not null && Machines.MachineName.Check(MachineName, "--machine-name") is { } badName ? ValidationResult.Error(badName) :
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
@@ -122,7 +133,17 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         }
 
         var options = new SignInOptions(settings.Provider, settings.NoBrowser, TimeSpan.FromSeconds(settings.TimeoutSeconds));
+        if (settings.Admin)
+        {
+            return AdministrationPresenter.RenderAdministratorSignIn(await Waiting.ForAsync(
+                $"Signing in to {Waiting.Registry(settings.Registry)} as the administrator", () => _administration.SignInAsync(settings.Registry, options, cancellation)));
+        }
+
         var signIn = SignInPresenter.RenderSignIn(await Waiting.ForAsync($"Signing in to {Waiting.Registry(settings.Registry)}", () => _signIn.SignInAsync(registry, options, cancellation)));
+        // Registry ADR 0020: the first account on a new registry administers it. Said here, where the person first connects, with what to do next;
+        // nothing at all from a registry too old to say.
+        if (signIn == 0)
+            AdministrationPresenter.RenderSignedIn(await _administration.SignedInAccountAsync(registry, cancellation));
         return signIn == 0 && await NameAsync(settings, cancellation) is { } renamed ? MachinesPresenter.RenderRename(renamed, _catalog) : signIn;
     }
 
