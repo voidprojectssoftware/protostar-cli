@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Networks;
@@ -44,8 +45,11 @@ public static class EndToEndStack
     private static IContainer? _collector;
     private static IContainer? _registry;
 
-    /// <summary>The registry image the run uses: the one line of <c>registry-image.txt</c> that is not a comment.</summary>
-    public static string RegistryImage { get; } = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "registry-image.txt"))
+    /// <summary>
+    /// The registry image the run uses: <c>PROTOSTAR_E2E_REGISTRY_IMAGE</c> when set, for a registry built locally from a branch not yet released,
+    /// otherwise the one line of <c>registry-image.txt</c> that is not a comment.
+    /// </summary>
+    public static string RegistryImage { get; } = Environment.GetEnvironmentVariable("PROTOSTAR_E2E_REGISTRY_IMAGE") is { Length: > 0 } image ? image : File.ReadLines(Path.Combine(AppContext.BaseDirectory, "registry-image.txt"))
         .Select(line => line.Trim())
         .Single(line => line.Length > 0 && !line.StartsWith('#'));
 
@@ -104,6 +108,16 @@ public static class EndToEndStack
             .Build();
 
         await _registry.StartAsync();
+    }
+
+    /// <summary>The capabilities the registry's <c>/v1/meta</c> lists, so a scenario that needs a newer registry than the pinned one can skip.</summary>
+    public static async Task<IReadOnlyList<string>> CapabilitiesAsync()
+    {
+        using var http = new HttpClient();
+        using var meta = JsonDocument.Parse(await http.GetStringAsync($"{RegistryUrl}/v1/meta"));
+        return meta.RootElement.TryGetProperty("capabilities", out var listed)
+            ? [.. listed.EnumerateArray().Select(c => c.GetString()!)]
+            : [];
     }
 
     /// <summary>Writes the collector's file and the registry's console to <paramref name="folder"/>, for a run that failed to be read.</summary>
