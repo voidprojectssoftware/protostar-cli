@@ -94,13 +94,15 @@ internal sealed record MemoryCheckout(string Directory, string? RootCommit, IRea
     /// <remarks>
     /// A moved or deleted checkout gives the facts of another folder, and a repo put in its place another root commit, or
     /// when neither has one, other remotes. A checkout with neither a root commit nor a remote cannot be told from another,
-    /// so it never matches.
+    /// so it never matches. A ledger written before remotes lost their user part (protostar-registry#312) still matches: its
+    /// remotes are compared without it.
     /// </remarks>
     public bool IsStill(ProjectFacts facts) =>
         Of(facts) is { } now && now.Directory == Directory &&
         (RootCommit is not null
             ? now.RootCommit == RootCommit
-            : now.RootCommit is null && Remotes.Count > 0 && now.Remotes.SequenceEqual(Remotes, StringComparer.Ordinal));
+            : now.RootCommit is null && Remotes.Count > 0 &&
+              now.Remotes.SequenceEqual(Remotes.Select(RemoteUrl.WithoutUserInfo).Order(StringComparer.Ordinal), StringComparer.Ordinal));
 }
 
 /// <summary>Production <see cref="IMemoryLedger"/> under <c>~/.protostar/memory/</c>.</summary>

@@ -62,10 +62,39 @@ public sealed class ProjectFactsResolverTests : IDisposable
         Assert.Equal(RootOf(repo), facts.RootCommit);
         Assert.Equal([RootOf(repo)], facts.Roots);
         Assert.Equal("refs/heads/main", facts.DefaultBranch);
-        Assert.Equal([new GitRemote("origin", "git@github.com:acme/widget.git")], facts.Remotes);
+        Assert.Equal([new GitRemote("origin", "github.com:acme/widget.git")], facts.Remotes);
+        Assert.Equal("github.com:acme/widget.git", facts.Remotes[0].Url);
         Assert.Equal(repo, facts.TopLevel);
         Assert.Equal(repo, facts.MainWorktree);
         Assert.Equal("", facts.Subpath);
+    }
+
+    // protostar-registry#312: a remote's user part, and any password or token in it, is never in the facts the CLI sends.
+    [Fact]
+    public void Remotes_are_reported_without_their_user_part()
+    {
+        var repo = Repo();
+        Git(repo, "remote", "set-url", "origin", "https://alice:ghp_canaryToken123@github.com/acme/widget.git");
+        Git(repo, "remote", "add", "user", "https://alice@github.com/acme/widget.git");
+        Git(repo, "remote", "add", "ssh", "ssh://git@github.com:22/acme/widget.git");
+        Git(repo, "remote", "add", "scp", "git@github.com:acme/widget.git");
+        Git(repo, "remote", "add", "plain", "https://github.com/acme/widget.git");
+
+        var facts = new ProjectFactsResolver().Resolve(repo);
+        var sent = System.Text.Json.JsonSerializer.Serialize(facts, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+
+        Assert.Equal(
+            new Dictionary<string, string>
+            {
+                ["origin"] = "https://github.com/acme/widget.git",
+                ["user"] = "https://github.com/acme/widget.git",
+                ["ssh"] = "ssh://github.com:22/acme/widget.git",
+                ["scp"] = "github.com:acme/widget.git",
+                ["plain"] = "https://github.com/acme/widget.git",
+            },
+            facts.Remotes.ToDictionary(r => r.Name, r => r.Url));
+        Assert.DoesNotContain("ghp_canaryToken123", sent);
+        Assert.DoesNotContain("@", sent);
     }
 
     [Fact]
