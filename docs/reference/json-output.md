@@ -6,7 +6,7 @@ title: JSON output for agents and scripts
 # JSON output for agents and scripts
 
 The `protostar sessions` commands, `protostar skills list`, `show`, `push`, `create`, `edit`, `pull`, `rename`, `dismiss` and `delete`, `protostar agents list`, `show`, `push`, `create`, `edit`, `pull`, `rename`, `dismiss` and `delete`, `protostar memories list`, `show`, `push`, `create`, `edit`, `move`, `pull` and `delete`, `protostar clusters list`, `show`, `create`, `rename`, `add`, `remove` and `delete`, `protostar configs push`, `create`, `edit`, `rename`, `pull` and `delete`, `protostar machines` and `machines rename`, `protostar projects link` and `unlink`,
-`protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `auth login`, `auth logout`, `auth token create`, `list` and `revoke`, `protostar install`, `uninstall` and `install-hooks`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint`, `off`, `on` and `test`) take `--json`. With it
+`protostar setup`, `protostar sync`, `protostar search`, `protostar status`, `protostar auth status`, `auth login`, `auth logout`, `auth forget-certificate`, `auth token create`, `list` and `revoke`, `protostar install`, `uninstall` and `install-hooks`, `protostar update`, `protostar changelog` and `protostar telemetry` (with `endpoint`, `off`, `on` and `test`) take `--json`. With it
 they print structured records instead of tables, so a coding agent or a script can
 act on the result without parsing text meant for people. `protostar mcp` returns
 the same records to agents as [MCP tools](#the-mcp-tools). This page is the
@@ -561,7 +561,14 @@ registry does not accept), `unreachable` or `unreadable`, with `login`, `problem
 `unreadable`, and `accessToken` (`name`, `readOnly`, `expiresAt`, `problem`, `source`)
 when an access token is in use. The exit code is `0` only for `signedIn`, otherwise `1`,
 with no error object: the state is the answer. An unusable registry URL is the
-error object `invalid_registry`.
+error object `invalid_registry`. When the registry's certificate is trusted by
+[its key](commands.md#certificates), `certificate` has that key's `fingerprint` and
+`trustedAt`; it is left out otherwise. A key that changed is the error object `certificate_refused`.
+
+## `auth forget-certificate` {#auth-forget-certificate}
+
+One object: `registry`, `outcome` (`forgotten`, or `notRemembered` when there was no key, still exit `0`), and for
+`forgotten` the `certificate` it was, as `auth status` prints it.
 
 ## `auth login` and `auth logout` {#auth-login-and-auth-logout}
 
@@ -1041,6 +1048,7 @@ codes add fields of their own, listed below.
 | `registry_unreachable` | The registry did not answer, or refused or failed the request. | as above |
 | `registry_incompatible` | The registry speaks an API major this protostar does not (every command that asks the registry refuses it before it writes anything, whatever the sign-in; cli#394; see [Troubleshooting](troubleshooting.md#registry-incompatible)), or answered `404` on a route it should have (the message reads "This registry is too old for …"; see [Troubleshooting](troubleshooting.md#registry-too-old)). | every command that asks the registry, and the MCP tools |
 | `registry_outdated` | The registry is older than 0.14.0, the oldest this protostar uses (cli#372): a release before 0.14.0, or any registry that does not list a capability every 0.14.0 registry lists. Nothing was written. The message names both versions and how to update the registry. See [Troubleshooting](troubleshooting.md#registry-outdated). | every command that asks the registry, and the MCP tools |
+| `certificate_refused` | The registry's certificate, or its key, is not one this machine trusts, and nothing was sent. For `setup` and `auth login`: no authority signed it and `--trust-certificate` was not given, or it is expired, for another name, or has another key than the one given; `setup` then prints this object alone, with no steps. For any command: a registry whose key is remembered sent another key, or a certificate with another fault. The message has the fingerprints. See [A certificate no authority signed](commands.md#certificates). | every command that asks the registry, and the MCP tools |
 | `read_only_token` | The access token in use is read-only, so there is no push. The message names the fix: create one with write access where you are signed in through the browser, `protostar auth token create --name NAME`. | `sessions push`, `skills push`, `agents push`, `memories push`, `projects rename` |
 | `access_token_in_use` | `PROTOSTAR_TOKEN` is set, or the machine is signed in with an access token, and an access token cannot manage access tokens. For `setup`, `--token` or `--token-stdin` was given while `PROTOSTAR_TOKEN` is set, which would still be used; for `auth login`, `PROTOSTAR_TOKEN` is set, so a sign-in would not be used. | `auth token list`, `create`, `revoke`, `auth login`, `setup` |
 | `credentials_unusable` | The credentials file could not be read, or written: a sign-in not saved, or not removed. The message names the file. | `auth login`, `auth logout` |

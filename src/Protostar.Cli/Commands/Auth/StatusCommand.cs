@@ -52,6 +52,6 @@ internal sealed class StatusCommand : AsyncCommand<StatusCommand.Settings>
             var machines = check.Verification == SessionVerification.Verified && !settings.Json ? await _machines.CountAsync(registry.Url, cancellation) : null;
             return (check, machines);
         });
-        return SignInPresenter.RenderStatus(check, registry.Source, settings.Json, machines);
+        return SignInPresenter.RenderStatus(check, registry.Source, settings.Json, machines, TrustedKeys.Find(registry.Url));
     }
 }

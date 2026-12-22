@@ -18,7 +18,8 @@ namespace Protostar.Cli.Infrastructure;
 /// </para>
 /// <para>
 /// <c>TelemetryArchitectureTests</c> refuses an <see cref="HttpClient"/> made anywhere else without this handler
-/// (<see cref="Handler()"/>, or <see cref="Handler(HttpMessageHandler)"/> over shared connections).
+/// (<see cref="Handler()"/>, or <see cref="Handler(HttpMessageHandler)"/> over shared connections). A client for the registry
+/// gets it from <see cref="Registry.RegistryConnections.Untraced"/>, which also knows the keys trusted for it (ADR 0007).
 /// </para>
 /// </remarks>
 internal sealed class UntracedHttp : DelegatingHandler
@@ -42,6 +43,9 @@ internal sealed class UntracedHttp : DelegatingHandler
     /// </summary>
     /// <param name="connections">From <see cref="Connections"/>, or a stand-in in a test.</param>
     public static HttpMessageHandler Handler(HttpMessageHandler connections) => new UntracedHttp(connections, ownsInner: false);
+
+    /// <summary>A handler like <see cref="Handler()"/> over <paramref name="connections"/> of its own, which it disposes.</summary>
+    public static HttpMessageHandler HandlerOwning(HttpMessageHandler connections) => new UntracedHttp(connections, ownsInner: true);
 
     /// <summary>A connection pool that sends no trace context, for <see cref="Handler(HttpMessageHandler)"/>.</summary>
     public static SocketsHttpHandler Connections() =>

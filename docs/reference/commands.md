@@ -130,6 +130,7 @@ that folder as `CLAUDE_CONFIG_DIR`.
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider. |
 | `--token <TOKEN>` | Sign in with an access token instead of a browser, as `auth login --token` does. The value stays in your shell history and is shown to other users by `ps`; prefer `--token-stdin`. |
 | `--token-stdin` | Like `--token`, with the token read from standard input: `protostar setup --token-stdin -y < token.txt`. On a terminal, with nothing piped in, it asks `Paste your access token (hidden):` and shows nothing of what is typed; with `--no-input`, `CI` or `PROTOSTAR_TOKEN` it is refused there. |
+| `--trust-certificate <KEY>` | Trust the registry's certificate, and remember its key, if the key has this fingerprint: `sha256/` and 44 characters, as the server prints it. For when there is no one to ask, and to accept a key that changed. See [A certificate no authority signed](#certificates). |
 | `--machine-name <NAME>` | Name this machine in the registry, as history, sessions, search and every table show it. Defaults to the host name; with an access token in `PROTOSTAR_TOKEN`, the token's name. [`machines rename`](#protostar-machines-rename-new) changes it later. |
 | `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Override the harness config root. |
@@ -3101,6 +3102,7 @@ Refused while `PROTOSTAR_TOKEN` is set, since that access token would be used in
 | `--timeout <SECONDS>` | How long to wait for the browser sign-in to complete (default `300`). |
 | `--token <TOKEN>` | Sign this machine in with an [access token](configuration.md#access-tokens) instead of a browser. The value stays in your shell history and is shown to other users by `ps`; `--token-stdin` avoids both. |
 | `--token-stdin` | As `--token`, reading the token from standard input, such as a pipe or a file. On a terminal it asks for the token and shows nothing of what is typed. |
+| `--trust-certificate <KEY>` | Trust the registry's certificate, and remember its key, if the key has this fingerprint: `sha256/` and 44 characters, as the server prints it. For when there is no one to ask, and to accept a key that changed. See [A certificate no authority signed](#certificates). |
 | `--machine-name <NAME>` | Name this machine in the registry once signed in, as [`machines rename`](#protostar-machines-rename-new) does. Defaults to the host name; with an access token in `PROTOSTAR_TOKEN`, the token's name. |
 | `--json` | Print one object instead of text. Needs `--token` or `--token-stdin`: the browser sign-in needs a person, so `--json` without either is refused. See [JSON output](json-output.md#auth-login-and-auth-logout). |
 
@@ -3120,6 +3122,41 @@ are kept in `credentials.json`, and each is renewed with its own refresh token (
 named again). If the second one does not come back, the sign-in still succeeds, and `protostar mcp` serves its local
 tools until you sign in again.
 
+#### A certificate no authority signed {#certificates}
+
+A registry on a home network often has a certificate that no authority signed. When that is the only thing wrong with
+it, `setup` and `auth login` show the fingerprint of its key and ask, with no as the default:
+
+```console
+$ protostar setup --registry https://192.168.1.50:7443
+No authority this machine trusts signed the certificate of https://192.168.1.50:7443.
+That is normal for a registry on a home network. Its key's fingerprint is:
+
+  sha256/y4kFlAouTnVTZ5ktTzkCed73R5HrC08Lz7hIGl111Do=
+
+Compare it with the one the server printed. If they differ, something else is answering: say no.
+Your browser still warns at sign-in, because it does its own check. That is expected.
+? Is it the same? Yes trusts this key for https://192.168.1.50:7443 from now on. [y/n] (n):
+```
+
+A yes is remembered for that registry alone: its scheme, host and port. Every command and hook then uses it, with nothing
+to install and no `SSL_CERT_DIR`. The check is made before anything is sent.
+
+- **A certificate renewed with the same key** is accepted without asking.
+- **Another key** is refused by every command, and never asked about. If you changed it yourself, get the new fingerprint
+  from the server, then run `setup` with `--trust-certificate`.
+- **Another name, an expired certificate, or any other fault** is refused, whatever key is remembered.
+- **With no one to ask** (no terminal, `--json`, `CI`, `--no-input`), and with `--yes`, nothing is trusted unless
+  `--trust-certificate` gives the fingerprint.
+- **Not used for anything else:** not GitHub, not telemetry (the [registry's relay](configuration.md#the-registrys-relay)
+  included), and a redirect from such a registry is not followed.
+
+A server that does not print its fingerprint has it in its certificate file. Run this on the server:
+
+```bash
+echo "sha256/$(openssl x509 -in tls.crt -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)"
+```
+
 ### `protostar auth status`
 
 Show whether you are signed in to the registry, and where that registry came from
@@ -3134,6 +3171,16 @@ It exits `0` only when the registry accepted the sign-in. Not signed in, a sign-
 a registry that did not answer, and a credentials file that cannot be read all exit `1`, so a script can test a sign-in
 with `protostar auth status >/dev/null`. `--json` prints one object with the sign-in, named as in
 [`protostar status --json`](#protostar-status); see [JSON output](json-output.md#auth-status).
+
+When the registry's certificate is trusted by [its key](#certificates), a last line gives the fingerprint and the day it was
+trusted.
+
+### `protostar auth forget-certificate`
+
+Forget the key trusted for the registry (`--registry`, or the one in use). From then on its certificate is checked as any
+website's, and `setup` asks about it again. The sign-in is kept, and so is the key after `auth logout`. It works offline, and
+exits `0` also when no key was remembered. `--json` prints one object; see
+[JSON output](json-output.md#auth-forget-certificate).
 
 ### `protostar auth logout`
 

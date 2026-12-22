@@ -15,7 +15,7 @@ namespace Protostar.Cli.Registry;
 /// </summary>
 /// <remarks>
 /// The registry URL is passed per call rather than fixed at construction because it is resolved from
-/// command options and the environment at run time. TLS is validated normally.
+/// command options and the environment at run time. TLS is <see cref="RegistryConnections"/>'s.
 /// </remarks>
 internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDisposable
 {
@@ -25,7 +25,7 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RegistryLimits> _limits = new(StringComparer.OrdinalIgnoreCase);
 
     public RegistryApi()
-        : this(new RegistryWakeUp(new HttpClientHandler()))
+        : this(new RegistryWakeUp(RegistryConnections.Traced()))
     {
     }
 

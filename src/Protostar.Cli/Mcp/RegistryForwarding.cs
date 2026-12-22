@@ -178,6 +178,11 @@ internal sealed class RegistryForwarding : IRegistryForwarding
         {
             described = null;
         }
+        // A certificate that is not the one trusted: the local tools run, and each refuses with the reason.
+        catch (RegistryRefusedException ex)
+        {
+            return new ForwardingPlan(registry, null, ex.Message);
+        }
 
         if (described is null)
             return new ForwardingPlan(registry, null, "The registry did not answer, so the local tools run; restart your agent once it is back.");

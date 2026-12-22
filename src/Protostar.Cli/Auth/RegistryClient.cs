@@ -9,14 +9,14 @@ namespace Protostar.Cli.Auth;
 /// <summary>
 /// Thin HTTP client for the registry's metadata endpoint. The OAuth/OIDC mechanics (authorize,
 /// token, userinfo, refresh) are handled by OidcClient against the discovery document; this client
-/// only covers the protostar-specific <c>/v1/meta</c> compatibility check. TLS is validated normally,
-/// so the registry must present a trusted certificate (the ASP.NET Core dev cert locally).
+/// only covers the protostar-specific <c>/v1/meta</c> compatibility check. The
+/// registry must present a certificate this machine trusts, or the key remembered for it (<see cref="RegistryConnections"/>).
 /// </summary>
 internal sealed class RegistryClient(Uri registry) : IDisposable
 {
     // Part of sign-in, which, like the OIDC calls around it, is not traced: only RegistryApi's client propagates (ADR 0006).
     // A registry waking up (registry ADR 0015) is asked again once, so the timeout leaves room for both.
-    private readonly HttpClient _http = new(new RegistryWakeUp(UntracedHttp.Handler())) { BaseAddress = registry, Timeout = TimeSpan.FromSeconds(60) };
+    private readonly HttpClient _http = new(new RegistryWakeUp(RegistryConnections.Untraced())) { BaseAddress = registry, Timeout = TimeSpan.FromSeconds(60) };
 
     public Uri Registry { get; } = registry;
 

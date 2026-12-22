@@ -125,6 +125,9 @@ v0.16.0) is never sent anything.
   Each drops that batch at once, quietly: never retried, never printed, and never a failed command.
 - **Protocol.** Always `http/protobuf`, whatever `OTEL_EXPORTER_OTLP_PROTOCOL` says, since the relay takes no gRPC.
 
+A registry whose certificate is trusted only by [its key](commands.md#certificates) gets no relayed telemetry: that key counts
+for the registry's own requests and nothing else. Trust the certificate on the machine to relay through it.
+
 #### What is sent, and what it costs
 
 - **What is sent:** command names, exit codes, request methods, status codes and timings, the registry's host, and the
@@ -195,6 +198,7 @@ it. With none of these, protostar never creates `~/.claude`, and `setup` and `sy
 | Path | What it is |
 |---|---|
 | `~/.protostar/credentials.json` | Your saved registry session (tokens). Owner-only permissions: `0600` on Unix, the per-user profile ACL on Windows. Override the directory with `PROTOSTAR_CONFIG_DIR`. When it exists but cannot be read, or is not a valid credentials file, commands say so and name it rather than count you signed out, and nothing writes over it, except `auth login`, which replaces a file that is not valid. |
+| `~/.protostar/trusted-keys.json` | The [keys you trusted](commands.md#certificates) for registries whose certificate no authority signed: a fingerprint and a date for each registry. Not secret, but owner-only, since it decides which server gets your sessions. When it exists but cannot be read, nothing is sent to an `https` registry until you fix or delete it. |
 | `~/.protostar/config.json` | Your default registry, written by `setup` and `auth login`: `{ "registry": "https://registry.example" }`, and the [telemetry](#telemetry) endpoint and headers, `telemetry.endpoint` and `telemetry.headers`, when you save them with `protostar telemetry endpoint`. Owner-only (`0600` on Unix), since a header may be a collector's key. Read leniently: a missing or malformed file means no default, and unknown fields are ignored and kept when protostar rewrites it. `protostar telemetry endpoint` never writes over a file it cannot read as JSON. An invalid URL in `registry` is an error that names the file. Lives under `PROTOSTAR_CONFIG_DIR` when that is set. |
 | `~/.protostar/skill-ledger.json` | What protostar last backed up or pulled for each skill, per registry, so an unchanged skill is not uploaded again. |
 | `~/.protostar/config-ledger.json` | What each [`configs pull`](commands.md#config-pull) wrote, per registry, harness folder and source machine: the version applied and a hash of each entry as it was here and on the source. It is how a later pull tells an entry changed here from one it put there, so it removes only what it wrote and calls a change on both sides a conflict. A missing or unreadable ledger means nothing is removed and nothing is a conflict. |

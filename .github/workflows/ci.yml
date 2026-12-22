@@ -61,6 +61,24 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "protostar --version failed for $channel." }
           }
 
+  # CLI ADR 0007: macOS validates certificates its own way, and the matrix above does not run there. Only the certificate tests,
+  # against real TLS servers on this OS. Not one of the checks scripts/merge-pr.mjs requires.
+  certificates-macos:
+    name: certificates (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0          # MinVer needs full history to compute the version.
+
+      - uses: actions/setup-dotnet@9a946fdbd5fb07b82b2f5a4466058b876ab72bb2 # v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Certificate tests
+        run: dotnet test test/Protostar.Cli.Unit -c Release --filter "FullyQualifiedName~RegistryCertificateTests|FullyQualifiedName~CertificateArchitectureTests" --logger "console;verbosity=normal"
+
   # Issue #266, CLI ADR 0006 "Proving it": one trace from a CLI command through the registry to the database. The CLI
   # built from this PR against the registry image pinned in test/Protostar.Cli.EndToEnd/registry-image.txt, Postgres,
   # RustFS and an OpenTelemetry Collector, all in Docker, so Linux only. Not in protostar.sln, so `dotnet test` above

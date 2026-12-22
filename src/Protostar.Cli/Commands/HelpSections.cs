@@ -46,6 +46,14 @@ internal static class HelpSections
         "PROTOSTAR_TOKEN, the token's name. `protostar machines rename` changes it later.",
         []);
 
+    private static readonly HelpSection Certificates = new(
+        "Certificates",
+        "A registry on a home network often has a certificate no authority signed. On a terminal, you are shown the fingerprint " +
+        "of its key and asked; compare it with the one the server printed. With no one to ask, or with --yes, pass that fingerprint to " +
+        "--trust-certificate. The key is remembered for that registry alone, and another key is refused from then on. " +
+        "`protostar auth forget-certificate` forgets it.",
+        []);
+
     /// <summary>The sections, by the path of the command whose help they end.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<HelpSection>> All { get; } = new Dictionary<string, IReadOnlyList<HelpSection>>
     {
@@ -67,8 +75,9 @@ internal static class HelpSections
                 "the plan lists the one other machine's settings, off, and answering s brings them.",
                 []),
             SigningIn,
+            Certificates,
         ],
-        ["auth login"] = [SigningIn],
+        ["auth login"] = [SigningIn, Certificates],
         ["sync"] =
         [
             new("Clusters",

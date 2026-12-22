@@ -80,6 +80,13 @@ compatibility**. If the registry speaks a major version the CLI doesn't support,
 it stops with an upgrade hint instead of failing halfway through sign-in. See the
 [Registry concepts](/registry/concepts) for how that contract works.
 
+### A registry on your home network
+
+Its certificate is often one that no authority signed. `setup` and `auth login` then show the fingerprint of its key, and
+ask you to compare it with the one the server printed. A yes is remembered for that registry, and every command and hook
+uses it. Your browser still warns, because it does its own check. See
+[A certificate no authority signed](../reference/commands.md#certificates).
+
 ## Skip the chooser
 
 If a registry offers more than one identity provider it shows a chooser. To go

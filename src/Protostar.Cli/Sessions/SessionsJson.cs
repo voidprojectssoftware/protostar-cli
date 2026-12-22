@@ -47,6 +47,9 @@ internal static class SessionsJson
     /// <summary>The registry is older than <see cref="Registry.MinimumRegistry.Version"/>, which this CLI needs (cli#372); nothing was written.</summary>
     public const string RegistryOutdated = "registry_outdated";
 
+    /// <summary>The registry's certificate, or its key, is not one this machine trusts (ADR 0007); nothing was sent.</summary>
+    public const string CertificateRefused = "certificate_refused";
+
     /// <summary>An access token in <c>PROTOSTAR_TOKEN</c> is used, so another cannot take its place: <c>setup --token</c> with it set.</summary>
     public const string AccessTokenInUse = "access_token_in_use";
 
@@ -157,8 +160,12 @@ internal static class SessionsJson
     /// </remarks>
     public static void EndOutput()
     {
-        if (!_wroteOutput && _firstError is { } error)
-            Out(error);
+        if (_wroteOutput || _firstError is not { } error)
+            return;
+        // What the line a terminal gets says (Waiting.PrintNextStep): every command calls a failed TLS handshake unreachable.
+        if (RegistryEndpoint.Untrusted is { } untrusted && error["error"] is JsonObject details && (string?)details["code"] == RegistryUnreachable)
+            details["message"] = $"{details["message"]} This machine does not trust the certificate of {TrustedKeys.Origin(untrusted)}.";
+        Out(error);
     }
 
     // Every --json value on standard output goes through here, so EndOutput knows whether there was one.

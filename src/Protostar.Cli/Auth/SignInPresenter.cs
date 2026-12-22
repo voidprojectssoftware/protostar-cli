@@ -140,12 +140,16 @@ internal static class SignInPresenter
     /// <param name="source">Where the registry checked was chosen, shown so a surprising registry can be traced.</param>
     /// <param name="json">Print one JSON object, the sign-in as <c>protostar status --json</c> gives it, instead of the text.</param>
     /// <param name="machines">How many machines and connected apps the account has, said beside a verified sign-in; <c>null</c> when not known.</param>
-    public static int RenderStatus(SessionCheck check, RegistrySource source, bool json = false, AccountMachineCount? machines = null)
+    /// <param name="trusted">The key remembered for the registry; <c>null</c> when its certificate is checked as any website's.</param>
+    public static int RenderStatus(SessionCheck check, RegistrySource source, bool json = false, AccountMachineCount? machines = null, TrustedKey? trusted = null)
     {
         var exit = check.Verification == SessionVerification.Verified ? 0 : 1;
         if (json)
         {
-            SessionsJson.WriteObject(StatusJson(check, source));
+            var record = StatusJson(check, source);
+            if (trusted is not null)
+                record["certificate"] = CertificatePresenter.Record(trusted);
+            SessionsJson.WriteObject(record);
             return exit;
         }
 
@@ -188,6 +192,8 @@ internal static class SignInPresenter
         }
 
         Theme.Line($"[{Theme.Muted}]Registry from {Markup.Escape(Describe(source))}.[/]");
+        if (trusted is not null)
+            Theme.Line(CertificatePresenter.StatusLine(trusted));
         return exit;
     }
 

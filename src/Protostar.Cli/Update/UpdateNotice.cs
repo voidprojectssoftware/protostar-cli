@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Protostar.Cli.Auth;
 using Protostar.Cli.Infrastructure;
+using Protostar.Cli.Registry;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -186,7 +187,7 @@ internal sealed class RegistryTraffic : DelegatingHandler
     private readonly UpdateNotice _notice;
 
     public RegistryTraffic(UpdateNotice notice)
-        : base(new HttpClientHandler()) => _notice = notice;
+        : base(RegistryConnections.Traced()) => _notice = notice;
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

@@ -225,6 +225,7 @@ rest still run, so one run tells you everything that needs attention.
 | `--provider <NAME>` | Skip the registry's sign-in chooser and go straight to this provider (for example `github`). |
 | `--token-stdin` | Sign in with an access token read from standard input instead of a browser: `protostar setup --token-stdin -y < token.txt`. On a terminal, with nothing piped in, setup asks `Paste your access token (hidden):` and shows nothing of what you type. See [Remote machines](authenticate.md#remote-machines). |
 | `--token <TOKEN>` | The same, with the token on the command line, where your shell history keeps it and `ps` shows it to other users. |
+| `--trust-certificate <KEY>` | For a registry whose certificate no authority signed, when there is no one to ask: trust it if its key has this fingerprint. See [A certificate no authority signed](../reference/commands.md#certificates). |
 | `--projects <DIR>` | Also look for checkouts of your projects in this folder, and two levels below it. Give it more than once for several folders. |
 | `--harness-home <DIR>` | Use a non-default harness config root, as [install-hooks](./connect-your-harness.md#pointing-at-a-non-default-harness-location) does. |
 

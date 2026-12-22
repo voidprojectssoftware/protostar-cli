@@ -117,6 +117,8 @@ internal sealed class Waiting : IDisposable
     {
         if (Shown && RegistryEndpoint.TimedOut is { } registry)
             Console.Error.WriteLine($"Gave up waiting for {RegistryEndpoint.CredentialKey(registry)}. Check that it is up and that the URL is right, then run the command again.");
+        else if (Shown && RegistryEndpoint.Untrusted is { } untrusted)
+            Console.Error.WriteLine($"This machine does not trust the certificate of {TrustedKeys.Origin(untrusted)}. Run `protostar setup --registry {TrustedKeys.Origin(untrusted)}` to see why.");
     }
 
     public void Dispose()

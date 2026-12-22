@@ -16,14 +16,16 @@ namespace Protostar.Cli.Commands.Auth;
 internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
 {
     private readonly ISignInService _signIn;
+    private readonly IRegistryTrust _trust;
 
     private readonly IEnvironmentToken _environment;
     private readonly IMachineService _machines;
     private readonly IHarnessCatalog _catalog;
     private readonly IMachineIdentity _identity;
 
-    public LoginCommand(ISignInService signIn, IEnvironmentToken environment, IMachineService machines, IHarnessCatalog catalog, IMachineIdentity identity)
+    public LoginCommand(ISignInService signIn, IEnvironmentToken environment, IMachineService machines, IHarnessCatalog catalog, IMachineIdentity identity, IRegistryTrust trust)
     {
+        _trust = trust;
         _identity = identity;
         _signIn = signIn;
         _environment = environment;
@@ -53,6 +55,10 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
         [Description("Read the access token from standard input.")]
         public bool TokenStdin { get; init; }
 
+        [CommandOption("--trust-certificate <KEY>")]
+        [Description("Trust the registry's certificate if its key is this.")]
+        public string? TrustCertificate { get; init; }
+
         [CommandOption("--machine-name <NAME>")]
         [Description("This machine's name in the registry.")]
         public string? MachineName { get; init; }
@@ -67,6 +73,7 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
             Token is not null && TokenStdin ? ValidationResult.Error("Give the access token with --token or --token-stdin, not both.")
             : (Token is not null || TokenStdin) && (Provider is not null || NoBrowser) ? ValidationResult.Error("--provider and --no-browser are for the browser sign-in, not an access token.")
             : TokenStdin && !TokenInput.Available ? ValidationResult.Error("--token-stdin reads the access token from a pipe or a file, such as `protostar auth login --token-stdin < token.txt`.")
+            : CertificatePresenter.Problem(TrustCertificate) is { } badKey ? ValidationResult.Error(badKey)
             : ValidationResult.Success();
     }
 
@@ -93,6 +100,9 @@ internal sealed class LoginCommand : AsyncCommand<LoginCommand.Settings>
             AnsiConsole.MarkupLine($"[{Theme.Fail}]{AuthConstants.TokenEnvVar} is set[/], and its access token is used instead of any sign-in. Unset it to sign in here.");
             return 1;
         }
+
+        // Before the token is read, let alone sent.
+        await CertificatePresenter.SettleAsync(_trust, settings.Registry, settings.TrustCertificate, yes: false, settings.Json, cancellation);
 
         if (settings.Token is not null || settings.TokenStdin)
         {

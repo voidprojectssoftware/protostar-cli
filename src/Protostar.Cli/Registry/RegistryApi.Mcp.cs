@@ -37,7 +37,7 @@ internal sealed partial class RegistryApi
     /// <param name="cancellationToken">Cancels connecting.</param>
     public async Task<McpClient> ConnectMcpAsync(Uri registry, IMcpTokenProvider tokens, McpMachineName? machine, CancellationToken cancellationToken)
     {
-        var http = McpHttp(registry, tokens, machine, new HttpClientHandler());
+        var http = McpHttp(registry, tokens, machine, RegistryConnections.Traced());
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
             {

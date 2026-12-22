@@ -163,10 +163,18 @@ On a headless machine, the browser can't open. Use `--no-browser` to print the U
 and complete it elsewhere, and raise `--timeout` if you need more time. See
 [Authenticate](../get-started/authenticate.md).
 
-### HTTPS / certificate errors against a local registry
+### The registry's certificate is not trusted {#certificate-refused}
 
-Trust the ASP.NET Core dev certificate once: `dotnet dev-certs https --trust`.
-This is required because the registry refuses plain HTTP.
+Run `protostar setup --registry URL`. When the only fault is that no authority signed the certificate, it shows the
+fingerprint of its key and asks whether to trust it. See
+[A certificate no authority signed](commands.md#certificates).
+
+- **"The key of ... is not the one this machine trusts":** the server has a new key, or something else is answering. Get
+  the fingerprint from the server itself before you accept it.
+- **"its certificate expired" or "is for another name":** the server needs another certificate. Trusting the key does not
+  help.
+- **A local development registry:** `dotnet dev-certs https --trust` trusts the ASP.NET Core development certificate for
+  everything on the machine, the browser included.
 
 ## Still stuck?
 
