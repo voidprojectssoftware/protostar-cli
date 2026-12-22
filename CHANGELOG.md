@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.18.0...v0.18.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **projects:** send no git remote's user part (voidprojectssoftware/protostar-registry[#312](https://github.com/voidprojectssoftware/protostar-cli/issues/312)) ([#408](https://github.com/voidprojectssoftware/protostar-cli/issues/408)) ([598de84](https://github.com/voidprojectssoftware/protostar-cli/commit/598de84713b91fcb3102427d06cb1da9d0589c5d))
+
 ## [0.18.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.17.0...v0.18.0) (2026-12-22)
 
 
