@@ -45,7 +45,7 @@ internal static class SignInPage
     public static string Failure() =>
         Page("Sign-in failed", [],
             $"[{Theme.Fail}]✗[/] [bold]Sign-in failed.[/]",
-            $"  {Back} It says what went wrong.");
+            "  Return to the terminal, which says what went wrong. You can close this tab.");
 
     /// <summary>The page for any path but the callback.</summary>
     public static string NotFound() =>

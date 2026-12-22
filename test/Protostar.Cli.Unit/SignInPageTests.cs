@@ -52,7 +52,7 @@ public sealed class SignInPageTests
     {
         var failure = SignInPage.Failure();
         Assert.Contains("<span class=\"fail\">✗</span> <span class=\"bold\">Sign-in failed.</span>", failure);
-        Assert.Contains("You can close this tab and return to the terminal.", failure);
+        Assert.Contains("Return to the terminal, which says what went wrong. You can close this tab.", failure);
         Assert.DoesNotContain("class=\"mark\"", failure);
 
         Assert.Contains("Nothing here.", SignInPage.NotFound());
