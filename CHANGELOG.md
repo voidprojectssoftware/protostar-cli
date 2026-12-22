@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.16.1...v0.17.0) (2026-12-22)
+
+
+### Features
+
+* **cli:** administer the registry from protostar registry, the first account told it is the administrator ([#402](https://github.com/voidprojectssoftware/protostar-cli/issues/402)) ([#403](https://github.com/voidprojectssoftware/protostar-cli/issues/403)) ([3e176ee](https://github.com/voidprojectssoftware/protostar-cli/commit/3e176eeed1f75edd30d4283ed5f1f8adcde4db8b))
+* **cli:** trust a home registry's certificate by its fingerprint ([#400](https://github.com/voidprojectssoftware/protostar-cli/issues/400)) ([f2ef800](https://github.com/voidprojectssoftware/protostar-cli/commit/f2ef8000d966a01933554b79c71d56924de49966))
+
 ## [0.16.1](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.16.0...v0.16.1) (2026-12-16)
 
 
