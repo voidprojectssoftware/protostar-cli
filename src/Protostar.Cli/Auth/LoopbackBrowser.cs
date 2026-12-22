@@ -9,7 +9,7 @@ namespace Protostar.Cli.Auth;
 /// The <see cref="IBrowser"/> OidcClient drives for the native-app loopback flow (RFC 8252). It binds
 /// the ephemeral 127.0.0.1 port chosen at construction, opens the system browser at the authorize URL
 /// (or prints it when <c>--no-browser</c> was passed), waits for the OAuth redirect to
-/// <c>/callback</c>, serves a "you can close this tab" page, and hands the full callback URL back to
+/// <c>/callback</c>, serves the "you can close this tab" page (<see cref="SignInPage"/>), and hands the full callback URL back to
 /// OidcClient for the PKCE code exchange. OpenIddict ignores the port when matching the registered
 /// loopback redirect URI, so any free port works.
 /// </summary>
@@ -100,7 +100,7 @@ internal sealed class LoopbackBrowser : IBrowser
 
             if (!string.Equals(context.Request.Url!.AbsolutePath, AuthConstants.CallbackPath, StringComparison.Ordinal))
             {
-                await RespondAsync(context, 404, "Not found.");
+                await RespondAsync(context, 404, SignInPage.NotFound());
                 continue;
             }
 
@@ -118,8 +118,8 @@ internal sealed class LoopbackBrowser : IBrowser
                 FollowUpCallback = callback;
 
             await RespondAsync(context, 200, failed && first is null
-                ? "protostar sign-in failed. You can close this tab and return to the terminal."
-                : "protostar sign-in complete. You can close this tab and return to the terminal.");
+                ? SignInPage.Failure()
+                : SignInPage.Success(_registry, Random.Shared.Next()));
 
             return Success(first ?? callback);
         }
@@ -168,12 +168,16 @@ internal sealed class LoopbackBrowser : IBrowser
         || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SSH_CONNECTION"))
         || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SSH_TTY"));
 
-    private static async Task RespondAsync(HttpListenerContext context, int status, string message)
+    // The page is the CLI's own (SignInPage); nothing from the request is echoed into it.
+    private static async Task RespondAsync(HttpListenerContext context, int status, string page)
     {
-        var body = Encoding.UTF8.GetBytes(
-            $"<!doctype html><html><body style=\"font-family:sans-serif;padding:2rem\"><p>{message}</p></body></html>");
+        var body = Encoding.UTF8.GetBytes(page);
         context.Response.StatusCode = status;
         context.Response.ContentType = "text/html; charset=utf-8";
+        context.Response.Headers["Content-Security-Policy"] = SignInPage.ContentSecurityPolicy;
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+        context.Response.Headers["Cache-Control"] = "no-store";
         context.Response.ContentLength64 = body.Length;
         await context.Response.OutputStream.WriteAsync(body);
         context.Response.Close();

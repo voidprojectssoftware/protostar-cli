@@ -49,10 +49,18 @@ Bare `protostar` puts beside it the version, the tagline (`CliInfo.Tagline`, bro
 command to run next: `protostar setup --registry URL` on a machine with no sign-in, which is the first-run welcome and
 names how to point at a registry (council wave 6), otherwise `protostar sync`. Text beside the mark fits in `Mark.TextWidth` columns.
 
-It appears in three places: bare `protostar`, `protostar --version`, and the end of a `setup` in which nothing
-failed, needs a decision or was skipped (other than what `NothingYet` marks). Do not add a fourth. It follows the
+It appears in four places: bare `protostar`, `protostar --version`, the end of a `setup` in which nothing
+failed, needs a decision or was skipped (other than what `NothingYet` marks), and the page the browser shows after a
+sign-in that came back (the owner asked for this one, cli#405). Do not add a fifth. In the terminal it follows the
 rules for symbols, and a terminal narrower than 72 columns, or than the mark and its longest line (`Mark.Needs`), gets the text alone. `--version` anywhere but a terminal
 prints the bare version and nothing else, because scripts read it.
+
+The sign-in page (`Auth/SignInPage.cs`) is what the loopback listener serves to the browser at `/callback`: the
+CLI's lines in a dark terminal panel, in `Theme`'s colours, the mark beside them on success only. It draws the mark with
+`Mark.Draw` from a new seed and turns that markup into HTML spans with `MarkupHtml`, so there is one drawing. A failed
+sign-in gets `✗ Sign-in failed.` and no mark, as a failed `setup` does. The page is self-contained (inline CSS, no
+script, font or image, and a `Content-Security-Policy` that allows only inline style), passes WCAG AA on its black
+panel, and never shows anything from the callback URL.
 
 Tests draw it with a fixed seed through `Mark.Draw`.
 
@@ -141,7 +149,7 @@ keeps the full description (council wave 6: "with fewer words"). The root help e
 - **Placeholders** for a value (`<NAME>`, `[OPTIONS]`, `<DIR>`) are `Muted`.
 - **Option names** keep the terminal's colour, since Spectre has no style for them, and descriptions are plain.
 - **Descriptions keep their full stops.** Most have more than one sentence, so write each as sentences, ending with one.
-- **No mark,** not even at the root: it has its three places. Hidden commands (`IsHidden()`) stay out.
+- **No mark,** not even at the root: it has its four places. Hidden commands (`IsHidden()`) stay out.
 - Spectre wraps help at the terminal's width, so it reads at 80 columns. Piped and `NO_COLOR` help is plain text, and
   headings are bold only where output is `Theme.Decorated`, because `NO_COLOR` drops colours but not bold.
 
@@ -305,7 +313,7 @@ one indented next step:
 - **Terminal only, in decoration.** The star and colour follow the rules for symbols, so a pipe, a hook, `NO_COLOR` and
   `--json` get the plain words or nothing new: the words replace the old closing line there too, and `--json` output
   never changes for the voice. `capture` and `mcp` never celebrate.
-- The mark is for the three places above; a milestone gets the star, not the mark.
+- The mark is for the four places above; a milestone gets the star, not the mark.
 
 ### Words to use
 
