@@ -2,6 +2,7 @@ using Duende.IdentityModel.Client;
 using Duende.IdentityModel.OidcClient;
 using Duende.IdentityModel.OidcClient.Results;
 using Protostar.Cli.Administration;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Auth;
@@ -126,8 +127,33 @@ internal sealed class AdministratorSession : IAdministratorSession
     // The kept sign-in renewed, or null when the registry would not renew it, so a browser sign-in follows.
     private async Task<AdministratorToken?> RefreshAsync(Uri registry, StoredToken stored, AdministratorSignIn kept, CancellationToken cancellationToken)
     {
-        if (kept.RefreshToken is not { Length: > 0 } refreshToken)
+        if (kept.RefreshToken is not { Length: > 0 })
             return null;
+
+        // A hook never refreshes (cli#415); none reaches here, and none ever should.
+        if (HookRun.Active)
+            return AdministratorToken.Fail(AdministratorSignInFailure.RegistryUnreachable);
+
+        // One protostar at a time refreshes the stored sign-in, and one that waited reads what the other saved.
+        using var held = await _tokens.LockAsync(TokenRefresh.LockWait, cancellationToken);
+        if (held is null)
+            return AdministratorToken.Fail(AdministratorSignInFailure.RegistryUnreachable);
+        try
+        {
+            stored = _tokens.Load(registry) ?? stored;
+        }
+        catch (CredentialsUnreadableException ex)
+        {
+            return AdministratorToken.Fail(AdministratorSignInFailure.Credentials, ex.Message);
+        }
+
+        if (stored.Administrator is not { } latest)
+            return null;
+        if (!latest.IsExpired)
+            return new AdministratorToken(latest.AccessToken, AdministratorSignInFailure.None, null);
+        if (latest.RefreshToken is not { Length: > 0 } refreshToken)
+            return null;
+
         var (oidc, error) = await OidcClientFactory.CreateAsync(registry, browser: null, cancellationToken, scope: AuthConstants.AdministratorScopes);
         if (oidc is null)
             return AdministratorToken.Fail(AdministratorSignInFailure.RegistryUnreachable, error);

@@ -94,6 +94,7 @@ internal sealed class AgentsPushCommand : AsyncCommand<AgentsPushCommand.Setting
     [HookMode("--from-hook")]
     private async Task<int> PushFromHookAsync(AgentPushRequest request, string? registry, CancellationToken cancellation)
     {
+        using var hook = HookRun.Enter();
         BackgroundPush.DetachFromTerminal();
         request = request with { Cluster = _clusters.ForHook(registry) };
         LoadedProgram.LoadAll();

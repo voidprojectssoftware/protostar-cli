@@ -33,6 +33,7 @@ internal sealed class CaptureCommand : AsyncCommand<CaptureCommand.Settings>
     [HookMode("--hook")]
     protected override async Task<int> ExecuteAsync(CommandContext context, Settings settings, CancellationToken cancellation)
     {
+        using var hookRun = HookRun.Enter();
         var hook = settings.Hook ?? "unknown";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(Timeout);

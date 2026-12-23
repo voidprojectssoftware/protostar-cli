@@ -1,5 +1,6 @@
 using Duende.IdentityModel.Client;
 using Duende.IdentityModel.OidcClient.Results;
+using Protostar.Cli.Capture;
 
 namespace Protostar.Cli.Auth;
 
@@ -30,6 +31,9 @@ internal sealed class McpTokenProvider : IMcpTokenProvider
     internal const string SignInAgain =
         "This machine's sign-in has no token for the registry's MCP endpoint. Run `protostar auth login` again to get one, then restart your agent.";
 
+    // Why there is no token when the registry could not be asked for one, or a hook left the asking to the next command.
+    private const string Unreachable = "Could not reach the registry to renew the MCP endpoint's token.";
+
     private readonly IAccessTokenProvider _sessions;
     private readonly ITokenStore _tokens;
 
@@ -57,6 +61,26 @@ internal sealed class McpTokenProvider : IMcpTokenProvider
         if (stored.Mcp is { IsExpired: false } current)
             return new McpTokenLookup(current.AccessToken, null, current.ExpiresAtUtc);
 
+        // A hook never refreshes (cli#415): the next command a person runs does.
+        if (HookRun.Active)
+            return new McpTokenLookup(null, Unreachable);
+
+        // One protostar at a time refreshes the stored sign-in, and one that waited reads what the other saved.
+        using var held = await _tokens.LockAsync(TokenRefresh.LockWait, cancellationToken);
+        if (held is null)
+            return new McpTokenLookup(null, Unreachable);
+        try
+        {
+            stored = _tokens.Load(registry) ?? stored;
+        }
+        catch (CredentialsUnreadableException ex)
+        {
+            return new McpTokenLookup(null, ex.Message);
+        }
+
+        if (stored.Mcp is { IsExpired: false } refreshedMeanwhile)
+            return new McpTokenLookup(refreshedMeanwhile.AccessToken, null, refreshedMeanwhile.ExpiresAtUtc);
+
         // An expired token for /mcp is renewed with its own refresh token. A sign-in from before the CLI asked for one has none,
         // so the session's own refresh token is offered with the resource instead: a registry that issued it without one refuses
         // (invalid_target) and leaves it usable, and the person is told to sign in again.
@@ -81,7 +105,7 @@ internal sealed class McpTokenProvider : IMcpTokenProvider
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             RegistryEndpoint.NoteTimeout(ex, registry);
-            return new McpTokenLookup(null, "Could not reach the registry to renew the MCP endpoint's token.");
+            return new McpTokenLookup(null, Unreachable);
         }
 
         if (refreshed.IsError || string.IsNullOrEmpty(refreshed.AccessToken))
@@ -95,19 +119,9 @@ internal sealed class McpTokenProvider : IMcpTokenProvider
             ExpiresAtUtc = refreshed.AccessTokenExpiration,
         };
 
-        // Saved over the latest stored session, which the API refresh above may have just replaced. When the session's own refresh
-        // token was used, the one that came back replaces it, since a refresh token may be good for one use only.
-        StoredToken latest;
-        try
-        {
-            latest = _tokens.Load(registry) ?? stored;
-        }
-        catch (CredentialsUnreadableException)
-        {
-            latest = stored;
-        }
-
-        _tokens.Save(ownRefresh ? latest with { Mcp = renewed } : latest with { Mcp = renewed, RefreshToken = rotated });
+        // Saved over the stored session read under the lock. When the session's own refresh token was used, the one that came
+        // back replaces it, since a refresh token is good for one use only.
+        _tokens.Save(ownRefresh ? stored with { Mcp = renewed } : stored with { Mcp = renewed, RefreshToken = rotated });
         return new McpTokenLookup(renewed.AccessToken, null, renewed.ExpiresAtUtc, Refreshed: true);
     }
 }

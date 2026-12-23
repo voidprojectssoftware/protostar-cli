@@ -111,6 +111,7 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
     [HookMode("--session")]
     private async Task<int> PushFromHookAsync(Settings settings, string session, CancellationToken cancellation)
     {
+        using var hook = HookRun.Enter();
         BackgroundPush.DetachFromTerminal();
         LoadedProgram.LoadAll();
         var throttle = settings.Throttle is { } seconds ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null;
