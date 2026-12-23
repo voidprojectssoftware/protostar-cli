@@ -28,6 +28,7 @@ public sealed class StubRegistry : IDisposable
     private readonly List<string?> _machines = [];
     private readonly List<string> _bodies = [];
     private readonly List<(string Start, Func<string, StubAnswer> Answer)> _routes = [];
+    private readonly Dictionary<string, int> _throttled = new(StringComparer.Ordinal);
     private string _meta = "{}";
     private bool _started;
     private TimeSpan _firstDelay;
@@ -92,6 +93,13 @@ public sealed class StubRegistry : IDisposable
     {
         lock (_routes)
             _routes.Add((requestStart, answer));
+    }
+
+    /// <summary>Answers the first <paramref name="times"/> requests whose line starts with <paramref name="requestStart"/> with <c>429</c> and no <c>Retry-After</c>, as an AWS Lambda function URL past its reserved concurrency does (cli#412).</summary>
+    public void Throttle(string requestStart, int times)
+    {
+        lock (_throttled)
+            _throttled[requestStart] = times;
     }
 
     /// <summary>Starts answering <c>/v1/meta</c> with <paramref name="meta"/>, as a registry this CLI uses describes itself.</summary>
@@ -210,6 +218,12 @@ public sealed class StubRegistry : IDisposable
                     }
                 }
 
+                if (Throttled(requestLine))
+                {
+                    stream.Write(Encoding.ASCII.GetBytes("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+                    return;
+                }
+
                 Func<string, StubAnswer>? route;
                 lock (_routes)
                     route = _routes.FirstOrDefault(r => requestLine.StartsWith(r.Start, StringComparison.Ordinal)).Answer;
@@ -228,6 +242,19 @@ public sealed class StubRegistry : IDisposable
             {
                 // A client that went away; nothing to answer.
             }
+        }
+    }
+
+    // Whether this request is one of those Throttle said to refuse, counting it if so.
+    private bool Throttled(string requestLine)
+    {
+        lock (_throttled)
+        {
+            var start = _throttled.Keys.FirstOrDefault(k => requestLine.StartsWith(k, StringComparison.Ordinal) && _throttled[k] > 0);
+            if (start is null)
+                return false;
+            _throttled[start]--;
+            return true;
         }
     }
 
