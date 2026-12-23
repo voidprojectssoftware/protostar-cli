@@ -154,6 +154,36 @@ internal sealed class AdminsRemoveCommand : AsyncCommand<AccountSettings>
             administrator: false);
 }
 
+/// <summary><c>protostar registry accounts close ACCOUNT</c>: nothing signs in to the account any more, and what it holds stops working. Its data stays.</summary>
+internal sealed class AccountsCloseCommand : AsyncCommand<AccountSettings>
+{
+    private readonly IAdministrationService _administration;
+
+    public AccountsCloseCommand(IAdministrationService administration) => _administration = administration;
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, AccountSettings settings, CancellationToken cancellation) =>
+        AdministrationPresenter.RenderClosed(
+            await Waiting.ForAsync($"Closing {settings.Account} on {Waiting.Registry(settings.Registry)}",
+                () => _administration.SetClosedAsync(settings.Request(), settings.Account, closed: true, cancellation)),
+            settings.Json,
+            closed: true);
+}
+
+/// <summary><c>protostar registry accounts reopen ACCOUNT</c>: opens a closed account again.</summary>
+internal sealed class AccountsReopenCommand : AsyncCommand<AccountSettings>
+{
+    private readonly IAdministrationService _administration;
+
+    public AccountsReopenCommand(IAdministrationService administration) => _administration = administration;
+
+    protected override async Task<int> ExecuteAsync(CommandContext context, AccountSettings settings, CancellationToken cancellation) =>
+        AdministrationPresenter.RenderClosed(
+            await Waiting.ForAsync($"Opening {settings.Account} again on {Waiting.Registry(settings.Registry)}",
+                () => _administration.SetClosedAsync(settings.Request(), settings.Account, closed: false, cancellation)),
+            settings.Json,
+            closed: false);
+}
+
 /// <summary><c>protostar registry recovery-link ACCOUNT</c>: a link that signs in to the account once, shown once.</summary>
 internal sealed class RecoveryLinkCommand : AsyncCommand<RecoveryLinkCommand.Settings>
 {

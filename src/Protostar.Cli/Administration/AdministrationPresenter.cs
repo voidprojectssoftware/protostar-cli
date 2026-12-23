@@ -27,6 +27,10 @@ internal static class AdministrationPresenter
     public const string LastAdministratorWords =
         "That is the registry's last administrator, and a registry always keeps one. Make someone else an administrator first: `protostar registry admins add NAME`.";
 
+    /// <summary>Why the registry refuses something for a closed account, a recovery link say.</summary>
+    public const string AccountClosedWords =
+        "That account is closed, so nothing signs in to it. Open it again first: `protostar registry accounts reopen NAME`.";
+
     /// <summary>Why the registry makes no recovery link.</summary>
     public const string RecoveryNotOffered =
         "This registry offers neither passkeys nor a password, so there is nothing a recovery link could set up. Its people sign in with GitHub, which recovers their account.";
@@ -196,7 +200,8 @@ internal static class AdministrationPresenter
     {
         if (outcome.Value is not { } all)
             return Failed(outcome, json);
-        var accounts = administratorsOnly ? all.Where(a => a.IsAdministrator).ToList() : all;
+        // A closed account administers nothing (registry ADR 0022), so it is not among the administrators.
+        var accounts = administratorsOnly ? all.Where(a => a.IsAdministrator && !a.IsClosed).ToList() : all;
         if (json)
         {
             SessionsJson.WriteArray(accounts.Select(a => (JsonNode)AccountRecord(a)));
@@ -208,7 +213,7 @@ internal static class AdministrationPresenter
         foreach (var account in accounts)
         {
             table.AddRow(
-                Markup.Escape(account.Name),
+                account.IsClosed ? $"{Markup.Escape(account.Name)} [{Theme.Muted}](closed {Day(account.ClosedAt!.Value)})[/]" : Markup.Escape(account.Name),
                 Markup.Escape(account.GitHubLogin ?? "-"),
                 account.IsAdministrator ? $"[{Theme.Ok}]yes[/]" : "no",
                 Day(account.JoinedAt));
@@ -234,6 +239,33 @@ internal static class AdministrationPresenter
         AnsiConsole.MarkupLine(administrator
             ? $"{Theme.Done}[{Theme.Ok}]{name} is an administrator[/] of [{Theme.Muted}]{Markup.Escape(Authority(outcome))}[/]. They administer from protostar after their next sign-in."
             : $"{Theme.Done}{name} [{Theme.Ok}]is no longer an administrator[/] of [{Theme.Muted}]{Markup.Escape(Authority(outcome))}[/], from their next request on.");
+        return 0;
+    }
+
+    /// <summary>Renders <c>registry accounts close</c> (<paramref name="closed"/>) or <c>reopen</c>.</summary>
+    public static int RenderClosed(AdministrationOutcome<RegistryAccount> outcome, bool json, bool closed)
+    {
+        if (outcome.Value is not { } account)
+            return Failed(outcome, json);
+        if (json)
+        {
+            SessionsJson.WriteObject(AccountRecord(account));
+            return 0;
+        }
+
+        Note(outcome.Note);
+        var name = $"[{Theme.Accent}]{Markup.Escape(account.Name)}[/]";
+        var registry = $"[{Theme.Muted}]{Markup.Escape(Authority(outcome))}[/]";
+        if (closed)
+        {
+            AnsiConsole.MarkupLine($"{Theme.Done}{name} [{Theme.Ok}]is closed[/] on {registry}. Every sign-in and token it had stopped working, and nothing signs in to it now.");
+            Theme.Line($"[{Theme.Muted}]Everything it holds is kept. To open it again:[/] [{Theme.Accent}]protostar registry accounts reopen {Markup.Escape(account.Name)}[/]");
+        }
+        else
+        {
+            AnsiConsole.MarkupLine($"{Theme.Done}{name} [{Theme.Ok}]is open again[/] on {registry}. They sign in as before, with what they held kept.");
+        }
+
         return 0;
     }
 
@@ -269,7 +301,7 @@ internal static class AdministrationPresenter
         return 0;
     }
 
-    /// <summary>An account as the <c>--json</c> output gives it: <c>id</c>, <c>name</c>, <c>gitHubLogin</c>, <c>isAdministrator</c>, <c>joinedAt</c>.</summary>
+    /// <summary>An account as the <c>--json</c> output gives it: <c>id</c>, <c>name</c>, <c>gitHubLogin</c>, <c>isAdministrator</c>, <c>joinedAt</c>, and <c>closedAt</c> once closed.</summary>
     internal static JsonObject AccountRecord(RegistryAccount account) => JsonSerializer.SerializeToNode(account, TranscriptJson.Options)!.AsObject();
 
     /// <summary>An invite as <c>invites list --json</c> gives it, never with a link.</summary>

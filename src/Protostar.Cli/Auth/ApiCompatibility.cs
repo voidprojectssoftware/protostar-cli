@@ -123,6 +123,9 @@ internal static class RegistryCapability
     /// <summary>The administrator's API: who am I, invites, accounts, administrators and recovery links (registry#322, registry ADR 0021).</summary>
     public const string Administration = "administration";
 
+    /// <summary>An administrator closes an account when somebody leaves, and opens it again (registry#315, registry ADR 0022).</summary>
+    public const string AccountClosing = "account-closing";
+
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
     {
@@ -168,6 +171,7 @@ internal static class RegistryCapability
         SessionEndedEndpoint => "compacting a session that ends with nothing new to send",
         MemoryWrittenAt => "dating memory by when it was written",
         Administration => "administering it from protostar",
+        AccountClosing => "closing accounts",
         _ => capability,
     };
 }

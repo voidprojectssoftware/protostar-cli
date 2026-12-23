@@ -19,6 +19,10 @@ public sealed partial class CliSteps
     [Given("I am signed in to a registry that can be administered from protostar, with an administrator's sign-in kept")]
     public void GivenAnAdministrableRegistryWithAdministratorSignIn() => StartAdministrable(administratorSignIn: true);
 
+    // A registry from before registry#315: the administration API, but no closing accounts.
+    [Given("I am signed in to a registry that can be administered from protostar but cannot close accounts, with an administrator's sign-in kept")]
+    public void GivenARegistryThatCannotCloseAccounts() => StartAdministrable(administratorSignIn: true, closing: false);
+
     // Every request whose line starts with the given text carried this bearer token, and there was at least one.
     [Then("every {string} request carried the {word} sign-in")]
     public void ThenEveryRequestCarried(string request, string which)
@@ -44,9 +48,11 @@ public sealed partial class CliSteps
         }
     }
 
-    private void StartAdministrable(bool administratorSignIn)
+    private void StartAdministrable(bool administratorSignIn, bool closing = true)
     {
-        _registry.Start("""{"service":"protostar-registry","apiMajors":[1],"capabilities":["administration","userinfo-administrator"]}""");
+        _registry.Start(closing
+            ? """{"service":"protostar-registry","apiMajors":[1],"capabilities":["administration","account-closing","userinfo-administrator"]}"""
+            : """{"service":"protostar-registry","apiMajors":[1],"capabilities":["administration","userinfo-administrator"]}""");
         using var held = Credentials.EnterScope();
         var path = Path.Combine(CliRunner.ConfigDirOverride.Value ?? CliRunner.ConfigDir, "credentials.json");
         var file = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path))!.AsObject() : new JsonObject();
