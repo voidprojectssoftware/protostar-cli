@@ -86,8 +86,9 @@ services.AddSingleton<ICommandInterceptor>(sp => sp.GetRequiredService<UpdateNot
 services.AddSingleton(_ => ReleaseNotes.Embedded());
 services.AddSingleton<WhatsNewNotice>();
 services.AddSingleton<ICommandInterceptor>(sp => sp.GetRequiredService<WhatsNewNotice>());
-// A registry that is waking up (registry ADR 0015) is asked again once, with the rest of the timeout.
-services.AddSingleton(sp => new RegistryApi(new RegistryWakeUp(new RegistryTraffic(sp.GetRequiredService<UpdateNotice>()))));
+// A registry that is waking up (registry ADR 0015) is asked again once, with the rest of the timeout; one that throttles
+// (429) or whose front door fails (502 to 504) is asked again a few times, with backoff (cli#412).
+services.AddSingleton(sp => new RegistryApi(new RegistryRetry(new RegistryWakeUp(new RegistryTraffic(sp.GetRequiredService<UpdateNotice>())))));
 services.AddSingleton<IRegistryApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IAccessTokenApi>(sp => sp.GetRequiredService<RegistryApi>());
 services.AddSingleton<IAdministrationApi>(sp => sp.GetRequiredService<RegistryApi>());

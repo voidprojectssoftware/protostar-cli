@@ -25,7 +25,7 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RegistryLimits> _limits = new(StringComparer.OrdinalIgnoreCase);
 
     public RegistryApi()
-        : this(new RegistryWakeUp(RegistryConnections.Traced()))
+        : this(new RegistryRetry(new RegistryWakeUp(RegistryConnections.Traced())))
     {
     }
 
@@ -33,7 +33,8 @@ internal sealed partial class RegistryApi : IRegistryApi, ISkillReadApi, IDispos
     /// <remarks>
     /// Every push says where it comes from (registry ADR 0012); a registry from before ignores the header. In production the
     /// handler is a <see cref="RegistryWakeUp"/>, so a registry that is waking up (registry ADR 0015) is asked again once, with
-    /// the rest of the timeout; a test that wants it passes one itself.
+    /// the rest of the timeout, inside a <see cref="RegistryRetry"/>, so a throttled request is asked again a few times; a test
+    /// that wants either passes it itself.
     /// </remarks>
     internal RegistryApi(HttpMessageHandler handler, TimeSpan? timeout = null)
     {
