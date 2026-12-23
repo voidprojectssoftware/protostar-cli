@@ -548,7 +548,7 @@ app.Configure(config =>
     // time and kept apart from the everyday one (AdministratorSession).
     config.AddBranch(Named("registry"), registry =>
     {
-        registry.SetDescription("Administer the registry you are signed in to: who you are on it, invites, accounts, administrators and recovery links. The first account on a new registry is its administrator.");
+        registry.SetDescription("Administer the registry you are signed in to: who you are on it, invites, accounts (closing one when somebody leaves), administrators and recovery links. The first account on a new registry is its administrator.");
         registry.SetDefaultCommand<RegistryStatusCommand>();
         registry.AddCommand<RegistryStatusCommand>("status")
             .WithDescription("Show who you are signed in as and whether you administer the registry. The same as `protostar registry`.");
@@ -568,10 +568,15 @@ app.Configure(config =>
         }).WithAlias("invite");
         registry.AddBranch("accounts", accounts =>
         {
-            accounts.SetDescription("List the registry's accounts. Needs an administrator.");
+            accounts.SetDescription("List the registry's accounts, close one when somebody leaves, or open it again. Needs an administrator.");
             accounts.SetDefaultCommand<AccountsListCommand>();
             accounts.AddCommand<AccountsListCommand>("list")
-                .WithDescription("List every account, oldest first, and which administer the registry. The same as `protostar registry accounts`.");
+                .WithDescription("List every account, oldest first, which administer the registry, and which are closed. The same as `protostar registry accounts`.");
+            accounts.AddCommand<AccountsCloseCommand>("close")
+                .WithDescription("Close an account, by its name, GitHub login or id: every sign-in and token it has stops at once, and nothing signs in to it. Its data stays. Refused for the last administrator.")
+                .WithExample("registry", "accounts", "close", "priya");
+            accounts.AddCommand<AccountsReopenCommand>("reopen")
+                .WithDescription("Open a closed account again. Its person signs in as before.");
         }).WithAlias("account");
         registry.AddBranch("admins", admins =>
         {
