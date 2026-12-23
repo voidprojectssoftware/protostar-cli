@@ -1,5 +1,5 @@
 # The registry image the end-to-end test runs, pinned by digest (CLI ADR 0006, "Proving it").
 # Bump it in a PR of its own, so a registry change shows up as that PR's result and never as a CLI failure.
-# ghcr.io/voidprojectssoftware/protostar-registry:v0.24.0 (the first account becomes the administrator, registry#321, and the
-# administrator's API behind registry:admin, registry#322, so Administration.feature runs instead of skipping)
-ghcr.io/voidprojectssoftware/protostar-registry@sha256:ec8c488c9937f6f88b7be61cc3258d0aa87acbf104c77a7ba8f48ba3069a308c
+# ghcr.io/voidprojectssoftware/protostar-registry:v0.24.2 (0.24.0 added the first account as administrator, registry#321, and the
+# administrator's API behind registry:admin, registry#322; 0.24.1 stores no git remote's user part, registry#312)
+ghcr.io/voidprojectssoftware/protostar-registry@sha256:9e4617f279fee9327ce38ea42e0bff2534a2baa89d1d4f25a3d03f8339749ec3
