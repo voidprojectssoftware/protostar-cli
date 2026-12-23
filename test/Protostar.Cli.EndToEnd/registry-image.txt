@@ -1,5 +1,5 @@
 # The registry image the end-to-end test runs, pinned by digest (CLI ADR 0006, "Proving it").
 # Bump it in a PR of its own, so a registry change shows up as that PR's result and never as a CLI failure.
-# ghcr.io/voidprojectssoftware/protostar-registry:v0.24.2 (0.24.0 added the first account as administrator, registry#321, and the
-# administrator's API behind registry:admin, registry#322; 0.24.1 stores no git remote's user part, registry#312)
-ghcr.io/voidprojectssoftware/protostar-registry@sha256:9e4617f279fee9327ce38ea42e0bff2534a2baa89d1d4f25a3d03f8339749ec3
+# ghcr.io/voidprojectssoftware/protostar-registry:v0.25.0 (account closing, registry#315, so the CLI's close and reopen run
+# against a registry that offers account-closing)
+ghcr.io/voidprojectssoftware/protostar-registry@sha256:c8c0e45f455c34d6553ed77e0b8758467ceacf9caedce7f304c6fb5b49e45c3a
