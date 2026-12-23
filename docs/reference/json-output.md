@@ -51,7 +51,7 @@ codes. The output without `--json` is unchanged.
 | `protostar auth token create`, `auth token revoke` | One JSON object, the [access token](#auth-token). |
 | `protostar registry status` | One JSON object, [who you are](#registry). |
 | `protostar registry invites list`, `accounts list`, `admins list` | One JSON array of [invite or account records](#registry). |
-| `protostar registry invites create`, `invites revoke`, `admins add`, `admins remove`, `recovery-link` | One JSON object, [the invite, account or link](#registry). |
+| `protostar registry invites create`, `invites revoke`, `accounts close`, `accounts reopen`, `admins add`, `admins remove`, `recovery-link` | One JSON object, [the invite, account or link](#registry). |
 | `protostar install`, `uninstall` | One JSON object, what was [installed or removed](#install-and-uninstall). |
 | `protostar install-hooks` | One JSON object, the [hooks in each harness](#install-hooks). |
 | `protostar update` | One JSON object, the [update](#update). |
@@ -606,9 +606,10 @@ none of is `refused` for `revoke`, as is anything else the registry refuses. Bot
 
 ## `registry` {#registry}
 
-An **account** record is `id`, `name`, `gitHubLogin` (left out for an account without GitHub), `isAdministrator` and
-`joinedAt`, as the registry's `GET /v1/accounts` gives it. `accounts list` prints every one, oldest first; `admins list`
-those with `isAdministrator` true; `admins add` and `admins remove` the account as it is after the change.
+An **account** record is `id`, `name`, `gitHubLogin` (left out for an account without GitHub), `isAdministrator`,
+`joinedAt` and, for a closed account, `closedAt`, as the registry's `GET /v1/accounts` gives it. `accounts list` prints
+every one, oldest first; `admins list` the open ones with `isAdministrator` true; `accounts close`, `accounts reopen`,
+`admins add` and `admins remove` the account as it is after the change.
 
 `registry status` prints `registry`, `version` (the registry's), `account` (an account record) and `administratorSignIn`
 (`true` when this machine keeps the administrator's sign-in for it).
@@ -628,13 +629,14 @@ Besides the sign-in and registry errors every command has:
 |---|---|
 | `not_an_administrator` | Your account does not administer the registry, at the administrator's sign-in or since: any administrator's sign-in kept is dropped. Also when the browser signed in as another account than this machine's. |
 | `admin_sign_in_needed` | The command needs the [administrator's sign-in](commands.md#the-administrators-sign-in), none is kept, and with `--json` (or `--no-input`) no browser is opened. Run `protostar auth login --admin`. |
-| `last_administrator` | `admins remove` named the last administrator; a registry always keeps one. |
+| `last_administrator` | `admins remove` or `accounts close` named the last administrator; a registry always keeps one. |
+| `account_closed` | `recovery-link` named a closed account, which nothing signs in to. Run `accounts reopen` first. |
 | `invite_over` | `invites revoke` named an invite used or revoked already. |
 | `recovery_not_offered` | The registry offers neither passkeys nor a password, so it makes no recovery link. |
 | `not_found` | No account has that name, login or id; no invite's id starts with that. |
 | `ambiguous` | The name is more than one account's (the error adds `candidates`, account records), or the id's start more than one invite's. Give the id. |
 | `access_token_in_use` | An access token is in use, from `PROTOSTAR_TOKEN` or `auth login --token`, and one never administers. |
-| `registry_incompatible` | Also: the registry has no administration API ("This registry is too old for administering it from protostar."). |
+| `registry_incompatible` | Also: the registry has no administration API ("This registry is too old for administering it from protostar."), or, for `accounts close` and `accounts reopen`, is too old for closing accounts ("This registry is too old for closing accounts."). |
 
 ## `install` and `uninstall` {#install-and-uninstall}
 

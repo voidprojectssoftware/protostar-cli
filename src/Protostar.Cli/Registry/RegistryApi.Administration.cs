@@ -25,6 +25,12 @@ internal sealed partial class RegistryApi : IAdministrationApi
             ReadAccountAsync, cancellationToken);
 
     /// <inheritdoc />
+    public Task<AdministrationResult<RegistryAccount>> SetClosedAsync(
+        Uri registry, string adminToken, Guid accountId, bool closed, CancellationToken cancellationToken) =>
+        AdministerAsync(closed ? HttpMethod.Put : HttpMethod.Delete, registry, $"/v1/accounts/{accountId}/closed", adminToken, null,
+            ReadAccountAsync, cancellationToken);
+
+    /// <inheritdoc />
     public Task<AdministrationResult<RecoveryLink>> CreateRecoveryLinkAsync(
         Uri registry, string adminToken, Guid accountId, bool signOutEverywhere, CancellationToken cancellationToken) =>
         AdministerAsync(HttpMethod.Post, registry, $"/v1/accounts/{accountId}/recovery-link", adminToken, new { signOutEverywhere },
@@ -82,6 +88,7 @@ internal sealed partial class RegistryApi : IAdministrationApi
                 (HttpStatusCode.NotFound, UnknownInviteType) => AdministrationRefusal.UnknownInvite,
                 (HttpStatusCode.Conflict, LastAdministratorType) => AdministrationRefusal.LastAdministrator,
                 (HttpStatusCode.Conflict, InviteOverType) => AdministrationRefusal.InviteOver,
+                (HttpStatusCode.Conflict, AccountClosedType) => AdministrationRefusal.AccountClosed,
                 (HttpStatusCode.Conflict, RecoveryNotOfferedType) => AdministrationRefusal.RecoveryNotOffered,
                 (HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed, null) => AdministrationRefusal.MissingRoute,
                 _ => AdministrationRefusal.Other,
@@ -107,6 +114,7 @@ internal sealed partial class RegistryApi : IAdministrationApi
     private const string UnknownInviteType = Problems + "unknown-invite";
     private const string LastAdministratorType = Problems + "last-administrator";
     private const string InviteOverType = Problems + "invite-over";
+    private const string AccountClosedType = Problems + "account-closed";
     private const string RecoveryNotOfferedType = Problems + "recovery-not-offered";
 
     private sealed record AccountsBody(List<RegistryAccount>? Accounts);

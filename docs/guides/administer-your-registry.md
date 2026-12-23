@@ -63,6 +63,18 @@ $ protostar registry admins remove ada
 
 A registry always keeps one administrator, so the last one cannot be removed: make someone else one first.
 
+## Close an account when somebody leaves
+
+```console
+$ protostar registry accounts close priya
+$ protostar registry accounts reopen priya
+```
+
+Closing stops everything the account holds at once: its browser sign-ins, access tokens, the CLI's sign-in and its MCP
+clients. Nothing signs in to it again, whichever way it used to. It is not a delete: what the account backed up stays,
+and `reopen` opens the same account again. `protostar registry accounts` marks a closed account. The last administrator
+cannot be closed: make someone else one first.
+
 ## Help someone who lost their passkey or password
 
 ```console

@@ -3292,8 +3292,19 @@ One already used or revoked is `invite_over`.
 
 ### `protostar registry accounts list`
 
-Every account, oldest first: its name, GitHub login, whether it administers the registry, and when it joined. The same as
-`protostar registry accounts`. `--json` has each one's `id`.
+Every account, oldest first: its name, GitHub login, whether it administers the registry, and when it joined. A closed
+account says so after its name. The same as `protostar registry accounts`. `--json` has each one's `id`, and `closedAt` for
+a closed one.
+
+### `protostar registry accounts close <ACCOUNT>` and `accounts reopen <ACCOUNT>`
+
+Close an account when somebody leaves: every browser sign-in, access token, client sign-in and MCP client it has stops at
+once, and nothing signs in to it again, by passkey, password, GitHub, recovery code or recovery link. Closing is not a
+delete: its skills, sessions, memory and agents stay, and `accounts reopen` opens the same account again, for its person
+to sign in as before. `ACCOUNT` is named as for `admins add`. The registry's last open administrator cannot be closed
+(`last_administrator`): make someone else one first. A closed account is not among `protostar registry admins`, and a
+recovery link for it is refused (`account_closed`). A registry older than closing accounts is `registry_incompatible`, and
+nothing is sent.
 
 ### `protostar registry admins add <ACCOUNT>` and `admins remove <ACCOUNT>`
 

@@ -26,6 +26,11 @@ internal interface IAdministrationApi
     Task<AdministrationResult<RegistryAccount>> SetAdministratorAsync(
         Uri registry, string adminToken, Guid accountId, bool administrator, CancellationToken cancellationToken);
 
+    /// <summary><c>PUT</c> (<paramref name="closed"/>) or <c>DELETE /v1/accounts/{id}/closed</c>: the account as it is now (capability <c>account-closing</c>).</summary>
+    /// <remarks>Closing ends everything the account holds and nothing signs in to it until it is opened again; its data stays (registry ADR 0022).</remarks>
+    Task<AdministrationResult<RegistryAccount>> SetClosedAsync(
+        Uri registry, string adminToken, Guid accountId, bool closed, CancellationToken cancellationToken);
+
     /// <summary><c>POST /v1/accounts/{id}/recovery-link</c>: a link that signs in to the account once.</summary>
     Task<AdministrationResult<RecoveryLink>> CreateRecoveryLinkAsync(
         Uri registry, string adminToken, Guid accountId, bool signOutEverywhere, CancellationToken cancellationToken);
@@ -73,6 +78,9 @@ internal enum AdministrationRefusal
     /// <summary><c>409 invite-over</c>: the invite was used or revoked already.</summary>
     InviteOver,
 
+    /// <summary><c>409 account-closed</c>: the account is closed, so nothing signs in to it (a recovery link for it, say).</summary>
+    AccountClosed,
+
     /// <summary><c>409 recovery-not-offered</c>: the registry offers neither passkeys nor a password.</summary>
     RecoveryNotOffered,
 
@@ -116,6 +124,14 @@ internal sealed record RegistryAccount
     [JsonPropertyName("isAdministrator")] public bool IsAdministrator { get; init; }
 
     [JsonPropertyName("joinedAt")] public DateTimeOffset JoinedAt { get; init; }
+
+    /// <summary>When an administrator closed it; <c>null</c> for an open account, and from a registry without <c>account-closing</c>.</summary>
+    [JsonPropertyName("closedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ClosedAt { get; init; }
+
+    /// <summary>Whether the account is closed, so nothing signs in to it.</summary>
+    [JsonIgnore] public bool IsClosed => ClosedAt is not null;
 }
 
 /// <summary>An invite, never with its code.</summary>

@@ -43,6 +43,11 @@ internal interface IAdministrationService
     Task<AdministrationOutcome<RegistryAccount>> SetAdministratorAsync(
         AdministrationRequest request, string account, bool administrator, CancellationToken cancellationToken);
 
+    /// <summary>Closes the account <paramref name="account"/>, or with <paramref name="closed"/> false opens it again (registry ADR 0022).</summary>
+    /// <remarks>A registry that does not list <c>account-closing</c> is refused before anything is sent.</remarks>
+    Task<AdministrationOutcome<RegistryAccount>> SetClosedAsync(
+        AdministrationRequest request, string account, bool closed, CancellationToken cancellationToken);
+
     /// <summary>Makes a link that signs in to the account <paramref name="account"/> once.</summary>
     Task<AdministrationOutcome<AccountRecovery>> RecoveryLinkAsync(
         AdministrationRequest request, string account, bool signOutEverywhere, CancellationToken cancellationToken);
@@ -86,8 +91,11 @@ internal sealed class AdministrationService : IAdministrationService
     /// <summary>The <c>--json</c> error code for an administration command that needs a browser sign-in no one is there to make.</summary>
     public const string SignInNeeded = "admin_sign_in_needed";
 
-    /// <summary>The <c>--json</c> error code for removing the registry's last administrator.</summary>
+    /// <summary>The <c>--json</c> error code for removing or closing the registry's last administrator.</summary>
     public const string LastAdministrator = "last_administrator";
+
+    /// <summary>The <c>--json</c> error code for a closed account where an open one is needed.</summary>
+    public const string AccountClosed = "account_closed";
 
     private readonly IAccessTokenProvider _sessions;
     private readonly IRegistryCapabilities _capabilities;
@@ -205,6 +213,22 @@ internal sealed class AdministrationService : IAdministrationService
     }
 
     /// <inheritdoc />
+    public async Task<AdministrationOutcome<RegistryAccount>> SetClosedAsync(
+        AdministrationRequest request, string account, bool closed, CancellationToken cancellationToken)
+    {
+        JsonObject? candidates = null;
+        var outcome = await AdministerAsync(request, async (registry, token) =>
+        {
+            var found = await FindAccountAsync(registry, token, account, cancellationToken);
+            candidates = found.Candidates;
+            return found.Account is { } target
+                ? await _api.SetClosedAsync(registry, token, target.Id, closed, cancellationToken)
+                : found.Refused!;
+        }, cancellationToken, RegistryCapability.AccountClosing);
+        return outcome with { Extra = candidates };
+    }
+
+    /// <inheritdoc />
     public async Task<AdministrationOutcome<AccountRecovery>> RecoveryLinkAsync(
         AdministrationRequest request, string account, bool signOutEverywhere, CancellationToken cancellationToken)
     {
@@ -259,14 +283,15 @@ internal sealed class AdministrationService : IAdministrationService
 
     // Everything but who am I: sent with the administrator's sign-in only, never the everyday one.
     private async Task<AdministrationOutcome<T>> AdministerAsync<T>(
-        AdministrationRequest request, Func<Uri, string, Task<AdministrationResult<T>>> call, CancellationToken cancellationToken)
+        AdministrationRequest request, Func<Uri, string, Task<AdministrationResult<T>>> call, CancellationToken cancellationToken,
+        string? requires = null)
         where T : class
     {
         if (!TryResolve(request.Registry, out var registry, out var invalid))
             return new AdministrationOutcome<T>(null, SessionsJson.InvalidRegistry, invalid, null);
 
         // The everyday sign-in is checked, never sent: it says whether this machine is signed in at all, and the registry is checked with it.
-        var session = await EverydayAsync<T>(registry, cancellationToken);
+        var session = await EverydayAsync<T>(registry, cancellationToken, requires);
         if (session.Failed is { } failed)
             return failed;
         if (session.AccessToken)
@@ -328,13 +353,14 @@ internal sealed class AdministrationService : IAdministrationService
             AdministrationRefusal.Ambiguous => Fail<T>(registry, "ambiguous", result.Error!),
             AdministrationRefusal.LastAdministrator => Fail<T>(registry, LastAdministrator, AdministrationPresenter.LastAdministratorWords),
             AdministrationRefusal.InviteOver => Fail<T>(registry, "invite_over", "That invite was used or revoked already, so there is nothing to revoke."),
+            AdministrationRefusal.AccountClosed => Fail<T>(registry, AccountClosed, AdministrationPresenter.AccountClosedWords),
             AdministrationRefusal.RecoveryNotOffered => Fail<T>(registry, "recovery_not_offered", AdministrationPresenter.RecoveryNotOffered),
             _ => Fail<T>(registry, "refused", result.Error ?? "The registry refused the request."),
         };
     }
 
     // The everyday sign-in, checked and refreshed, and the registry, checked for the administration API, before anything is sent.
-    private async Task<Everyday<T>> EverydayAsync<T>(Uri registry, CancellationToken cancellationToken)
+    private async Task<Everyday<T>> EverydayAsync<T>(Uri registry, CancellationToken cancellationToken, string? requires = null)
         where T : class
     {
         var authority = Authority(registry);
@@ -358,6 +384,9 @@ internal sealed class AdministrationService : IAdministrationService
             return new Everyday<T>(null, false, null, Fail<T>(registry, SessionsJson.RegistryIncompatible, check.Detail!));
         if (check.Supports(RegistryCapability.Administration) != CapabilitySupport.Listed)
             return new Everyday<T>(null, false, null, Fail<T>(registry, SessionsJson.RegistryIncompatible, ApiCompatibility.TooOld(RegistryCapability.Administration)));
+        // A command newer than the administration API itself, such as closing an account, needs its own capability too.
+        if (requires is not null && check.Supports(requires) != CapabilitySupport.Listed)
+            return new Everyday<T>(null, false, null, Fail<T>(registry, SessionsJson.RegistryIncompatible, ApiCompatibility.TooOld(requires)));
 
         return new Everyday<T>(lookup.Session!.AccessToken, lookup.IsAccessToken, check.Meta?.Version, null);
     }

@@ -44,10 +44,15 @@ public sealed class AdministrationTests
         Capabilities = [.. MetaOnlyRegistry.Current.Capabilities!, RegistryCapability.Administration],
     };
 
+    private static RegistryMeta WithAccountClosing => WithAdministration with
+    {
+        Capabilities = [.. WithAdministration.Capabilities!, RegistryCapability.AccountClosing],
+    };
+
     private static (AdministrationService Service, Api Api, Store Store) Service(StoredToken? stored = null, RegistryMeta? meta = null, IAdministratorSession? session = null)
     {
         var store = new Store(stored ?? Stored());
-        var capabilities = MetaOnlyRegistry.Capabilities(meta ?? WithAdministration);
+        var capabilities = MetaOnlyRegistry.Capabilities(meta ?? WithAccountClosing);
         var api = new Api();
         var sessions = new AccessTokenProvider(store, EnvironmentTokens.None, new GoodToken(), capabilities);
         return (new AdministrationService(sessions, capabilities, session ?? new AdministratorSession(store), api, store), api, store);
@@ -65,8 +70,11 @@ public sealed class AdministrationTests
         Assert.NotNull((await service.SetAdministratorAsync(NoOneToAsk, "priya", administrator: true, CancellationToken.None)).Value);
         Assert.NotNull((await service.SetAdministratorAsync(NoOneToAsk, "priya", administrator: false, CancellationToken.None)).Value);
         Assert.NotNull((await service.RecoveryLinkAsync(NoOneToAsk, "priya", signOutEverywhere: true, CancellationToken.None)).Value);
+        Assert.NotNull((await service.SetClosedAsync(NoOneToAsk, "priya", closed: true, CancellationToken.None)).Value);
+        Assert.NotNull((await service.SetClosedAsync(NoOneToAsk, "priya", closed: false, CancellationToken.None)).Value);
 
         Assert.Contains(api.Calls, c => c.Name == "CreateInvite");
+        Assert.Contains(api.Calls, c => c.Name == "SetClosed");
         Assert.Contains(api.Calls, c => c.Name == "RecoveryLink");
         Assert.All(api.Calls, call => Assert.Equal(Admin, call.Token));
     }
@@ -123,6 +131,55 @@ public sealed class AdministrationTests
         Assert.Equal("registry_incompatible", status.Code);
         Assert.Null(await service.SignedInAccountAsync(Registry, CancellationToken.None));
         Assert.Empty(api.Calls);
+    }
+
+    [Fact]
+    public async Task Closing_an_account_names_it_like_the_other_commands_and_sends_its_id()
+    {
+        var (service, api, _) = Service();
+
+        var closed = await service.SetClosedAsync(NoOneToAsk, "priya-gh", closed: true, CancellationToken.None);
+        var reopened = await service.SetClosedAsync(NoOneToAsk, "8d1e4b63", closed: false, CancellationToken.None);
+
+        Assert.True(closed.Value!.IsClosed);
+        Assert.False(reopened.Value!.IsClosed);
+        Assert.Equal([(Priya.Id, true), (Priya.Id, false)], api.Closed);
+    }
+
+    [Fact]
+    public async Task A_registry_without_account_closing_is_too_old_for_it_and_nothing_is_sent()
+    {
+        var (service, api, _) = Service(meta: WithAdministration);
+
+        var outcome = await service.SetClosedAsync(NoOneToAsk, "priya", closed: true, CancellationToken.None);
+
+        Assert.Equal(("registry_incompatible", "This registry is too old for closing accounts. Update the registry."), (outcome.Code, outcome.Error));
+        Assert.Empty(api.Calls);
+        Assert.NotNull((await service.ListAccountsAsync(NoOneToAsk, CancellationToken.None)).Value);
+    }
+
+    [Fact]
+    public async Task Closing_the_last_administrator_is_refused_in_words_that_say_what_to_do()
+    {
+        var (service, api, _) = Service();
+        api.Refuse = (AdministrationRefusal.LastAdministrator, "It is the last administrator.");
+
+        var outcome = await service.SetClosedAsync(NoOneToAsk, "ada", closed: true, CancellationToken.None);
+
+        Assert.Equal(AdministrationService.LastAdministrator, outcome.Code);
+        Assert.Contains("protostar registry admins add", outcome.Error);
+    }
+
+    [Fact]
+    public async Task A_recovery_link_for_a_closed_account_is_refused_and_says_to_reopen_it()
+    {
+        var (service, api, _) = Service();
+        api.Refuse = (AdministrationRefusal.AccountClosed, "That account is closed.");
+
+        var outcome = await service.RecoveryLinkAsync(NoOneToAsk, "priya", signOutEverywhere: false, CancellationToken.None);
+
+        Assert.Equal(AdministrationService.AccountClosed, outcome.Code);
+        Assert.Contains("protostar registry accounts reopen", outcome.Error);
     }
 
     [Fact]
@@ -270,6 +327,7 @@ public sealed class AdministrationTests
     [InlineData(HttpStatusCode.NotFound, "unknown-account", (int)AdministrationRefusal.UnknownAccount)]
     [InlineData(HttpStatusCode.Conflict, "last-administrator", (int)AdministrationRefusal.LastAdministrator)]
     [InlineData(HttpStatusCode.Conflict, "recovery-not-offered", (int)AdministrationRefusal.RecoveryNotOffered)]
+    [InlineData(HttpStatusCode.Conflict, "account-closed", (int)AdministrationRefusal.AccountClosed)]
     [InlineData(HttpStatusCode.Unauthorized, null, (int)AdministrationRefusal.Unauthorized)]
     [InlineData(HttpStatusCode.NotFound, null, (int)AdministrationRefusal.MissingRoute)]
     public async Task The_registrys_refusals_are_read_by_their_problem_type(HttpStatusCode status, string? type, int refusal)
@@ -281,6 +339,20 @@ public sealed class AdministrationTests
 
         Assert.Equal((AdministrationRefusal)refusal, result.Refusal);
         Assert.Equal((HttpMethod.Delete, $"/v1/accounts/{Priya.Id}/administrator", $"Bearer {Admin}"), handler.Seen.Single());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Closing_and_reopening_are_a_put_and_a_delete_of_the_accounts_closed_with_the_account_read_back(bool close)
+    {
+        var body = $$"""{"id":"{{Priya.Id}}","name":"priya","isAdministrator":false,"joinedAt":"2026-12-22T10:15:00+00:00"{{(close ? ",\"closedAt\":\"2026-12-23T09:00:00+00:00\"" : "")}}}""";
+        var handler = new Handler(_ => (HttpStatusCode.OK, body, "application/json"));
+
+        var result = await new RegistryApi(handler).SetClosedAsync(Registry, Admin, Priya.Id, close, CancellationToken.None);
+
+        Assert.Equal(close, result.Value!.IsClosed);
+        Assert.Equal((close ? HttpMethod.Put : HttpMethod.Delete, $"/v1/accounts/{Priya.Id}/closed", $"Bearer {Admin}"), handler.Seen.Single());
     }
 
     [Fact]
@@ -305,6 +377,7 @@ public sealed class AdministrationTests
 
         Assert.DoesNotContain("link", invite.ToJsonString());
         Assert.Equal(["id", "name", "gitHubLogin", "isAdministrator", "joinedAt"], account.Select(p => p.Key));
+        Assert.Equal("closedAt", AdministrationPresenter.AccountRecord(Ada with { ClosedAt = DateTimeOffset.UnixEpoch }).Last().Key);
     }
 
     /// <summary>The registry's answer about a stored access token: a good one, of ada's.</summary>
@@ -377,6 +450,15 @@ public sealed class AdministrationTests
         public Task<AdministrationResult<RegistryAccount>> SetAdministratorAsync(
             Uri registry, string adminToken, Guid accountId, bool administrator, CancellationToken cancellationToken) =>
             Answer("SetAdministrator", adminToken, accountId, Accounts.First(a => a.Id == accountId) with { IsAdministrator = administrator });
+
+        public List<(Guid Account, bool Closed)> Closed { get; } = [];
+
+        public Task<AdministrationResult<RegistryAccount>> SetClosedAsync(
+            Uri registry, string adminToken, Guid accountId, bool closed, CancellationToken cancellationToken)
+        {
+            Closed.Add((accountId, closed));
+            return Answer("SetClosed", adminToken, accountId, Accounts.First(a => a.Id == accountId) with { ClosedAt = closed ? DateTimeOffset.UtcNow : null });
+        }
 
         public Task<AdministrationResult<RecoveryLink>> CreateRecoveryLinkAsync(
             Uri registry, string adminToken, Guid accountId, bool signOutEverywhere, CancellationToken cancellationToken) =>
