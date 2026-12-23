@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.19.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.18.1...v0.19.0) (2026-12-23)
+
+
+### Features
+
+* **registry:** close an account when somebody leaves, and open it again ([#411](https://github.com/voidprojectssoftware/protostar-cli/issues/411)) ([de48695](https://github.com/voidprojectssoftware/protostar-cli/commit/de4869589240e9da2a9c193fb084872f78b68f95))
+
+
+### Bug Fixes
+
+* **auth:** never abandon a token refresh the registry may still be doing ([#415](https://github.com/voidprojectssoftware/protostar-cli/issues/415)) ([#416](https://github.com/voidprojectssoftware/protostar-cli/issues/416)) ([37b63f4](https://github.com/voidprojectssoftware/protostar-cli/commit/37b63f41150ff7a952346556d4f863e718cbd47e))
+* **registry:** retry a request the registry throttled or could not reach ([#413](https://github.com/voidprojectssoftware/protostar-cli/issues/413)) ([74d2eb4](https://github.com/voidprojectssoftware/protostar-cli/commit/74d2eb4503613e78cba92247eb3b8d4ba4161a83)), closes [#412](https://github.com/voidprojectssoftware/protostar-cli/issues/412)
+
 ## [0.18.1](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.18.0...v0.18.1) (2026-12-22)
 
 
