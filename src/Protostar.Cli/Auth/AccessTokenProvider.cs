@@ -1,4 +1,5 @@
 using Duende.IdentityModel.OidcClient.Results;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Registry;
 
 namespace Protostar.Cli.Auth;
@@ -51,12 +52,39 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
             return await StoredAccessTokenAsync(registry, stored, cancellationToken);
         if (!stored.IsExpired)
             return new SessionLookup(SessionState.Current, stored);
-        if (stored.RefreshToken is not { Length: > 0 } refreshToken)
+        if (stored.RefreshToken is not { Length: > 0 })
             return new SessionLookup(SessionState.Expired, stored);
+
+        // A hook never refreshes: its deadline could end the request while the registry rotates the token (cli#415). It skips as
+        // for a registry it cannot reach, and the next command a person runs refreshes.
+        if (HookRun.Active)
+            return new SessionLookup(SessionState.RegistryUnreachable, stored);
 
         // The refresh is a POST, so a registry this protostar will not use is refused first (it throws; cli#372, cli#394).
         if ((await _capabilities.RequireAsync(registry, cancellationToken)).Failure == RegistryCheckFailure.Unreachable)
             return new SessionLookup(SessionState.RegistryUnreachable, stored);
+
+        // One protostar at a time refreshes the stored sign-in, and one that waited reads what the other saved.
+        using var held = await _tokens.LockAsync(TokenRefresh.LockWait, cancellationToken);
+        if (held is null)
+            return new SessionLookup(SessionState.RegistryUnreachable, stored);
+        try
+        {
+            stored = _tokens.Load(registry);
+        }
+        catch (CredentialsUnreadableException ex)
+        {
+            return new SessionLookup(SessionState.Unreadable, null) { Problem = ex.Message };
+        }
+
+        if (stored is null)
+            return new SessionLookup(SessionState.None, null);
+        if (stored.IsAccessToken)
+            return await StoredAccessTokenAsync(registry, stored, cancellationToken);
+        if (!stored.IsExpired)
+            return new SessionLookup(SessionState.Current, stored);
+        if (stored.RefreshToken is not { Length: > 0 } refreshToken)
+            return new SessionLookup(SessionState.Expired, stored);
 
         // Discovery is the next request to the registry, so it is where an unreachable registry shows. A token
         // request that fails after it is not thrown either, unless it timed out: OidcClient returns it as an error result.
@@ -75,6 +103,7 @@ internal sealed class AccessTokenProvider : IAccessTokenProvider
             return new SessionLookup(SessionState.RegistryUnreachable, stored);
         }
 
+        // invalid_grant above all: the registry ended the sign-in, and the command says to run `protostar auth login`.
         if (refreshed.IsError || string.IsNullOrEmpty(refreshed.AccessToken))
             return new SessionLookup(SessionState.Expired, stored);
 

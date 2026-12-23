@@ -22,4 +22,23 @@ internal interface ITokenStore
     /// <summary>Removes the stored session for the registry. Returns false if the store can't be read or written.</summary>
     /// <remarks>True when nothing was stored, since there is then nothing left to remove.</remarks>
     bool Delete(Uri registry);
+
+    /// <summary>Takes the lock every protostar on this machine holds to refresh a stored sign-in, waiting up to <paramref name="wait"/>.</summary>
+    /// <returns>The lock, released when disposed; <c>null</c> when another held it for all of <paramref name="wait"/>.</returns>
+    /// <remarks>
+    /// A refresh reads the stored token again once it holds this, since another protostar may have refreshed while it waited, and
+    /// saves the new one before letting go (cli#415). A store that is not shared with other processes needs no lock, so by
+    /// default there is none to wait for.
+    /// </remarks>
+    Task<IDisposable?> LockAsync(TimeSpan wait, CancellationToken cancellationToken) => Task.FromResult<IDisposable?>(NoLock.Instance);
+}
+
+/// <summary>The lock of a store no other process shares: nothing to hold.</summary>
+internal sealed class NoLock : IDisposable
+{
+    public static readonly NoLock Instance = new();
+
+    public void Dispose()
+    {
+    }
 }

@@ -99,6 +99,7 @@ internal sealed class ConfigPushCommand : AsyncCommand<ConfigPushCommand.Setting
     [HookMode("--from-hook")]
     private async Task<int> PushFromHookAsync(Settings settings, CancellationToken cancellation)
     {
+        using var hook = HookRun.Enter();
         BackgroundPush.DetachFromTerminal();
         LoadedProgram.LoadAll();
         try

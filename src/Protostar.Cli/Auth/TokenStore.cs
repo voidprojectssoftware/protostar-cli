@@ -1,3 +1,5 @@
+using Protostar.Cli.Infrastructure;
+
 namespace Protostar.Cli.Auth;
 
 /// <summary>
@@ -7,6 +9,9 @@ namespace Protostar.Cli.Auth;
 /// </summary>
 internal sealed class TokenStore : ITokenStore
 {
+    // How often a refresh waiting for another's asks for the lock again.
+    private static readonly TimeSpan LockPause = TimeSpan.FromMilliseconds(100);
+
     private readonly Func<string, string> _readText;
 
     public TokenStore()
@@ -59,6 +64,43 @@ internal sealed class TokenStore : ITokenStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or CredentialsUnreadableException)
         {
             return false;
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A file beside the credentials, opened with <see cref="FileShare.None"/>: Windows refuses a second open outright, and .NET on
+    /// Linux and macOS takes an exclusive <c>flock</c> on it, which every other protostar asks for too. The lock goes with the handle,
+    /// so a process that dies lets go. The file is left in place: deleted on close, a process opening it as it went would lock a file
+    /// no one else could see.
+    /// </remarks>
+    public async Task<IDisposable?> LockAsync(TimeSpan wait, CancellationToken cancellationToken)
+    {
+        var path = ProtostarPaths.CredentialsFile() + ".lock";
+        var dir = ProtostarPaths.ConfigDir();
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                OwnerOnly.Restrict(dir, isDirectory: true);
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // A folder this user cannot write in has no lock to share, and no new token could be saved there anyway: the
+                // refresh goes on unlocked, as every refresh did before.
+                return NoLock.Instance;
+            }
+            catch (IOException) when (waited.Elapsed < wait)
+            {
+                await Task.Delay(LockPause, cancellationToken);
+            }
+            catch (IOException)
+            {
+                return null;
+            }
         }
     }
 

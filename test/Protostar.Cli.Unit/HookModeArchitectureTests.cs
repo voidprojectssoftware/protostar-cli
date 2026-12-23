@@ -104,6 +104,39 @@ public sealed class HookModeArchitectureTests
             "capture no longer writes its transcript line to Console.Out; remove the exception in IsCapturesLine.");
     }
 
+    // cli#415: a hook's deadline could end a refresh the registry goes on with, burning the refresh token, so hooks never refresh.
+    [Fact]
+    public void Hook_modes_mark_their_flow_so_nothing_they_reach_refreshes_a_sign_in()
+    {
+        var unmarked = Modes()
+            .Where(m => !Body(m.Method).SelectMany(Il.Calls).Any(c => c.DeclaringType == typeof(HookRun) && c.Name == nameof(HookRun.Enter)))
+            .Select(m => $"{Il.Name(m.Method)}: {m.Option}")
+            .ToList();
+        Assert.True(unmarked.Count == 0,
+            "A hook mode calls HookRun.Enter() first, so that a sign-in it finds expired is left to the next command a person runs:\n"
+            + string.Join("\n", unmarked));
+
+        // Every refresh, wherever it is, asks HookRun.Active first and holds the store's lock (cli#415).
+        static bool IsRefresh(MethodBase m) => m.DeclaringType?.FullName == "Duende.IdentityModel.OidcClient.OidcClient" && m.Name == "RefreshTokenAsync";
+        var refreshers = Il.Methods(Cli).Where(m => Il.Calls(m).Any(IsRefresh)).ToList();
+        Assert.True(refreshers.Count >= 3, "The scan found fewer refreshes than AccessTokenProvider, McpTokenProvider and AdministratorSession make.");
+
+        var unguarded = refreshers
+            .Where(m => !Il.Calls(m).Any(c => c.DeclaringType == typeof(HookRun) && c.Name == "get_" + nameof(HookRun.Active))
+                || !Il.Calls(m).Any(c => c.DeclaringType == typeof(Protostar.Cli.Auth.ITokenStore) && c.Name == nameof(Protostar.Cli.Auth.ITokenStore.LockAsync)))
+            .Select(Il.Name)
+            .ToList();
+        Assert.True(unguarded.Count == 0,
+            "A method that sends a refresh asks HookRun.Active first, skipping as for an unreachable registry when a hook runs, and holds "
+            + "ITokenStore.LockAsync from reading the token to saving the new one:\n" + string.Join("\n", unguarded));
+    }
+
+    // A method's own body, and its state machine's for an async one.
+    private static IEnumerable<MethodBase> Body(MethodInfo method) =>
+        method.GetCustomAttribute<System.Runtime.CompilerServices.StateMachineAttribute>() is { } machine
+            ? [method, machine.StateMachineType.GetMethod("MoveNext", All)!]
+            : [method];
+
     // capture --hook's line for the transcript: Console.Out, read in CaptureCommand's hook mode itself (or its async body).
     private static bool IsCapturesLine((MethodInfo Method, string Option) mode, MethodBase method, MethodBase write) =>
         mode.Method.DeclaringType == typeof(CaptureCommand)

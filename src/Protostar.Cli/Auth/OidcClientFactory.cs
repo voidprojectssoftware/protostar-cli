@@ -12,6 +12,26 @@ namespace Protostar.Cli.Auth;
 /// </summary>
 internal static class OidcClientFactory
 {
+    /// <summary>How long loading the discovery document may take, the first wait and the one request again included.</summary>
+    public static readonly TimeSpan DiscoveryWait = RegistryWakeUp.Patience;
+
+    // A test's own wake-up handler, on its flow only; null outside a test.
+    private static readonly AsyncLocal<Func<HttpMessageHandler>?> TestHandler = new();
+
+    /// <summary>For tests: clients made on the calling flow send through <paramref name="handler"/> until the result is disposed.</summary>
+    /// <remarks>Lets a test give <see cref="RegistryWakeUp"/> its own state and a short first wait over plain loopback connections.</remarks>
+    internal static IDisposable SendingThrough(Func<HttpMessageHandler> handler)
+    {
+        var previous = TestHandler.Value;
+        TestHandler.Value = handler;
+        return new Restore(() => TestHandler.Value = previous);
+    }
+
+    private sealed class Restore(Action restore) : IDisposable
+    {
+        public void Dispose() => restore();
+    }
+
     /// <summary>
     /// Loads the registry's discovery document and creates a client for it. Pass a <paramref name="browser"/>
     /// for interactive login (it supplies the loopback redirect URI); omit it for refresh/userinfo-only use.
@@ -33,7 +53,11 @@ internal static class OidcClientFactory
 
             // Sign-in is not part of a command's trace: only RegistryApi's client propagates (ADR 0006).
             // A registry waking up (registry ADR 0015) is asked again once.
-            BackchannelHandler = new RegistryWakeUp(RegistryConnections.Untraced()),
+            BackchannelHandler = TestHandler.Value?.Invoke() ?? new RegistryWakeUp(RegistryConnections.Untraced()),
+
+            // The token request, a refresh above all, waits as long as a waking registry may take: one abandoned while the
+            // registry goes on doing it burns the refresh token (cli#415). RegistryWakeUp never sends it again after a timeout.
+            BackchannelTimeout = TokenRefresh.Current,
             Scope = scope ?? AuthConstants.Scopes,
             Browser = browser,
             RedirectUri = browser?.RedirectUri ?? string.Empty,
@@ -48,7 +72,8 @@ internal static class OidcClientFactory
             RefreshDiscoveryDocumentForLogin = false,
         };
 
-        using var http = new HttpClient(new RegistryWakeUp(RegistryConnections.Untraced())) { Timeout = options.BackchannelTimeout };
+        // The document is a GET: a registry still asleep after RegistryWakeUp's first wait is asked again within this.
+        using var http = new HttpClient(TestHandler.Value?.Invoke() ?? new RegistryWakeUp(RegistryConnections.Untraced())) { Timeout = DiscoveryWait };
         DiscoveryDocumentResponse discovery;
         try
         {
