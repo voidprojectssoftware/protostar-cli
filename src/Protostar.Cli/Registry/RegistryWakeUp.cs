@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Net;
-using System.Net.Http.Json;
 
 namespace Protostar.Cli.Registry;
 
@@ -91,21 +90,13 @@ internal sealed class RegistryWakeUp : DelegatingHandler
             return response;
         }
 
-        if (!Resendable(request.Content) || !_state.Spend(registry))
+        if (!RegistryRetry.Resendable(request.Content) || !_state.Spend(registry))
             return response;
 
         response.Dispose();
         await Task.Delay(_pause, cancellationToken);
         return await base.SendAsync(request, cancellationToken);
     }
-
-    // A body read from memory can be sent again; one read from a stream may have been used up.
-    private static bool Resendable(HttpContent? content) => content switch
-    {
-        null or ByteArrayContent or JsonContent => true,
-        MultipartContent parts => parts.All(Resendable),
-        _ => false,
-    };
 }
 
 /// <summary>Which registries a process has heard from, and which have had their one wake-up retry.</summary>
