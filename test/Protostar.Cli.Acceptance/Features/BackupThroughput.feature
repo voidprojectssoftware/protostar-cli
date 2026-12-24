@@ -54,8 +54,8 @@ Feature: A backup fills the uplink without crowding the registry
       | 5      | 1000 | sessions push             | 90      |
       | 5      | 300  | sessions push --uploads 1 | 0       |
       | 5      | 1000 | sessions push --uploads 1 | 0       |
-      | 5.01   | 0    | sessions push --uploads 1 | 0       |
-      | 1000.1 | 300  | sessions push --uploads 1 | 0       |
+      | 5      | 300  | sessions push --uploads 4 | 0       |
+      | 5      | 1000 | sessions push --uploads 8 | 0       |
 
   @benchmark
   Scenario: Benchmark: a registry that runs at most 3 uploads at once

@@ -19,11 +19,14 @@ upload", and then: "We need to make sure we are running at maximum upload speed 
 order, so one transcript's chunks are never reordered. `UploadPacer` decides how many chunks are in flight at once:
 
 - It starts at 2 and measures rounds: once the uploads let in before a round have finished, the bytes sent (compressed)
-  by the next few, over their time. While one more in flight is at least 10% faster, it adds one; when one more adds
-  less, the uplink is full, and it steps back and holds. Every few rounds it tries one more again.
-- A round much slower than the best at the same number in flight means each request takes longer (something else shares
-  the uplink): it takes a quarter off. A `429` or `503` from the registry, even one a retry got past, halves the number at
-  once. A chunk the registry still refuses after `RegistryRetry`'s attempts is sent again after a pause, not failed.
+  by the next few, over their time, smoothed over the rounds at each number in flight, since one round's rate swings by
+  a tenth or more. While one more in flight is at least 5% faster than one fewer, it adds one. When one more adds less,
+  the uplink is full and it stops growing, keeping that last one: on a full uplink it costs a little waiting, and one
+  too few leaves the uplink idle. Every few rounds it tries one more again, and takes it back if it gains nothing.
+- When uploads at the same number in flight take half again as long as they did and the rate has fallen to three
+  quarters, something else shares the uplink: it takes a quarter off. A `429` or `503` from the registry, even one a
+  retry got past, halves the number at once. A chunk the registry still refuses after `RegistryRetry`'s attempts is sent
+  again after a pause, not failed.
 - Uploads start no closer together than an upload's usual time over the number in flight. Uploads that start together
   finish together and then all wait for their answers together, which leaves the uplink idle each time; spread out, one
   is always sending. Without this, a simulated 5 MB/s uplink with a 300 ms wait reached 84% at 2 in flight; with it, 98%.

@@ -1208,7 +1208,7 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     /// </summary>
     internal static byte[] CutByRatio(byte[] chunk, long limit, double ratio)
     {
-        if (ratio <= 0)
+        if (ratio <= 0 || chunk.Length <= limit)
             return chunk;
         var target = limit * ratio * 0.95;
         if (chunk.Length <= target)

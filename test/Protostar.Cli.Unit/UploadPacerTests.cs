@@ -33,12 +33,13 @@ public sealed class UploadPacerTests
     [Fact]
     public void It_stops_adding_uploads_once_one_more_adds_nothing()
     {
-        // One request alone sends 2 MB / (1 s + 0.4 s) = 1.4 MB/s, so 4 fill the 5 MB/s uplink; 8 are allowed.
+        // One request alone sends 2 MB / (1 s + 0.4 s) = 1.4 MB/s, so 4 fill the 5 MB/s uplink; 8 are allowed. It keeps the
+        // one that showed no gain, tries one more now and then, and takes that back when it gains nothing.
         var run = Simulate(5 * MB, TimeSpan.FromSeconds(1), (long)(2 * MB), totalMB: 600);
 
         _output.WriteLine(run.ToString());
-        Assert.InRange(run.Peak, 4, 5);
-        Assert.InRange(run.Settled, 3, 4);
+        Assert.InRange(run.Peak, 4, 6);
+        Assert.InRange(run.Settled, 4, 5);
     }
 
     [Fact]

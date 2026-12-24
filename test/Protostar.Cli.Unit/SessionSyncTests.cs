@@ -822,6 +822,18 @@ public sealed class SessionSyncServiceTests : IDisposable
         Assert.Equal(1, _registry.PeakInFlight);
     }
 
+    [Fact]
+    public void A_chunk_is_cut_where_the_last_ones_compression_says_it_fits()
+    {
+        var chunk = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat(new string('a', 99) + "\n", 100)));
+
+        Assert.Same(chunk, SessionSyncService.CutByRatio(chunk, 2_000, 0));
+        Assert.Same(chunk, SessionSyncService.CutByRatio(chunk, 20_000, 3));
+        var cut = SessionSyncService.CutByRatio(chunk, 2_000, 3);
+        Assert.Equal(5_700 / 100 * 100, cut.Length);
+        Assert.Equal((byte)'\n', cut[^1]);
+    }
+
     private sealed class Recorder(Action<SessionSyncProgress> record) : IProgress<SessionSyncProgress>
     {
         public void Report(SessionSyncProgress value) => record(value);

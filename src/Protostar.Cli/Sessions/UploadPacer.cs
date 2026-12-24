@@ -10,14 +10,14 @@ namespace Protostar.Cli.Sessions;
 /// </para>
 /// <list type="bullet">
 /// <item><b>Rounds.</b> A round begins once the uploads let in before it have finished, so it measures its own number in
-/// flight, and lasts until a few more have (twice the limit, at least <see cref="MinRoundSamples"/>). Its throughput is the
-/// bytes they sent, as sent (compressed), over that time.</item>
-/// <item><b>Growing.</b> It starts at <see cref="Start"/> in flight. While a round with one more in flight is at least
-/// <see cref="Gain"/> faster than the best so far, it adds one more. When one more adds less, the uplink is full: it steps
-/// back to the best and holds there.</item>
-/// <item><b>Holding.</b> When a round at the same number in flight is much slower than the best (<see cref="Slowdown"/>),
-/// each request is taking longer, as when something else shares the uplink: it takes a quarter off (at least one) and
-/// measures again. Every <see cref="ProbeEvery"/> rounds it tries one more again, in case the uplink has freed up.</item>
+/// flight, and lasts until a few more have (three times the limit, at least <see cref="MinRoundSamples"/>). Its rate is the
+/// bytes they sent, as sent (compressed), over that time. One round's rate swings by a tenth or more, so what each number in
+/// flight measured is smoothed over its rounds.</item>
+/// <item><b>Growing.</b> It starts at <see cref="Start"/> in flight and adds one while one more is at least <see cref="Gain"/>
+/// faster than one fewer. When one more adds less, the uplink is full: it stops growing and holds there.</item>
+/// <item><b>Holding.</b> When uploads at the same number in flight take much longer than they did (<see cref="LatencyRise"/>)
+/// and the rate has fallen with it (<see cref="Slowdown"/>), something else shares the uplink: it takes a quarter off (at
+/// least one) and measures afresh. Every <see cref="ProbeEvery"/> rounds it tries one more again, in case there is room.</item>
 /// <item><b>Spread out.</b> Uploads start no closer together than an upload's usual time over the number in flight. Uploads
 /// that start together finish together and then all wait for their answers together, leaving the uplink idle each time;
 /// spread out, one is always sending while the others wait.</item>
@@ -34,17 +34,20 @@ internal sealed class UploadPacer
     /// <summary>How many uploads a measured run starts with.</summary>
     internal const int Start = 2;
 
-    /// <summary>How much faster a round with one more upload in flight must be to keep it: 10%.</summary>
-    internal const double Gain = 1.10;
+    /// <summary>How much faster one more upload in flight must make it to keep it: 5%.</summary>
+    internal const double Gain = 1.05;
 
-    /// <summary>How much slower than the best a round at the same number in flight may be before it backs off: to 75%.</summary>
+    /// <summary>How far the rate at the same number in flight may fall before it backs off: to 75% of its peak.</summary>
     internal const double Slowdown = 0.75;
+
+    /// <summary>How much longer than its shortest an upload may take, at the same number in flight, before it backs off: half again.</summary>
+    internal const double LatencyRise = 1.5;
 
     /// <summary>How many rounds it holds before trying one more again.</summary>
     internal const int ProbeEvery = 6;
 
     /// <summary>The fewest finished uploads that make a round.</summary>
-    internal const int MinRoundSamples = 3;
+    internal const int MinRoundSamples = 4;
 
     // How far back the rate shown on the progress line looks.
     private static readonly TimeSpan RateWindow = TimeSpan.FromSeconds(10);
@@ -77,10 +80,24 @@ internal sealed class UploadPacer
     private int _samples;
     private long _bytes;
     private bool _throttled;
+    private double _tookSum;
 
     private bool _growing = true;
-    private double _best;
+    private bool _probing;
     private int _held;
+
+    // What rounds at each number in flight measured, smoothed over rounds, since one round's rate swings by a tenth or more:
+    // the rate, the time an upload took, the shortest that smoothed time has been, and the highest the rate has been.
+    private readonly Dictionary<int, Measured> _at = [];
+
+    private sealed class Measured
+    {
+        public double Rate;
+        public double Took;
+        public double BaseTook = double.MaxValue;
+        public double PeakRate;
+        public int Rounds;
+    }
 
     /// <summary>A pacer that measures, between one and <paramref name="ceiling"/> in flight; or one fixed at <paramref name="pinned"/>.</summary>
     public UploadPacer(int ceiling, int? pinned, TimeProvider time)
@@ -209,7 +226,7 @@ internal sealed class UploadPacer
 
                 if (_throttled)
                 {
-                    EndRound(0);
+                    EndRound(0, 0);
                 }
                 else if (_older <= 0)
                 {
@@ -222,8 +239,9 @@ internal sealed class UploadPacer
                     {
                         _samples++;
                         _bytes += bytesSent;
-                        if (_samples >= Math.Max(MinRoundSamples, 2 * _limit))
-                            EndRound(_bytes / _time.GetElapsedTime(_measureStart, now).TotalSeconds);
+                        _tookSum += took.TotalSeconds;
+                        if (_samples >= Math.Max(MinRoundSamples, 3 * _limit))
+                            EndRound(_bytes / _time.GetElapsedTime(_measureStart, now).TotalSeconds, _tookSum / _samples);
                     }
                 }
             }
@@ -235,59 +253,82 @@ internal sealed class UploadPacer
     }
 
     // Decides the next limit from the round just measured, under the lock.
-    // rate: the round's bytes per second as sent; unused when it was throttled.
-    private void EndRound(double rate)
+    // rate: the round's bytes per second as sent; unused when it was throttled. took: how long its uploads took, on average.
+    private void EndRound(double rate, double took)
     {
         if (_throttled)
         {
+            // The registry is full: halve, and hold there.
             _limit = Math.Max(1, _limit / 2);
             _growing = false;
-            _best = 0;
+            _probing = false;
             _held = 0;
-        }
-        else if (_growing)
-        {
-            if (rate >= _best * Gain)
-            {
-                _best = rate;
-                if (_limit < _ceiling)
-                    _limit++;
-                else
-                    _growing = false;
-            }
-            else
-            {
-                // One more added nothing worth having: the uplink is full. Step back to the best and hold.
-                _limit = Math.Max(1, _limit - 1);
-                _growing = false;
-                _held = 0;
-            }
-        }
-        else if (_best > 0 && rate < _best * Slowdown)
-        {
-            // Each request takes longer than it did at this number in flight: something else shares the way. Back off.
-            _limit = Math.Max(1, _limit - Math.Max(1, _limit / 4));
-            _best = rate;
-            _held = 0;
+            _at.Clear();
         }
         else
         {
-            _best = Math.Max(_best, rate);
-            if (++_held >= ProbeEvery && _limit < _ceiling)
+            var now = Measure(_limit, rate, took);
+            var fewer = _at.GetValueOrDefault(_limit - 1);
+            if (_growing)
+            {
+                if (fewer is null || now.Rate >= fewer.Rate * Gain)
+                {
+                    if (_limit < _ceiling)
+                        _limit++;
+                    else
+                        _growing = false;
+                }
+                else
+                {
+                    // One more added nothing worth having: the uplink is full. Stop growing. The first time, the last one stays:
+                    // when the uplink is full it costs only a little waiting, while one too few leaves it idle, and a round's rate
+                    // is too noisy to tell a small gain from none. A later try that gains nothing is taken back, so the number
+                    // never creeps up.
+                    if (_probing)
+                        _limit--;
+                    _growing = false;
+                    _probing = false;
+                    _held = 0;
+                }
+            }
+            else if (now.Rounds > 1 && now.Took > now.BaseTook * LatencyRise && now.Rate < now.PeakRate * Slowdown)
+            {
+                // Each upload takes much longer than it did at this number in flight, and the rate fell with it: something else
+                // shares the way. Take a quarter off, and measure afresh from there.
+                _limit = Math.Max(1, _limit - Math.Max(1, _limit / 4));
+                _at.Clear();
+                _held = 0;
+            }
+            else if (++_held >= ProbeEvery && _limit < _ceiling)
             {
                 // Try one more, in case the uplink has room again; it stays only if it is worth it.
                 _growing = true;
+                _probing = true;
                 _limit++;
                 _held = 0;
             }
         }
 
         _roundId++;
+        _tookSum = 0;
         _older = _inFlight;
         _measuring = false;
         _samples = 0;
         _bytes = 0;
         _throttled = false;
+    }
+
+    // Folds a round into what is known of this number in flight.
+    private Measured Measure(int limit, double rate, double took)
+    {
+        if (!_at.TryGetValue(limit, out var at))
+            _at[limit] = at = new Measured { Rate = rate, Took = took };
+        at.Rate = at.Rounds == 0 ? rate : (at.Rate + rate) / 2;
+        at.Took = at.Rounds == 0 ? took : (at.Took + took) / 2;
+        at.Rounds++;
+        at.BaseTook = Math.Min(at.BaseTook, at.Took);
+        at.PeakRate = Math.Max(at.PeakRate, at.Rate);
+        return at;
     }
 
     private void Forget(long now)
