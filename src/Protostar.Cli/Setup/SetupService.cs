@@ -407,7 +407,7 @@ internal sealed class SetupService : ISetupService
                 return Step(SetupOutcome.Skipped, SetupSkip.Declined);
         }
 
-        var sync = new SessionSyncRequest(request.Registry, null, request.HarnessHome, null, null, null);
+        var sync = new SessionSyncRequest(request.Registry, null, request.HarnessHome, null, null, null, MaxUploads: SessionSyncService.DefaultMaxUploads);
         var result = await interaction.RunBackup(backlog, progress => _sessions.SyncAsync(sync, progress, cancellationToken));
         return Step(result.Complete ? SetupOutcome.Done : SetupOutcome.Failed) with { Backup = result };
     }

@@ -94,10 +94,20 @@ internal static class SessionsPresenter
         }
     }
 
-    // "3 of 5 transcripts done", plus how many of those were not backed up, so a failure never reads as done.
-    private static string Finished(SessionSyncProgress p) =>
+    // "3 of 5 transcripts done", plus how many of those were not backed up, so a failure never reads as done, and how fast
+    // it is sending, so a person can see the backup is using their connection.
+    internal static string Finished(SessionSyncProgress p) =>
         $"{p.TranscriptsDone - p.TranscriptsUnfinished} of {p.TranscriptsTotal} transcripts done" +
-        (p.TranscriptsUnfinished > 0 ? $", {p.TranscriptsUnfinished} not finished" : "");
+        (p.TranscriptsUnfinished > 0 ? $", {p.TranscriptsUnfinished} not finished" : "") +
+        (Rate(p.SendRate) is { } rate ? $", sending {rate}" : "");
+
+    /// <summary>A send rate in words, "12.4 MB/s", as it goes over the network; <c>null</c> before there is one.</summary>
+    internal static string? Rate(double? bytesPerSecond) => bytesPerSecond switch
+    {
+        null or <= 0 => null,
+        < 1024 * 1024 => $"{bytesPerSecond / 1024.0:0.#} KB/s",
+        _ => $"{bytesPerSecond / (1024.0 * 1024):0.0} MB/s",
+    };
 
     /// <summary>Renders a sync run and returns the exit code: 0 when everything is backed up, 130 when stopped by Ctrl+C, otherwise 1.</summary>
     /// <remarks>

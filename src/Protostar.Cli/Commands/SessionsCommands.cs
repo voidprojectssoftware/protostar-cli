@@ -75,15 +75,28 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
         [Description("Back up again what the registry lost.")]
         public bool Verify { get; init; }
 
+        [CommandOption("--max-uploads <N>")]
+        [Description("Send at most N chunks at once, 1 to 8. Defaults to 8.")]
+        public int? MaxUploads { get; init; }
+
+        [CommandOption("--uploads <N>")]
+        [Description("Send exactly N chunks at once, to diagnose.")]
+        public int? Uploads { get; init; }
+
         [CommandOption("--json")]
         [Description("Print one JSON array instead of a table.")]
         public bool Json { get; init; }
 
         // Hooks run on every turn; a verify costs requests even when nothing changed, so it is never part of one. A
-        // hook's push writes to capture.log, not standard output, so it has nothing to print as JSON.
+        // hook's push writes to capture.log, not standard output, so it has nothing to print as JSON. A hook's push sends one
+        // chunk at a time, so it takes neither upload count.
         public override ValidationResult Validate() =>
             Verify && Session is not null
                 ? ValidationResult.Error("--verify cannot be combined with --session; capture hooks never verify.")
+                : (MaxUploads is not null || Uploads is not null) && Session is not null
+                ? ValidationResult.Error("--max-uploads and --uploads cannot be combined with --session; capture hooks send one chunk at a time.")
+                : MaxUploads is < 1 or > SessionSyncService.MaxUploadsLimit || Uploads is < 1 or > SessionSyncService.MaxUploadsLimit
+                ? ValidationResult.Error($"--max-uploads and --uploads take a number from 1 to {SessionSyncService.MaxUploadsLimit}.")
                 : Json && Session is not null
                     ? ValidationResult.Error("--json cannot be combined with --session; a hook's push logs to capture.log.")
                     : SessionEnded && Session is null
@@ -98,7 +111,8 @@ internal sealed class SessionsPushCommand : AsyncCommand<SessionsPushCommand.Set
 
         // Ctrl+C stops between or during chunks, with the ledger and locks left clean, rather than killing the process.
         using var ctrlC = new CtrlCCancellation(cancellation);
-        var request = new SessionSyncRequest(settings.Registry, settings.Harness, settings.HarnessHome, null, null, null, settings.Verify);
+        var request = new SessionSyncRequest(settings.Registry, settings.Harness, settings.HarnessHome, null, null, null, settings.Verify,
+            MaxUploads: settings.MaxUploads ?? SessionSyncService.DefaultMaxUploads, Uploads: settings.Uploads);
         // Progress lines would put text that is not JSON on standard output.
         var result = settings.Json
             ? await _sessions.SyncAsync(request, null, ctrlC.Token)

@@ -257,7 +257,14 @@ internal enum AppendStatus
 }
 
 /// <summary>The result of appending a chunk.</summary>
-internal sealed record AppendResult(AppendStatus Status, TranscriptPosition? Position, string? Message);
+internal sealed record AppendResult(AppendStatus Status, TranscriptPosition? Position, string? Message)
+{
+    /// <summary>The request's body as sent, compressed; 0 when nothing was sent.</summary>
+    public long BytesSent { get; init; }
+
+    /// <summary>Whether the registry answered <c>429</c> or <c>503</c> along the way, even if a retry then went through: it is full.</summary>
+    public bool Throttled { get; init; }
+}
 
 /// <summary>Filters for listing transcripts.</summary>
 /// <param name="Before">Only transcripts last active before this time, to page: the previous page's last <c>lastActivityAt</c>.</param>

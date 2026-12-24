@@ -35,6 +35,21 @@ public sealed class StubRegistry : IDisposable
     private int _firstStatus;
     private int _answered;
 
+    // Transcript uploads (cli#418): the uplink they share, the wait each one adds, how many the registry runs at once, and
+    // what it saw of them.
+    private readonly Lock _uplink = new();
+    private double _bytesPerSecond;
+    private double _tokens;
+    private long _refilledAt;
+    private TimeSpan _uploadWait;
+    private int _uploadCeiling = int.MaxValue;
+    private int _uploadsInFlight;
+    private int _peakUploads;
+    private int _refusedUploads;
+    private long _uploadBytes;
+    private long _firstUploadAt;
+    private long _lastUploadAt;
+
     /// <summary>The registry's base URL.</summary>
     public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
 
@@ -129,6 +144,37 @@ public sealed class StubRegistry : IDisposable
         _meta = current.ToJsonString();
     }
 
+    /// <summary>
+    /// Sends every transcript upload's body over one shared uplink of <paramref name="bytesPerSecond"/> (a token bucket the
+    /// readers of all requests draw from), and answers each one <paramref name="wait"/> after its body arrived, as the network's
+    /// round trip and the registry's work do.
+    /// </summary>
+    public void ShapeUploads(double bytesPerSecond, TimeSpan wait)
+    {
+        _bytesPerSecond = bytesPerSecond;
+        _uploadWait = wait;
+        _refilledAt = System.Diagnostics.Stopwatch.GetTimestamp();
+    }
+
+    /// <summary>Answers a transcript upload with <c>429</c> while <paramref name="ceiling"/> others are running, as a registry at its reserved concurrency does.</summary>
+    public void RunUploadsAtMost(int ceiling) => _uploadCeiling = ceiling;
+
+    /// <summary>The most transcript uploads that were being received or answered at once.</summary>
+    public int PeakUploads => Volatile.Read(ref _peakUploads);
+
+    /// <summary>How many transcript uploads were answered <c>429</c>.</summary>
+    public int RefusedUploads => Volatile.Read(ref _refusedUploads);
+
+    /// <summary>The upload bodies received, in bytes, as sent; and the time from the first upload's start to the last one's answer.</summary>
+    public (long Bytes, TimeSpan Took) Uploaded
+    {
+        get
+        {
+            lock (_uplink)
+                return (_uploadBytes, System.Diagnostics.Stopwatch.GetElapsedTime(_firstUploadAt, _lastUploadAt));
+        }
+    }
+
     /// <summary>Answers the first request only after <paramref name="delay"/>, as a registry resuming its database does (registry ADR 0015).</summary>
     public void AnswerFirstAfter(TimeSpan delay) => _firstDelay = delay;
 
@@ -195,54 +241,135 @@ public sealed class StubRegistry : IDisposable
                         length = int.Parse(header["Content-Length:".Length..].Trim(), System.Globalization.CultureInfo.InvariantCulture);
                 }
 
-                // The bodies sent here are ASCII JSON, so the reader that read the headers reads the body too.
-                var requestBody = chunked ? ReadChunked(reader) : Read(reader, length);
-
-                lock (_requests)
+                // A transcript upload: counted, shaped and perhaps refused (cli#418).
+                var upload = requestLine.StartsWith("POST /v1/transcripts/", StringComparison.Ordinal) &&
+                    requestLine.Contains("/content?", StringComparison.Ordinal);
+                var refused = false;
+                if (upload)
                 {
-                    _requests.Add(requestLine);
-                    _traceparents.Add(traceparent);
-                    _authorizations.Add(authorization);
-                    _machines.Add(machine);
-                    _bodies.Add(requestBody);
-                }
-
-                if (Interlocked.Increment(ref _answered) == 1)
-                {
-                    if (_firstDelay > TimeSpan.Zero)
-                        Thread.Sleep(_firstDelay);
-                    if (_firstStatus > 0)
+                    lock (_uplink)
                     {
-                        stream.Write(Encoding.ASCII.GetBytes($"HTTP/1.1 {_firstStatus} Stub\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
-                        return;
+                        if (_firstUploadAt == 0)
+                            _firstUploadAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                        _peakUploads = Math.Max(_peakUploads, ++_uploadsInFlight);
+                        // Past its ceiling the registry refuses at once, though the body still comes over the uplink.
+                        refused = _uploadsInFlight > _uploadCeiling;
                     }
                 }
 
-                if (Throttled(requestLine))
+                try
                 {
-                    stream.Write(Encoding.ASCII.GetBytes("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
-                    return;
+                    AnswerRead(stream, reader, requestLine, traceparent, authorization, machine, length, chunked, upload, refused);
                 }
-
-                Func<string, StubAnswer>? route;
-                lock (_routes)
-                    route = _routes.FirstOrDefault(r => requestLine.StartsWith(r.Start, StringComparison.Ordinal)).Answer;
-                var isMeta = requestLine.StartsWith("GET /v1/meta ", StringComparison.Ordinal);
-                var answer = route?.Invoke(requestBody)
-                    ?? (isMeta ? new StubAnswer(200, "application/json", _meta)
-                        : new StubAnswer(500, "application/problem+json", """{"title":"The stub registry answers only /v1/meta."}"""));
-                var body = Encoding.UTF8.GetBytes(answer.Body);
-                var head = $"HTTP/1.1 {answer.Status} Stub\r\n" +
-                           (answer.Body.Length > 0 ? $"Content-Type: {answer.ContentType}\r\n" : "") +
-                           $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n";
-                stream.Write(Encoding.ASCII.GetBytes(head));
-                stream.Write(body);
+                finally
+                {
+                    if (upload)
+                    {
+                        lock (_uplink)
+                        {
+                            _uploadsInFlight--;
+                            _lastUploadAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                        }
+                    }
+                }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
             {
                 // A client that went away; nothing to answer.
             }
         }
+    }
+
+    private void AnswerRead(
+        Stream stream, StreamReader reader, string requestLine, string? traceparent, string? authorization, string? machine, int length,
+        bool chunked, bool upload, bool refused)
+    {
+        // The bodies sent here are ASCII JSON, so the reader that read the headers reads the body too. An upload's
+        // body is binary; read as ASCII, each byte is still one character, which is all that is counted.
+        var requestBody = chunked ? ReadChunked(reader) : upload ? ReadShaped(reader, length) : Read(reader, length);
+        if (upload)
+        {
+            if (refused)
+            {
+                Interlocked.Increment(ref _refusedUploads);
+                stream.Write(Encoding.ASCII.GetBytes("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+                return;
+            }
+
+            lock (_uplink)
+                _uploadBytes += length;
+            if (_uploadWait > TimeSpan.Zero)
+                Thread.Sleep(_uploadWait);
+        }
+
+        lock (_requests)
+        {
+            _requests.Add(requestLine);
+            _traceparents.Add(traceparent);
+            _authorizations.Add(authorization);
+            _machines.Add(machine);
+            _bodies.Add(requestBody);
+        }
+
+        if (Interlocked.Increment(ref _answered) == 1)
+        {
+            if (_firstDelay > TimeSpan.Zero)
+                Thread.Sleep(_firstDelay);
+            if (_firstStatus > 0)
+            {
+                stream.Write(Encoding.ASCII.GetBytes($"HTTP/1.1 {_firstStatus} Stub\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+                return;
+            }
+        }
+
+        if (Throttled(requestLine))
+        {
+            stream.Write(Encoding.ASCII.GetBytes("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+            return;
+        }
+
+        Func<string, StubAnswer>? route;
+        lock (_routes)
+            route = _routes.FirstOrDefault(r => requestLine.StartsWith(r.Start, StringComparison.Ordinal)).Answer;
+        var isMeta = requestLine.StartsWith("GET /v1/meta ", StringComparison.Ordinal);
+        var answer = route?.Invoke(requestBody)
+            ?? (isMeta ? new StubAnswer(200, "application/json", _meta)
+                : new StubAnswer(500, "application/problem+json", """{"title":"The stub registry answers only /v1/meta."}"""));
+        var body = Encoding.UTF8.GetBytes(answer.Body);
+        var head = $"HTTP/1.1 {answer.Status} Stub\r\n" +
+                   (answer.Body.Length > 0 ? $"Content-Type: {answer.ContentType}\r\n" : "") +
+                   $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n";
+        stream.Write(Encoding.ASCII.GetBytes(head));
+        stream.Write(body);
+    }
+
+    // Reads an upload's body through the shared uplink: each piece waits for its bytes in the token bucket.
+    private string ReadShaped(StreamReader reader, int length)
+    {
+        if (_bytesPerSecond <= 0)
+            return Read(reader, length);
+
+        var read = new char[Math.Min(length, 32 * 1024)];
+        var got = 0;
+        while (got < length && reader.Read(read, 0, Math.Min(read.Length, length - got)) is var n and > 0)
+        {
+            got += n;
+            TimeSpan wait;
+            lock (_uplink)
+            {
+                var now = System.Diagnostics.Stopwatch.GetTimestamp();
+                // A burst of at most 64 KB, so the rate holds over any stretch longer than a few milliseconds.
+                _tokens = Math.Min(64 * 1024, _tokens + (System.Diagnostics.Stopwatch.GetElapsedTime(_refilledAt, now).TotalSeconds * _bytesPerSecond));
+                _refilledAt = now;
+                _tokens -= n;
+                wait = _tokens < 0 ? TimeSpan.FromSeconds(-_tokens / _bytesPerSecond) : TimeSpan.Zero;
+            }
+
+            if (wait > TimeSpan.Zero)
+                Thread.Sleep(wait);
+        }
+
+        return "";
     }
 
     // Whether this request is one of those Throttle said to refuse, counting it if so.

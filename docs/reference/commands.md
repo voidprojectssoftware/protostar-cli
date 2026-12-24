@@ -2072,7 +2072,8 @@ Back up every session transcript on this machine, newest first. Only what the
 registry does not have yet is sent, so a second push sends nothing. You must be
 [signed in](../get-started/authenticate.md) first.
 
-On a terminal a progress bar shows the bytes sent. When output goes to a file or a
+On a terminal a progress bar shows the bytes sent and how fast they are going over
+the network (`sending 4.8 MB/s`, compressed). When output goes to a file or a
 pipe, you get one line when the run starts and one each time another tenth is
 done. A run reaches 100% only when every transcript in it was backed up; a
 transcript that is skipped or fails is counted as not finished and its bytes never
@@ -2085,9 +2086,9 @@ carries on from where this one stopped:
 $ protostar sessions push > push.log    # Ctrl+C part way
 $ cat push.log
 Backing up 2 transcripts (160 MB), newest first.
-10%: 24 MB of 160 MB, 0 of 2 transcripts done.
-20%: 40 MB of 160 MB, 0 of 2 transcripts done.
-30%: 56 MB of 160 MB, 1 of 2 transcripts done.
+10%: 24 MB of 160 MB, 0 of 2 transcripts done, sending 4.6 MB/s.
+20%: 40 MB of 160 MB, 0 of 2 transcripts done, sending 4.8 MB/s.
+30%: 56 MB of 160 MB, 1 of 2 transcripts done, sending 4.8 MB/s.
 ╭──────────┬─────────┬───────┬────────────────────────────────╮
 │ Session  │ Kind    │  Sent │ Result                         │
 ├──────────┼─────────┼───────┼────────────────────────────────┤
@@ -2103,11 +2104,19 @@ on.
 A transcript another protostar process is already uploading (a capture hook's
 background push, say) is skipped with that reason and goes next time.
 
-A transcript is sent in chunks of whole lines, each no larger, compressed, than the
-registry takes in one request (`transcriptChunkBytes` in `/v1/meta`: 16 MiB, or
-about 4 MB on a registry behind AWS Lambda). A single line too large for that on
-its own is not sent: the transcript fails with that reason, and the lines before it
-are kept.
+A transcript is sent in chunks of whole lines, each at most 16 MiB as read and no
+larger, compressed, than the registry takes in one request (`transcriptChunkBytes`
+in `/v1/meta`: 16 MiB, or about 4 MB on a registry behind AWS Lambda). A single
+line too large for that on its own is not sent: the transcript fails with that
+reason, and the lines before it are kept.
+
+Several transcripts go at once, each one's chunks in order, so the network is not
+idle while a request waits for its answer. The push starts with 2 chunks in
+flight and adds one while each makes it faster, up to 8; when one more adds
+nothing, your uplink is full, and it holds there. When the registry is busy and
+answers `429`, it sends fewer at once and sends the refused chunk again
+([ADR 0009](../architecture/decisions/0009-a-backup-fills-the-uplink-several-chunks-at-once.md)).
+`setup`'s backup does the same; the capture hooks send one chunk at a time.
 
 The exit code is `0` when everything is backed up, `130` when stopped with Ctrl+C,
 and `1` otherwise.
@@ -2115,6 +2124,8 @@ and `1` otherwise.
 | Option | Description |
 |---|---|
 | `--verify` | Ask the registry what it holds of every backed-up transcript, in batches, and back up again what it lost. A transcript the registry holds differently from this machine's record is left alone and reported. |
+| `--max-uploads <N>` | The most chunks in flight at once, 1 to 8. Defaults to 8. Lower it to leave room on a connection you share. |
+| `--uploads <N>` | Exactly this many chunks in flight, 1 to 8, instead of finding how many make it faster. For diagnosing a slow backup. |
 | `--json` | Print one JSON array, a record per transcript, instead of progress and a table. See [JSON output](json-output.md#sessions-push). |
 
 `--verify` costs requests even when nothing changed, so plain pushes and the
