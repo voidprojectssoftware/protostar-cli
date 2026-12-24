@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.20.0...v0.21.0) (2026-12-24)
+
+
+### Features
+
+* **sessions:** cut a transcript mid-line for a registry that takes it (registry[#343](https://github.com/voidprojectssoftware/protostar-cli/issues/343)) ([#421](https://github.com/voidprojectssoftware/protostar-cli/issues/421)) ([09c44ca](https://github.com/voidprojectssoftware/protostar-cli/commit/09c44ca1e24565547bd49cc5408239fe8dce80fc))
+
 ## [0.20.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.19.0...v0.20.0) (2026-12-24)
 
 
