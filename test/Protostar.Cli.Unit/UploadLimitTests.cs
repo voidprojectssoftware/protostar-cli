@@ -94,6 +94,82 @@ public sealed class UploadLimitTests
         Assert.InRange(calls, 1, 3);
     }
 
+    // Random base64 with no newline, as a piece of an image in a tool result: zstd gets it to about 75%.
+    private static byte[] RandomBase64(int length, int seed)
+    {
+        var bytes = new byte[length * 3 / 4];
+        new Random(seed).NextBytes(bytes);
+        return Encoding.ASCII.GetBytes(Convert.ToBase64String(bytes)[..length]);
+    }
+
+    [Fact]
+    public void Cut_anywhere_a_chunk_with_no_newline_is_cut_to_fit_and_the_cuts_converge()
+    {
+        // registry#343: a 16 MiB window inside a 20 MB line, against the hosted limit of 4,000,000 bytes as sent.
+        var chunk = RandomBase64(SessionSyncService.ChunkBytes, 343);
+        var calls = 0;
+
+        var fitted = SessionSyncService.FitChunk(chunk, 4_000_000, raw => { calls++; return RegistryApi.Zstd(raw).Length; }, anywhere: true);
+
+        Assert.NotNull(fitted);
+        Assert.Equal(chunk[..fitted.Length], fitted);
+        var sent = RegistryApi.Zstd(fitted).Length;
+        Assert.InRange(sent, 3_000_000, 4_000_000);
+        Assert.InRange(calls, 2, 4);
+    }
+
+    [Fact]
+    public void Cut_anywhere_a_chunk_of_ordinary_lines_is_still_cut_at_a_line_end()
+    {
+        var chunk = Lines(2000, 100);
+
+        var fitted = SessionSyncService.FitChunk(chunk, 50_000, raw => raw.Length, anywhere: true);
+
+        Assert.NotNull(fitted);
+        Assert.True(fitted.Length <= 50_000);
+        Assert.Equal((byte)'\n', fitted[^1]);
+    }
+
+    [Fact]
+    public void Cut_anywhere_by_ratio_a_chunk_with_no_newline_is_cut_where_the_ratio_says()
+    {
+        var chunk = RandomBase64(1_000_000, 343);
+
+        var cut = SessionSyncService.CutByRatio(chunk, 100_000, 1.25, anywhere: true);
+
+        Assert.Equal((int)(100_000 * 1.25 * 0.95), cut.Length);
+        Assert.Same(chunk, SessionSyncService.CutByRatio(chunk, 100_000, 1.25));
+    }
+
+    [Fact]
+    public void Read_for_mid_line_chunks_sends_a_long_line_in_windows_only_once_it_has_ended()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"protostar-{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            var line = RandomBase64(20_000_000, 343);
+            File.WriteAllBytes(path, [.. "{\"n\":1}\n"u8, .. line]);
+            long newlineAt = -1;
+
+            // The line has not ended yet: only the line before it may go.
+            Assert.Equal(8, SessionSyncService.ReadCompleteBytes(path, 0, ref newlineAt).Length);
+            Assert.Empty(SessionSyncService.ReadCompleteBytes(path, 8, ref newlineAt));
+
+            File.AppendAllText(path, "\n{\"n\":3}\n");
+            var window = SessionSyncService.ReadCompleteBytes(path, 8, ref newlineAt);
+
+            Assert.Equal(SessionSyncService.ChunkBytes, window.Length);
+            Assert.Equal(8 + line.Length, newlineAt);
+            // The end of the line is within the next window: it is cut there, at a line's end.
+            var rest = SessionSyncService.ReadCompleteBytes(path, 8 + window.Length, ref newlineAt);
+            Assert.Equal(line.Length - window.Length + 9, rest.Length);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public async Task A_skill_push_over_the_served_limit_is_refused_before_it_is_sent()
     {
