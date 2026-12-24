@@ -111,6 +111,15 @@ internal static class HelpSections
                 []),
             UpdatePresenter.PinHelp,
         ],
+        ["sessions push"] =
+        [
+            new("Several at once",
+                "A backup sends chunks of several transcripts at once, each transcript's in order, newest first. It starts with 2 " +
+                "and adds more while each one makes it faster, so it fills your connection without crowding the registry. " +
+                "--max-uploads caps it (1 to 8, 8 by default); --uploads fixes the number instead, to diagnose a slow backup. " +
+                "The capture hooks always send one at a time.",
+                []),
+        ],
         ["search"] =
         [
             new("Queries",

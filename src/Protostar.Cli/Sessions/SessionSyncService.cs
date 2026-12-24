@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Protostar.Cli.Auth;
+using Protostar.Cli.Capture;
 using Protostar.Cli.Harness;
 using Protostar.Cli.Projects;
 using Protostar.Cli.Registry;
@@ -77,9 +78,15 @@ internal sealed record PendingBackup(long Bytes, bool InRegistry, bool FromFile,
 /// <c>session-ended-endpoint</c>; one whose lock another push holds is told by that push (registry#221). Only the push the
 /// <c>SessionEnd</c> hook starts sets it.
 /// </param>
+/// <param name="MaxUploads">
+/// The most chunks in flight at once, of different transcripts: <see cref="SessionSyncService.DefaultMaxUploads"/> for a backup
+/// a person started, which <see cref="UploadPacer"/> measures its way up to. A hook's push (<see cref="SessionPath"/>) always
+/// uploads one at a time.
+/// </param>
+/// <param name="Uploads">A fixed number in flight instead of a measured one, for diagnosing; <c>null</c> to measure.</param>
 internal sealed record SessionSyncRequest(
     string? Registry, string? HarnessId, string? HarnessHome, string? SessionPath, TimeSpan? Budget, TimeSpan? Throttle, bool Verify = false,
-    bool SessionEnded = false);
+    bool SessionEnded = false, int MaxUploads = 1, int? Uploads = null);
 
 /// <summary>Why a sync stopped before looking at any transcript.</summary>
 internal enum SessionSyncFailure
@@ -157,16 +164,27 @@ internal sealed record SessionSyncResult(
 /// interrupted one shows just what remains. A transcript counts as done once it is finished with, whether it was
 /// uploaded, skipped or failed, but only the bytes the registry now holds count as done: a skipped or failed
 /// transcript's planned bytes never do, so a run that did not back everything up never reaches 100%.
-/// Within a transcript the bytes move chunk by chunk.
+/// Within a transcript the bytes move chunk by chunk. When several transcripts upload at once they can finish in any
+/// order; the counts and bytes still only grow, and are reported one at a time.
 /// </remarks>
 /// <param name="TranscriptsDone">Transcripts finished with so far, whatever the outcome.</param>
 /// <param name="TranscriptsTotal">Transcripts that had something to upload.</param>
 /// <param name="BytesDone">Bytes backed up so far, of <paramref name="BytesTotal"/>.</param>
 /// <param name="BytesTotal">Bytes the registry did not have when the run was planned.</param>
-/// <param name="Current">The transcript being uploaded, or <c>null</c> before the first and after the last.</param>
+/// <param name="Current">
+/// The transcript being uploaded, or <c>null</c> before the first and after the last. When several upload at once, the one that
+/// last moved.
+/// </param>
 /// <param name="TranscriptsUnfinished">Of <paramref name="TranscriptsDone"/>, those skipped, failed or only partly sent.</param>
 internal sealed record SessionSyncProgress(
-    int TranscriptsDone, int TranscriptsTotal, long BytesDone, long BytesTotal, string? Current, int TranscriptsUnfinished = 0);
+    int TranscriptsDone, int TranscriptsTotal, long BytesDone, long BytesTotal, string? Current, int TranscriptsUnfinished = 0)
+{
+    /// <summary>Bytes sent per second as they go over the network (compressed), over the last few seconds; <c>null</c> before any, and for a hook.</summary>
+    public double? SendRate { get; init; }
+
+    /// <summary>How many chunks the run allows in flight now; <c>null</c> for a hook, which sends one at a time.</summary>
+    public int? InFlight { get; init; }
+}
 
 /// <summary>A transcript's backup state on this machine.</summary>
 /// <param name="Transcript">The transcript.</param>
@@ -231,7 +249,13 @@ internal sealed record VerifiedBackup(BackupCheck Check, int? Revision, long? Le
 /// <see cref="IProjectFactsResolver"/>, so the registry can file it under its project (ADR 0002). A transcript
 /// registered before this existed is registered again once, with facts, even when nothing else changed.
 /// </para>
-/// <para>Uploads within a run are sequential; the per-transcript lock stops two processes uploading the same file.</para>
+/// <para>
+/// A backup a person started (<c>sessions push</c>, setup's backup) uploads several transcripts at once, as many as
+/// <see cref="UploadPacer"/> finds fill the connection, up to <see cref="SessionSyncRequest.MaxUploads"/> (ADR 0009); each
+/// transcript's chunks still go one after another, in order. A hook's push, and the
+/// retries it makes, upload one transcript at a time. The run connects once, so the stored sign-in is refreshed at most once
+/// however many uploads wait on it (cli#415). The per-transcript lock stops two processes uploading the same file.
+/// </para>
 /// <para>
 /// A run first plans every transcript, then uploads the ones with something new, most recently written first, so a
 /// first backup of a large history secures the sessions that matter most before the old ones. Planning reads only
@@ -272,11 +296,23 @@ internal sealed record VerifiedBackup(BackupCheck Check, int? Revision, long? Le
 /// </remarks>
 internal sealed partial class SessionSyncService : ISessionSyncService
 {
-    /// <summary>Upload size per request, before compression.</summary>
-    internal const int ChunkBytes = 8 * 1024 * 1024;
+    /// <summary>Upload size per request, before compression: the most the registry takes in one chunk (its <c>Transcript.MaxChunkBytes</c>).</summary>
+    /// <remarks>A registry that takes less as sent (<c>transcriptChunkBytes</c>) gets each chunk cut to fit by <see cref="FitChunk"/>.</remarks>
+    internal const int ChunkBytes = 16 * 1024 * 1024;
 
     /// <summary>The longest line accepted; a longer line could never fit in a chunk.</summary>
-    internal const int MaxLineBytes = 16 * 1024 * 1024;
+    internal const int MaxLineBytes = ChunkBytes;
+
+    /// <summary>The most chunks a backup a person started has in flight at once, unless told otherwise (<c>--max-uploads</c>).</summary>
+    /// <remarks>
+    /// Under the hosted registry's ceiling of 10 requests at once (reserved concurrency), so hooks and <c>protostar mcp</c>, which
+    /// share it, still get through. <see cref="UploadPacer"/> finds how many below it the connection takes, and a <c>429</c> is
+    /// sent again by <see cref="RegistryRetry"/> and halves the number in flight.
+    /// </remarks>
+    internal const int DefaultMaxUploads = 8;
+
+    /// <summary>The most chunks in flight that <c>--max-uploads</c> and <c>--uploads</c> may ask for.</summary>
+    internal const int MaxUploadsLimit = 8;
 
     /// <summary>The most failed sessions one hook's push retries after its own.</summary>
     /// <remarks>
@@ -296,6 +332,9 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     private readonly IProjectFactsResolver _projects;
     private readonly IProjectApi _projectApi;
     private readonly TimeProvider _time;
+
+    // One registration of the machine at a time: uploads running together may all find the registry has forgotten it.
+    private readonly SemaphoreSlim _machineGate = new(1, 1);
 
     public SessionSyncService(
         IHarnessCatalog catalog, IAccessTokenProvider tokens, IRegistryCapabilities capabilities, ITranscriptApi api,
@@ -368,88 +407,36 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             .OrderByDescending(p => p.Plan.Modified)
             .ThenBy(p => p.Transcript.Path, StringComparer.Ordinal)
             .ToList();
-        var bytesTotal = work.Sum(p => p.Plan.Pending);
-        var done = 0;
-        var unfinished = 0;
-        long bytesDone = 0;
-        progress?.Report(new SessionSyncProgress(0, work.Count, 0, bytesTotal, null));
+        // One upload at a time for a hook, as always; a backup a person started finds how many its connection takes. One
+        // allowed in flight needs no pacing, and runs as a hook's does.
+        var single = request.SessionPath is not null || HookRun.Active || (request.MaxUploads <= 1 && request.Uploads is null);
+        var pacer = single ? null : new UploadPacer(Math.Clamp(request.MaxUploads, 1, MaxUploadsLimit),
+            request.Uploads is { } pinned ? Math.Clamp(pinned, 1, MaxUploadsLimit) : null, _time);
+        var uploads = new Uploads(work.Count, work.Sum(p => p.Plan.Pending), progress, pacer);
+        uploads.Report(null);
 
         var clock = Stopwatch.StartNew();
-        var stopped = false;
+        var finished = new TranscriptSyncOutcome?[work.Count];
+        (SessionSyncFailure Failure, string? Detail)? refused = null;
+        using var connecting = new SemaphoreSlim(1, 1);
+        var next = -1;
 
-        foreach (var (transcript, plan, verified) in work)
+        // Each worker takes the next transcript, newest first, and uploads all of it before taking another, so one transcript's
+        // chunks stay in order and only different transcripts overlap. The pacer decides how many of their chunks are in flight;
+        // there is a worker for the most it may allow. One worker is the sequential run every hook has.
+        var workers = pacer is null ? 1 : request.Uploads is { } fixedAt ? Math.Clamp(fixedAt, 1, MaxUploadsLimit) : Math.Clamp(request.MaxUploads, 1, MaxUploadsLimit);
+        await Task.WhenAll(Enumerable.Range(0, Math.Min(workers, Math.Max(1, work.Count))).Select(_ => WorkAsync()));
+
+        if (refused is { } failed)
         {
-            if (stopped || cancellationToken.IsCancellationRequested)
-            {
-                // Never started, so its ledger entry is untouched and the next run plans it afresh.
-                stopped = true;
-                outcomes.Add(Skipped(transcript, plan, StoppedMessage));
-                continue;
-            }
-
-            progress?.Report(new SessionSyncProgress(done, work.Count, bytesDone, bytesTotal, transcript.Key, unfinished));
-            TranscriptSyncOutcome outcome;
-
-            if (Throttled(request, plan))
-            {
-                outcome = Skipped(transcript, plan, ThrottledMessage);
-            }
-            else if (request.Budget is { } budget && clock.Elapsed >= budget)
-            {
-                outcome = Skipped(transcript, plan, "Out of time this run; it goes next time.");
-            }
-            else
-            {
-                // The network is needed from here on: connect once, lazily, so a run with nothing new stays offline.
-                if (session is null)
-                {
-                    (SessionSyncFailure Failure, string? Detail, Session? Session) connected;
-                    try
-                    {
-                        connected = await ConnectAsync(registry, cancellationToken);
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        stopped = true;
-                        outcomes.Add(Skipped(transcript, plan, StoppedMessage));
-                        continue;
-                    }
-
-                    if (connected.Failure != SessionSyncFailure.None)
-                    {
-                        // Nothing to retry: this machine is not meant to back anything up.
-                        if (connected.Failure != SessionSyncFailure.ReadOnlyToken)
-                            MarkIfHook(registry, request, located.Select(p => p.Transcript));
-                        return SessionSyncResult.Fail(connected.Failure, connected.Detail, registry);
-                    }
-                    session = connected.Session!;
-                }
-
-                var pending = plan.Pending;
-                outcome = await UploadUnderLockAsync(
-                    registry, session, transcript, request, verified, clock,
-                    sent => progress?.Report(new SessionSyncProgress(done, work.Count, bytesDone + Math.Min(sent, pending), bytesTotal, transcript.Key, unfinished)),
-                    cancellationToken);
-            }
-
-            outcome = outcome with { Verified = verified };
-
-            outcomes.Add(outcome);
-            stopped = cancellationToken.IsCancellationRequested;
-            if (stopped)
-                continue;
-            done++;
-            if (outcome.Status is TranscriptSyncStatus.Uploaded or TranscriptSyncStatus.UpToDate)
-            {
-                bytesDone += plan.Pending;
-            }
-            else
-            {
-                unfinished++;
-                bytesDone += Math.Min(outcome.BytesUploaded, plan.Pending);
-            }
-            progress?.Report(new SessionSyncProgress(done, work.Count, bytesDone, bytesTotal, null, unfinished));
+            // Nothing to retry: this machine is not meant to back anything up.
+            if (failed.Failure != SessionSyncFailure.ReadOnlyToken)
+                MarkIfHook(registry, request, located.Select(p => p.Transcript));
+            return SessionSyncResult.Fail(failed.Failure, failed.Detail, registry);
         }
+
+        outcomes.AddRange(finished.OfType<TranscriptSyncOutcome>());
+        var stopped = uploads.Stopped;
 
         if (outcomes.Any(o => o.Status == TranscriptSyncStatus.Failed))
             MarkIfHook(registry, request, located.Select(p => p.Transcript));
@@ -464,6 +451,178 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             retried = await RetryFailedAsync(registry, session, located.Select(p => p.Transcript), startedAt, cancellationToken);
 
         return new SessionSyncResult(SessionSyncFailure.None, null, registry, outcomes, stopped, retried);
+
+        async Task WorkAsync()
+        {
+            // Yield first, so the workers start together rather than the first one running to its first wait alone.
+            await Task.Yield();
+            int index;
+            while (refused is null && (index = Interlocked.Increment(ref next)) < work.Count)
+                finished[index] = await UploadOneAsync(index);
+        }
+
+        // One transcript of the run: its outcome, or null when the connection was refused and the run ends.
+        async Task<TranscriptSyncOutcome?> UploadOneAsync(int index)
+        {
+            var (transcript, plan, verified) = work[index];
+            if (uploads.Stopped || cancellationToken.IsCancellationRequested)
+            {
+                // Never started, so its ledger entry is untouched and the next run plans it afresh.
+                uploads.Stop();
+                return Skipped(transcript, plan, StoppedMessage);
+            }
+
+            uploads.Start(index, transcript.Key);
+            TranscriptSyncOutcome outcome;
+
+            if (Throttled(request, plan))
+            {
+                outcome = Skipped(transcript, plan, ThrottledMessage);
+            }
+            else if (request.Budget is { } budget && clock.Elapsed >= budget)
+            {
+                outcome = Skipped(transcript, plan, "Out of time this run; it goes next time.");
+            }
+            else
+            {
+                // The network is needed from here on: connect once, lazily, so a run with nothing new stays offline. One
+                // worker connects while the others wait, so a sign-in that needs refreshing is refreshed once (cli#415).
+                Session? connected;
+                try
+                {
+                    await connecting.WaitAsync(cancellationToken);
+                    try
+                    {
+                        if (session is null && refused is null)
+                        {
+                            var answer = await ConnectAsync(registry, cancellationToken);
+                            if (answer.Failure != SessionSyncFailure.None)
+                                refused = (answer.Failure, answer.Detail);
+                            else
+                                session = answer.Session!;
+                        }
+
+                        connected = session;
+                    }
+                    finally
+                    {
+                        connecting.Release();
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    uploads.Stop();
+                    return uploads.Finish(index, Skipped(transcript, plan, StoppedMessage), plan.Pending, counted: false);
+                }
+
+                if (connected is null)
+                    return null;
+
+                var pending = plan.Pending;
+                outcome = await UploadUnderLockAsync(
+                    registry, connected, transcript, request, verified, clock, pacer,
+                    sent => uploads.Sent(index, transcript.Key, Math.Min(sent, pending)),
+                    cancellationToken);
+            }
+
+            outcome = outcome with { Verified = verified };
+            var counted = !cancellationToken.IsCancellationRequested;
+            if (!counted)
+                uploads.Stop();
+            return uploads.Finish(index, outcome, plan.Pending, counted);
+        }
+    }
+
+    // The counts and bytes of the uploads in a run, shared by the transcripts uploading at once, and the progress made of them.
+    // Every change and the report it makes happen under one lock, so reports arrive one at a time, in order, and only grow.
+    private sealed class Uploads
+    {
+        private readonly int _total;
+        private readonly long _bytesTotal;
+        private readonly IProgress<SessionSyncProgress>? _progress;
+        private readonly Lock _gate = new();
+        private readonly Dictionary<int, long> _inFlight = [];
+        private int _done;
+        private int _unfinished;
+        private long _bytesDone;
+        private bool _stopped;
+
+        private readonly UploadPacer? _pacer;
+
+        public Uploads(int total, long bytesTotal, IProgress<SessionSyncProgress>? progress, UploadPacer? pacer)
+        {
+            _total = total;
+            _bytesTotal = bytesTotal;
+            _progress = progress;
+            _pacer = pacer;
+        }
+
+        // Whether the run was cancelled: what had not started is skipped, and what was cut short is not counted as done.
+        public bool Stopped
+        {
+            get
+            {
+                lock (_gate)
+                    return _stopped;
+            }
+        }
+
+        public void Stop()
+        {
+            lock (_gate)
+                _stopped = true;
+        }
+
+        public void Start(int index, string key)
+        {
+            lock (_gate)
+            {
+                _inFlight[index] = 0;
+                Report(key);
+            }
+        }
+
+        public void Sent(int index, string key, long bytes)
+        {
+            lock (_gate)
+            {
+                _inFlight[index] = bytes;
+                Report(key);
+            }
+        }
+
+        // A transcript is finished with. Unless the run was stopped part way through it, it counts as done: all its planned
+        // bytes when it was backed up, else only what it sent.
+        public TranscriptSyncOutcome Finish(int index, TranscriptSyncOutcome outcome, long pending, bool counted)
+        {
+            lock (_gate)
+            {
+                _inFlight.Remove(index);
+                if (!counted)
+                    return outcome;
+                _done++;
+                if (outcome.Status is TranscriptSyncStatus.Uploaded or TranscriptSyncStatus.UpToDate)
+                {
+                    _bytesDone += pending;
+                }
+                else
+                {
+                    _unfinished++;
+                    _bytesDone += Math.Min(outcome.BytesUploaded, pending);
+                }
+
+                Report(null);
+                return outcome;
+            }
+        }
+
+        // Called under the lock, or before any upload has started.
+        public void Report(string? current) =>
+            _progress?.Report(new SessionSyncProgress(_done, _total, _bytesDone + _inFlight.Values.Sum(), _bytesTotal, current, _unfinished)
+            {
+                SendRate = _pacer?.Rate,
+                InFlight = _pacer?.Limit,
+            });
     }
 
     // ── telling the registry a session ended ──────────────────────────────────────
@@ -596,7 +755,7 @@ internal sealed partial class SessionSyncService : ISessionSyncService
                     return outcomes;
                 its.Add(Plan(registry, transcript).UpToDate
                     ? UpToDate(transcript)
-                    : await UploadUnderLockAsync(registry, session, transcript, unbounded, null, clock, _ => { }, cancellationToken));
+                    : await UploadUnderLockAsync(registry, session, transcript, unbounded, null, clock, null, _ => { }, cancellationToken));
             }
 
             if (its.Any(o => o.Status == TranscriptSyncStatus.Failed))
@@ -613,7 +772,7 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     // verified: what a verify found before the run started, applied again to the fresh plan.
     private async Task<TranscriptSyncOutcome> UploadUnderLockAsync(
         Uri registry, Session session, LocalTranscript transcript, SessionSyncRequest request, VerifiedBackup? verified, Stopwatch clock,
-        Action<long> sent, CancellationToken cancellationToken)
+        UploadPacer? pacer, Action<long> sent, CancellationToken cancellationToken)
     {
         using var held = _ledger.TryLock(registry, transcript.Harness, transcript.Key);
         if (held is null)
@@ -629,7 +788,7 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             return Skipped(transcript, plan, ThrottledMessage);
 
         var signalEnd = request.SessionEnded;
-        return await UploadAsync(registry, session, transcript, plan, request.Budget, signalEnd, clock, sent, cancellationToken);
+        return await UploadAsync(registry, session, transcript, plan, request.Budget, signalEnd, clock, pacer, sent, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -703,9 +862,10 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     // Reports the bytes sent so far through onSent after each accepted chunk. Cancellation stops it between or during
     // chunks and keeps what was sent: the ledger only ever holds a position the registry confirmed. With sessionEnded, the
     // chunk after which no whole line is left says the session ended with it.
+    // pacer: how many chunks of the run may be in flight at once; null for one transcript at a time, as a hook sends.
     private async Task<TranscriptSyncOutcome> UploadAsync(
         Uri registry, Session session, LocalTranscript transcript, UploadPlan plan, TimeSpan? budget, bool sessionEnded, Stopwatch clock,
-        Action<long> onSent, CancellationToken cancellationToken)
+        UploadPacer? pacer, Action<long> onSent, CancellationToken cancellationToken)
     {
         var now = _time.GetUtcNow();
         var entry = plan.Entry;
@@ -756,111 +916,134 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             if (cancellationToken.IsCancellationRequested)
                 return Stopped();
 
-            byte[] chunk;
+            // A place in flight is taken before the chunk is read, so only the chunks being sent are held in memory.
+            UploadPacer.Upload? place = null;
+            long wire = 0;
+            var throttled = false;
             try
             {
-                chunk = ReadWholeLines(transcript.Path, offset);
-            }
-            catch (LineTooLongException)
-            {
-                return Failed(transcript, plan, sent, $"A line at byte {offset} is longer than {MaxLineBytes / (1024 * 1024)} MiB.");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return Failed(transcript, plan, sent, $"Could not read the file: {ex.Message}");
-            }
-
-            if (chunk.Length == 0)
-                return Finish(sent > 0 || plan.Rewritten ? TranscriptSyncStatus.Uploaded : TranscriptSyncStatus.UpToDate, null);
-
-            // Cut to what the registry takes in one request, measured as sent. One line that is too large on its own stays
-            // unsent, and the transcript fails here, every run, rather than being split or sent again and again.
-            if (FitChunk(chunk, session.ChunkLimit, raw => RegistryApi.Zstd(raw).Length) is not { } fitted)
-            {
-                return Failed(transcript, plan, sent,
-                    $"A line at byte {offset} is too large for this registry, which takes at most {SessionsPresenter.Bytes(session.ChunkLimit)} in one request, compressed.");
-            }
-
-            chunk = fitted;
-
-            // The last chunk is the one after which no whole line is left, so a push that takes several chunks signals once.
-            var last = sessionEnded && !HasCompleteLineAfter(transcript.Path, offset + chunk.Length);
-            AppendResult result;
-            try
-            {
-                result = await _api.AppendAsync(
-                    registry, session.AccessToken, transcript.Harness, transcript.Key, revision, offset, session.MachineId, chunk, last, cancellationToken);
-                if (result.Status == AppendStatus.UnknownMachine)
-                {
-                    await RegisterMachineAgainAsync(registry, session, cancellationToken);
-                    result = await _api.AppendAsync(
-                        registry, session.AccessToken, transcript.Harness, transcript.Key, revision, offset, session.MachineId, chunk, last, cancellationToken);
-                }
+                if (pacer is not null)
+                    place = await pacer.EnterAsync(cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // The registry may have taken this chunk; if so, the next run's append gets a 409 with its position.
                 return Stopped();
             }
 
-            switch (result.Status)
+            try
             {
-                case AppendStatus.Appended:
-                    if (last)
-                        _ledger.ClearEnded(registry, transcript.Harness, transcript.Key);
-                    offset += chunk.Length;
-                    sent += chunk.Length;
-                    _ledger.Save(registry, transcript.Harness, transcript.Key, new SessionLedgerEntry(
-                        revision, offset, SessionLedger.TailHash(transcript.Path, offset), true, _time.GetUtcNow(), now, filing));
-                    onSent(sent);
-                    break;
+                byte[] chunk;
+                try
+                {
+                    chunk = ReadWholeLines(transcript.Path, offset);
+                }
+                catch (LineTooLongException)
+                {
+                    return Failed(transcript, plan, sent, $"A line at byte {offset} is longer than {MaxLineBytes / (1024 * 1024)} MiB.");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return Failed(transcript, plan, sent, $"Could not read the file: {ex.Message}");
+                }
 
-                case AppendStatus.Mismatch when result.Position is { } position && ++mismatches <= 3:
-                    // Adopt the registry's position: resume from it when the file reaches that far, else start over.
-                    (revision, offset) = position.Length <= SafeLength(transcript.Path)
-                        ? (position.Revision, position.Length)
-                        : (position.Revision + 1, 0);
-                    break;
+                if (chunk.Length == 0)
+                    return Finish(sent > 0 || plan.Rewritten ? TranscriptSyncStatus.Uploaded : TranscriptSyncStatus.UpToDate, null);
 
-                case AppendStatus.Mismatch:
-                    return Failed(transcript, plan, sent, "The registry's position kept moving; another machine may be uploading the same transcript.");
+                // Cut to what the registry takes in one request, measured as sent. One line that is too large on its own stays
+                // unsent, and the transcript fails here, every run, rather than being split or sent again and again.
+                if (FitChunk(chunk, session.ChunkLimit, raw => RegistryApi.Zstd(raw).Length) is not { } fitted)
+                {
+                    return Failed(transcript, plan, sent,
+                        $"A line at byte {offset} is too large for this registry, which takes at most {SessionsPresenter.Bytes(session.ChunkLimit)} in one request, compressed.");
+                }
 
-                case AppendStatus.Deleted:
-                    return Deleted();
+                chunk = fitted;
 
-                case AppendStatus.UnknownTranscript when !reRegistered:
-                    // The registry lost the transcript (its rows were deleted, or the database was reset), so what the
-                    // ledger says it holds is gone. Register it again and upload from the position that returns: a
-                    // fresh registration answers revision 1 at offset 0. Once only; a second refusal fails below.
-                    reRegistered = true;
-                    var project = ProjectFactsFor(transcript);
-                    ApiResult<TranscriptPosition> again;
-                    try
+                // The last chunk is the one after which no whole line is left, so a push that takes several chunks signals once.
+                var last = sessionEnded && !HasCompleteLineAfter(transcript.Path, offset + chunk.Length);
+                AppendResult result;
+                try
+                {
+                    result = await _api.AppendAsync(
+                        registry, session.AccessToken, transcript.Harness, transcript.Key, revision, offset, session.MachineId, chunk, last, cancellationToken);
+                    (wire, throttled) = (result.BytesSent, result.Throttled);
+                    if (result.Status == AppendStatus.UnknownMachine)
                     {
-                        again = await RegisterTranscriptAsync(registry, session, transcript, project, cancellationToken);
+                        await RegisterMachineAgainAsync(registry, session, cancellationToken);
+                        result = await _api.AppendAsync(
+                            registry, session.AccessToken, transcript.Harness, transcript.Key, revision, offset, session.MachineId, chunk, last, cancellationToken);
+                        (wire, throttled) = (wire + result.BytesSent, throttled || result.Throttled);
                     }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        return Stopped();
-                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // The registry may have taken this chunk; if so, the next run's append gets a 409 with its position.
+                    return Stopped();
+                }
 
-                    if (again.TranscriptDeleted)
+                switch (result.Status)
+                {
+                    case AppendStatus.Appended:
+                        if (last)
+                            _ledger.ClearEnded(registry, transcript.Harness, transcript.Key);
+                        offset += chunk.Length;
+                        sent += chunk.Length;
+                        _ledger.Save(registry, transcript.Harness, transcript.Key, new SessionLedgerEntry(
+                            revision, offset, SessionLedger.TailHash(transcript.Path, offset), true, _time.GetUtcNow(), now, filing));
+                        onSent(sent);
+                        break;
+
+                    case AppendStatus.Mismatch when result.Position is { } position && ++mismatches <= 3:
+                        // Adopt the registry's position: resume from it when the file reaches that far, else start over.
+                        (revision, offset) = position.Length <= SafeLength(transcript.Path)
+                            ? (position.Revision, position.Length)
+                            : (position.Revision + 1, 0);
+                        break;
+
+                    case AppendStatus.Mismatch:
+                        return Failed(transcript, plan, sent, "The registry's position kept moving; another machine may be uploading the same transcript.");
+
+                    case AppendStatus.Deleted:
                         return Deleted();
-                    if (!again.Ok)
-                        return Failed(transcript, plan, sent, again.Error!);
-                    filing = project is null ? ProjectFiling.Pending : ProjectFiling.Sent;
-                    // As after a first registration: the ledger takes the registry's confirmed position, and the
-                    // upload resumes from it unless it is past the end of the file.
-                    var restart = again.Value!;
-                    _ledger.Save(registry, transcript.Harness, transcript.Key, new SessionLedgerEntry(
-                        restart.Revision, restart.Length, SessionLedger.TailHash(transcript.Path, restart.Length), true, null, now, filing));
-                    (revision, offset) = restart.Length <= SafeLength(transcript.Path)
-                        ? (restart.Revision, restart.Length)
-                        : (restart.Revision + 1, 0);
-                    break;
 
-                default:
-                    return Failed(transcript, plan, sent, result.Message ?? "The upload failed.");
+                    case AppendStatus.UnknownTranscript when !reRegistered:
+                        // The registry lost the transcript (its rows were deleted, or the database was reset), so what the
+                        // ledger says it holds is gone. Register it again and upload from the position that returns: a
+                        // fresh registration answers revision 1 at offset 0. Once only; a second refusal fails below.
+                        reRegistered = true;
+                        var project = ProjectFactsFor(transcript);
+                        ApiResult<TranscriptPosition> again;
+                        try
+                        {
+                            again = await RegisterTranscriptAsync(registry, session, transcript, project, cancellationToken);
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                        {
+                            return Stopped();
+                        }
+
+                        if (again.TranscriptDeleted)
+                            return Deleted();
+                        if (!again.Ok)
+                            return Failed(transcript, plan, sent, again.Error!);
+                        filing = project is null ? ProjectFiling.Pending : ProjectFiling.Sent;
+                        // As after a first registration: the ledger takes the registry's confirmed position, and the
+                        // upload resumes from it unless it is past the end of the file.
+                        var restart = again.Value!;
+                        _ledger.Save(registry, transcript.Harness, transcript.Key, new SessionLedgerEntry(
+                            restart.Revision, restart.Length, SessionLedger.TailHash(transcript.Path, restart.Length), true, null, now, filing));
+                        (revision, offset) = restart.Length <= SafeLength(transcript.Path)
+                            ? (restart.Revision, restart.Length)
+                            : (restart.Revision + 1, 0);
+                        break;
+
+                    default:
+                        return Failed(transcript, plan, sent, result.Message ?? "The upload failed.");
+                }
+            }
+            finally
+            {
+                place?.Done(wire, throttled);
             }
         }
 
@@ -939,9 +1122,17 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     private async Task RegisterMachineAgainAsync(Uri registry, Session session, CancellationToken cancellationToken)
     {
         var machine = _machine.Get();
-        var registered = await _api.RegisterMachineAsync(registry, session.AccessToken, session.MachineId, machine.Name, machine.OperatingSystem, cancellationToken);
-        if (registered.Ok)
-            _machine.MarkRegistered(registry);
+        await _machineGate.WaitAsync(cancellationToken);
+        try
+        {
+            var registered = await _api.RegisterMachineAsync(registry, session.AccessToken, session.MachineId, machine.Name, machine.OperatingSystem, cancellationToken);
+            if (registered.Ok)
+                _machine.MarkRegistered(registry);
+        }
+        finally
+        {
+            _machineGate.Release();
+        }
     }
 
     // ── file reading ──────────────────────────────────────────────────────────────

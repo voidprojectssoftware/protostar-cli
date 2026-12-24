@@ -58,7 +58,8 @@ internal sealed partial class RegistryApi : ITranscriptApi
     {
         var path = $"{TranscriptPath(harness, key)}/content?revision={revision}&offset={offset}&machineId={machineId}";
         using var request = Request(HttpMethod.Post, registry, path, accessToken);
-        var body = new ByteArrayContent(Zstd(chunk.Span));
+        var compressed = Zstd(chunk.Span);
+        var body = new ByteArrayContent(compressed);
         body.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         body.Headers.ContentEncoding.Add("zstd");
         request.Content = body;
@@ -69,6 +70,21 @@ internal sealed partial class RegistryApi : ITranscriptApi
         try
         {
             using var response = await _http.SendAsync(request, cancellationToken);
+            return await AnswerAsync(response) with
+            {
+                BytesSent = compressed.Length,
+                Throttled = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable ||
+                    request.Options.TryGetValue(RegistryRetry.WasThrottled, out var throttled) && throttled,
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
+            return new AppendResult(AppendStatus.Failed, null, $"Could not reach the registry: {ex.Message}");
+        }
+
+        async Task<AppendResult> AnswerAsync(HttpResponseMessage response)
+        {
             if (response.IsSuccessStatusCode)
                 return new AppendResult(AppendStatus.Appended, await ReadPositionAsync(response), null);
 
@@ -88,11 +104,6 @@ internal sealed partial class RegistryApi : ITranscriptApi
                     new AppendResult(AppendStatus.Rejected, null, problem?.Title ?? $"Refused by the registry ({(int)response.StatusCode})."),
                 _ => new AppendResult(AppendStatus.Failed, null, problem?.Title ?? Describe(response.StatusCode)),
             };
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
-        {
-            RegistryEndpoint.NoteTimeout(ex, request.RequestUri!);
-            return new AppendResult(AppendStatus.Failed, null, $"Could not reach the registry: {ex.Message}");
         }
     }
 

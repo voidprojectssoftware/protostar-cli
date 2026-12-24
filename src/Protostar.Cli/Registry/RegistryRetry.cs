@@ -62,9 +62,14 @@ internal sealed partial class RegistryRetry : DelegatingHandler
         _time = time;
     }
 
+    /// <summary>Set on a request the registry answered <c>429</c> or <c>503</c> at least once, sent again or not: the registry is full.</summary>
+    /// <remarks>A backup reads it to send fewer chunks at once (<see cref="Sessions.UploadPacer"/>).</remarks>
+    public static readonly HttpRequestOptionsKey<bool> WasThrottled = new("protostar.registry-throttled");
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var response = await base.SendAsync(request, cancellationToken);
+        NoteThrottled(request, response);
         if (!Transient(response.StatusCode) || !Repeatable(request))
             return response;
 
@@ -79,9 +84,16 @@ internal sealed partial class RegistryRetry : DelegatingHandler
             await _delay(wait, cancellationToken);
             waited += wait;
             response = await base.SendAsync(request, cancellationToken);
+            NoteThrottled(request, response);
         }
 
         return response;
+    }
+
+    private static void NoteThrottled(HttpRequestMessage request, HttpResponseMessage response)
+    {
+        if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
+            request.Options.Set(WasThrottled, true);
     }
 
     /// <summary>Whether <paramref name="status"/> says the request may go through if sent again.</summary>

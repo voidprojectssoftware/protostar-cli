@@ -24,6 +24,9 @@ public sealed class SessionSyncServiceTests : IDisposable
     private SessionLookup? _session;
     private StoredToken? _token = new() { Registry = Registry, AccessToken = "tok", ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1) };
 
+    // How many times the run asked for the sign-in: a parallel backup must ask once, so it never refreshes twice (cli#415).
+    private int _tokenAsks;
+
     public void Dispose() => Directory.Delete(_root, recursive: true);
 
     private string ProjectDir => Path.Combine(_root, "projects", "-home-me-src-protostar");
@@ -41,7 +44,7 @@ public sealed class SessionSyncServiceTests : IDisposable
 
     private ISessionSyncService Sut() => new SessionSyncService(
         new FakeCatalog(new ClaudeCodeHarness(new ClaudeCodeSkillParser(), new ClaudeCodeSkillMapper(), new FakeClaudeCommand())),
-        new FakeTokens(() => _session ?? SessionLookups.Of(_token)), new RegistryCapabilities(_registry), _registry, _ledger, _machine, _projects, _registry, TimeProvider.System);
+        new FakeTokens(() => _session ?? SessionLookups.Of(_token), () => Interlocked.Increment(ref _tokenAsks)), new RegistryCapabilities(_registry), _registry, _ledger, _machine, _projects, _registry, TimeProvider.System);
 
     private SessionSyncRequest Request(TimeSpan? budget = null, TimeSpan? throttle = null, string? sessionPath = null) =>
         new(Registry, "claude-code", _root, sessionPath, budget, throttle);
@@ -181,7 +184,7 @@ public sealed class SessionSyncServiceTests : IDisposable
     {
         Directory.CreateDirectory(ProjectDir);
         var line = new string('x', 1023) + "\n";
-        File.WriteAllText(SessionFile, string.Concat(Enumerable.Repeat(line, 20 * 1024)));
+        File.WriteAllText(SessionFile, string.Concat(Enumerable.Repeat(line, (2 * SessionSyncService.ChunkBytes / 1024) + (4 * 1024))));
 
         await Sync();
 
@@ -340,7 +343,7 @@ public sealed class SessionSyncServiceTests : IDisposable
     public async Task The_session_end_push_says_so_on_the_last_chunk_only_and_sends_zstd()
     {
         _registry.Capabilities = Ending;
-        var path = WriteSessionIn("-big", SessionId, DateTime.UtcNow, 9 * 1024 * 1024);
+        var path = WriteSessionIn("-big", SessionId, DateTime.UtcNow, SessionSyncService.ChunkBytes + (1024 * 1024));
 
         await PushAtSessionEnd(path);
 
@@ -586,7 +589,7 @@ public sealed class SessionSyncServiceTests : IDisposable
     [Fact]
     public async Task Progress_counts_bytes_within_a_large_transcript_and_adds_up_to_the_plan()
     {
-        var size = new FileInfo(WriteSessionIn("-big", SessionId, DateTime.UtcNow, 20 * 1024 * 1024)).Length;
+        var size = new FileInfo(WriteSessionIn("-big", SessionId, DateTime.UtcNow, (2 * SessionSyncService.ChunkBytes) + (4 * 1024 * 1024))).Length;
         WriteSession("""{"n":1}""");
         File.SetLastWriteTimeUtc(SessionFile, DateTime.UtcNow.AddDays(-1));
         var reports = new List<SessionSyncProgress>();
@@ -616,7 +619,7 @@ public sealed class SessionSyncServiceTests : IDisposable
     [Fact]
     public async Task Stopping_part_way_never_reports_the_run_as_done()
     {
-        var size = new FileInfo(WriteSessionIn("-big", SessionId, DateTime.UtcNow, 20 * 1024 * 1024)).Length;
+        var size = new FileInfo(WriteSessionIn("-big", SessionId, DateTime.UtcNow, (2 * SessionSyncService.ChunkBytes) + (4 * 1024 * 1024))).Length;
         WriteSessionIn("-small", Older, DateTime.UtcNow.AddDays(-1));
         using var stop = new CancellationTokenSource();
         _registry.AfterAppend = _ => stop.Cancel();
@@ -633,7 +636,7 @@ public sealed class SessionSyncServiceTests : IDisposable
     [InlineData(true)]
     public async Task Stopping_part_way_loses_nothing_and_the_next_push_sends_only_the_rest(bool responseLost)
     {
-        var bigFile = WriteSessionIn("-big", SessionId, DateTime.UtcNow, 20 * 1024 * 1024);
+        var bigFile = WriteSessionIn("-big", SessionId, DateTime.UtcNow, (2 * SessionSyncService.ChunkBytes) + (4 * 1024 * 1024));
         var smallFile = WriteSessionIn("-small", Older, DateTime.UtcNow.AddDays(-1));
         using var stop = new CancellationTokenSource();
         // Ctrl+C arrives while the first chunk is in flight; the registry keeps it either way.
@@ -663,6 +666,160 @@ public sealed class SessionSyncServiceTests : IDisposable
         Assert.Equal(3, _registry.Appends);
         Assert.Equal(File.ReadAllBytes(bigFile), _registry.Content(SessionId));
         Assert.Equal(File.ReadAllBytes(smallFile), _registry.Content(Older));
+    }
+
+    // ── several transcripts at once (cli#418) ─────────────────────────────────────
+
+    // Six sessions of random lines, each several chunks long at a 20 KB limit as sent, newest first by name.
+    private List<(string Key, string Path)> WriteRandomSessions(int count = 6, int lines = 120)
+    {
+        _registry.Limits = new RegistryMetaLimits { TranscriptChunkBytes = 20_000 };
+        var random = new Random(418);
+        var now = DateTime.UtcNow;
+        var written = new List<(string, string)>();
+        for (var i = 0; i < count; i++)
+        {
+            var key = $"0b8f5c21-0000-4000-8000-{i + 100:D12}";
+            var dir = Path.Combine(_root, "projects", $"-p{i}");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, key + ".jsonl");
+            File.WriteAllText(path, string.Concat(Enumerable.Range(0, lines).Select(_ =>
+            {
+                var bytes = new byte[600];
+                random.NextBytes(bytes);
+                return Convert.ToBase64String(bytes) + "\n";
+            })));
+            File.SetLastWriteTimeUtc(path, now.AddMinutes(-i));
+            written.Add((key, path));
+        }
+
+        return written;
+    }
+
+    private SessionSyncRequest Parallel(int max = 4, int? pinned = null) =>
+        new(Registry, "claude-code", _root, null, null, null, MaxUploads: max, Uploads: pinned);
+
+    [Fact]
+    public async Task A_parallel_backup_sends_several_transcripts_at_once_and_each_ones_chunks_in_order()
+    {
+        var sessions = WriteRandomSessions();
+        _registry.Latency = TimeSpan.FromMilliseconds(30);
+        var reports = new List<SessionSyncProgress>();
+
+        var result = await Sut().SyncAsync(Parallel(pinned: 4), new Recorder(r => { lock (reports) reports.Add(r); }), CancellationToken.None);
+
+        Assert.True(result.Complete);
+        Assert.InRange(_registry.PeakInFlight, 2, 4);
+        foreach (var (key, path) in sessions)
+        {
+            Assert.Equal(File.ReadAllBytes(path), _registry.Content(key));
+            Assert.Equal(new FileInfo(path).Length, _ledger.Get(new Uri(Registry), "claude-code", key)!.Length);
+            var offsets = _registry.AppendRequests.Where(a => a.Key == key).Select(a => a.Offset).ToList();
+            Assert.True(offsets.Count > 2);
+            Assert.Equal(offsets.Order(), offsets);
+        }
+
+        // The table lists them newest first, however they finished.
+        Assert.Equal(sessions.Select(s => s.Key), result.Transcripts.Select(t => t.Transcript.Key));
+        Assert.Equal(1, _tokenAsks);
+    }
+
+    [Fact]
+    public async Task A_parallel_backups_progress_only_grows_and_adds_up_to_the_plan()
+    {
+        var sessions = WriteRandomSessions();
+        _registry.Latency = TimeSpan.FromMilliseconds(20);
+        var total = sessions.Sum(s => new FileInfo(s.Path).Length);
+        var reports = new List<SessionSyncProgress>();
+
+        await Sut().SyncAsync(Parallel(), new Recorder(r => { lock (reports) reports.Add(r); }), CancellationToken.None);
+
+        Assert.Equal((0, 6, 0L, total), (reports[0].TranscriptsDone, reports[0].TranscriptsTotal, reports[0].BytesDone, reports[0].BytesTotal));
+        Assert.Equal((6, 6, total, total, 0), (reports[^1].TranscriptsDone, reports[^1].TranscriptsTotal, reports[^1].BytesDone, reports[^1].BytesTotal, reports[^1].TranscriptsUnfinished));
+        Assert.Equal(reports.Select(r => r.BytesDone).Order(), reports.Select(r => r.BytesDone));
+        Assert.Equal(reports.Select(r => r.TranscriptsDone).Order(), reports.Select(r => r.TranscriptsDone));
+        Assert.Contains(reports, r => r.SendRate > 0);
+    }
+
+    [Fact]
+    public async Task A_parallel_backup_that_fails_one_transcript_counts_it_unfinished_and_keeps_only_its_mark()
+    {
+        var sessions = WriteRandomSessions();
+        _registry.Latency = TimeSpan.FromMilliseconds(10);
+        var failing = sessions[2];
+        _registry.FailingKeys.Add(failing.Key);
+        var registry = new Uri(Registry);
+        var before = DateTimeOffset.UtcNow.AddMinutes(-5);
+        foreach (var (key, path) in sessions)
+            _ledger.MarkFailed(registry, new FailedBackup("claude-code", key, path, before));
+        var reports = new List<SessionSyncProgress>();
+
+        var result = await Sut().SyncAsync(Parallel(), new Recorder(r => { lock (reports) reports.Add(r); }), CancellationToken.None);
+
+        Assert.False(result.Complete);
+        Assert.Equal(TranscriptSyncStatus.Failed, result.Transcripts.Single(t => t.Transcript.Key == failing.Key).Status);
+        Assert.Equal(failing.Key, Assert.Single(_ledger.FailedBackups(registry)).Key);
+        var last = reports[^1];
+        Assert.Equal((6, 1), (last.TranscriptsDone, last.TranscriptsUnfinished));
+        Assert.Equal(sessions.Where(s => s != failing).Sum(s => new FileInfo(s.Path).Length), last.BytesDone);
+        Assert.Null(_ledger.Get(registry, "claude-code", failing.Key)?.LastSyncedAt);
+    }
+
+    [Fact]
+    public async Task Stopping_a_parallel_backup_part_way_loses_nothing_and_the_next_push_sends_only_the_rest()
+    {
+        var sessions = WriteRandomSessions();
+        _registry.Latency = TimeSpan.FromMilliseconds(10);
+        using var stop = new CancellationTokenSource();
+        var appended = 0;
+        _registry.AfterAppend = _ =>
+        {
+            if (++appended == 5)
+                stop.Cancel();
+        };
+        var reports = new List<SessionSyncProgress>();
+
+        var stopped = await Sut().SyncAsync(Parallel(pinned: 3), new Recorder(r => { lock (reports) reports.Add(r); }), stop.Token);
+
+        Assert.True(stopped.Stopped);
+        Assert.Equal(6, stopped.Transcripts.Count);
+        Assert.All(reports, r => Assert.True(r.TranscriptsDone < r.TranscriptsTotal && r.BytesDone < r.BytesTotal));
+        // The ledger never claims more than the registry holds, and the sessions never started were left as they were.
+        var registry = new Uri(Registry);
+        foreach (var (key, _) in sessions)
+        {
+            var entry = _ledger.Get(registry, "claude-code", key);
+            Assert.Equal(_registry.Registered.ContainsKey(key) ? _registry.Content(key).Length : 0, entry?.Length ?? 0);
+        }
+
+        Assert.Contains(stopped.Transcripts, t => t.Status == TranscriptSyncStatus.Skipped && t.BytesUploaded == 0);
+
+        _registry.AfterAppend = null;
+        var resumed = await Sut().SyncAsync(Parallel(), null, CancellationToken.None);
+
+        Assert.True(resumed.Complete);
+        foreach (var (key, path) in sessions)
+            Assert.Equal(File.ReadAllBytes(path), _registry.Content(key));
+        Assert.Equal(sessions.Sum(s => new FileInfo(s.Path).Length), stopped.Transcripts.Sum(t => t.BytesUploaded) + resumed.Transcripts.Sum(t => t.BytesUploaded));
+    }
+
+    [Fact]
+    public async Task A_hooks_push_sends_one_chunk_at_a_time_whatever_it_is_asked()
+    {
+        WriteSession(Enumerable.Range(0, 50).Select(i => $$"""{"n":{{i}},"pad":"{{new string('y', 500)}}"}""").ToArray());
+        var subagents = Path.Combine(ProjectDir, SessionId, "subagents");
+        Directory.CreateDirectory(subagents);
+        for (var i = 0; i < 4; i++)
+            File.WriteAllText(Path.Combine(subagents, $"agent-a{i}.jsonl"), string.Concat(Enumerable.Repeat("{\"type\":\"user\"}\n", 200)));
+        _registry.Latency = TimeSpan.FromMilliseconds(10);
+        _registry.Limits = new RegistryMetaLimits { TranscriptChunkBytes = 2_000 };
+
+        var result = await Sut().SyncAsync(
+            new SessionSyncRequest(Registry, "claude-code", _root, SessionFile, null, null, MaxUploads: 8, Uploads: 8), null, CancellationToken.None);
+
+        Assert.True(result.Complete);
+        Assert.Equal(5, result.Transcripts.Count);
+        Assert.Equal(1, _registry.PeakInFlight);
     }
 
     private sealed class Recorder(Action<SessionSyncProgress> record) : IProgress<SessionSyncProgress>
@@ -1641,7 +1798,8 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         public Task<RegistryMeta?> GetMetaAsync(Uri registry, CancellationToken cancellationToken)
         {
-            Calls++;
+            lock (_gate)
+                Calls++;
             return Task.FromResult(Offline ? null : new RegistryMeta { ApiMajors = [1], Capabilities = Capabilities, Limits = Limits });
         }
 
@@ -1666,6 +1824,12 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         public Task<ApiResult<bool>> RegisterMachineAsync(Uri registry, string accessToken, Guid id, string name, string operatingSystem, CancellationToken cancellationToken)
         {
+            lock (_gate)
+                return RegisterMachineNow(id);
+        }
+
+        private Task<ApiResult<bool>> RegisterMachineNow(Guid id)
+        {
             Calls++;
             MachineRegistrations++;
             MachineRegistrationIds.Add(id);
@@ -1686,6 +1850,12 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         public Task<ApiResult<TranscriptPosition>> RegisterTranscriptAsync(Uri registry, string accessToken, LocalTranscript transcript, Guid machineId, ProjectFacts? project, CancellationToken cancellationToken)
         {
+            lock (_gate)
+                return RegisterTranscriptNow(transcript, machineId, project);
+        }
+
+        private Task<ApiResult<TranscriptPosition>> RegisterTranscriptNow(LocalTranscript transcript, Guid machineId, ProjectFacts? project)
+        {
             Calls++;
             if (!_machines.Contains(machineId))
                 return Task.FromResult(ApiResult<TranscriptPosition>.UnknownMachine(NotRegistered(machineId)));
@@ -1702,7 +1872,46 @@ public sealed class SessionSyncServiceTests : IDisposable
             return Task.FromResult(ApiResult<TranscriptPosition>.Success(new TranscriptPosition(revision, bytes.Count)));
         }
 
-        public Task<AppendResult> AppendAsync(Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, bool sessionEnded, CancellationToken cancellationToken)
+        /// <summary>How long each append takes before the registry looks at it, as a slow network does; none by default.</summary>
+        public TimeSpan Latency { get; set; }
+
+        /// <summary>Keys whose appends fail with a 500, as one transcript the registry cannot store.</summary>
+        public HashSet<string> FailingKeys { get; } = [];
+
+        /// <summary>The most appends that were in flight at once.</summary>
+        public int PeakInFlight { get; private set; }
+
+        private int _inFlight;
+        private readonly Lock _gate = new();
+
+        // Appends run concurrently in a parallel backup: each waits out its latency on its own, then is applied under one lock.
+        public async Task<AppendResult> AppendAsync(Uri registry, string accessToken, string harness, string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, bool sessionEnded, CancellationToken cancellationToken)
+        {
+            lock (_gate)
+                PeakInFlight = Math.Max(PeakInFlight, ++_inFlight);
+            try
+            {
+                if (Latency > TimeSpan.Zero)
+                    await Task.Delay(Latency, CancellationToken.None);
+                lock (_gate)
+                {
+                    if (FailingKeys.Contains(key))
+                    {
+                        Calls++;
+                        return new AppendResult(AppendStatus.Failed, null, "The registry returned 500.");
+                    }
+
+                    return AppendNow(key, revision, offset, machineId, chunk, sessionEnded, cancellationToken).Result with { BytesSent = chunk.Length };
+                }
+            }
+            finally
+            {
+                lock (_gate)
+                    _inFlight--;
+            }
+        }
+
+        private Task<AppendResult> AppendNow(string key, int revision, long offset, Guid machineId, ReadOnlyMemory<byte> chunk, bool sessionEnded, CancellationToken cancellationToken)
         {
             Calls++;
             AppendRequests.Add((key, revision, offset));
@@ -1788,9 +1997,12 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         public Task<ApiResult<RemoteProject>> ResolveProjectAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, CancellationToken cancellationToken)
         {
-            Calls++;
-            Resolutions++;
-            return Task.FromResult(ApiResult<RemoteProject>.Success(Resolves));
+            lock (_gate)
+            {
+                Calls++;
+                Resolutions++;
+                return Task.FromResult(ApiResult<RemoteProject>.Success(Resolves));
+            }
         }
 
         public Task<ApiResult<ProjectLinkChange>> LinkFolderAsync(Uri registry, string accessToken, Guid machineId, ProjectFacts facts, string project, CancellationToken cancellationToken) =>
@@ -1812,7 +2024,8 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         public ProjectFacts Resolve(string workingDirectory)
         {
-            Asked.Add(workingDirectory);
+            lock (Asked)
+                Asked.Add(workingDirectory);
             return ProjectFacts.NotGit(workingDirectory, workingDirectory);
         }
     }
@@ -1823,9 +2036,19 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         public void Clear() => _entries.Clear();
 
-        public SessionLedgerEntry? Get(Uri registry, string harness, string key) => _entries.GetValueOrDefault(harness + "/" + key);
+        private readonly Lock _gate = new();
 
-        public void Save(Uri registry, string harness, string key, SessionLedgerEntry entry) => _entries[harness + "/" + key] = entry;
+        public SessionLedgerEntry? Get(Uri registry, string harness, string key)
+        {
+            lock (_gate)
+                return _entries.GetValueOrDefault(harness + "/" + key);
+        }
+
+        public void Save(Uri registry, string harness, string key, SessionLedgerEntry entry)
+        {
+            lock (_gate)
+                _entries[harness + "/" + key] = entry;
+        }
 
         /// <summary>Runs as the lock is taken, to stand in for another process that finished just before.</summary>
         public Action? OnLock { get; set; }
@@ -1835,8 +2058,11 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         public IDisposable? TryLock(Uri registry, string harness, string key)
         {
-            if (Held.Contains(key))
-                return null;
+            lock (_gate)
+            {
+                if (Held.Contains(key))
+                    return null;
+            }
             var onLock = OnLock;
             OnLock = null;
             onLock?.Invoke();
@@ -1845,24 +2071,47 @@ public sealed class SessionSyncServiceTests : IDisposable
 
         private readonly Dictionary<string, FailedBackup> _failed = [];
 
-        public void MarkFailed(Uri registry, FailedBackup backup) => _failed[backup.Harness + "/" + backup.Key] = backup;
+        public void MarkFailed(Uri registry, FailedBackup backup)
+        {
+            lock (_gate)
+                _failed[backup.Harness + "/" + backup.Key] = backup;
+        }
 
-        public IReadOnlyList<FailedBackup> FailedBackups(Uri registry) => [.. _failed.Values.OrderBy(m => m.FailedAt)];
+        public IReadOnlyList<FailedBackup> FailedBackups(Uri registry)
+        {
+            lock (_gate)
+                return [.. _failed.Values.OrderBy(m => m.FailedAt)];
+        }
 
         public void ClearFailed(Uri registry, string harness, string key, DateTimeOffset before)
         {
-            if (_failed.TryGetValue(harness + "/" + key, out var mark) && mark.FailedAt < before)
-                _failed.Remove(harness + "/" + key);
+            lock (_gate)
+            {
+                if (_failed.TryGetValue(harness + "/" + key, out var mark) && mark.FailedAt < before)
+                    _failed.Remove(harness + "/" + key);
+            }
         }
 
         /// <summary>Transcript keys marked as ended and not told yet.</summary>
         public HashSet<string> MarkedEnded { get; } = [];
 
-        public void MarkEnded(Uri registry, string harness, string key) => MarkedEnded.Add(key);
+        public void MarkEnded(Uri registry, string harness, string key)
+        {
+            lock (_gate)
+                MarkedEnded.Add(key);
+        }
 
-        public bool IsMarkedEnded(Uri registry, string harness, string key) => MarkedEnded.Contains(key);
+        public bool IsMarkedEnded(Uri registry, string harness, string key)
+        {
+            lock (_gate)
+                return MarkedEnded.Contains(key);
+        }
 
-        public void ClearEnded(Uri registry, string harness, string key) => MarkedEnded.Remove(key);
+        public void ClearEnded(Uri registry, string harness, string key)
+        {
+            lock (_gate)
+                MarkedEnded.Remove(key);
+        }
     }
 
     private sealed class FakeMachine : IMachineIdentity
@@ -1882,9 +2131,13 @@ public sealed class SessionSyncServiceTests : IDisposable
         public void MarkRegistered(Uri registry) => _registered = true;
     }
 
-    private sealed class FakeTokens(Func<SessionLookup> session) : IAccessTokenProvider
+    private sealed class FakeTokens(Func<SessionLookup> session, Action? asked = null) : IAccessTokenProvider
     {
-        public Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken) => Task.FromResult(session());
+        public Task<SessionLookup> GetSessionAsync(Uri registry, CancellationToken cancellationToken)
+        {
+            asked?.Invoke();
+            return Task.FromResult(session());
+        }
     }
 
     private sealed class FakeCatalog(params IHarness[] harnesses) : IHarnessCatalog
