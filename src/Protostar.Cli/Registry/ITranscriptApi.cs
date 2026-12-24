@@ -23,7 +23,7 @@ internal interface ITranscriptApi
     Task<ApiResult<TranscriptPosition>> RegisterTranscriptAsync(
         Uri registry, string accessToken, LocalTranscript transcript, Guid machineId, ProjectFacts? project, CancellationToken cancellationToken);
 
-    /// <summary><c>POST /v1/transcripts/{harness}/{key}/content</c>: appends one chunk of whole lines, compressed on the wire as zstd.</summary>
+    /// <summary><c>POST /v1/transcripts/{harness}/{key}/content</c>: appends one chunk, compressed on the wire as zstd: whole lines, or for a registry that lists <c>mid-line-chunks</c> any bytes of finished lines.</summary>
     /// <param name="sessionEnded">
     /// Sends <c>Protostar-Session-Ended: true</c>, which says the session ended with this chunk so the registry compacts it
     /// now. <c>false</c> sends no header at all.

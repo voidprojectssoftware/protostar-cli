@@ -241,7 +241,10 @@ internal sealed record VerifiedBackup(BackupCheck Check, int? Revision, long? Le
 /// Per transcript: compare the file with the ledger first, so an unchanged transcript costs no network call.
 /// When the bytes the registry already has no longer match the file (it shrank, or its tail changed), start
 /// a new revision from offset 0. Otherwise read from the stored length in chunks of whole lines, never
-/// including a final line still being written, and append each one. A <c>409</c> carries the registry's real
+/// including a final line still being written, and append each one. A registry that lists <c>mid-line-chunks</c>
+/// (registry#343) takes a chunk that ends in the middle of a line, so for it a line too large for one request is cut
+/// wherever the limit falls (<see cref="ReadCompleteBytes"/>, <see cref="FitChunk"/>), and every position, the ledger's
+/// and the registry's, may fall inside a line. A <c>409</c> carries the registry's real
 /// position, which is adopted and the upload resumed from there.
 /// </para>
 /// <para>

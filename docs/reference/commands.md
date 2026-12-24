@@ -2104,11 +2104,15 @@ on.
 A transcript another protostar process is already uploading (a capture hook's
 background push, say) is skipped with that reason and goes next time.
 
-A transcript is sent in chunks of whole lines, each at most 16 MiB as read and no
-larger, compressed, than the registry takes in one request (`transcriptChunkBytes`
-in `/v1/meta`: 16 MiB, or about 4 MB on a registry behind AWS Lambda). A single
-line too large for that on its own is not sent: the transcript fails with that
-reason, and the lines before it are kept.
+A transcript is sent in chunks, each at most 16 MiB as read and no larger,
+compressed, than the registry takes in one request (`transcriptChunkBytes` in
+`/v1/meta`: 16 MiB, or about 4 MB on a registry behind AWS Lambda). A registry
+that lists `mid-line-chunks` takes a chunk that ends in the middle of a line, so a
+line too large for one request (a tool result holding an image, say) is sent in
+pieces, and a push stopped part way carries on from what the registry holds. Only
+lines the file has finished are sent, never the one still being written. An older
+registry gets chunks of whole lines: a single line too large for it on its own is
+not sent, the transcript fails with that reason, and the lines before it are kept.
 
 Several transcripts go at once, each one's chunks in order, so the network is not
 idle while a request waits for its answer. The push starts with 2 chunks in
