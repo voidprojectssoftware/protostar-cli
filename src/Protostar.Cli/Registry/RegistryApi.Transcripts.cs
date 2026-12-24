@@ -58,7 +58,10 @@ internal sealed partial class RegistryApi : ITranscriptApi
     {
         var path = $"{TranscriptPath(harness, key)}/content?revision={revision}&offset={offset}&machineId={machineId}";
         using var request = Request(HttpMethod.Post, registry, path, accessToken);
-        var compressed = Zstd(chunk.Span);
+        var compressed = System.Runtime.InteropServices.MemoryMarshal.TryGetArray(chunk, out var whole) && whole.Offset == 0 &&
+            whole.Count == whole.Array!.Length && Measured.TryGetValue(whole.Array, out var kept)
+            ? kept
+            : Zstd(chunk.Span);
         var body = new ByteArrayContent(compressed);
         body.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         body.Headers.ContentEncoding.Add("zstd");
@@ -386,6 +389,19 @@ internal sealed partial class RegistryApi : ITranscriptApi
         using var compressor = new ZstdSharp.Compressor(ZstdLevel);
         compressor.SetParameter(ZstdSharp.Unsafe.ZSTD_cParameter.ZSTD_c_windowLog, ZstdWindowLog);
         return compressor.Wrap(raw).ToArray();
+    }
+
+    // What ZstdSize compressed, by the very array it was given, so the chunk it measured is not compressed again to send. Kept
+    // only as long as that array lives; a chunk is never changed once read.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], byte[]> Measured = new();
+
+    /// <summary>The size of <paramref name="raw"/> as sent; <see cref="AppendAsync"/> then sends what this compressed.</summary>
+    /// <remarks>Compressing 16 MiB takes a good part of a second, so a chunk is compressed once, not once to fit and again to send.</remarks>
+    internal static long ZstdSize(byte[] raw)
+    {
+        var compressed = Zstd(raw);
+        Measured.AddOrUpdate(raw, compressed);
+        return compressed.Length;
     }
 
     private sealed record PositionBody(int Revision, long Length);

@@ -314,6 +314,9 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     /// <summary>The most chunks in flight that <c>--max-uploads</c> and <c>--uploads</c> may ask for.</summary>
     internal const int MaxUploadsLimit = 8;
 
+    /// <summary>How many more times one chunk is sent when the registry was still full after <see cref="RegistryRetry"/>'s attempts.</summary>
+    internal const int ThrottledRetries = 5;
+
     /// <summary>The most failed sessions one hook's push retries after its own.</summary>
     /// <remarks>
     /// Failures come in bursts: an outage or a flight ends a few sessions, rarely dozens. Stop fires after every reply
@@ -332,6 +335,9 @@ internal sealed partial class SessionSyncService : ISessionSyncService
     private readonly IProjectFactsResolver _projects;
     private readonly IProjectApi _projectApi;
     private readonly TimeProvider _time;
+
+    // How many times smaller the last chunk sent was as sent (compressed) than read; 0 before any. Transcripts compress alike.
+    private double _ratio;
 
     // One registration of the machine at a time: uploads running together may all find the registry has forgotten it.
     private readonly SemaphoreSlim _machineGate = new(1, 1);
@@ -909,6 +915,7 @@ internal sealed partial class SessionSyncService : ISessionSyncService
 
         var mismatches = 0;
         var reRegistered = false;
+        var throttledAgain = 0;
         while (true)
         {
             if (budget is { } limit && clock.Elapsed >= limit)
@@ -920,6 +927,7 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             UploadPacer.Upload? place = null;
             long wire = 0;
             var throttled = false;
+            var pause = TimeSpan.Zero;
             try
             {
                 if (pacer is not null)
@@ -950,8 +958,10 @@ internal sealed partial class SessionSyncService : ISessionSyncService
                     return Finish(sent > 0 || plan.Rewritten ? TranscriptSyncStatus.Uploaded : TranscriptSyncStatus.UpToDate, null);
 
                 // Cut to what the registry takes in one request, measured as sent. One line that is too large on its own stays
-                // unsent, and the transcript fails here, every run, rather than being split or sent again and again.
-                if (FitChunk(chunk, session.ChunkLimit, raw => RegistryApi.Zstd(raw).Length) is not { } fitted)
+                // unsent, and the transcript fails here, every run, rather than being split or sent again and again. The last
+                // chunk's compression says where the cut will fall, so most chunks are compressed once, to measure and send.
+                chunk = CutByRatio(chunk, session.ChunkLimit, Volatile.Read(ref _ratio));
+                if (FitChunk(chunk, session.ChunkLimit, RegistryApi.ZstdSize) is not { } fitted)
                 {
                     return Failed(transcript, plan, sent,
                         $"A line at byte {offset} is too large for this registry, which takes at most {SessionsPresenter.Bytes(session.ChunkLimit)} in one request, compressed.");
@@ -984,6 +994,8 @@ internal sealed partial class SessionSyncService : ISessionSyncService
                 switch (result.Status)
                 {
                     case AppendStatus.Appended:
+                        if (result.BytesSent > 0)
+                            Volatile.Write(ref _ratio, chunk.Length / (double)result.BytesSent);
                         if (last)
                             _ledger.ClearEnded(registry, transcript.Harness, transcript.Key);
                         offset += chunk.Length;
@@ -1002,6 +1014,12 @@ internal sealed partial class SessionSyncService : ISessionSyncService
 
                     case AppendStatus.Mismatch:
                         return Failed(transcript, plan, sent, "The registry's position kept moving; another machine may be uploading the same transcript.");
+
+                    case AppendStatus.Failed when pacer is not null && result.Throttled && ++throttledAgain <= ThrottledRetries:
+                        // The registry stayed full through RegistryRetry's attempts. A backup expects that under load: the pacer
+                        // has halved the uploads in flight, so send this chunk again after a pause, rather than fail it.
+                        pause = TimeSpan.FromSeconds(2 * throttledAgain);
+                        break;
 
                     case AppendStatus.Deleted:
                         return Deleted();
@@ -1044,6 +1062,18 @@ internal sealed partial class SessionSyncService : ISessionSyncService
             finally
             {
                 place?.Done(wire, throttled);
+            }
+
+            if (pause > TimeSpan.Zero)
+            {
+                try
+                {
+                    await Task.Delay(pause, _time, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return Stopped();
+                }
             }
         }
 
@@ -1170,6 +1200,21 @@ internal sealed partial class SessionSyncService : ISessionSyncService
                 cut = Array.IndexOf(candidate, (byte)'\n');
             candidate = candidate[..(cut + 1)];
         }
+    }
+
+    /// <summary>
+    /// <paramref name="chunk"/> cut at a line's end to just under what <paramref name="ratio"/> says fits in <paramref name="limit"/>
+    /// as sent; the whole chunk without a ratio, or when it already fits, or when no line ends before the cut.
+    /// </summary>
+    internal static byte[] CutByRatio(byte[] chunk, long limit, double ratio)
+    {
+        if (ratio <= 0)
+            return chunk;
+        var target = limit * ratio * 0.95;
+        if (chunk.Length <= target)
+            return chunk;
+        var cut = Array.LastIndexOf(chunk, (byte)'\n', (int)Math.Min(chunk.Length - 1, target));
+        return cut > 0 ? chunk[..(cut + 1)] : chunk;
     }
 
     // Reads from offset up to ChunkBytes, cut after the last newline. Returns empty when no whole line follows.

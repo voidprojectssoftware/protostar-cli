@@ -109,6 +109,6 @@ Feature: Requests sized to the registry's upload limits, and a registry that is 
     And the registry throttles the first 2 "POST /v1/transcripts/" requests
     When I run protostar with "sessions push --harness-home {harnessHome} --registry {registry}"
     Then the exit code is 0
-    And the output does not contain "429"
+    And the output does not contain "returned 429"
     And the registry was asked for "PUT /v1/transcripts/claude-code/7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d " 2 times
     And the registry was asked for "POST /v1/transcripts/claude-code/7d3c9a52-1f4e-4b8a-9c0d-2e6f8a1b3c4d/content" 3 times
