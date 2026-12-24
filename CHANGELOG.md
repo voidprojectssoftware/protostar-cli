@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.19.0...v0.20.0) (2026-12-24)
+
+
+### Features
+
+* **sessions:** a backup fills the uplink, several chunks at once, in 16 MiB chunks ([#419](https://github.com/voidprojectssoftware/protostar-cli/issues/419)) ([98b4011](https://github.com/voidprojectssoftware/protostar-cli/commit/98b40117a0d3ad4478e35400ccba3367c92c2be2)), closes [#418](https://github.com/voidprojectssoftware/protostar-cli/issues/418)
+
 ## [0.19.0](https://github.com/voidprojectssoftware/protostar-cli/compare/v0.18.1...v0.19.0) (2026-12-23)
 
 
