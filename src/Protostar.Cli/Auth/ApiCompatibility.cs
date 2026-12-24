@@ -126,6 +126,9 @@ internal static class RegistryCapability
     /// <summary>An administrator closes an account when somebody leaves, and opens it again (registry#315, registry ADR 0022).</summary>
     public const string AccountClosing = "account-closing";
 
+    /// <summary>A transcript chunk may end in the middle of a line, so a line larger than one request can be sent (registry#343, registry ADR 0024).</summary>
+    public const string MidLineChunks = "mid-line-chunks";
+
     /// <summary>What a person calls the feature <paramref name="capability"/> names, to finish "too old for ...".</summary>
     public static string Feature(string capability) => capability switch
     {
@@ -172,6 +175,7 @@ internal static class RegistryCapability
         MemoryWrittenAt => "dating memory by when it was written",
         Administration => "administering it from protostar",
         AccountClosing => "closing accounts",
+        MidLineChunks => "sending a line larger than one request",
         _ => capability,
     };
 }

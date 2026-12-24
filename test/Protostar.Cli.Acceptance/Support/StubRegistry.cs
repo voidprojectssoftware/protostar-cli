@@ -50,6 +50,13 @@ public sealed class StubRegistry : IDisposable
     private long _firstUploadAt;
     private long _lastUploadAt;
 
+    // Transcripts kept byte for byte (registry#343): the bytes of each key, every append's offset and answer, and which append
+    // is kept but answered 500, as a reply lost on the way back.
+    private Dictionary<string, List<byte>>? _stored;
+    private readonly List<(string Key, long Offset, int Length, bool EndsMidLine, int Status)> _appends = [];
+    private int _appendsSeen;
+    private int _keptButFailed;
+
     /// <summary>The registry's base URL.</summary>
     public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
 
@@ -175,6 +182,35 @@ public sealed class StubRegistry : IDisposable
         }
     }
 
+    /// <summary>
+    /// Keeps every transcript registered and appended, as a registry does: a registration answers the length held, and an append
+    /// at any other offset answers <c>409</c> with it. A chunk that ends in the middle of a line is taken only while <c>/v1/meta</c>
+    /// lists <c>mid-line-chunks</c> (registry ADR 0024); otherwise it is refused with <c>400</c>, as every older registry refuses it.
+    /// </summary>
+    /// <param name="keepButFail">The append, counting from 1, to keep and then answer with <c>500</c>; 0 for none.</param>
+    public void KeepTranscripts(int keepButFail = 0)
+    {
+        _stored = new Dictionary<string, List<byte>>(StringComparer.Ordinal);
+        _keptButFailed = keepButFail;
+    }
+
+    /// <summary>The bytes kept of the transcript <paramref name="key"/>; empty when none.</summary>
+    public byte[] Stored(string key)
+    {
+        lock (_appends)
+            return _stored is not null && _stored.TryGetValue(key, out var bytes) ? [.. bytes] : [];
+    }
+
+    /// <summary>Every append <see cref="KeepTranscripts"/> answered: its offset and length, whether it ended mid-line, and the status answered.</summary>
+    public IReadOnlyList<(string Key, long Offset, int Length, bool EndsMidLine, int Status)> Appends
+    {
+        get
+        {
+            lock (_appends)
+                return [.. _appends];
+        }
+    }
+
     /// <summary>Answers the first request only after <paramref name="delay"/>, as a registry resuming its database does (registry ADR 0015).</summary>
     public void AnswerFirstAfter(TimeSpan delay) => _firstDelay = delay;
 
@@ -219,7 +255,8 @@ public sealed class StubRegistry : IDisposable
                 // Blocking reads and writes, each bounded, so no answer waits for the thread pool.
                 client.ReceiveTimeout = client.SendTimeout = 10_000;
                 var stream = client.GetStream();
-                var reader = new StreamReader(stream, Encoding.ASCII);
+                // Latin-1 maps each byte to one character and back, so an upload's binary body survives; the headers are ASCII.
+                var reader = new StreamReader(stream, Encoding.Latin1);
                 var requestLine = reader.ReadLine() ?? "";
                 string? traceparent = null;
                 string? authorization = null;
@@ -287,6 +324,9 @@ public sealed class StubRegistry : IDisposable
         // The bodies sent here are ASCII JSON, so the reader that read the headers reads the body too. An upload's
         // body is binary; read as ASCII, each byte is still one character, which is all that is counted.
         var requestBody = chunked ? ReadChunked(reader) : upload ? ReadShaped(reader, length) : Read(reader, length);
+        // Every body but an upload's is read as ASCII, as before, so a route sees what it always saw.
+        if (!upload)
+            requestBody = Encoding.ASCII.GetString(Encoding.Latin1.GetBytes(requestBody));
         if (upload)
         {
             if (refused)
@@ -328,6 +368,12 @@ public sealed class StubRegistry : IDisposable
             return;
         }
 
+        if (_stored is not null && KeptTranscript(requestLine, requestBody) is { } kept)
+        {
+            Write(stream, kept);
+            return;
+        }
+
         Func<string, StubAnswer>? route;
         lock (_routes)
             route = _routes.FirstOrDefault(r => requestLine.StartsWith(r.Start, StringComparison.Ordinal)).Answer;
@@ -335,6 +381,11 @@ public sealed class StubRegistry : IDisposable
         var answer = route?.Invoke(requestBody)
             ?? (isMeta ? new StubAnswer(200, "application/json", _meta)
                 : new StubAnswer(500, "application/problem+json", """{"title":"The stub registry answers only /v1/meta."}"""));
+        Write(stream, answer);
+    }
+
+    private static void Write(Stream stream, StubAnswer answer)
+    {
         var body = Encoding.UTF8.GetBytes(answer.Body);
         var head = $"HTTP/1.1 {answer.Status} Stub\r\n" +
                    (answer.Body.Length > 0 ? $"Content-Type: {answer.ContentType}\r\n" : "") +
@@ -342,6 +393,62 @@ public sealed class StubRegistry : IDisposable
         stream.Write(Encoding.ASCII.GetBytes(head));
         stream.Write(body);
     }
+
+    // A transcript's registration or append, answered from what KeepTranscripts kept; null for any other request.
+    private StubAnswer? KeptTranscript(string requestLine, string body)
+    {
+        var target = requestLine.Split(' ')[1];
+        if (!target.StartsWith("/v1/transcripts/", StringComparison.Ordinal))
+            return null;
+        var path = target.Split('?')[0]["/v1/transcripts/".Length..].Split('/');
+        if (path.Length < 2)
+            return null;
+        var key = path[1];
+
+        lock (_appends)
+        {
+            if (!_stored!.TryGetValue(key, out var bytes))
+                _stored[key] = bytes = [];
+
+            if (requestLine.StartsWith("PUT ", StringComparison.Ordinal) && path.Length == 2)
+                return Position(200, bytes.Count);
+            if (!requestLine.StartsWith("POST ", StringComparison.Ordinal) || path.Length != 3 || path[2] != "content")
+                return null;
+
+            var query = System.Web.HttpUtility.ParseQueryString(target.Split('?', 2)[1]);
+            var offset = long.Parse(query["offset"]!, System.Globalization.CultureInfo.InvariantCulture);
+            using var decompressor = new ZstdSharp.Decompressor();
+            var chunk = decompressor.Unwrap(Encoding.Latin1.GetBytes(body)).ToArray();
+            var midLine = chunk.Length > 0 && chunk[^1] != (byte)'\n';
+            var seen = ++_appendsSeen;
+
+            StubAnswer answer;
+            if (offset != bytes.Count)
+            {
+                answer = new StubAnswer(409, "application/problem+json",
+                    $$"""{"title":"The transcript is at another position.","revision":1,"length":{{bytes.Count}}}""");
+            }
+            else if (midLine && !ListsMidLineChunks())
+            {
+                answer = new StubAnswer(400, "application/problem+json", """{"title":"A chunk must end at a line boundary (a newline)."}""");
+            }
+            else
+            {
+                bytes.AddRange(chunk);
+                answer = seen == _keptButFailed
+                    ? new StubAnswer(500, "application/problem+json", """{"title":"The reply was lost."}""")
+                    : Position(200, bytes.Count);
+            }
+
+            _appends.Add((key, offset, chunk.Length, midLine, answer.Status));
+            return answer;
+        }
+
+        static StubAnswer Position(int status, long length) => new(status, "application/json", $$"""{"revision":1,"length":{{length}}}""");
+    }
+
+    private bool ListsMidLineChunks() =>
+        JsonNode.Parse(_meta)?["capabilities"] is JsonArray listed && listed.Any(c => c?.GetValue<string>() == "mid-line-chunks");
 
     // Reads an upload's body through the shared uplink: each piece waits for its bytes in the token bucket.
     private string ReadShaped(StreamReader reader, int length)

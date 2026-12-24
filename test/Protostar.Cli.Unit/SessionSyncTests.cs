@@ -586,6 +586,78 @@ public sealed class SessionSyncServiceTests : IDisposable
         Assert.Equal(["""{"n":1}""" + "\n"], _registry.AppendedChunks.Select(Encoding.UTF8.GetString));
     }
 
+    // A line of random base64, which compresses to about three quarters, as an image in a tool result does.
+    private static string RandomLine(int length, int seed)
+    {
+        var bytes = new byte[length * 3 / 4];
+        new Random(seed).NextBytes(bytes);
+        return Convert.ToBase64String(bytes)[..length];
+    }
+
+    [Fact]
+    public async Task A_line_larger_than_one_request_is_sent_in_pieces_to_a_registry_that_takes_chunks_ending_mid_line()
+    {
+        // registry#343: a 20 MB line, about 15 MB compressed, against a registry that takes 4,000,000 bytes a request as sent.
+        const long limit = 4_000_000;
+        _registry.Capabilities = [RegistryCapability.Sessions, RegistryCapability.MidLineChunks];
+        _registry.Limits = new RegistryMetaLimits { TranscriptChunkBytes = limit };
+        WriteSession("""{"n":1}""", RandomLine(20_000_000, 343), """{"n":3}""");
+
+        var result = await Sync();
+
+        Assert.Equal(TranscriptSyncStatus.Uploaded, result.Transcripts.Single(t => t.Transcript.Key == SessionId).Status);
+        Assert.Equal(File.ReadAllBytes(SessionFile), _registry.Content(SessionId));
+        Assert.True(_registry.AppendedChunks.Count(c => c[^1] != (byte)'\n') >= 2, "No chunk ended mid-line.");
+        Assert.All(_registry.AppendedChunks, chunk => Assert.InRange(RegistryApi.Zstd(chunk).Length, 1, limit));
+    }
+
+    [Fact]
+    public async Task Without_the_capability_a_line_too_large_for_one_request_is_still_refused()
+    {
+        const long limit = 4_000_000;
+        _registry.Capabilities = [RegistryCapability.Sessions];
+        _registry.Limits = new RegistryMetaLimits { TranscriptChunkBytes = limit };
+        WriteSession("""{"n":1}""", RandomLine(6_000_000, 343), """{"n":3}""");
+
+        var result = await Sync();
+
+        var outcome = result.Transcripts.Single(t => t.Transcript.Key == SessionId);
+        Assert.Equal(TranscriptSyncStatus.Failed, outcome.Status);
+        Assert.Equal("A line at byte 8 is too large for this registry, which takes at most 3.8 MB in one request, compressed.", outcome.Message);
+        Assert.All(_registry.AppendedChunks, chunk => Assert.Equal((byte)'\n', chunk[^1]));
+    }
+
+    [Fact]
+    public async Task A_push_stopped_in_the_middle_of_a_long_line_resumes_from_the_registrys_length()
+    {
+        const long limit = 4_000_000;
+        _registry.Capabilities = [RegistryCapability.Sessions, RegistryCapability.MidLineChunks];
+        _registry.Limits = new RegistryMetaLimits { TranscriptChunkBytes = limit };
+        WriteSession("""{"n":1}""", RandomLine(20_000_000, 343), """{"n":3}""");
+        // Ctrl+C while the second chunk is in flight: the registry keeps it, its answer is lost, and the ledger stays one chunk behind.
+        using var stop = new CancellationTokenSource();
+        var appended = 0;
+        _registry.AfterAppend = token =>
+        {
+            if (++appended < 2)
+                return;
+            stop.Cancel();
+            token.ThrowIfCancellationRequested();
+        };
+
+        Assert.True((await Sut().SyncAsync(Request(), null, stop.Token)).Stopped);
+        _registry.AfterAppend = null;
+        Assert.True(_ledger.Get(new Uri(Registry), "claude-code", SessionId)!.Length < _registry.Content(SessionId).Length);
+        var held = _registry.Content(SessionId).Length;
+        Assert.NotEqual((byte)'\n', _registry.Content(SessionId)[^1]);
+
+        var result = await Sync();
+
+        Assert.Equal(TranscriptSyncStatus.Uploaded, result.Transcripts.Single(t => t.Transcript.Key == SessionId).Status);
+        Assert.Equal(File.ReadAllBytes(SessionFile), _registry.Content(SessionId));
+        Assert.Contains(_registry.AppendRequests, r => r.Offset == held);
+    }
+
     [Fact]
     public async Task Progress_counts_bytes_within_a_large_transcript_and_adds_up_to_the_plan()
     {
@@ -1942,7 +2014,8 @@ public sealed class SessionSyncServiceTests : IDisposable
             var newRevision = revision == current + 1 && offset == 0;
             if (!newRevision && (revision != current || offset != bytes.Count))
                 return Task.FromResult(new AppendResult(AppendStatus.Mismatch, new TranscriptPosition(current, bytes.Count), "mismatch"));
-            if (chunk.Span[^1] != (byte)'\n')
+            // Only a registry that lists mid-line-chunks takes a chunk ending in the middle of a line (registry#343).
+            if (chunk.Span[^1] != (byte)'\n' && Capabilities?.Contains(RegistryCapability.MidLineChunks) != true)
                 return Task.FromResult(new AppendResult(AppendStatus.Rejected, null, "not a line boundary"));
 
             Appends++;
